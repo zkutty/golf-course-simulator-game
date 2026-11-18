@@ -584,6 +584,7 @@ export function appendParklandSemanticFields(
   heightfield: VisualHeightfield,
   rotation: IsoRotation,
   colors: Readonly<Record<ParklandComposableSemantic, number>>,
+  stageMesh?: (mesh: PIXI.Mesh) => void,
 ): readonly ParklandComposableSemantic[] {
   const drawn: ParklandComposableSemantic[] = [];
   for (const semantic of PARKLAND_COMPOSABLE_SEMANTICS) {
@@ -620,10 +621,20 @@ export function appendParklandSemanticFields(
       mesh.alpha = style.alpha;
       mesh.blendMode = style.blendMode;
     }
-    layer.addChild(mesh);
+    if (stageMesh) stageMesh(mesh);
+    else layer.addChild(mesh);
     drawn.push(semantic);
   }
   return drawn;
+}
+
+function plainOpaqueLayerAncestry(layer: PIXI.Container): boolean {
+  const world = layer.parent;
+  const root = world?.parent;
+  return !!world && !!root && !root.parent && !layer.renderGroup && !world.renderGroup
+    && [layer, world, root].every((node) => !node.destroyed && node.alpha === 1 && node.effects?.length === 0
+      && (node.blendMode === "normal" || node.blendMode === "inherit")
+      && node.visible && node.renderable && !node.cullable && !node.parentRenderLayer);
 }
 
 function mixRgb(color: number, target: number, amount: number): number {
@@ -663,8 +674,9 @@ export function appendParklandComposablePresentation(
   colors: Readonly<Record<ParklandComposableSemantic, number>>,
   trace: Pick<
     ReturnType<typeof createParklandComposableTrace>,
-    "recordSemantic" | "recordMaterialField" | "recordPairFringes"
+    "recordUndercoat" | "recordSemantic" | "recordMaterialField" | "recordPairFringes"
   >,
+  verifyOpaqueField?: (semantic: ParklandComposableSemantic, texture: PIXI.Texture) => boolean,
 ): PIXI.Container {
   const presentationLayer = sources.quality === "low" ? new PIXI.Container() : layer;
   if (presentationLayer !== layer) {
@@ -672,28 +684,67 @@ export function appendParklandComposablePresentation(
     presentationLayer.label = "parkland-common-phase:low";
     layer.addChild(presentationLayer);
   }
-  appendParklandComposableUndercoat(
-    presentationLayer,
-    sources.undercoat,
-    components,
-    course.width,
-    subdivisions,
-    heightfield,
-    rotation,
-    standardColorVision ? 0xffffff : mixRgb(0xffffff, colors.rough, 0.35),
-  );
-  const semanticFieldDraws = appendParklandSemanticFields(
-    presentationLayer,
-    sources.undercoat,
-    semanticFields,
-    sources.quality,
-    components,
-    course.width,
-    subdivisions,
-    heightfield,
-    rotation,
-    colors,
-  );
+  const appendUndercoat = () => {
+    if (appendParklandComposableUndercoat(
+      presentationLayer,
+      sources.undercoat,
+      components,
+      course.width,
+      subdivisions,
+      heightfield,
+      rotation,
+      standardColorVision ? 0xffffff : mixRgb(0xffffff, colors.rough, 0.35),
+    )) trace.recordUndercoat();
+  };
+  const canStageOpaqueFields = !!semanticFields && !!verifyOpaqueField && sources.quality !== "low"
+    && standardColorVision && plainOpaqueLayerAncestry(presentationLayer)
+    && PARKLAND_COMPOSABLE_SEMANTICS.every((semantic) => {
+      const texture = semanticFields[semantic];
+      return !!texture && !texture.destroyed && verifyOpaqueField(semantic, texture);
+    });
+  if (!canStageOpaqueFields) appendUndercoat();
+
+  const stagedFields: PIXI.Mesh[] = [];
+  const publishStagedFields = (includeUndercoat: boolean) => {
+    try {
+      if (includeUndercoat) appendUndercoat();
+      for (const mesh of stagedFields) presentationLayer.addChild(mesh);
+    } catch (error) {
+      for (const mesh of stagedFields) if (!mesh.parent) destroySceneSubtree(mesh);
+      throw error;
+    }
+  };
+  let semanticFieldDraws: readonly ParklandComposableSemantic[];
+  try {
+    semanticFieldDraws = appendParklandSemanticFields(
+      presentationLayer,
+      sources.undercoat,
+      semanticFields,
+      sources.quality,
+      components,
+      course.width,
+      subdivisions,
+      heightfield,
+      rotation,
+      colors,
+      canStageOpaqueFields ? (mesh) => { stagedFields.push(mesh); } : undefined,
+    );
+  } catch (error) {
+    // Preserve the original undercoat and already constructed field prefix.
+    if (canStageOpaqueFields) publishStagedFields(true);
+    throw error;
+  }
+  if (canStageOpaqueFields) {
+    const turfCells = components.reduce((count, component) => (
+      isParklandComposableSemantic(component.terrain) ? count + component.cells.length : count
+    ), 0);
+    const coveredIndices = stagedFields.reduce((count, mesh) => count + mesh.geometry.indices.length, 0);
+    // The field meshes and backing use the same exact-cell tessellator.
+    // Keep the backing when any field may take the batch transform path.
+    publishStagedFields(stagedFields.length !== PARKLAND_COMPOSABLE_SEMANTICS.length
+      || stagedFields.some((mesh) => mesh.batched)
+      || coveredIndices !== turfCells * subdivisions * subdivisions * 6);
+  }
   if (semanticFields) for (const semantic of semanticFieldDraws) trace.recordMaterialField(semantic);
   for (const semantic of appendParklandComposableCues(
     presentationLayer,
@@ -1017,6 +1068,7 @@ export function inactiveParklandComposableDiagnostics(quality: AtlasQuality): Pa
 export function activeParklandComposableDiagnostics(
   quality: AtlasQuality,
   semantics: readonly ParklandComposableSemantic[],
+  undercoatDraws: number,
   semanticCueDraws = new Set(semantics).size,
   motifMetrics: readonly ParklandMotifMetrics[] = [],
   contourRuns: {
@@ -1046,16 +1098,16 @@ export function activeParklandComposableDiagnostics(
     source: "approved-zk463-assets",
     quality,
     worldPeriodTiles: PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES,
-    undercoatDraws: 1,
+    undercoatDraws,
     semanticFieldDraws: materialFields.length,
     semanticCueDraws,
     semantics: ordered,
     sourceIds: [
-      `${quality}/undercoat.png`,
+      ...(undercoatDraws ? [`${quality}/undercoat.png`] : []),
       ...ordered.map((semantic) => `${quality}/semantic-${semantic}.png`),
     ],
     sourceHashes: [
-      PARKLAND_COMPOSABLE_SOURCE_HASHES[quality][0],
+      ...(undercoatDraws ? [PARKLAND_COMPOSABLE_SOURCE_HASHES[quality][0]] : []),
       ...ordered.map((semantic) => (
         PARKLAND_COMPOSABLE_SOURCE_HASHES[quality][PARKLAND_COMPOSABLE_SEMANTICS.indexOf(semantic) + 1]
       )),
@@ -1096,12 +1148,16 @@ export function createParklandComposableTrace(
 ) {
   const semantics = new Set<ParklandComposableSemantic>();
   const materialFields = new Set<ParklandComposableSemantic>();
+  let undercoatDraws = 0;
   let semanticCueDraws = 0;
   let suppressedLegacyTurf = 0;
   let preservedNonTurf = 0;
   let preservedHazardPath = 0;
   let pairFringes: ParklandPairFringeRenderDiagnostics | null = null;
   return {
+    recordUndercoat() {
+      undercoatDraws++;
+    },
     recordSemantic(terrain: Terrain) {
       if (!isParklandComposableSemantic(terrain)) return;
       semantics.add(terrain);
@@ -1127,6 +1183,7 @@ export function createParklandComposableTrace(
       return activeParklandComposableDiagnostics(
         quality,
         [...semantics],
+        undercoatDraws,
         semanticCueDraws,
         cues ? PARKLAND_COMPOSABLE_SEMANTICS.flatMap((semantic) => (
           parklandMotifMetrics(cues[semantic]) ?? []

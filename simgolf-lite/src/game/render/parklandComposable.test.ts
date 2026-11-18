@@ -1,12 +1,19 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PNG } from "pngjs";
-import { describe, expect, it } from "vitest";
+import { Container, Mesh, RenderLayer, Texture } from "pixi.js";
+import type { Terrain } from "../models/types";
+import { buildLandscapeComponents } from "./landscapeGeometry";
+import type { IsoRotation } from "./iso";
+import { describe, expect, it, vi } from "vitest";
 import {
   PARKLAND_COMPOSABLE_LOW_CONTRACT,
   PARKLAND_COMPOSABLE_SEMANTICS,
   PARKLAND_MATERIAL_FIELD_SOURCE_HASHES,
   activeParklandComposableDiagnostics,
+  appendParklandComposablePresentation,
+  createParklandComposableTrace,
+  resolveParklandComposableSources,
   isParklandComposableSemantic,
   parklandComposableUv,
   parklandCueTint,
@@ -166,10 +173,12 @@ describe("ZK-461 Parkland common-phase material contract", () => {
       ));
       expect(createHash("sha256").update(bytes).digest("hex"))
         .toBe(PARKLAND_MATERIAL_FIELD_SOURCE_HASHES[quality][semantic]);
+      expect(PNG.sync.read(bytes).data.every((value, index) => index % 4 !== 3 || value === 255)).toBe(true);
     }
     const diagnostics = activeParklandComposableDiagnostics(
       "medium",
       PARKLAND_COMPOSABLE_SEMANTICS,
+      1,
       5,
       [],
       undefined,
@@ -187,7 +196,7 @@ describe("ZK-461 Parkland common-phase material contract", () => {
   });
 
   it("reports one undercoat, bounded semantic cues, and an outline-free Low path", () => {
-    const diagnostics = activeParklandComposableDiagnostics("low", ["tee", "rough", "fairway", "rough"]);
+    const diagnostics = activeParklandComposableDiagnostics("low", ["tee", "rough", "fairway", "rough"], 1);
     expect(diagnostics).toMatchObject({
       active: true,
       source: "approved-zk463-assets",
@@ -299,5 +308,115 @@ describe("ZK-461 Parkland common-phase material contract", () => {
     expect(field.deep_rough.blendMode).toBe("normal");
     expect(new Set(Object.values(field).map(({ tint }) => tint)).size).toBe(5);
     expect(PARKLAND_COMPOSABLE_LOW_CONTRACT.fullCellOutlines).toBe(false);
+  });
+});
+
+const backingLabel = "parkland-common-phase:undercoat";
+function presentationMeshes({
+  quality = "high", rotation = 0, proof, alpha = 1, tiny = false, standard = true, fieldsAvailable = true,
+  assignedRenderLayer = false, failBacking = false,
+}: {
+  quality?: "high" | "medium" | "low";
+  rotation?: IsoRotation;
+  proof?: (terrain: typeof PARKLAND_COMPOSABLE_SEMANTICS[number], texture: Texture) => boolean;
+  alpha?: number;
+  tiny?: boolean;
+  standard?: boolean;
+  fieldsAvailable?: boolean;
+  assignedRenderLayer?: boolean;
+  failBacking?: boolean;
+} = {}) {
+  const stage = new Container();
+  const world = stage.addChild(new Container({ alpha }));
+  const layer = world.addChild(new Container());
+  if (assignedRenderLayer) stage.addChild(new RenderLayer()).attach(layer);
+  if (failBacking) {
+    const publish = layer.addChild.bind(layer);
+    vi.spyOn(layer, "addChild").mockImplementation((...children) => {
+      if (children.some((child) => child.label === backingLabel)) throw new Error("cannot publish backing");
+      return publish(...children);
+    });
+  }
+  const width = 8;
+  const height = 5;
+  const tiles: Terrain[] = PARKLAND_COMPOSABLE_SEMANTICS.flatMap((terrain) => (
+    Array.from({ length: width }, (_, index) => tiny && terrain === "tee" && index > 0 ? "sand" : terrain)
+  ));
+  const elevations = tiles.map((_, index) => index % 3);
+  const heightfield = { width, height, vertices: Float32Array.from(
+    { length: (width + 1) * (height + 1) }, (_, index) => (index % 7) / 4,
+  ) };
+  const sources = resolveParklandComposableSources("parkland", quality, () => Texture.WHITE)!;
+  const fields = resolveParklandSemanticFieldSources(quality, standard, false, () => fieldsAvailable ? Texture.WHITE : null);
+  const trace = createParklandComposableTrace("parkland", quality);
+  const presentation = appendParklandComposablePresentation(
+    layer, sources, fields, buildLandscapeComponents(tiles, width, height),
+    { width, height, elevations, buildings: [] }, tiles, tiles, quality === "high" ? 4 : quality === "medium" ? 2 : 1,
+    heightfield, rotation, standard, TEST_COLORS, trace, proof,
+  );
+  return { meshes: presentation.children.filter((child): child is Mesh => child instanceof Mesh), diagnostics: trace.diagnostics(0) };
+}
+
+function triangleBytes(meshes: readonly Mesh[]): string[] {
+  const triangles: string[] = [];
+  for (const mesh of meshes) {
+    const { indices, positions, uvs } = mesh.geometry;
+    for (let i = 0; i < indices.length; i += 3) {
+      const values = new Float32Array(12);
+      for (let k = 0; k < 3; k++) {
+        const vertex = indices[i + k] * 2;
+        values.set([positions[vertex], positions[vertex + 1], uvs[vertex], uvs[vertex + 1]], k * 4);
+      }
+      triangles.push(Buffer.from(values.buffer).toString("hex"));
+    }
+  }
+  return triangles.sort();
+}
+
+describe("certified opaque base fields", () => {
+  it("omits the backing, preserves exact projected triangle/winding/UV coverage and keeps remaining meshes ordered", () => {
+    for (const quality of ["high", "medium"] as const) for (const rotation of [0, 90, 180, 270] as const) {
+      const original = presentationMeshes({ quality, rotation });
+      const opaque = presentationMeshes({ quality, rotation, proof: () => true });
+      expect(original.meshes[0].label).toBe(backingLabel);
+      expect(opaque.meshes.map((mesh) => mesh.label)).toEqual(original.meshes.slice(1).map((mesh) => mesh.label));
+      const fieldMeshes = opaque.meshes.filter((mesh) => mesh.label?.startsWith("parkland-authoritative-material-field:"));
+      expect(fieldMeshes).toHaveLength(5);
+      expect(fieldMeshes.every((mesh) => !mesh.batched && mesh.alpha === 1 && mesh.blendMode === "normal")).toBe(true);
+      expect(triangleBytes(fieldMeshes)).toEqual(triangleBytes([original.meshes[0]]));
+      expect(opaque.diagnostics.undercoatDraws).toBe(0);
+      expect(opaque.diagnostics.sourceIds.some((id) => id.endsWith("/undercoat.png"))).toBe(false);
+      expect(opaque.diagnostics.sourceHashes).toHaveLength(opaque.diagnostics.sourceIds.length);
+    }
+  });
+
+  it("keeps the backing first for incomplete proof, missing fields, batch mixing, parent alpha, Low and accessible modes", () => {
+    for (const input of [
+      { proof: (terrain: typeof PARKLAND_COMPOSABLE_SEMANTICS[number]) => terrain !== "rough" },
+      { proof: () => true, fieldsAvailable: false },
+      { proof: () => true, tiny: true },
+      { proof: () => true, alpha: 0.5 },
+      { proof: () => true, assignedRenderLayer: true },
+      { proof: () => true, quality: "low" as const },
+      { proof: () => true, standard: false },
+    ]) {
+      const result = presentationMeshes(input);
+      expect(result.meshes[0].label).toBe(backingLabel);
+      expect(result.diagnostics.undercoatDraws).toBe(1);
+      expect(result.diagnostics.sourceIds.some((id) => id.endsWith("/undercoat.png"))).toBe(true);
+    }
+  });
+
+  it("releases staged fields but preserves their borrowed texture if the fallback cannot attach", () => {
+    const destroy = vi.spyOn(Mesh.prototype, "destroy");
+    try {
+      expect(() => presentationMeshes({ proof: () => true, tiny: true, failBacking: true }))
+        .toThrow("cannot publish backing");
+      expect(destroy.mock.instances).toHaveLength(5);
+      expect(destroy.mock.instances.every((mesh) => mesh instanceof Mesh && mesh.destroyed)).toBe(true);
+      expect(Texture.WHITE.destroyed).toBe(false);
+    } finally {
+      destroy.mockRestore();
+    }
   });
 });

@@ -36,6 +36,7 @@ import {
   atlasFallbackDiagnostics,
   atlasResidencySnapshot,
   getLandscapeMaterialField,
+  isActiveOpaqueParklandField,
   getParklandComposableField,
   getParklandComposableRuntime,
   getPathMaterialField,
@@ -3288,9 +3289,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
       composableSources?.cues,
     );
 
-    // One opaque undercoat spans the exact presentation turf-cell union. The
-    // source phase is canonical world x/8,y/8 and therefore never restarts at
-    // a cell, component, chunk, camera rotation, or reload boundary.
+    // The source phase is canonical world x/8,y/8 for both the authoritative
+    // material fields and their fallback backing.
+    const canVerifyOpaqueFields = atlasContext.quality === quality
+      && layer.parent === rendererLayers.world && rendererLayers.world.parent === appRef.current?.stage;
     const presentationLayer = composableSources
       ? composableRuntime!.appendParklandComposablePresentation(
         quality === "low" ? rendererLayers.terrain : layer,
@@ -3306,6 +3308,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
         props.colorVision === "standard",
         themedColors,
         composableTrace,
+        canVerifyOpaqueFields
+          ? (semantic, texture) => isActiveOpaqueParklandField(atlasContext, semantic, texture)
+          : undefined,
       )
       : layer;
     if (presentationLayer !== layer) terrainScene.lowPresentationLayer = presentationLayer;
@@ -3876,6 +3881,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     };
     });
   }, [
+    atlasContext,
     appReady,
     atlasRevision,
     effectiveTiles,

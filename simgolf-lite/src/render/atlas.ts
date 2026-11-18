@@ -9,7 +9,7 @@ import {
 import type { LandTheme, Terrain } from "../game/models/types";
 import { BIOME_KEYS, getBiomeDefinition } from "../game/models/biomes";
 import type { SeasonName } from "../game/seasons/types";
-import type { ParklandComposableRole } from "../game/render/parklandComposable";
+import type { ParklandComposableRole, ParklandComposableSemantic } from "../game/render/parklandComposable";
 import {
   normalizeAtlasManifest,
   type AtlasManifest,
@@ -52,7 +52,12 @@ const terrainSheets = new Map<string, Spritesheet>();
 const terrainDetailsSheets = new Map<string, Spritesheet>();
 const naturalPropsSheets = new Map<string, Spritesheet>();
 const buildingsSheets = new Map<string, Spritesheet>();
-const landscapeFields = new Map<string, Texture>();
+interface LoadedLandscapeField {
+  readonly texture: Texture;
+  readonly image: string;
+  readonly sourceUid: number;
+}
+const landscapeFields = new Map<string, LoadedLandscapeField>();
 const pathMaterialFields = new Map<string, Texture>();
 const seasonalFrameSheets = new Map<string, Spritesheet>();
 const seasonalLandscapeFields = new Map<string, Texture>();
@@ -231,12 +236,12 @@ async function loadCore(manifest: AtlasManifest): Promise<void> {
 
 async function loadFields(
   files: Partial<Record<Terrain, { image: string }>>,
-): Promise<Array<readonly [Terrain, Texture]>> {
+): Promise<Array<readonly [Terrain, LoadedLandscapeField]>> {
   return Promise.all(Object.entries(files).map(async ([terrainName, asset]) => {
     const texture = await Assets.load(`${bundleRoot()}${asset.image}`) as Texture;
     texture.source.style.addressMode = "repeat";
     texture.source.style.scaleMode = "linear";
-    return [terrainName as Terrain, texture] as const;
+    return [terrainName as Terrain, { texture, image: asset.image, sourceUid: texture.source.uid }] as const;
   }));
 }
 
@@ -265,7 +270,7 @@ async function loadOptionalOverlay(
   for (const [family, sheet] of frameSheets) {
     seasonalFrameSheets.set(`${overlayKey}:${family}`, sheet);
   }
-  for (const [terrainName, texture] of materials) {
+  for (const [terrainName, { texture }] of materials) {
     seasonalLandscapeFields.set(`${overlayKey}:${terrainName}`, texture);
   }
   loadedSeasonalOverlays.add(overlayKey);
@@ -336,8 +341,8 @@ export async function loadAtlases(
         if (terrain) terrainSheets.set(key, terrain);
         if (details) terrainDetailsSheets.set(key, details);
         if (props) naturalPropsSheets.set(key, props);
-        for (const [terrainName, texture] of fields) {
-          landscapeFields.set(`${key}:${terrainName}`, texture);
+        for (const [terrainName, field] of fields) {
+          landscapeFields.set(`${key}:${terrainName}`, field);
         }
         for (const [role, texture] of pathMaterials) {
           pathMaterialFields.set(`${key}:${role}`, texture);
@@ -458,7 +463,38 @@ export function getLandscapeMaterialField(
   const overlay = activeBundleKey === key && activeOverlayKey
     ? seasonalLandscapeFields.get(`${activeOverlayKey}:${terrain}`)
     : null;
-  return overlay ?? landscapeFields.get(`${key}:${terrain}`) ?? null;
+  return overlay ?? landscapeFields.get(`${key}:${terrain}`)?.texture ?? null;
+}
+
+/** Verifies the exact live, whole RGB base texture used by the Parkland material mesh. */
+export function isActiveOpaqueParklandField(
+  context: AtlasRenderContext,
+  semantic: ParklandComposableSemantic,
+  texture: Texture,
+): boolean {
+  const { quality } = context;
+  if (context.biome !== "parkland" || quality === "low" || context.status !== "activated"
+    || context.overlayKey !== null || activeOverlayKey !== null
+    || context.bundleKey !== `parkland:${quality}` || context.bundleKey !== activeBundleKey
+    || context.generation !== activeGeneration || context.requestId !== activeActivationRequest) return false;
+
+  const field = landscapeFields.get(`${context.bundleKey}:${semantic}`);
+  const hash = parklandComposableRuntime?.PARKLAND_MATERIAL_FIELD_SOURCE_HASHES[quality][semantic];
+  if (!field || field.texture !== texture || !hash
+    || field.image !== `field-parkland-${quality}-${semantic}.${hash.slice(0, 12)}.png`) return false;
+
+  if (texture.destroyed) return false;
+  const size = quality === "high" ? 512 : 256;
+  const source = texture.source;
+  const resource = source?.resource;
+  const { frame } = texture;
+  return !!source && !source.destroyed && Number.isSafeInteger(field.sourceUid) && source.uid === field.sourceUid
+    && resource?.width === size && resource.height === size
+    && source.width === size && source.height === size && source.resolution === 1
+    && texture.noFrame && !texture.trim && texture.rotate === 0
+    && frame.x === 0 && frame.y === 0 && frame.width === size && frame.height === size
+    && source.style.addressModeU === "repeat" && source.style.addressModeV === "repeat"
+    && source.style.minFilter === "linear" && source.style.magFilter === "linear";
 }
 
 export function getParklandComposableField(

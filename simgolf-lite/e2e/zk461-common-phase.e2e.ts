@@ -37,7 +37,7 @@ async function setRotation(page: Page, target: number) {
   }
 }
 
-test("ZK-461 consumes one common-phase Parkland undercoat across the required matrix", async ({ page }) => {
+test("ZK-461 preserves common-phase Parkland coverage across the required matrix", async ({ page }) => {
   test.setTimeout(600_000);
   await mkdir(outputRoot, { recursive: true });
   const runtimeErrors: string[] = [];
@@ -92,7 +92,7 @@ test("ZK-461 consumes one common-phase Parkland undercoat across the required ma
       phase: "parkland-common-phase-v1",
       source: "approved-zk463-assets",
       worldPeriodTiles: 8,
-      undercoatDraws: 1,
+      undercoatDraws: usesAuthoritativeFields ? 0 : 1,
       semanticFieldDraws: usesAuthoritativeFields ? 5 : 0,
       semanticComposition: usesAuthoritativeFields
         ? "zk1203-material-fields-with-motif-detail"

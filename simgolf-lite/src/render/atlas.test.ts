@@ -34,6 +34,7 @@ import {
   atlasResidencySnapshot,
   atlasFallbackDiagnostics,
   getLandscapeMaterialField,
+  isActiveOpaqueParklandField,
   getParklandComposableField,
   getPathMaterialField,
   getPropFrame,
@@ -45,6 +46,8 @@ import {
   loadedSeasonalOverlay,
   supersedePendingAtlasLoad,
 } from "./atlas";
+
+import { PARKLAND_MATERIAL_FIELD_SOURCE_HASHES } from "../game/render/parklandComposable";
 
 const sheet = (name: string) => ({
   json: `${name}.123456789abc.json`,
@@ -382,5 +385,61 @@ describe("incremental biome atlas loading", () => {
     expect(getTerrainDetailFrame("parkland", "high", "parkland_short_grass_0") as unknown).toMatchObject({ marker: "parkland-high" });
     expect(getPropFrame("parkland", "high", "parkland_tree_oak") as unknown).toMatchObject({ marker: "parkland-high" });
     expect(getPropFrame("desert", "low", "parkland_tree_oak")).toBeNull();
+  });
+});
+
+describe("activated Parkland opaque field provenance", () => {
+  it("accepts only the whole live base texture actually loaded from the approved hashed image", async () => {
+    const loadedManifest = manifest();
+    const field = loadedManifest.biomes.parkland.high.base.fields.fairway!;
+    field.image = "field-parkland-high-fairway." + PARKLAND_MATERIAL_FIELD_SOURCE_HASHES.high.fairway.slice(0, 12) + ".png";
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => loadedManifest })));
+    const source = {
+      uid: 41, width: 512, height: 512, resolution: 1, destroyed: false,
+      resource: { width: 512, height: 512 },
+      style: { addressModeU: "repeat", addressModeV: "repeat", minFilter: "linear", magFilter: "linear" },
+    };
+    const expected = {
+      source, destroyed: false, noFrame: true, rotate: 0,
+      frame: { x: 0, y: 0, width: 512, height: 512 },
+    };
+    const defaultLoad = assetsLoad.getMockImplementation()!;
+    assetsLoad.mockImplementation((url: string) => url.endsWith(field.image) ? expected : defaultLoad(url));
+    const { context } = await loadAtlases("parkland", "high");
+    const base = getLandscapeMaterialField("parkland", "fairway", "high")!;
+    expect(base).toBe(expected);
+    expect(isActiveOpaqueParklandField(context!, "fairway", base)).toBe(true);
+    expect(isActiveOpaqueParklandField({ ...context!, generation: context!.generation + 1 }, "fairway", base)).toBe(false);
+    expect(isActiveOpaqueParklandField({ ...context!, status: "fallback" }, "fairway", base)).toBe(false);
+    expect(isActiveOpaqueParklandField(context!, "fairway", Object.create(base))).toBe(false);
+    source.uid++;
+    expect(isActiveOpaqueParklandField(context!, "fairway", base)).toBe(false);
+    source.uid--;
+    source.destroyed = true;
+    expect(isActiveOpaqueParklandField(context!, "fairway", base)).toBe(false);
+    source.destroyed = false;
+    expected.destroyed = true;
+    expect(isActiveOpaqueParklandField(context!, "fairway", base)).toBe(false);
+    expected.destroyed = false;
+    source.resource.width = 0;
+    expect(isActiveOpaqueParklandField(context!, "fairway", base)).toBe(false);
+    source.resource.width = 512;
+    expected.frame.x = 1;
+    expect(isActiveOpaqueParklandField(context!, "fairway", base)).toBe(false);
+    expected.frame.x = 0;
+    source.style.addressModeV = "clamp-to-edge";
+    expect(isActiveOpaqueParklandField(context!, "fairway", base)).toBe(false);
+    source.style.addressModeV = "repeat";
+    const overlay = await loadAtlases("parkland", "high", "autumn");
+    expect(getLandscapeMaterialField("parkland", "fairway", "high")).not.toBe(base);
+    expect(isActiveOpaqueParklandField(overlay.context!, "fairway", base)).toBe(false);
+    expect(isActiveOpaqueParklandField(context!, "fairway", base)).toBe(false);
+  });
+
+  it("rejects a loader-owned base entry with an unapproved image hash", async () => {
+    const { context } = await loadAtlases("parkland", "high");
+    const texture = getLandscapeMaterialField("parkland", "fairway", "high")!;
+    expect(texture).not.toBeNull();
+    expect(isActiveOpaqueParklandField(context!, "fairway", texture)).toBe(false);
   });
 });

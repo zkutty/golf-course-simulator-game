@@ -153,7 +153,7 @@ test("ZK-1200 dependency-complete presentation is deterministic across the nativ
     expect(renderer.parklandComposable).toMatchObject({
       active: true,
       source: "approved-zk463-assets",
-      undercoatDraws: 1,
+      undercoatDraws: mode === "standard" && quality !== "low" ? 0 : 1,
       semanticComposition: mode === "standard" && quality !== "low"
         ? "zk1203-material-fields-with-motif-detail"
         : "motif-ink-over-common-undercoat",
