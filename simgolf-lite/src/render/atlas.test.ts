@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { assetsLoad } = vi.hoisted(() => ({ assetsLoad: vi.fn() }));
-vi.mock("pixi.js", () => ({
+vi.mock("pixi.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("pixi.js")>(),
   Assets: { load: assetsLoad },
   Rectangle: class {
     readonly x;
