@@ -1,10 +1,15 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PNG } from "pngjs";
-import { Container, Mesh, RenderLayer, Texture } from "pixi.js";
+import { Container, Mesh, MeshGeometry, RenderLayer, Texture } from "pixi.js";
 import type { Terrain } from "../models/types";
-import { buildLandscapeComponents } from "./landscapeGeometry";
-import type { IsoRotation } from "./iso";
+import { courseWithEffectiveSurfaces } from "../conditions/surfaceCare";
+import { normalizeCourseLayouts } from "../models/courseLayouts";
+import { buildContinuousPathPlan } from "../paths/continuousPathPlan";
+import { createM27ReleaseReferenceCourse } from "../testing/referenceCourse";
+import { buildPathMaterialScenePlan, pathUnderlayForRenderer } from "../../ui/renderer/scenes/pathMaterialScene";
+import { buildLandscapeComponents, buildVisualHeightfield, sampleLandscapeSurfaceHeight } from "./landscapeGeometry";
+import { type IsoRotation, worldToIso } from "./iso";
 import { describe, expect, it, vi } from "vitest";
 import {
   PARKLAND_COMPOSABLE_LOW_CONTRACT,
@@ -12,6 +17,8 @@ import {
   PARKLAND_MATERIAL_FIELD_SOURCE_HASHES,
   activeParklandComposableDiagnostics,
   appendParklandComposablePresentation,
+  buildParklandComposableMeshGeometry,
+  buildTerrainPresentationMap,
   createParklandComposableTrace,
   resolveParklandComposableSources,
   isParklandComposableSemantic,
@@ -314,7 +321,7 @@ describe("ZK-461 Parkland common-phase material contract", () => {
 const backingLabel = "parkland-common-phase:undercoat";
 function presentationMeshes({
   quality = "high", rotation = 0, proof, alpha = 1, tiny = false, standard = true, fieldsAvailable = true,
-  assignedRenderLayer = false, failBacking = false,
+  assignedRenderLayer = false, failBacking = false, width = 8, teeCells = tiny ? 1 : width,
 }: {
   quality?: "high" | "medium" | "low";
   rotation?: IsoRotation;
@@ -325,6 +332,8 @@ function presentationMeshes({
   fieldsAvailable?: boolean;
   assignedRenderLayer?: boolean;
   failBacking?: boolean;
+  width?: number;
+  teeCells?: number;
 } = {}) {
   const stage = new Container();
   const world = stage.addChild(new Container({ alpha }));
@@ -337,10 +346,9 @@ function presentationMeshes({
       return publish(...children);
     });
   }
-  const width = 8;
   const height = 5;
   const tiles: Terrain[] = PARKLAND_COMPOSABLE_SEMANTICS.flatMap((terrain) => (
-    Array.from({ length: width }, (_, index) => tiny && terrain === "tee" && index > 0 ? "sand" : terrain)
+    Array.from({ length: width }, (_, index) => terrain === "tee" && index >= teeCells ? "sand" : terrain)
   ));
   const elevations = tiles.map((_, index) => index % 3);
   const heightfield = { width, height, vertices: Float32Array.from(
@@ -419,4 +427,174 @@ describe("certified opaque base fields", () => {
       destroy.mockRestore();
     }
   });
+});
+
+type IndexedAttributes = Pick<ReturnType<typeof buildParklandComposableMeshGeometry>, "positions" | "uvs"> & {
+  indices: Uint16Array | Uint32Array;
+};
+
+function expectOrderedGeometry(old: IndexedAttributes, local: IndexedAttributes) {
+  expect(old.indices).toBeInstanceOf(Uint32Array);
+  expect(local.indices).toBeInstanceOf(Uint32Array);
+  expect(local.indices.length).toBe(old.indices.length);
+  expect(local.indices.length % 3).toBe(0);
+  const words = (f: Float32Array) => new Uint32Array(f.buffer, f.byteOffset, f.length);
+  const oldPositions = words(old.positions);
+  const newPositions = words(local.positions);
+  const oldUvs = words(old.uvs);
+  const newUvs = words(local.uvs);
+  for (let i = 0; i < old.indices.length; i++) {
+    const a = old.indices[i] * 2;
+    const b = local.indices[i] * 2;
+    if (a + 1 >= oldPositions.length || b + 1 >= newPositions.length
+      || a + 1 >= oldUvs.length || b + 1 >= newUvs.length) {
+      throw new Error("Invalid index at ordered element " + i);
+    }
+    if (oldPositions[a] !== newPositions[b] || oldPositions[a + 1] !== newPositions[b + 1]
+      || oldUvs[a] !== newUvs[b] || oldUvs[a + 1] !== newUvs[b + 1]) {
+      throw new Error("Float32 stream changed at ordered element " + i);
+    }
+  }
+}
+
+function materialPeers(meshes: readonly Mesh[]) {
+  return meshes.filter((mesh) => mesh.label?.startsWith("parkland-authoritative-material-field:")
+    || mesh.label?.startsWith("parkland-common-phase:semantic:"));
+}
+
+describe("cell-local Parkland mesh vertices", () => {
+  it("preserves ordered position and UV bytes across entry heights and signed zero", () => {
+    const cells = [{ cell: 0, height: 0 }, { cell: 1, height: 2.75 }];
+    const project = (entry: typeof cells[number], x: number, y: number) => ({
+      x: x === 0 ? -0 : x + entry.height,
+      y: x * y + entry.height,
+    });
+    const old = buildParklandComposableMeshGeometry(cells, 2, 4, (entry) => entry.cell, project, false);
+    const local = buildParklandComposableMeshGeometry(cells, 2, 4, (entry) => entry.cell, project, "within-cell");
+    expect(Object.is(old.positions[0], -0)).toBe(true);
+    expect(Object.is(local.positions[0], -0)).toBe(true);
+    expect(local.positions.length / 2).toBe(2 * 25);
+    expectOrderedGeometry(old, local);
+    const global = buildParklandComposableMeshGeometry(cells, 2, 4, (entry) => entry.cell, project, true);
+    expect(() => expectOrderedGeometry(old, global)).toThrow(/Float32 stream changed/);
+  });
+
+  it("compacts the complete field/cue family in both tiers and all rotations without changing peer order or triangles", () => {
+    for (const quality of ["high", "medium"] as const) for (const rotation of [0, 90, 180, 270] as const) {
+      const old = materialPeers(presentationMeshes({ quality, rotation, width: 12 }).meshes);
+      const result = presentationMeshes({ quality, rotation, width: 12, proof: () => true });
+      const local = materialPeers(result.meshes);
+      expect(result.diagnostics.undercoatDraws).toBe(0);
+      expect(local.map((mesh) => mesh.label)).toEqual(old.map((mesh) => mesh.label));
+      expect(local).toHaveLength(10);
+      for (const [i, mesh] of local.entries()) {
+        expect(old[i].batched).toBe(false);
+        expect(mesh.batched).toBe(false);
+        expect(mesh.texture).toBe(old[i].texture);
+        expect(mesh.tint).toBe(old[i].tint);
+        expect(mesh.alpha).toBe(old[i].alpha);
+        expect(mesh.blendMode).toBe(old[i].blendMode);
+        expect(mesh.geometry.positions.length / 2).toBe(12 * (quality === "high" ? 25 : 9));
+        expectOrderedGeometry(old[i].geometry, mesh.geometry);
+      }
+    }
+  });
+
+  it("retains every original peer at the SDK cutoff and across an unqualified presentation", () => {
+    for (const [quality, limit, oldVertices, compactVertices] of [
+      ["high", 4, 64, 25], ["medium", 11, 16, 9],
+    ] as const) {
+      for (const teeCells of [limit, limit + 1]) {
+        const subdivisions = quality === "high" ? 4 : 2;
+        const prospective = buildParklandComposableMeshGeometry(
+          Array.from({ length: teeCells }, (_, cell) => cell), 12, subdivisions,
+          (cell) => cell, (_cell, x, y) => ({ x, y }), "within-cell",
+        );
+        const meshAtCutoff = new Mesh({ geometry: new MeshGeometry(prospective), texture: Texture.WHITE });
+        expect(meshAtCutoff.batched).toBe(teeCells === limit);
+        const options = { quality, width: 12, teeCells };
+        const old = materialPeers(presentationMeshes(options).meshes);
+        const result = presentationMeshes({ ...options, proof: () => true });
+        const peers = materialPeers(result.meshes);
+        expect(result.diagnostics.undercoatDraws).toBe(0);
+        expect(peers).toHaveLength(10);
+        for (const [index, mesh] of peers.entries()) {
+          const cells = mesh.label?.endsWith(":tee") ? teeCells : 12;
+          expect(mesh.batched).toBe(false);
+          expect(mesh.geometry.positions.length / 2).toBe(cells * (teeCells === limit ? oldVertices : compactVertices));
+          expectOrderedGeometry(old[index].geometry, mesh.geometry);
+        }
+      }
+    }
+    for (const options of [
+      { quality: "low" as const }, { alpha: 0.75 }, { assignedRenderLayer: true }, { fieldsAvailable: false },
+      { standard: false }, { tiny: true },
+    ]) {
+      const normal = presentationMeshes({ width: 12, ...options });
+      const rejected = presentationMeshes({ width: 12, ...options, proof: () => true });
+      expect(rejected.diagnostics.undercoatDraws).toBe(1);
+      expect(rejected.meshes.map((mesh) => mesh.label)).toEqual(normal.meshes.map((mesh) => mesh.label));
+      for (const [i, mesh] of rejected.meshes.entries()) {
+        expect(mesh.geometry.positions.length).toBe(normal.meshes[i].geometry.positions.length);
+        expectOrderedGeometry(normal.meshes[i].geometry, mesh.geometry);
+      }
+    }
+  });
+
+  it("discards a compact family when actual mesh eligibility disagrees and reinstates the original streams", () => {
+    const expected = materialPeers(presentationMeshes({ width: 12 }).meshes);
+    const getBatched = Object.getOwnPropertyDescriptor(Mesh.prototype, "batched")!.get!;
+    const check = vi.spyOn(Mesh.prototype, "batched", "get").mockImplementation(function (this: Mesh) {
+      return this.geometry.positions.length / 2 === 12 * 25 || getBatched.call(this);
+    });
+    try {
+      const result = presentationMeshes({ width: 12, proof: () => true });
+      expect(result.diagnostics.undercoatDraws).toBe(0);
+      const peers = materialPeers(result.meshes);
+      expect(peers.map((mesh) => mesh.label)).toEqual(expected.map((mesh) => mesh.label));
+      for (const [i, mesh] of peers.entries()) {
+        expect(mesh.geometry.positions.length).toBe(expected[i].geometry.positions.length);
+        expectOrderedGeometry(expected[i].geometry, mesh.geometry);
+      }
+      expect(Texture.WHITE.destroyed).toBe(false);
+    } finally {
+      check.mockRestore();
+    }
+  });
+
+  it("uses the real normalized M27 cells for ordered parity and exact High/Medium lattice sizes", () => {
+    const course = normalizeCourseLayouts(createM27ReleaseReferenceCourse("parkland"));
+    const { tiles, width, height, surfaceCare, surfaceIntent, estate } = course;
+    const effective = courseWithEffectiveSurfaces({ tiles, width, height, surfaceCare, surfaceIntent, estate } as typeof course).tiles;
+    const continuous = buildContinuousPathPlan({ tiles, width, height, surfaceIntent });
+    const heightfield = buildVisualHeightfield(course);
+    for (const quality of ["high", "medium"] as const) {
+      const high = quality === "high";
+      const subdivisions = high ? 4 : 2;
+      const path = buildPathMaterialScenePlan(continuous, quality);
+      const presentation = buildTerrainPresentationMap(pathUnderlayForRenderer(effective, path), width, height, course.theme);
+      const components = buildLandscapeComponents(presentation.presentationTiles, width, height, {
+        cornerRadius: high ? 0.4 : 0.32, cornerSegments: high ? 4 : 2,
+      });
+      let total = 0;
+      for (const role of PARKLAND_COMPOSABLE_SEMANTICS) {
+        const entries = components.filter((component) => component.terrain === role).flatMap(
+          (component) => component.cells.map((cell) => ({ cell, component })),
+        );
+        const build = (reuse: false | "within-cell") => buildParklandComposableMeshGeometry(
+          entries, width, subdivisions, (entry) => entry.cell, (entry, x, y) => worldToIso(
+            x, y, sampleLandscapeSurfaceHeight(heightfield, entry.component, x, y), 270,
+          ), reuse,
+        );
+        const original = build(false);
+        const local = build("within-cell");
+        expect(local.indices.length).toBe(entries.length * subdivisions ** 2 * 6);
+        expect(local.positions.length / 2).toBe(entries.length * (subdivisions + 1) ** 2);
+        expect(local.positions.length / 2).toBeGreaterThan(100);
+        expectOrderedGeometry(original, local);
+        total += local.positions.length / 2;
+      }
+      expect(total).toBe(high ? 740_525 : 266_589);
+    }
+  }, 15_000);
 });

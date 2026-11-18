@@ -389,6 +389,8 @@ export interface ParklandComposableMeshGeometry {
   readonly indices: Uint32Array;
 }
 
+type ParklandVertexReuse = boolean | "within-cell";
+
 /** Shared exact-cell tessellator; callers supply only the world-height projection. */
 export function buildParklandComposableMeshGeometry<T>(
   entries: readonly T[],
@@ -396,12 +398,12 @@ export function buildParklandComposableMeshGeometry<T>(
   subdivisions: number,
   cellIndex: (entry: T) => number,
   project: (entry: T, x: number, y: number) => Readonly<{ x: number; y: number }>,
-  reuseVertices: boolean,
+  reuseVertices: ParklandVertexReuse,
 ): ParklandComposableMeshGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  const vertexIndexes = reuseVertices ? new Map<number, number>() : null;
+  const vertexIndexes = reuseVertices === true ? new Map<number, number>() : null;
   const subWidth = courseWidth * subdivisions + 1;
   const vertexAt = (entry: T, sx: number, sy: number) => {
     const key = sy * subWidth + sx;
@@ -420,6 +422,22 @@ export function buildParklandComposableMeshGeometry<T>(
     const cell = cellIndex(entry);
     const x = cell % courseWidth;
     const y = Math.floor(cell / courseWidth);
+    if (reuseVertices === "within-cell") {
+      // Every projection within this lattice has the same entry/component.
+      const stride = subdivisions + 1;
+      const first = positions.length / 2;
+      for (let dy = 0; dy < stride; dy++) for (let dx = 0; dx < stride; dx++) {
+        vertexAt(entry, x * subdivisions + dx, y * subdivisions + dy);
+      }
+      for (let dy = 0; dy < subdivisions; dy++) for (let dx = 0; dx < subdivisions; dx++) {
+        const topLeft = first + dy * stride + dx;
+        const topRight = topLeft + 1;
+        const bottomLeft = topLeft + stride;
+        const bottomRight = bottomLeft + 1;
+        indices.push(topLeft, topRight, bottomRight, topLeft, bottomRight, bottomLeft);
+      }
+      continue;
+    }
     for (let dy = 0; dy < subdivisions; dy++) for (let dx = 0; dx < subdivisions; dx++) {
       const sx = x * subdivisions + dx;
       const sy = y * subdivisions + dy;
@@ -444,7 +462,7 @@ export function createParklandComposableMesh<T>(
   subdivisions: number,
   cellIndex: (entry: T) => number,
   project: (entry: T, x: number, y: number) => Readonly<{ x: number; y: number }>,
-  reuseVertices: boolean,
+  reuseVertices: ParklandVertexReuse,
 ): PIXI.Mesh | null {
   const data = buildParklandComposableMeshGeometry(
     entries, courseWidth, subdivisions, cellIndex, project, reuseVertices,
@@ -540,6 +558,7 @@ export function appendParklandComposableCues(
   heightfield: VisualHeightfield,
   rotation: IsoRotation,
   tintFor: (semantic: ParklandComposableSemantic) => number,
+  reuseVertices: false | "within-cell" = false,
 ): readonly ParklandComposableSemantic[] {
   const drawn: ParklandComposableSemantic[] = [];
   for (const semantic of PARKLAND_COMPOSABLE_SEMANTICS) {
@@ -555,7 +574,7 @@ export function appendParklandComposableCues(
       (entry, x, y) => worldToIso(
         x, y, sampleLandscapeSurfaceHeight(heightfield, entry.component, x, y), rotation,
       ),
-      false,
+      reuseVertices,
     );
     if (!mesh) continue;
     mesh.eventMode = "none";
@@ -585,6 +604,7 @@ export function appendParklandSemanticFields(
   rotation: IsoRotation,
   colors: Readonly<Record<ParklandComposableSemantic, number>>,
   stageMesh?: (mesh: PIXI.Mesh) => void,
+  reuseVertices: false | "within-cell" = false,
 ): readonly ParklandComposableSemantic[] {
   const drawn: ParklandComposableSemantic[] = [];
   for (const semantic of PARKLAND_COMPOSABLE_SEMANTICS) {
@@ -600,7 +620,7 @@ export function appendParklandSemanticFields(
       (entry, x, y) => worldToIso(
         x, y, sampleLandscapeSurfaceHeight(heightfield, entry.component, x, y), rotation,
       ),
-      false,
+      reuseVertices,
     );
     if (!mesh) continue;
     mesh.eventMode = "none";
@@ -704,6 +724,18 @@ export function appendParklandComposablePresentation(
     });
   if (!canStageOpaqueFields) appendUndercoat();
 
+  const verticesPerCell = (subdivisions + 1) ** 2;
+  // Pixi 8.14.3 Mesh.batched auto-selects the batch path at 100 vertices or
+  // fewer. Preserve the original field and cue streams unless every role
+  // stays on the nonbatched path.
+  let reuseWithinCell = canStageOpaqueFields && subdivisions === (sources.quality === "high" ? 4 : 2)
+    && PARKLAND_COMPOSABLE_SEMANTICS.every((semantic) => {
+      const cells = components.reduce((count, component) => (
+        component.terrain === semantic ? count + component.cells.length : count
+      ), 0);
+      return cells * verticesPerCell > 100;
+    });
+
   const stagedFields: PIXI.Mesh[] = [];
   const publishStagedFields = (includeUndercoat: boolean) => {
     try {
@@ -714,36 +746,56 @@ export function appendParklandComposablePresentation(
       throw error;
     }
   };
-  let semanticFieldDraws: readonly ParklandComposableSemantic[];
-  try {
-    semanticFieldDraws = appendParklandSemanticFields(
-      presentationLayer,
-      sources.undercoat,
-      semanticFields,
-      sources.quality,
-      components,
-      course.width,
-      subdivisions,
-      heightfield,
-      rotation,
-      colors,
-      canStageOpaqueFields ? (mesh) => { stagedFields.push(mesh); } : undefined,
-    );
-  } catch (error) {
-    // Preserve the original undercoat and already constructed field prefix.
-    if (canStageOpaqueFields) publishStagedFields(true);
-    throw error;
-  }
+  const discardStagedFields = () => {
+    for (const mesh of stagedFields) destroySceneSubtree(mesh);
+    stagedFields.length = 0;
+  };
+  const buildFields = () => {
+    try {
+      return appendParklandSemanticFields(
+        presentationLayer,
+        sources.undercoat,
+        semanticFields,
+        sources.quality,
+        components,
+        course.width,
+        subdivisions,
+        heightfield,
+        rotation,
+        colors,
+        canStageOpaqueFields ? (mesh) => { stagedFields.push(mesh); } : undefined,
+        reuseWithinCell ? "within-cell" : false,
+      );
+    } catch (error) {
+      if (reuseWithinCell) {
+        discardStagedFields();
+        appendUndercoat();
+      } else if (canStageOpaqueFields) {
+        // Preserve the original undercoat and already constructed field prefix.
+        publishStagedFields(true);
+      }
+      throw error;
+    }
+  };
+  let semanticFieldDraws = buildFields();
   if (canStageOpaqueFields) {
     const turfCells = components.reduce((count, component) => (
       isParklandComposableSemantic(component.terrain) ? count + component.cells.length : count
     ), 0);
-    const coveredIndices = stagedFields.reduce((count, mesh) => count + mesh.geometry.indices.length, 0);
-    // The field meshes and backing use the same exact-cell tessellator.
-    // Keep the backing when any field may take the batch transform path.
-    publishStagedFields(stagedFields.length !== PARKLAND_COMPOSABLE_SEMANTICS.length
+    const needsUndercoat = () => (
+      stagedFields.length !== PARKLAND_COMPOSABLE_SEMANTICS.length
       || stagedFields.some((mesh) => mesh.batched)
-      || coveredIndices !== turfCells * subdivisions * subdivisions * 6);
+      || stagedFields.reduce((count, mesh) => count + mesh.geometry.indices.length, 0) !== turfCells * subdivisions * subdivisions * 6
+    );
+    let includeUndercoat = needsUndercoat();
+    if (reuseWithinCell && includeUndercoat) {
+      // A disagreement with actual mesh eligibility keeps the original family.
+      discardStagedFields();
+      reuseWithinCell = false;
+      semanticFieldDraws = buildFields();
+      includeUndercoat = needsUndercoat();
+    }
+    publishStagedFields(includeUndercoat);
   }
   if (semanticFields) for (const semantic of semanticFieldDraws) trace.recordMaterialField(semantic);
   for (const semantic of appendParklandComposableCues(
@@ -759,6 +811,7 @@ export function appendParklandComposablePresentation(
     // natural hierarchy without adding a broad role-colored mask or changing
     // the shared x/8,y/8 material phase.
     (role) => parklandCueTint(role, colors[role], standardColorVision),
+    reuseWithinCell ? "within-cell" : false,
   )) trace.recordSemantic(semantic);
   trace.recordPairFringes(appendParklandPairFringes(
     presentationLayer,
