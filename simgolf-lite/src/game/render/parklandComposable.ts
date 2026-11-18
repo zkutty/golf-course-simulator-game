@@ -1,5 +1,6 @@
 import { destroySceneSubtree } from "./destroySceneSubtree";
 import * as PIXI from "pixi.js";
+import type { ParklandOrderedMesh } from "./parklandOrderedSelection";
 import type { Building, LandTheme, Point, Terrain } from "../models/types";
 export {
   buildTerrainPresentationDiagnostics,
@@ -391,6 +392,9 @@ export interface ParklandComposableMeshGeometry {
 
 type ParklandVertexReuse = boolean | "within-cell";
 
+export { observeParklandOrderedSelection } from "./parklandOrderedSelection";
+
+
 /** Shared exact-cell tessellator; callers supply only the world-height projection. */
 export function buildParklandComposableMeshGeometry<T>(
   entries: readonly T[],
@@ -559,6 +563,7 @@ export function appendParklandComposableCues(
   rotation: IsoRotation,
   tintFor: (semantic: ParklandComposableSemantic) => number,
   reuseVertices: false | "within-cell" = false,
+  registerCue?: (mesh: PIXI.Mesh) => void,
 ): readonly ParklandComposableSemantic[] {
   const drawn: ParklandComposableSemantic[] = [];
   for (const semantic of PARKLAND_COMPOSABLE_SEMANTICS) {
@@ -581,6 +586,7 @@ export function appendParklandComposableCues(
     mesh.label = `parkland-common-phase:semantic:${semantic}`;
     mesh.tint = tintFor(semantic);
     layer.addChild(mesh);
+    registerCue?.(mesh);
     drawn.push(semantic);
   }
   return drawn;
@@ -697,6 +703,7 @@ export function appendParklandComposablePresentation(
     "recordUndercoat" | "recordSemantic" | "recordMaterialField" | "recordPairFringes"
   >,
   verifyOpaqueField?: (semantic: ParklandComposableSemantic, texture: PIXI.Texture) => boolean,
+  registerOrdered?: (meshes: readonly ParklandOrderedMesh[], subdivisions: number) => void,
 ): PIXI.Container {
   const presentationLayer = sources.quality === "low" ? new PIXI.Container() : layer;
   if (presentationLayer !== layer) {
@@ -798,6 +805,7 @@ export function appendParklandComposablePresentation(
     publishStagedFields(includeUndercoat);
   }
   if (semanticFields) for (const semantic of semanticFieldDraws) trace.recordMaterialField(semantic);
+  const orderedCues: PIXI.Mesh[] | null = reuseWithinCell && registerOrdered ? [] : null;
   for (const semantic of appendParklandComposableCues(
     presentationLayer,
     sources.cues,
@@ -812,6 +820,7 @@ export function appendParklandComposablePresentation(
     // the shared x/8,y/8 material phase.
     (role) => parklandCueTint(role, colors[role], standardColorVision),
     reuseWithinCell ? "within-cell" : false,
+    orderedCues ? (mesh) => { orderedCues.push(mesh); } : undefined,
   )) trace.recordSemantic(semantic);
   trace.recordPairFringes(appendParklandPairFringes(
     presentationLayer,
@@ -822,6 +831,16 @@ export function appendParklandComposablePresentation(
     rotation,
     standardColorVision,
   ));
+  if (orderedCues?.length === PARKLAND_COMPOSABLE_SEMANTICS.length) {
+    const meshes: ParklandOrderedMesh[] = [];
+    for (const [index, semantic] of PARKLAND_COMPOSABLE_SEMANTICS.entries()) {
+      const componentCells = components
+        .filter((component) => component.terrain === semantic)
+        .map((component) => component.cells.length);
+      meshes.push({ mesh: stagedFields[index], componentCells }, { mesh: orderedCues[index], componentCells });
+    }
+    registerOrdered?.(meshes, subdivisions);
+  }
   return presentationLayer;
 }
 

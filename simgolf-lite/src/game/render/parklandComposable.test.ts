@@ -10,6 +10,7 @@ import { createM27ReleaseReferenceCourse } from "../testing/referenceCourse";
 import { buildPathMaterialScenePlan, pathUnderlayForRenderer } from "../../ui/renderer/scenes/pathMaterialScene";
 import { buildLandscapeComponents, buildVisualHeightfield, sampleLandscapeSurfaceHeight } from "./landscapeGeometry";
 import { type IsoRotation, worldToIso } from "./iso";
+import type { ParklandOrderedMesh } from "./parklandOrderedSelection";
 import { describe, expect, it, vi } from "vitest";
 import {
   PARKLAND_COMPOSABLE_LOW_CONTRACT,
@@ -321,7 +322,7 @@ describe("ZK-461 Parkland common-phase material contract", () => {
 const backingLabel = "parkland-common-phase:undercoat";
 function presentationMeshes({
   quality = "high", rotation = 0, proof, alpha = 1, tiny = false, standard = true, fieldsAvailable = true,
-  assignedRenderLayer = false, failBacking = false, width = 8, teeCells = tiny ? 1 : width,
+  assignedRenderLayer = false, failBacking = false, width = 8, teeCells = tiny ? 1 : width, registerOrdered,
 }: {
   quality?: "high" | "medium" | "low";
   rotation?: IsoRotation;
@@ -332,6 +333,7 @@ function presentationMeshes({
   fieldsAvailable?: boolean;
   assignedRenderLayer?: boolean;
   failBacking?: boolean;
+  registerOrdered?: (meshes: readonly ParklandOrderedMesh[], subdivisions: number) => void;
   width?: number;
   teeCells?: number;
 } = {}) {
@@ -360,7 +362,7 @@ function presentationMeshes({
   const presentation = appendParklandComposablePresentation(
     layer, sources, fields, buildLandscapeComponents(tiles, width, height),
     { width, height, elevations, buildings: [] }, tiles, tiles, quality === "high" ? 4 : quality === "medium" ? 2 : 1,
-    heightfield, rotation, standard, TEST_COLORS, trace, proof,
+    heightfield, rotation, standard, TEST_COLORS, trace, proof, registerOrdered,
   );
   return { meshes: presentation.children.filter((child): child is Mesh => child instanceof Mesh), diagnostics: trace.diagnostics(0) };
 }
@@ -382,6 +384,26 @@ function triangleBytes(meshes: readonly Mesh[]): string[] {
 }
 
 describe("certified opaque base fields", () => {
+  it("registers the actual attached compact field/cue peers and leaves fallback unregistered", () => {
+    const registerOrdered = vi.fn<(meshes: readonly ParklandOrderedMesh[], subdivisions: number) => void>();
+    const active = presentationMeshes({ width: 13, teeCells: 9, proof: () => true, registerOrdered });
+    expect(registerOrdered).toHaveBeenCalledTimes(1);
+    const [family, subdivisions] = registerOrdered.mock.calls[0];
+    expect(subdivisions).toBe(4);
+    expect(family).toHaveLength(10);
+    for (let role = 0; role < 5; role++) {
+      const field = family[2 * role], cue = family[2 * role + 1];
+      expect(field.mesh).toBe(active.meshes[role]);
+      expect(cue.mesh).toBe(active.meshes[role + 5]);
+      expect(field.componentCells).toEqual([role === 4 ? 9 : 13]);
+      expect(cue.componentCells).toEqual(field.componentCells);
+      expect(cue.mesh.geometry.indices.length).toBe(field.componentCells[0] * 96);
+    }
+    const fallback = presentationMeshes({ proof: (role) => role !== "rough", registerOrdered });
+    expect(fallback.meshes[0].label).toBe(backingLabel);
+    expect(registerOrdered).toHaveBeenCalledTimes(1);
+  });
+
   it("omits the backing, preserves exact projected triangle/winding/UV coverage and keeps remaining meshes ordered", () => {
     for (const quality of ["high", "medium"] as const) for (const rotation of [0, 90, 180, 270] as const) {
       const original = presentationMeshes({ quality, rotation });

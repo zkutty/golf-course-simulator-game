@@ -79,6 +79,7 @@ import {
 } from "../game/render/terrainMaterials";
 import { deriveGroundCover, visibleGroundCoverTier } from "../game/render/groundCover";
 import type { ParklandComposableDiagnostics } from "../game/render/parklandComposable";
+import type { ParklandOrderedSelection } from "../game/render/parklandOrderedSelection";
 import { deriveTerrainDetail } from "../game/render/terrainDetails";
 import {
   seasonalTerrainTreatment,
@@ -979,6 +980,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const sharedContourDiagnosticsRef = useRef<SharedContourRenderDiagnostics>(
     EMPTY_SHARED_CONTOUR_DIAGNOSTICS,
   );
+  const parklandOrderedSelectionRef = useRef<ParklandOrderedSelection | null>(null);
   const parklandComposableDiagnosticsRef = useRef<ParklandComposableDiagnostics>(
     null as unknown as ParklandComposableDiagnostics,
   );
@@ -2137,6 +2139,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
       viewportInputControllerModuleRef.current = null;
       sceneCameraDeriversRef.current = null;
       setRendererError(true);
+      parklandOrderedSelectionRef.current?.dispose();
+      parklandOrderedSelectionRef.current = null;
       terrainWaterSceneRef.current?.destroy();
       terrainWaterSceneRef.current = null;
       try { app.stage.removeChildren().forEach(destroySceneSubtree); app.destroy({ removeView: true, releaseGlobalResources: false }, { children: true, texture: false, textureSource: false }); releaseIdleGraphicsPools(idleGraphicsPoolApi); } catch { /* partially initialized */ }
@@ -2163,6 +2167,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
       mobilityEntitiesSceneRef.current = null;
       liveEntitiesSceneRef.current = null;
       overlaysDiagnosticsSceneRef.current = null;
+      parklandOrderedSelectionRef.current?.dispose();
+      parklandOrderedSelectionRef.current = null;
       terrainWaterSceneRef.current?.destroy();
       terrainWaterSceneRef.current = null;
       deferredWorldScenesRef.current = null;
@@ -3073,8 +3079,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
     const terrainScene = terrainWaterSceneRef.current;
     const layer = rendererLayers?.smoothSurfaces;
     if (!layer || !rendererLayers || !terrainScene) return;
-    terrainScene.setRenderer("connected", () => {
+    terrainScene.setRenderer("connected", (snapshot) => {
     const rebuildStartedAt = performance.now();
+    parklandOrderedSelectionRef.current?.dispose();
+    parklandOrderedSelectionRef.current = null;
     layer.removeChildren().forEach(destroySceneSubtree);
     terrainScene.surfaceWaterSprites = [];
     const quality = props.graphicsQuality;
@@ -3293,6 +3301,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     // material fields and their fallback backing.
     const canVerifyOpaqueFields = atlasContext.quality === quality
       && layer.parent === rendererLayers.world && rendererLayers.world.parent === appRef.current?.stage;
+    const orderedRegistration: { commit?: () => ParklandOrderedSelection | null } = {};
     const presentationLayer = composableSources
       ? composableRuntime!.appendParklandComposablePresentation(
         quality === "low" ? rendererLayers.terrain : layer,
@@ -3311,6 +3320,22 @@ export function PixiStage(requestedProps: PixiStageProps) {
         canVerifyOpaqueFields
           ? (semantic, texture) => isActiveOpaqueParklandField(atlasContext, semantic, texture)
           : undefined,
+        (meshes, meshSubdivisions) => {
+          orderedRegistration.commit = () => {
+            const app = appRef.current;
+            if (!app || layer !== rendererLayers.smoothSurfaces) return null;
+            const selection = composableRuntime!.observeParklandOrderedSelection(app, rendererLayers.world, layer,
+              () => appRef.current === app && layersRef.current === rendererLayers);
+            const terrainRevision = snapshot.revisions.terrainWater;
+            const atlasGeneration = snapshot.atlasRevision;
+            selection?.register(meshes, meshSubdivisions, () => {
+              const current = currentRenderSnapshotRef.current;
+              return current.revisions.terrainWater === terrainRevision && current.atlasRevision === atlasGeneration
+                && current.graphicsQuality === quality;
+            });
+            return selection;
+          };
+        },
       )
       : layer;
     if (presentationLayer !== layer) terrainScene.lowPresentationLayer = presentationLayer;
@@ -3875,8 +3900,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
     };
     sharedContourDiagnosticsRef.current = sharedContourDiagnostics;
     stampAtlasGeneration(layer, atlasRevision);
+    const orderedSelection = orderedRegistration.commit?.() ?? null;
+    parklandOrderedSelectionRef.current = orderedSelection;
     recordM35Metric("connectedRebuild", performance.now() - rebuildStartedAt);
     return () => {
+      orderedSelection?.dispose();
+      if (parklandOrderedSelectionRef.current === orderedSelection) parklandOrderedSelectionRef.current = null;
       for (const texture of generatedMacroTextures) terrainScene.releaseGeneratedTexture(texture);
     };
     });
