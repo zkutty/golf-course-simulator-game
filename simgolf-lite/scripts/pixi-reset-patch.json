@@ -290,6 +290,86 @@
       "inverseByteExact": true,
       "sourceMaps": "Stale sourceMappingURL removed; maps not modified.",
       "purpose": "Lease exact processed-source numeric GL IDs to live GlProgram owners; release last retired key and only owned raw cache entry. Monotonic class-local IDs preserve live source equivalence and never recycle; internal equality/order with public createIdFromString IDs is no longer preserved."
+    },
+    {
+      "relativePath": "lib/rendering/renderers/gpu/shader/BindGroup.mjs",
+      "originalSha256": "3415322447d2827a80404f53377aa04eb746162c4c8a0277449be055da2769a4",
+      "patchedSha256": "ecae081bc94c6b68bffa8e35e19ed759f4ac78fa299c8cb32ba2fe5a7c628704",
+      "originalBytes": 2777,
+      "patchedBytes": 3451,
+      "inverseByteExact": true,
+      "sourceMaps": "Stale sourceMappingURL removed; maps not modified.",
+      "purpose": "Release only this group’s old resource listener when its last slot is replaced.",
+      "edits": [
+        {
+          "before": "    if (currentResource) {\n      resource.off?.(\"change\", this.onResourceChange, this);\n    }\n    resource.on?.(\"change\", this.onResourceChange, this);",
+          "after": "    // One listener per resource and group. A resource can occupy several slots,\n    // and removing the listener would stop updates to every slot that shares it.\n    let detachPrevious = Boolean(currentResource?.off);\n    let attachResource = Boolean(resource.on);\n    if (detachPrevious || attachResource) {\n      const slot = String(index);\n      for (const key in this.resources) {\n        if (key === slot)\n          continue;\n        const bound = this.resources[key];\n        if (bound === currentResource)\n          detachPrevious = false;\n        if (bound === resource)\n          attachResource = false;\n        if (!detachPrevious && !attachResource)\n          break;\n      }\n    }\n    if (detachPrevious)\n      currentResource.off(\"change\", this.onResourceChange, this);\n    if (attachResource)\n      resource.on(\"change\", this.onResourceChange, this);"
+        },
+        {
+          "before": "//# sourceMappingURL=BindGroup.mjs.map\n",
+          "after": ""
+        }
+      ]
+    },
+    {
+      "relativePath": "lib/rendering/renderers/gpu/shader/BindGroup.js",
+      "originalSha256": "95a4b1664b232e8efa51a260e1b73480acda78f38d3e7028abd97255d1d2953b",
+      "patchedSha256": "046be7cbc9a881f4f962e78e92fcd4ba0010c07d227f2b7f1b681be730e3e4d3",
+      "originalBytes": 2800,
+      "patchedBytes": 3475,
+      "inverseByteExact": true,
+      "sourceMaps": "Stale sourceMappingURL removed; maps not modified.",
+      "purpose": "Release only this group’s old resource listener when its last slot is replaced.",
+      "edits": [
+        {
+          "before": "    if (currentResource) {\n      resource.off?.(\"change\", this.onResourceChange, this);\n    }\n    resource.on?.(\"change\", this.onResourceChange, this);",
+          "after": "    // One listener per resource and group. A resource can occupy several slots,\n    // and removing the listener would stop updates to every slot that shares it.\n    let detachPrevious = Boolean(currentResource?.off);\n    let attachResource = Boolean(resource.on);\n    if (detachPrevious || attachResource) {\n      const slot = String(index);\n      for (const key in this.resources) {\n        if (key === slot)\n          continue;\n        const bound = this.resources[key];\n        if (bound === currentResource)\n          detachPrevious = false;\n        if (bound === resource)\n          attachResource = false;\n        if (!detachPrevious && !attachResource)\n          break;\n      }\n    }\n    if (detachPrevious)\n      currentResource.off(\"change\", this.onResourceChange, this);\n    if (attachResource)\n      resource.on(\"change\", this.onResourceChange, this);"
+        },
+        {
+          "before": "//# sourceMappingURL=BindGroup.js.map\n",
+          "after": ""
+        }
+      ]
+    },
+    {
+      "relativePath": "lib/rendering/renderers/gl/GlBackBufferSystem.mjs",
+      "originalSha256": "26cc9fc85d3ed2083c86e301186dfb316b29ab1b33495ec2afa14b369d4c95b9",
+      "patchedSha256": "203b0534c86e6075b5f15ad599d5f0223488a7e2ac9bf99700522424bc5a9831",
+      "originalBytes": 4511,
+      "patchedBytes": 4620,
+      "inverseByteExact": true,
+      "sourceMaps": "Stale sourceMappingURL removed; maps not modified.",
+      "purpose": "Dispose the renderer-owned shader/program and detach its borrowed texture-source listener.",
+      "edits": [
+        {
+          "before": "  destroy() {\n    if (this._backBufferTexture) {",
+          "after": "  destroy() {\n    // init owns a shader and program even when the back buffer is disabled.\n    this._bigTriangleShader?.destroy(true);\n    this._bigTriangleShader = null;\n    if (this._backBufferTexture) {"
+        },
+        {
+          "before": "//# sourceMappingURL=GlBackBufferSystem.mjs.map\n",
+          "after": ""
+        }
+      ]
+    },
+    {
+      "relativePath": "lib/rendering/renderers/gl/GlBackBufferSystem.js",
+      "originalSha256": "60153787286574d40ac4e33feaf580dd7b043e1689bf08dff302dbf9cfc3b061",
+      "patchedSha256": "52564aded3986b05a68219ad16c9e07ec2e90d6b3562dcc3d9f2d98a13566558",
+      "originalBytes": 4602,
+      "patchedBytes": 4712,
+      "inverseByteExact": true,
+      "sourceMaps": "Stale sourceMappingURL removed; maps not modified.",
+      "purpose": "Dispose the renderer-owned shader/program and detach its borrowed texture-source listener.",
+      "edits": [
+        {
+          "before": "  destroy() {\n    if (this._backBufferTexture) {",
+          "after": "  destroy() {\n    // init owns a shader and program even when the back buffer is disabled.\n    this._bigTriangleShader?.destroy(true);\n    this._bigTriangleShader = null;\n    if (this._backBufferTexture) {"
+        },
+        {
+          "before": "//# sourceMappingURL=GlBackBufferSystem.js.map\n",
+          "after": ""
+        }
+      ]
     }
   ]
 }

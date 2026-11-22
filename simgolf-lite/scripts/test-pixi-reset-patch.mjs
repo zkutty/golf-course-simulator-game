@@ -1,4 +1,4 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,symlinkSync} from 'node:fs';import {tmpdir} from 'node:os';import {join,resolve} from 'node:path';import {fileURLToPath} from 'node:url';import {createHash} from 'node:crypto';import {applyPatch} from './apply-pixi-reset-patch.mjs';
+import {test} from 'node:test';import assert from 'node:assert/strict';import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,symlinkSync} from 'node:fs';import {tmpdir} from 'node:os';import {basename,join,resolve} from 'node:path';import {fileURLToPath} from 'node:url';import {createHash} from 'node:crypto';import {applyPatch} from './apply-pixi-reset-patch.mjs';
 const metadata=JSON.parse(readFileSync(new URL('./pixi-reset-patch.json',import.meta.url),'utf8'));
 const hash=b=>createHash('sha256').update(b).digest('hex');
 // Installed exact admitted files supply fixture donors; no checked-in vendor copies.
@@ -10,7 +10,7 @@ function donorOriginal(f){
  let text=raw.toString('utf8');
  // Reverse ONLY the exact edits and removed source-map comments recorded in metadata.
  for(const edit of [...f.edits].reverse()){
-  if(edit.after===''){assert.match(edit.before,/^\/\/# sourceMappingURL=(?:BatchableGraphics|AbstractText|AbstractRenderer|Batcher|BatchTextureArray|GlProgram)\.(?:mjs|js)\.map\n$/);text+=edit.before;}
+  if(edit.after===''){assert.equal(edit.before,`//# sourceMappingURL=${basename(f.relativePath)}.map\n`);text+=edit.before;}
   else{assert.equal(text.split(edit.after).length,2,'unique patched source inverse');text=text.replace(edit.after,edit.before);}
  }
  const original=Buffer.from(text);assert.equal(hash(original),f.originalSha256,'inverse original full checksum');return original;
