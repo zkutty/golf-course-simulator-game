@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Course, Terrain } from "../models/types";
 import { DEFAULT_WORLD } from "../models/defaults";
 import { CURRENT_SAVE_SCHEMA_VERSION, normalizeLoadedSaveResult } from "../../utils/save";
@@ -6,6 +6,7 @@ import { __resetSaveStoreForTests, loadSlot, saveToSlot } from "../../utils/save
 import { createLiveState, stepLive } from "./simulation";
 import { restoreLiveSimulation, snapshotLiveSimulation } from "./persistence";
 import { stableGolferHandedness } from "./capabilities";
+import * as capabilities from "./capabilities";
 
 function playableCourse(): Course {
   const width = 60;
@@ -80,6 +81,43 @@ describe("live simulation persistence", () => {
     expect(restored!.pendingCash).toBe(pendingCash);
     expect(restored!.speed).toBe("4x");
     expect(restored!.selectedGolferId).toBe(selectedGolferId);
+  });
+
+  it("builds fallback capabilities only for golfers with missing saved fields", () => {
+    const { state } = midRound();
+    const snapshot = snapshotLiveSimulation({ state, pendingCash: 0, speed: "paused", selectedGolferId: null });
+    const golfer = snapshot.state.golfers[0];
+    const saved = golfer.capabilities!;
+    const fallback = capabilities.createGolferCapabilities({
+      personality: golfer.personality,
+      seed: capabilities.stableGolferSeed(golfer.personId ?? `${golfer.name}:${golfer.id}`, state.seed + golfer.id),
+    });
+    const buildFallback = vi.spyOn(capabilities, "createGolferCapabilities");
+    try {
+      expect(restoreLiveSimulation(snapshot)?.state.golfers[0].capabilities).toEqual(saved);
+      expect(buildFallback).not.toHaveBeenCalled();
+
+      const partial: Partial<typeof saved> = { ...saved };
+      delete partial.power;
+      delete partial.accuracy;
+      golfer.capabilities = partial as typeof saved;
+      expect(restoreLiveSimulation(snapshot)?.state.golfers[0].capabilities).toEqual({
+        ...saved,
+        power: fallback.power,
+        accuracy: fallback.accuracy,
+      });
+      expect(buildFallback).toHaveBeenCalledTimes(1);
+
+      delete golfer.capabilities;
+      expect(restoreLiveSimulation(snapshot)?.state.golfers[0].capabilities).toEqual(fallback);
+      expect(buildFallback).toHaveBeenCalledTimes(2);
+
+      golfer.capabilities = saved;
+      delete (golfer.personality as Partial<typeof golfer.personality>).prefs;
+      expect(restoreLiveSimulation(snapshot)).toBeNull();
+    } finally {
+      buildFallback.mockRestore();
+    }
   });
 
   it("round-trips directional applied-wind evidence exactly", () => {

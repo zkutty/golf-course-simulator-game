@@ -77,33 +77,37 @@ export function createGolferCapabilities(args: {
   };
 }
 
-export function normalizeGolferCapabilities(value: unknown, fallback: GolferCapabilities): GolferCapabilities {
-  if (!value || typeof value !== "object") return fallback;
+type NumericCapability = Exclude<keyof GolferCapabilities, "riskStyle" | "strengths" | "weaknesses">;
+
+export function normalizeGolferCapabilities(value: unknown, createFallback: () => GolferCapabilities): GolferCapabilities {
+  if (!value || typeof value !== "object") return createFallback();
   const candidate = value as Partial<GolferCapabilities>;
-  const number = (key: keyof GolferCapabilities, defaultValue: number) => {
+  let defaults: GolferCapabilities | undefined;
+  const fallback = () => defaults ??= createFallback();
+  const number = (key: NumericCapability) => {
     const item = candidate[key];
-    return typeof item === "number" && Number.isFinite(item) ? item : defaultValue;
+    return typeof item === "number" && Number.isFinite(item) ? item : fallback()[key];
   };
-  const riskTolerance = clamp01(number("riskTolerance", fallback.riskTolerance));
+  const riskTolerance = clamp01(number("riskTolerance"));
   const riskStyle = candidate.riskStyle === "aggressive" || candidate.riskStyle === "conservative" || candidate.riskStyle === "balanced"
     ? candidate.riskStyle
     : styleFor(riskTolerance);
   return {
     version: 1,
-    seed: Math.max(0, Math.floor(number("seed", fallback.seed))) >>> 0,
-    power: clamp(number("power", fallback.power)),
-    accuracy: clamp(number("accuracy", fallback.accuracy)),
-    irons: clamp(number("irons", fallback.irons)),
-    shortGame: clamp(number("shortGame", fallback.shortGame)),
-    recovery: clamp(number("recovery", fallback.recovery)),
-    consistency: clamp(number("consistency", fallback.consistency)),
+    seed: Math.max(0, Math.floor(number("seed"))) >>> 0,
+    power: clamp(number("power")),
+    accuracy: clamp(number("accuracy")),
+    irons: clamp(number("irons")),
+    shortGame: clamp(number("shortGame")),
+    recovery: clamp(number("recovery")),
+    consistency: clamp(number("consistency")),
     riskTolerance,
-    challengeSeeking: clamp01(number("challengeSeeking", fallback.challengeSeeking)),
-    sceneryAffinity: clamp01(number("sceneryAffinity", fallback.sceneryAffinity)),
-    valueSensitivity: clamp01(number("valueSensitivity", fallback.valueSensitivity)),
+    challengeSeeking: clamp01(number("challengeSeeking")),
+    sceneryAffinity: clamp01(number("sceneryAffinity")),
+    valueSensitivity: clamp01(number("valueSensitivity")),
     riskStyle,
-    strengths: Array.isArray(candidate.strengths) ? candidate.strengths.filter((item): item is string => typeof item === "string").slice(0, 4) : fallback.strengths.slice(),
-    weaknesses: Array.isArray(candidate.weaknesses) ? candidate.weaknesses.filter((item): item is string => typeof item === "string").slice(0, 4) : fallback.weaknesses.slice(),
+    strengths: Array.isArray(candidate.strengths) ? candidate.strengths.filter((item): item is string => typeof item === "string").slice(0, 4) : fallback().strengths.slice(),
+    weaknesses: Array.isArray(candidate.weaknesses) ? candidate.weaknesses.filter((item): item is string => typeof item === "string").slice(0, 4) : fallback().weaknesses.slice(),
   };
 }
 

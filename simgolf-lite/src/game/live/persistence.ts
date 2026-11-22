@@ -194,7 +194,7 @@ function pinRotationsByHole(value: unknown, holeIds: unknown): boolean {
 function golfer(value: unknown): value is Golfer {
   if (!isRecord(value)) return false;
   if (!Number.isInteger(value.id) || typeof value.name !== "string" || typeof value.archetype !== "string") return false;
-  if (!isRecord(value.personality) || typeof value.color !== "string") return false;
+  if (!isRecord(value.personality) || value.personality.prefs == null || typeof value.color !== "string") return false;
   if (!Array.isArray(value.segments) || value.segments.length > MAX_SEGMENTS_PER_GOLFER || value.segments.some((s) => !segment(s))) return false;
   if (value.lastMotionSegmentIndex != null && (!Number.isInteger(value.lastMotionSegmentIndex)
     || (value.lastMotionSegmentIndex as number) < 0 || (value.lastMotionSegmentIndex as number) >= (value.segIndex as number)
@@ -334,14 +334,12 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
   }
   delete serializable.difficulty;
   const stateSeed = finite(state.seed) ? state.seed : 0;
-  serializable.golfers = serializable.golfers.map((g) => {
-    const fallbackCapabilities = createGolferCapabilities({
+  serializable.golfers = serializable.golfers.map((g) => ({
+    ...g,
+    capabilities: normalizeGolferCapabilities(g.capabilities, () => createGolferCapabilities({
       personality: g.personality,
       seed: stableGolferSeed(g.personId ?? `${g.name}:${g.id}`, stateSeed + g.id),
-    });
-    return {
-    ...g,
-    capabilities: normalizeGolferCapabilities(g.capabilities, fallbackCapabilities),
+    })),
     holePlans: Array.isArray(g.holePlans) ? g.holePlans.slice(-M47_MAX_PLANS) : [],
     shotOutcomes: Array.isArray(g.shotOutcomes) ? g.shotOutcomes.slice(-M47_MAX_OUTCOMES).map(normalizeShotOutcome) : [],
     holeReactions: Array.isArray(g.holeReactions) ? g.holeReactions.slice(-M47_MAX_REACTIONS) : [],
@@ -363,8 +361,7 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
     completionStatus: g.completionStatus === "daylight" || g.completionStatus === "congestion_abandonment"
       ? g.completionStatus
       : "completed",
-  };
-  });
+  }));
   serializable.arrivals = serializable.arrivals.map((arrival, index) => ({
     ...arrival,
     groupId: arrival.groupId ?? `${arrival.courseId ?? "course"}-solo-arrival-${index}`,
