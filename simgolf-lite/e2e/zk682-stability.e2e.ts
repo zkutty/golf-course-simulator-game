@@ -121,7 +121,6 @@ async function projectTile(page: Page, canvas: Locator, point: { x: number; y: n
 }
 
 test("ZK-682 produces candidate-bound supplemental stability evidence", async ({ page, browserName }, testInfo) => {
-  test.slow();
   expect(browserName).toBe("chromium");
   const expectedCommit = process.env.ZK682_EXPECTED_COMMIT;
   expect(expectedCommit, "ZK682_EXPECTED_COMMIT must be a full candidate SHA").toMatch(/^[0-9a-f]{40}$/);

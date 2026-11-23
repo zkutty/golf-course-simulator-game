@@ -21,7 +21,9 @@ const preview = stabilityPreviewCommand(process.execPath, resolve(root, "node_mo
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "zk682-stability.e2e.ts",
-  timeout: 600_000,
+  // The hosted software renderer took about 51 seconds per measured load.
+  // Allow the full 48-load replay, long session, and recovery in one test.
+  timeout: (process.env.GITHUB_ACTIONS === "true" ? 60 : 30) * 60_000,
   fullyParallel: false,
   workers: 1,
   retries: 0,
