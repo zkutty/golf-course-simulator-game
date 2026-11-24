@@ -324,6 +324,33 @@ describe("CourseSceneCompositionPlanV1", () => {
     expect(plan.exclusions.vegetationGroundPolicy).toBe("visual-underlay-beneath-source-trees-and-bushes");
   });
 
+  it("keeps disconnected maintained owners in grid order and clips each exclusion to the course", () => {
+    const course = baseCourse(7, 4);
+    course.tiles[0] = "tee";
+    course.tiles[7] = "fairway";
+    course.tiles[6] = "green";
+    course.tiles[24] = "sand";
+    const { maintainedTerrain } = deriveCourseSceneComposition({ course, seed: 0 }).exclusions;
+
+    expect(maintainedTerrain.owners.map(({ id, sourcePoints, cells }) => ({ id, sourcePoints, cells }))).toEqual([
+      {
+        id: "maintained:0",
+        sourcePoints: [{ x: 0, y: 0 }, { x: 0, y: 1 }],
+        cells: [0, 1, 2, 7, 8, 9, 14, 15, 16, 21, 22, 23],
+      },
+      {
+        id: "maintained:6",
+        sourcePoints: [{ x: 6, y: 0 }],
+        cells: [4, 5, 6, 11, 12, 13, 18, 19, 20],
+      },
+      {
+        id: "maintained:24",
+        sourcePoints: [{ x: 3, y: 3 }],
+        cells: [8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26],
+      },
+    ]);
+  });
+
   it("keeps M19 tree habitat as bounded source-supported bed islands", () => {
     const course = createParklandVisualReferenceCourse();
     const plan = deriveCourseSceneComposition({ course, seed: 1202 });

@@ -262,9 +262,16 @@ function boundsFor(course: Course, points: readonly Point[], padding = 0): Scene
 
 function diskCells(course: Course, points: readonly Point[], radius: number): readonly number[] {
   const output = new Set<number>();
-  for (const point of points) for (let dy = -radius; dy <= radius; dy += 1) for (let dx = -radius; dx <= radius; dx += 1) {
-    const candidate = { x: point.x + dx, y: point.y + dy };
-    if (inside(course, candidate)) output.add(cell(course, candidate.x, candidate.y));
+  for (const point of points) {
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      const y = point.y + dy;
+      if (!(Number.isInteger(y) && y >= 0 && y < course.height)) continue;
+      const row = y * course.width;
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        const x = point.x + dx;
+        if (Number.isInteger(x) && x >= 0 && x < course.width) output.add(row + x);
+      }
+    }
   }
   return [...output].sort((left, right) => left - right);
 }
@@ -292,32 +299,16 @@ function connectedTerrainOwners(course: Course): readonly SceneExclusionOwnerV1[
   for (let value = 0; value < course.tiles.length; value += 1) {
     if (MAINTAINED_TERRAINS.has(course.tiles[value])) remaining.add(value);
   }
-  const owners: SceneExclusionOwnerV1[] = [];
-  while (remaining.size > 0) {
-    const first = Math.min(...remaining);
-    remaining.delete(first);
-    const queue = [first];
-    for (let cursor = 0; cursor < queue.length; cursor += 1) {
-      const point = pointFor(course, queue[cursor]);
-      for (const offset of CARDINALS) {
-        const neighbor = { x: point.x + offset.x, y: point.y + offset.y };
-        if (!inside(course, neighbor)) continue;
-        const neighborCell = cell(course, neighbor.x, neighbor.y);
-        if (!remaining.has(neighborCell)) continue;
-        remaining.delete(neighborCell);
-        queue.push(neighborCell);
-      }
-    }
-    const sourcePoints = queue.map((value) => pointFor(course, value)).sort(comparePoints);
-    owners.push({
-      id: `maintained:${first}`,
+  return takeCardinalComponents(course, remaining).map((component) => {
+    const sourcePoints = component.map((value) => pointFor(course, value));
+    return {
+      id: `maintained:${component[0]}`,
       source: "maintained-terrain",
       radius: 2,
       sourcePoints,
       cells: diskCells(course, sourcePoints, 2),
-    });
-  }
-  return owners;
+    };
+  });
 }
 
 function canonicalObstacleEntries(obstacles: readonly Obstacle[]): readonly Obstacle[] {
@@ -456,11 +447,10 @@ function holeComposition(course: Course, holes: readonly StableHole[]): {
   };
 }
 
-function cardinalComponents(course: Course, source: ReadonlySet<number>): readonly (readonly number[])[] {
-  const remaining = new Set(source);
+/** Consume unvisited cells in one pass and publish each component in grid order. */
+function takeCardinalComponents(course: Course, remaining: Set<number>): readonly (readonly number[])[] {
   const components: number[][] = [];
-  while (remaining.size > 0) {
-    const first = Math.min(...remaining);
+  for (const first of remaining) {
     remaining.delete(first);
     const queue = [first];
     for (let cursor = 0; cursor < queue.length; cursor += 1) {
@@ -483,13 +473,12 @@ function treeGroveEvidence(course: Course): readonly { points: readonly Point[];
     .filter((obstacle) => obstacle.type === "tree" && inside(course, obstacle));
   const remaining = new Set(trees.map((_, index) => index));
   const groups: Point[][] = [];
-  while (remaining.size > 0) {
-    const first = Math.min(...remaining);
+  for (const first of remaining) {
     remaining.delete(first);
     const members = [first];
     for (let cursor = 0; cursor < members.length; cursor += 1) {
       const source = trees[members[cursor]];
-      for (const candidate of [...remaining]) {
+      for (const candidate of remaining) {
         const target = trees[candidate];
         if (Math.max(Math.abs(source.x - target.x), Math.abs(source.y - target.y)) > 4) continue;
         remaining.delete(candidate);
@@ -549,7 +538,7 @@ function evidenceLabels(course: Course, staticallyExcluded: ReadonlySet<number>)
     if (course.tiles[value] === "water" || course.tiles[value] === "wetland") wetCells.add(value);
     if (course.tiles[value] === "deep_rough") deepCells.add(value);
   }
-  for (const component of cardinalComponents(course, wetCells)) {
+  for (const component of takeCardinalComponents(course, wetCells)) {
     const points = component.map((value) => pointFor(course, value));
     const label: EvidenceLabel = {
       family: "wet_shore",
@@ -557,7 +546,7 @@ function evidenceLabels(course: Course, staticallyExcluded: ReadonlySet<number>)
     };
     for (const wet of points) for (const offset of CARDINALS) assign({ x: wet.x + offset.x, y: wet.y + offset.y }, label);
   }
-  for (const component of cardinalComponents(course, deepCells)) {
+  for (const component of takeCardinalComponents(course, deepCells)) {
     const points = component.map((value) => pointFor(course, value));
     const componentSet = new Set(component);
     const label: EvidenceLabel = {
@@ -619,7 +608,7 @@ function treeGroveCandidates(
     // rough was the direct cause of the broad, repeated ground carpet in the
     // M19 normal frame; each retained island is now a local, source-supported
     // edge break below the real tree props.
-    return cardinalComponents(course, new Set(occupied.keys()))
+    return takeCardinalComponents(course, new Set(occupied.keys()))
       .map((component) => component.map((value) => pointFor(course, value)).sort(comparePoints))
       // Tiny slivers read as the isolated sprites this planner replaces. Keep
       // only bed-scale components and at most two distinct islands per
