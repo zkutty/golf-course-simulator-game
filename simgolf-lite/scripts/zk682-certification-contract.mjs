@@ -14,6 +14,7 @@ import {
 import { validateZk682SupplementalStabilityReport, validateZk682LegacySaveLoadDiagnostic } from "./zk682-stability-contract.mjs";
 
 import { inspectZk682CommandReceipt } from "./zk682-command-receipt.mjs";
+import { m27ScenarioFromSource } from "./m27-scenario-evidence.mjs";
 
 export const ZK682_SCHEMA_VERSION = 2;
 export const ZK682_CERTIFICATION_ID = "zk682-architecture-slice-certification-v2";
@@ -332,6 +333,9 @@ function validateHeadlessPerformanceEvidence(report, manifest, gate, root, label
   if (stableJson(report.budgets) !== stableJson(expectedBudgets)) errors.push(`${label}: timing budgets differ from the pinned 8/5000/10000 contract`);
   if (report.physicalDevice !== false || report.frameP95Asserted !== false) errors.push(`${label}: headless evidence cannot claim physical frame p95`);
   const source = readTypedArtifact(report.source, gate, root, `${label}.source`, errors);
+  try {
+    if (stableJson(report.scenario) !== stableJson(m27ScenarioFromSource(source))) errors.push(`${label}: scenario disagrees with raw observation`);
+  } catch (error) { errors.push(`${label}: ${error.message}`); }
   const measurements = { frameP95Ms: source?.renderer?.p95Ms, rendererWorkMs: source?.renderer?.workMs, coldStartupMs: source?.coldStartupMs, fixtureLoadMs: source?.fixtureLoadMs };
   if (stableJson(report.measurements) !== stableJson(measurements) || Object.values(measurements).some((value) => !Number.isFinite(value) || value < 0)) errors.push(`${label}: measurements disagree with the raw performance source`);
   if (source?.version !== 1 || source?.fixture !== "m27Fixture" || source?.effective?.fixture !== "m27Fixture" || source?.effective?.frameAssertion !== false || source?.effective?.budgets?.rendererWorkMilliseconds !== 8 || source?.effective?.budgets?.coldStartupMilliseconds !== 5_000 || source?.effective?.budgets?.fixtureLoadMilliseconds !== 10_000) errors.push(`${label}: raw performance workload/budgets are not pinned`);

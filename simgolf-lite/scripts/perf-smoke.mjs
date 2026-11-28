@@ -24,6 +24,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { loadBiomeKeys } from "./biome-registry.mjs";
 import { flushM27PhaseLine, summarizeM27Phases } from "../src/game/render/m27PhaseObservation.mjs";
+import { observeM27Scenario } from "./m27-scenario-evidence.mjs";
 
 const WORK_BUDGET_MS = Number(process.env.PERF_WORK_BUDGET_MS || 8);
 const BUDGET_MS = Number(process.env.PERF_BUDGET_MS || 33);
@@ -296,6 +297,8 @@ const observedBrowserEvidence = await page.evaluate((readM27Phases) => {
 }, M27_PHASES);
 const phaseClockAfter = M27_PHASES ? performance.now() : null;
 const { phasePage, ...browserEvidence } = observedBrowserEvidence;
+// Scenario evidence is collected after every original timed/phase sample.
+const scenarioObservation = PERF_FIXTURE === "m27Fixture" ? await page.evaluate(observeM27Scenario) : null;
 await browser.close();
 vite.kill();
 
@@ -341,6 +344,7 @@ const evidence = {
   // Preserve the exact threshold decision for downstream evidence recomputation.
   fixtureLoadMs,
   renderer: perf,
+  ...(PERF_FIXTURE === "m27Fixture" ? { scenarioObservation } : {}),
   effective: {
     theme: PERF_THEME,
     fixture: PERF_FIXTURE,

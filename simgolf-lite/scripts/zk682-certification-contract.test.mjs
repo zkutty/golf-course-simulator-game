@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { Writable } from "node:stream";
 import test from "node:test";
 import vm from "node:vm";
+import { m27ScenarioFromSource, observeM27Scenario } from "./m27-scenario-evidence.mjs";
 import { flushM27PhaseLine, summarizeM27Phases } from "../src/game/render/m27PhaseObservation.mjs";
 import { createPwaPersistenceReport } from "./pwa-save-evidence.mjs";
 import { createZk682DesktopPersistenceReport } from "./zk682-desktop-persistence-contract.mjs";
@@ -15,6 +16,7 @@ import { ZK682_CERTIFICATION_ID, ZK682_CRITERIA, ZK682_GATE_CONTRACTS, ZK682_SCH
 import { createStabilityProducer, ZK682_STABILITY_FIXTURE } from "./zk682-stability-producer.mjs";
 
 const COMMIT = "1".repeat(40);
+const scenarioObservationFixture = () => ({ schemaVersion: 1, phase: "after-timed-samples", holeSetups: 36, renderedGolfers: 100, onCourse: 100, biome: "parkland", season: "spring", weather: "clear", weatherBiome: "parkland", weatherSeason: "spring" });
 const BUILD_ID = "12345678-1234-1234-1234-123456789abc";
 const stabilityProducer = createStabilityProducer({ dev: false, prod: true, mode: "e2e", commit: COMMIT, buildId: BUILD_ID, privatePerfFixture: true, fixture: { ...ZK682_STABILITY_FIXTURE } }, COMMIT, BUILD_ID);
 const LOCK = Buffer.from("lockfile fixture\n");
@@ -99,8 +101,8 @@ const RECEIPTS = {
 function genericObservations(gateId, lowEndP95) {
   if (gateId === "core-compatibility") return { productionBuildPassed: true, unitTestsPassed: true, deterministicHashesPassed: true, reducerPassed: true, saveV25RoundTripPassed: true, historicalMigrationsPassed: true, platformServicesPassed: true };
   if (gateId === "asset-delivery") return { initialCriticalBytes: 7000000, selectedBiomeMaxBytes: 5000000, individualAtlasMaxBytes: 7000000, unselectedBiomeAtlasesUnloaded: true, packageSizeAndAssetAuditPassed: true };
-  if (gateId === "headless-performance") return { physicalDevice: false, frameP95Asserted: false, frameP95Ms: 100, rendererWorkMs: 0.68, coldStartupMs: 1160, coldStartupBudgetMs: 5000, fixtureLoadMs: 4030, fixtureLoadBudgetMs: 10000, scenario: { holes: 36, golfers: 100, biome: "parkland", season: "summer", weather: "storm" } };
-  return { physicalDevice: true, hardwareClass: gateId === "physical-midrange" ? "midrange" : "low-end", device: "Fixture GPU", operatingSystem: "Fixture OS", powerMode: "plugged-in", graphicsBackend: "WebGL2", frameP95Ms: gateId === "physical-midrange" ? 19 : lowEndP95, scenario: { holes: 36, golfers: 100, biome: "parkland", season: "summer", weather: "storm" } };
+  if (gateId === "headless-performance") return { physicalDevice: false, frameP95Asserted: false, frameP95Ms: 100, rendererWorkMs: 0.68, coldStartupMs: 1160, coldStartupBudgetMs: 5000, fixtureLoadMs: 4030, fixtureLoadBudgetMs: 10000, scenario: { holes: 36, golfers: 100, biome: "parkland", season: "spring", weather: "clear" } };
+  return { physicalDevice: true, hardwareClass: gateId === "physical-midrange" ? "midrange" : "low-end", device: "Fixture GPU", operatingSystem: "Fixture OS", powerMode: "plugged-in", graphicsBackend: "WebGL2", frameP95Ms: gateId === "physical-midrange" ? 19 : lowEndP95, scenario: { holes: 36, golfers: 100, biome: "parkland", season: "spring", weather: "clear" } };
 }
 
 function fixture({ physical = false, lowEndP95 = 32, adjustment = false } = {}) {
@@ -158,7 +160,7 @@ function fixture({ physical = false, lowEndP95 = 32, adjustment = false } = {}) 
         observations.typedEvidence = typedEvidence;
       }
       if (gateId === "headless-performance") {
-        const source = write(root, "raw/headless-source.json", { version: 1, fixture: "m27Fixture", theme: "parkland", coldStartupMs: 1160, fixtureLoadMs: 4030, renderer: { p95Ms: 100, workMs: 0.68 }, effective: { fixture: "m27Fixture", frameAssertion: false, budgets: { rendererWorkMilliseconds: 8, coldStartupMilliseconds: 5000, fixtureLoadMilliseconds: 10000 } } });
+        const source = write(root, "raw/headless-source.json", { version: 1, fixture: "m27Fixture", theme: "parkland", coldStartupMs: 1160, fixtureLoadMs: 4030, renderer: { p95Ms: 100, workMs: 0.68, golfers: 100 }, scenarioObservation: scenarioObservationFixture(), effective: { theme: "parkland", fixture: "m27Fixture", frameAssertion: false, budgets: { rendererWorkMilliseconds: 8, coldStartupMilliseconds: 5000, fixtureLoadMilliseconds: 10000 } } });
         const typedEvidence = write(root, "raw/headless-performance.json", { schemaVersion: 1, gate: "headless-performance", candidateCommit: COMMIT, capturedAt: NOW, source, budgets: { rendererWorkMilliseconds: 8, coldStartupMilliseconds: 5000, fixtureLoadMilliseconds: 10000 }, scenario: observations.scenario, measurements: { frameP95Ms: 100, rendererWorkMs: 0.68, coldStartupMs: 1160, fixtureLoadMs: 4030 }, physicalDevice: false, frameP95Asserted: false, passed: true });
         artifacts.push(source, typedEvidence);
         observations.typedEvidence = typedEvidence;
@@ -421,7 +423,7 @@ function extractedPerfFinalDecision() {
   return `${budgetDeclaration}\n${tail}`;
 }
 
-async function runExtractedPerfFinalDecision({ fixtureLoadMs, coldStartupMs = 2930, workMs = 1.6333333333909867, p95Ms = 100, assertFrame = false, fixture = "m27Fixture", m27Phases = false }) {
+async function runExtractedPerfFinalDecision({ fixtureLoadMs, coldStartupMs = 2930, workMs = 1.6333333333909867, p95Ms = 100, assertFrame = false, fixture = "m27Fixture", m27Phases = false, scenarioObservation = scenarioObservationFixture() }) {
   let receiptBytes;
   let exitCode = 0;
   const errors = [];
@@ -441,7 +443,8 @@ async function runExtractedPerfFinalDecision({ fixtureLoadMs, coldStartupMs = 29
   const sandbox = {
     fixtureLoadMs,
     coldStartupMs,
-    perf: { workMs, p95Ms },
+    perf: { workMs, p95Ms, golfers: 100 },
+    scenarioObservation,
     STARTUP_BUDGET_MS: 5000,
     WORK_BUDGET_MS: 8,
     ASSERT_FRAME: assertFrame,
@@ -500,7 +503,7 @@ test("actual perf final decision enforces the fixed unrounded fixture-load limit
     assert.equal(receipt.gateValidation.passed, exitCode === 0);
     assert.equal(receipt.version, 1);
     assert.equal(receipt.fixtureLoadMs, Number.isFinite(fixtureLoadMs) ? fixtureLoadMs : null);
-    assert.deepEqual(Object.keys(receipt), ["version", "theme", "fixture", "coldStartupMs", "fixtureLoadMs", "renderer", "effective", "physicalRun", "gateValidation"]);
+    assert.deepEqual(Object.keys(receipt), ["version", "theme", "fixture", "coldStartupMs", "fixtureLoadMs", "renderer", "scenarioObservation", "effective", "physicalRun", "gateValidation"]);
     assert.equal(receipt.effective.budgets.rendererWorkMilliseconds, 8);
     assert.equal(receipt.effective.budgets.coldStartupMilliseconds, 5000);
     assert.equal(receipt.effective.budgets.frameMilliseconds, 33);
@@ -530,6 +533,7 @@ test("actual perf final decision preserves cold/work boundaries and optional fra
 test("actual default perf fixture retains its 6000 ms ceiling", async () => {
   for (const [fixtureLoadMs, expectedExit] of [[6000, 0], [6000.001, 1], [10000, 1]]) {
     const { exitCode, receipt } = await runExtractedPerfFinalDecision({ fixtureLoadMs, fixture: "perfFixture" });
+    assert.equal(Object.hasOwn(receipt, "scenarioObservation"), false);
     assert.equal(exitCode, expectedExit);
     assert.equal(receipt.fixture, "perfFixture");
     assert.equal(receipt.effective.budgets.fixtureLoadMilliseconds, 6000);
@@ -564,7 +568,7 @@ function collectHeadlessReceipt(performance) {
   assert.notEqual(start, -1);
   let report;
   vm.runInNewContext(source.slice(start), {
-    root: "/fixture", rawRoot: "/fixture/raw", candidateCommit: COMMIT, join,
+    root: "/fixture", rawRoot: "/fixture/raw", candidateCommit: COMMIT, join, m27ScenarioFromSource,
     copyJson: () => ({ value: performance, reference: { path: "raw/source.json", sha256: "a".repeat(64) } }),
     writeJson: (_path, value) => { report = JSON.parse(JSON.stringify(value)); },
   }, { filename: "zk682-actual-headless-collector" });
@@ -590,7 +594,8 @@ test("actual collector agrees with producer at the M27 boundary and rejects inva
   ]) {
     const { receipt } = await runExtractedPerfFinalDecision({ fixtureLoadMs: 1000 });
     mutate(receipt);
-    assert.equal(collectHeadlessReceipt(receipt).passed, false);
+    if (receipt.fixture !== "m27Fixture" || receipt.effective.fixture !== "m27Fixture") assert.throws(() => collectHeadlessReceipt(receipt), /M27 scenario/);
+    else assert.equal(collectHeadlessReceipt(receipt).passed, false);
   }
 });
 
@@ -667,4 +672,58 @@ for (const kind of ["legacy-schema2", "old-schema3", "unknown-owner", "diagnosti
     }[kind];
     assert(errors.some(error => error.includes(expected)), errors.join("\n"));
   } finally { cleanup(value); }
+});
+
+test("actual post-sample M27 reader records spring/clear and observed workload counts", () => {
+  const game = { course: { holeSetups: Array.from({ length: 36 }, () => ({})), theme: "parkland" },
+    simulation: { onCourse: 100 }, seasons: { calendar: { season: "spring" }, weather: { kind: "clear", theme: "parkland", season: "spring" } } };
+  const raw = vm.runInNewContext(`(${observeM27Scenario.toString()})()`, {
+    window: { render_game_to_text: () => JSON.stringify(game), __ccPerf: { golfers: 100 } },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(raw)), scenarioObservationFixture());
+  const source = { fixture: "m27Fixture", theme: "parkland", effective: { fixture: "m27Fixture", theme: "parkland" }, renderer: { golfers: 100 }, scenarioObservation: raw };
+  assert.deepEqual(m27ScenarioFromSource(source), { holes: 36, golfers: 100, biome: "parkland", season: "spring", weather: "clear" });
+  source.scenarioObservation = { ...raw, season: "winter", weatherSeason: "winter", weather: "frost" };
+  assert.equal(m27ScenarioFromSource(source).season, "winter");
+  assert.equal(m27ScenarioFromSource(source).weather, "frost");
+  assert.equal(vm.runInNewContext(`(${observeM27Scenario.toString()})()`, { window: { render_game_to_text: () => "invalid" } }), null);
+  const producer = readFileSync(new URL("./perf-smoke.mjs", import.meta.url), "utf8");
+  const observed = producer.indexOf('const scenarioObservation = PERF_FIXTURE === "m27Fixture" ? await page.evaluate(observeM27Scenario) : null;');
+  assert.ok(observed > producer.indexOf("const perf = await page.evaluate"));
+  assert.ok(observed > producer.indexOf("const phaseClockAfter ="));
+  assert.ok(observed < producer.indexOf("await browser.close();", observed));
+});
+
+test("actual collector fails closed on missing or contradictory observed scenario", async () => {
+  const { receipt } = await runExtractedPerfFinalDecision({ fixtureLoadMs: 9000 });
+  assert.deepEqual(collectHeadlessReceipt(receipt).scenario, { holes: 36, golfers: 100, biome: "parkland", season: "spring", weather: "clear" });
+  for (const mutate of [
+    value => { delete value.scenarioObservation; },
+    value => { value.scenarioObservation = null; },
+    value => { value.scenarioObservation.holeSetups = 35; },
+    value => { value.scenarioObservation.renderedGolfers = "100"; },
+    value => { value.scenarioObservation.onCourse = 99; },
+    value => { value.renderer.golfers = 99; },
+    value => { value.scenarioObservation.biome = "desert"; },
+    value => { value.scenarioObservation.season = "summer"; },
+    value => { value.scenarioObservation.weather = "invented"; },
+    value => { value.scenarioObservation.phase = "before-timed-samples"; },
+  ]) {
+    const altered = structuredClone(receipt); mutate(altered);
+    assert.throws(() => collectHeadlessReceipt(altered), /M27 scenario/);
+  }
+});
+
+test("certification rejects rehashed forged normalized scenario and missing raw observations", () => {
+  for (const mutate of [
+    (_source, report, gate) => { report.scenario.season = gate.observations.scenario.season = "summer"; },
+    source => { delete source.scenarioObservation; },
+    source => { source.scenarioObservation.onCourse = 99; },
+  ]) {
+    const value = fixture();
+    try {
+      rewriteHeadlessEvidence(value, mutate);
+      assert.ok(validateZk682EvidenceManifest(value.manifest, value.options).errors.some(error => /scenario/.test(error)));
+    } finally { cleanup(value); }
+  }
 });

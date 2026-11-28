@@ -8,6 +8,7 @@ import { validateZk682DesktopPersistenceSequence } from "./zk682-desktop-persist
 import { evaluateZk682ResourceGrowth, ZK682_RESOURCE_GROWTH_THRESHOLDS } from "./zk682-resource-growth-contract.mjs";
 import { stabilitySchemaVersion, validateZk682LegacySaveLoadDiagnostic } from "./zk682-stability-contract.mjs";
 import { inspectZk682CommandReceipt } from "./zk682-command-receipt.mjs";
+import { m27ScenarioFromSource } from "./m27-scenario-evidence.mjs";
 import {
   ZK682_BUDGETS,
   ZK682_CERTIFICATION_ID,
@@ -221,6 +222,8 @@ function inspectHeadless(report, candidateCommit, readBound) {
   const expectedMeasurements = { frameP95Ms: source?.renderer?.p95Ms, rendererWorkMs: source?.renderer?.workMs, coldStartupMs: source?.coldStartupMs, fixtureLoadMs: source?.fixtureLoadMs };
   if (stableJson(report.measurements) !== stableJson(expectedMeasurements) || !Object.values(expectedMeasurements).every(finiteNonnegative)) throw new Error("headless measurements disagree with source evidence");
   if (source?.version !== 1 || source?.fixture !== "m27Fixture" || source?.effective?.fixture !== "m27Fixture" || source?.effective?.frameAssertion !== false || source?.effective?.budgets?.rendererWorkMilliseconds !== 8 || source?.effective?.budgets?.coldStartupMilliseconds !== 5_000 || source?.effective?.budgets?.fixtureLoadMilliseconds !== 10_000) throw new Error("headless source does not use the pinned workload/budgets");
+  const scenario = m27ScenarioFromSource(source);
+  if (stableJson(report.scenario) !== stableJson(scenario)) throw new Error("headless scenario disagrees with raw observation");
   const passed = expectedMeasurements.rendererWorkMs <= 8 && expectedMeasurements.coldStartupMs <= 5_000 && expectedMeasurements.fixtureLoadMs <= 10_000;
   if (report.passed !== passed) throw new Error("headless passed flag disagrees with recomputed measurements");
   return { passed, measurements: expectedMeasurements, scenario: report.scenario, budgets: report.budgets };

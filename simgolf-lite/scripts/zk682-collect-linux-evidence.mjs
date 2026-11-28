@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { m27ScenarioFromSource } from "./m27-scenario-evidence.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const rawRoot = join(root, "artifacts/zk682/raw");
@@ -62,6 +63,7 @@ writeJson(join(rawRoot, "asset-delivery.json"), {
 
 const performanceSource = copyJson(join(root, "artifacts/m28/performance-parkland.json"), "headless-performance-source.json");
 const performance = performanceSource.value;
+const scenario = m27ScenarioFromSource(performance);
 const budgets = {
   rendererWorkMilliseconds: 8,
   coldStartupMilliseconds: 5_000,
@@ -95,7 +97,7 @@ writeJson(join(rawRoot, "headless-performance.json"), {
   capturedAt: new Date().toISOString(),
   source: performanceSource.reference,
   budgets,
-  scenario: { holes: 36, golfers: 100, biome: performance?.theme, season: "summer", weather: "clear" },
+  scenario,
   measurements,
   physicalDevice: false,
   frameP95Asserted: false,

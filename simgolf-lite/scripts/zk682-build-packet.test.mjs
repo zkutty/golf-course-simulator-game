@@ -14,6 +14,7 @@ import { createZk682StabilityReport, createZk682LegacySaveLoadDiagnostic, ZK682_
 import { createStabilityProducer, ZK682_STABILITY_FIXTURE } from "./zk682-stability-producer.mjs";
 
 const NOW = "2026-09-29T12:00:00.000Z";
+const scenarioObservationFixture = () => ({ schemaVersion: 1, phase: "after-timed-samples", holeSetups: 36, renderedGolfers: 100, onCourse: 100, biome: "parkland", season: "spring", weather: "clear", weatherBiome: "parkland", weatherSeason: "spring" });
 const write = (root, path, value) => {
   const absolute = join(root, path);
   mkdirSync(dirname(absolute), { recursive: true });
@@ -109,9 +110,9 @@ function fixture() {
   const assetSource = write(root, "artifacts/zk682/raw/m35-asset-audit.json", { ok: true, initialCritical: { bytes: 7_000_000 }, dist: { bundles: { parkland: { high: { bytes: 5_000_000 } } } } });
   const browserBuild = write(root, "artifacts/zk682/raw/browser-build-manifest.json", { "src/main.tsx": { file: "assets/index.js", isEntry: true } });
   write(raw, "asset-delivery.json", { schemaVersion: 1, gate: "asset-delivery", candidateCommit: commit, capturedAt: NOW, source: assetSource, browserBuild, bundles: [{ theme: "parkland", tier: "high", bytes: 5_000_000 }], atlases: [{ path: "atlases/fixture.png", bytes: 4_000_000, sha256: "a".repeat(64) }], measurements: { initialCriticalBytes: 7_000_000, selectedBiomeMaxBytes: 5_000_000, individualAtlasMaxBytes: 4_000_000 }, passed: true });
-  const perf = { version: 1, theme: "parkland", fixture: "m27Fixture", coldStartupMs: 1000, fixtureLoadMs: 4000, renderer: { workMs: 1, p95Ms: 99 }, effective: { fixture: "m27Fixture", frameAssertion: false, budgets: { rendererWorkMilliseconds: 8, coldStartupMilliseconds: 5000, fixtureLoadMilliseconds: 10000 } } };
+  const perf = { version: 1, theme: "parkland", fixture: "m27Fixture", coldStartupMs: 1000, fixtureLoadMs: 4000, renderer: { workMs: 1, p95Ms: 99, golfers: 100 }, scenarioObservation: scenarioObservationFixture(), effective: { theme: "parkland", fixture: "m27Fixture", frameAssertion: false, budgets: { rendererWorkMilliseconds: 8, coldStartupMilliseconds: 5000, fixtureLoadMilliseconds: 10000 } } };
   const perfSource = write(root, "artifacts/zk682/raw/headless-performance-source.json", perf);
-  write(raw, "headless-performance.json", { schemaVersion: 1, gate: "headless-performance", candidateCommit: commit, capturedAt: NOW, source: perfSource, budgets: { rendererWorkMilliseconds: 8, coldStartupMilliseconds: 5000, fixtureLoadMilliseconds: 10000 }, scenario: { holes: 36, golfers: 100, biome: "parkland", season: "summer", weather: "clear" }, measurements: { frameP95Ms: 99, rendererWorkMs: 1, coldStartupMs: 1000, fixtureLoadMs: 4000 }, physicalDevice: false, frameP95Asserted: false, passed: true });
+  write(raw, "headless-performance.json", { schemaVersion: 1, gate: "headless-performance", candidateCommit: commit, capturedAt: NOW, source: perfSource, budgets: { rendererWorkMilliseconds: 8, coldStartupMilliseconds: 5000, fixtureLoadMilliseconds: 10000 }, scenario: { holes: 36, golfers: 100, biome: "parkland", season: "spring", weather: "clear" }, measurements: { frameP95Ms: 99, rendererWorkMs: 1, coldStartupMs: 1000, fixtureLoadMs: 4000 }, physicalDevice: false, frameP95Asserted: false, passed: true });
   return { repository, root, raw, commit };
 }
 
@@ -337,4 +338,25 @@ test("builder retains a red legacy first12 diagnostic without failing a green sc
     assert.equal(stability.criteria.find(c => c.id === "save-load-resource-stability").status, "pass");
     assert(stability.artifacts.some(a => a.path.endsWith("save-load-first12-diagnostic.json")));
   } finally { rmSync(value.repository, { recursive: true, force: true }); }
+});
+
+test("builder carries observed spring/clear and rejects rehashed scenario invention or missing observation", async () => {
+  const positive = fixture();
+  try {
+    const built = await buildZk682Packet({ root: positive.root, candidateCommit: positive.commit, invokeCertification: false });
+    assert.deepEqual(built.gates.find(gate => gate.gateId === "headless-performance").observations.scenario,
+      { holes: 36, golfers: 100, biome: "parkland", season: "spring", weather: "clear" });
+  } finally { rmSync(positive.repository, { recursive: true, force: true }); }
+  for (const mutate of [
+    (_source, report) => { report.scenario.season = "summer"; },
+    source => { delete source.scenarioObservation; },
+    source => { source.scenarioObservation.holeSetups = 35; },
+    source => { source.scenarioObservation.weatherBiome = "desert"; },
+  ]) {
+    const value = fixture();
+    try {
+      rewriteHeadless(value, mutate);
+      await assert.rejects(() => buildZk682Packet({ root: value.root, candidateCommit: value.commit, invokeCertification: false }), /scenario/);
+    } finally { rmSync(value.repository, { recursive: true, force: true }); }
+  }
 });
