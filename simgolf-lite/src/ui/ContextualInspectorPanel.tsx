@@ -204,7 +204,7 @@ export function ContextualInspectorPanel(props: {
       {focus === "operations" && <>
         <div className="cc-inspector-metrics" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
           <Metric label={translateCurrent("inspector.metric.cash")} value={props.cash} />
-          <Metric label={translateCurrent("inspector.metric.reputation")} value={`${props.reputation}/100`} />
+          <Metric label={translateCurrent("inspector.metric.reputation")} value={`${Math.round(props.reputation)}/100`} />
           <Metric label={translateCurrent("inspector.metric.week")} value={String(props.week)} />
         </div>
         <div className="cc-inspector-recommendation" data-tone="positive" style={{ marginTop: 12, padding: 10, borderRadius: 10 }}>
@@ -225,7 +225,7 @@ export function ContextualInspectorPanel(props: {
       {focus === "people" && <>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6 }}>
           <Metric label={translateCurrent("inspector.metric.golfers")} value={String(props.golfers)} />
-          <Metric label={translateCurrent("inspector.metric.reputation")} value={`${props.reputation}/100`} />
+          <Metric label={translateCurrent("inspector.metric.reputation")} value={`${Math.round(props.reputation)}/100`} />
         </div>
         <p className="cc-inspector-muted" style={{ margin: "12px 0 0", fontSize: 11 }}>{translateCurrent("inspector.people.summary")}</p>
       </>}

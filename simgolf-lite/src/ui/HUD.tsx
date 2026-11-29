@@ -496,7 +496,7 @@ export function HUD(props: {
                 <IconReputation size={22} />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 11, letterSpacing: "0.08em", color: "#6b7280" }}><T id="auto.ui.hud.reputation" /></div>
-                  <div style={{ fontSize: 16, fontWeight: 800 }}>{world.reputation}/100</div>
+                  <div data-testid="hud-reputation" style={{ fontSize: 16, fontWeight: 800 }}>{Math.round(world.reputation)}/100</div>
                 </div>
               </div>
               </Tooltip>
@@ -547,7 +547,7 @@ export function HUD(props: {
               </div>
               <div data-tooltip={REPORT_HELP.Reputation} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                 <div style={{ fontSize: 12, color: "#6b7280" }}><T id="auto.ui.hud.reputation.2" /></div>
-                <div style={{ fontSize: 16, fontWeight: 700 }}>{world.reputation}/100</div>
+                <div data-testid="hud-reputation" style={{ fontSize: 16, fontWeight: 700 }}>{Math.round(world.reputation)}/100</div>
               </div>
               <div data-tooltip={REPORT_HELP.Condition} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                 <div style={{ fontSize: 12, color: "#6b7280" }}><T id="auto.ui.hud.condition.2" /></div>

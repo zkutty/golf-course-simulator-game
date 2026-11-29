@@ -46,6 +46,8 @@ test("M28 clean-profile golden path survives save, reload, input, resize, and ac
   await expect.poll(() => page.evaluate(() => window.__coursecraftTest?.state().week), { timeout: 30_000 }).toBe(2);
   await expect.poll(() => page.evaluate(() => document.documentElement.style.fontSize), { timeout: 30_000 }).toBe("130%");
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.reducedMotion), { timeout: 30_000 }).toBe("true");
+  const reputation = await page.evaluate(() => JSON.parse(window.render_game_to_text!()).economy.reputation as number);
+  await expect(page.getByTestId("hud-reputation")).toHaveText(`${Math.round(reputation)}/100`);
 
   await testInfo.attach("environment", {
     body: JSON.stringify(await page.evaluate(() => ({ userAgent: navigator.userAgent, platform: navigator.platform, viewport: { width: innerWidth, height: innerHeight } })), null, 2),
