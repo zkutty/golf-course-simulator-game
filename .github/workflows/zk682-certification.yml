@@ -97,14 +97,25 @@ jobs:
         env:
           DEBUG: "pw:browser"
           LIBGL_ALWAYS_SOFTWARE: "1"
-        run: >-
-          node scripts/zk682-run-command-receipt.mjs
-          --id browser-supported
-          --output artifacts/zk682/raw/browser-supported.json
-          --candidate "$ZK682_EXPECTED_COMMIT"
-          -- bash -lc
-          'npm run test:release:browsers -- --grep-invert "ZK-813" --project=chrome-stable --project=webkit-safari-proxy --workers=1 &&
-          xvfb-run --auto-servernum npm run test:release:browsers -- --grep-invert "ZK-813" --project=firefox --workers=1 --headed'
+        run: |
+          node scripts/zk682-run-command-receipt.mjs \
+            --id browser-supported \
+            --output artifacts/zk682/raw/browser-supported.json \
+            --candidate "$ZK682_EXPECTED_COMMIT" \
+            -- bash -lc '
+              chrome_webkit_status=0
+              firefox_status=0
+              npm run test:release:browsers -- --grep-invert "ZK-813" \
+                --project=chrome-stable --project=webkit-safari-proxy --workers=1 \
+                --output=test-results/zk682-supported-browser/chrome-webkit || chrome_webkit_status=$?
+              xvfb-run --auto-servernum npm run test:release:browsers -- --grep-invert "ZK-813" \
+                --project=firefox --workers=1 --headed \
+                --output=test-results/zk682-supported-browser/firefox || firefox_status=$?
+              if (( chrome_webkit_status != 0 )); then
+                exit "$chrome_webkit_status"
+              fi
+              exit "$firefox_status"
+            '
       - name: Retain supported-browser diagnostics
         if: always() && steps.supported-browser.outcome != 'skipped'
         continue-on-error: true
@@ -113,14 +124,14 @@ jobs:
           name: zk682-supported-browser-diagnostics-${{ inputs.candidate_sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: |
             simgolf-lite/artifacts/zk682/raw/browser-supported.json
-            simgolf-lite/test-results/m28-release-candidate.e2e.ts-*/trace.zip
-            simgolf-lite/test-results/m28-release-candidate.e2e.ts-*/video*.webm
-            simgolf-lite/test-results/m28-release-candidate.e2e.ts-*/error-context.md
-            simgolf-lite/test-results/m28-release-candidate.e2e.ts-*/test-failed-*.png
-            simgolf-lite/test-results/m47-certification.e2e.ts-*/trace.zip
-            simgolf-lite/test-results/m47-certification.e2e.ts-*/video*.webm
-            simgolf-lite/test-results/m47-certification.e2e.ts-*/error-context.md
-            simgolf-lite/test-results/m47-certification.e2e.ts-*/test-failed-*.png
+            simgolf-lite/test-results/zk682-supported-browser/*/m28-release-candidate.e2e.ts-*/trace.zip
+            simgolf-lite/test-results/zk682-supported-browser/*/m28-release-candidate.e2e.ts-*/video*.webm
+            simgolf-lite/test-results/zk682-supported-browser/*/m28-release-candidate.e2e.ts-*/error-context.md
+            simgolf-lite/test-results/zk682-supported-browser/*/m28-release-candidate.e2e.ts-*/test-failed-*.png
+            simgolf-lite/test-results/zk682-supported-browser/*/m47-certification.e2e.ts-*/trace.zip
+            simgolf-lite/test-results/zk682-supported-browser/*/m47-certification.e2e.ts-*/video*.webm
+            simgolf-lite/test-results/zk682-supported-browser/*/m47-certification.e2e.ts-*/error-context.md
+            simgolf-lite/test-results/zk682-supported-browser/*/m47-certification.e2e.ts-*/test-failed-*.png
           if-no-files-found: warn
           retention-days: 7
       - name: Golden browser receipt

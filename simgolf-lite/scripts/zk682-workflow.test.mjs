@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -58,6 +59,7 @@ test("supported-browser failure evidence is retained before another Playwright c
   const supported = steps[supportedIndex];
   assert.match(supported, /\n        id: supported-browser\n/);
   assert.match(supported, /\n          DEBUG: "pw:browser"\n/);
+  assert.match(supported, /--id browser-supported \\\n +--output artifacts\/zk682\/raw\/browser-supported\.json \\\n +--candidate "\$ZK682_EXPECTED_COMMIT"/);
   assert.equal(workflow.match(/^[ \t]*DEBUG:/gm)?.length, 1);
   assert.doesNotMatch(supported, /continue-on-error/);
 
@@ -74,11 +76,48 @@ test("supported-browser failure evidence is retained before another Playwright c
     "            simgolf-lite/artifacts/zk682/raw/browser-supported.json",
     ...["m28-release-candidate", "m47-certification"].flatMap((file) =>
       ["trace.zip", "video*.webm", "error-context.md", "test-failed-*.png"]
-        .map((artifact) => `            simgolf-lite/test-results/${file}.e2e.ts-*/${artifact}`)),
+        .map((artifact) => `            simgolf-lite/test-results/zk682-supported-browser/*/${file}.e2e.ts-*/${artifact}`)),
     "          if-no-files-found: warn",
     "          retention-days: 7",
   ].join("\n"));
   assert.doesNotMatch(jobBlock("aggregate", null), /zk682-supported-browser-diagnostics-|test-results/);
+});
+
+test("supported-browser receipt runs both groups and preserves the first failure", {
+  skip: process.platform === "win32" ? "The browser receipt runs in Bash on Linux." : false,
+}, async (t) => {
+  const supported = jobBlock("linux-evidence", "native-evidence").split("\n      - name: ")
+    .find((step) => step.startsWith("Supported-browser receipt\n"));
+  const script = supported?.match(/-- bash -lc '\n([\s\S]*)\n {12}'\s*$/)?.[1];
+  assert.ok(script, "missing supported-browser Bash command");
+
+  const program = [
+    'npm() { printf "%s\\n" npm "$@"; return "$ZK682_TEST_CHROME_WEBKIT_STATUS"; }',
+    'xvfb-run() { printf "%s\\n" xvfb-run "$@"; return "$ZK682_TEST_FIREFOX_STATUS"; }',
+    script,
+  ].join("\n");
+  const commonArgs = ["run", "test:release:browsers", "--", "--grep-invert", "ZK-813"];
+  const expected = [
+    "npm", ...commonArgs, "--project=chrome-stable", "--project=webkit-safari-proxy", "--workers=1",
+    "--output=test-results/zk682-supported-browser/chrome-webkit",
+    "xvfb-run", "--auto-servernum", "npm", ...commonArgs, "--project=firefox", "--workers=1", "--headed",
+    "--output=test-results/zk682-supported-browser/firefox",
+  ];
+  for (const [chromeWebkit, firefox, aggregate] of [[0, 0, 0], [17, 0, 17], [0, 23, 23], [17, 23, 17]]) {
+    await t.test(`Chrome/WebKit ${chromeWebkit}, Firefox ${firefox}`, () => {
+      const result = spawnSync("/bin/bash", ["--noprofile", "--norc", "-e", "-c", program], {
+        encoding: "utf8",
+        timeout: 5_000,
+        env: {
+          ZK682_TEST_CHROME_WEBKIT_STATUS: String(chromeWebkit),
+          ZK682_TEST_FIREFOX_STATUS: String(firefox),
+        },
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, aggregate, result.stderr);
+      assert.deepEqual(result.stdout.trimEnd().split("\n"), expected);
+    });
+  }
 });
 
 test("M27 phase diagnostics are scoped to the existing Parkland performance receipt", () => {
