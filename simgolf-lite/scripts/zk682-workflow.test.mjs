@@ -50,7 +50,7 @@ test("Linux stability captures pristine candidate source before browser gates", 
     "        uses: actions/upload-artifact@v4",
     "        with:",
     "          name: zk682-stability-diagnostics-${{ inputs.candidate_sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}",
-    "          path: simgolf-lite/test-results/zk682-stability",
+    "          path: simgolf-lite/artifacts/zk682/stability-diagnostics",
     "          if-no-files-found: warn",
     "          retention-days: 90",
     "      - name: Production build receipt",
@@ -61,7 +61,7 @@ test("Linux stability captures pristine candidate source before browser gates", 
   const linuxUpload = linux.slice(linux.indexOf("- name: Upload exact-candidate Linux evidence"));
   assert.match(linuxUpload, /if: always\(\)/);
   assert.match(linuxUpload, /^          path: simgolf-lite\/artifacts\/zk682\/raw$/m);
-  assert.doesNotMatch(jobBlock("aggregate", null), /zk682-stability-diagnostics|test-results/);
+  assert.doesNotMatch(jobBlock("aggregate", null), /zk682-stability-diagnostics|stability-diagnostics|test-results/);
 });
 
 test("supported-browser failure evidence is retained before another Playwright command", () => {

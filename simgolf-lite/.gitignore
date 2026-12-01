@@ -15,6 +15,7 @@ soak-dist/
 biome-audit-dist/
 m62-cert-dist/
 test-results/
+/artifacts/zk682/stability-diagnostics/
 *.local
 .env*
 !.env.example

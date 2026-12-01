@@ -177,7 +177,7 @@ test("separate Playwright failure diagnostics leave a complete red stability pac
   const value = fixture();
   try {
     const screenshot = stabilityScreenshotLayout(value.raw);
-    const diagnostics = join(realpathSync(value.root), "test-results", "zk682-stability", "run");
+    const diagnostics = join(realpathSync(value.root), "artifacts", "zk682", "stability-diagnostics", "run");
     const playwright = join(diagnostics, "playwright");
     const screenshotBytes = readFileSync(screenshot.source);
     const copy = write(diagnostics, screenshot.relative, screenshotBytes);
@@ -225,7 +225,7 @@ test("only a verified Playwright screenshot attachment can enter the raw invento
   const value = fixture();
   try {
     const screenshot = stabilityScreenshotLayout(value.raw);
-    const diagnostics = join(realpathSync(value.root), "test-results", "zk682-stability", "run");
+    const diagnostics = join(realpathSync(value.root), "artifacts", "zk682", "stability-diagnostics", "run");
     const playwright = join(diagnostics, "playwright");
     write(diagnostics, screenshot.relative, Buffer.from("wrong screenshot"));
     assert.throws(() => retainStabilityScreenshotAttachment(realpathSync(value.raw), playwright),

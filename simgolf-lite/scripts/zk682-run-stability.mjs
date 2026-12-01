@@ -123,9 +123,9 @@ export function runStability(args = process.argv.slice(2)) {
   const receiptPath = join(runDirectory, "build-receipt.json");
   const appRoot = realpathSync(root);
   const outputDirectory = validateStabilityOutputDirectory(appRoot, repositoryRoot, resolve(flags["--output-dir"] ?? process.env.COURSECRAFT_ZK682_STABILITY_DIR ?? "artifacts/zk682/raw"));
-  // Keep automatic Playwright failure files outside the typed packet root.
+  // Keep diagnostics outside both the packet and Playwright's regular output directory.
   const playwrightDirectory = within(repositoryRoot, outputDirectory)
-    ? join(appRoot, "test-results", "zk682-stability", buildId, "playwright")
+    ? join(appRoot, "artifacts", "zk682", "stability-diagnostics", buildId, "playwright")
     : join(realpathSync(runDirectory), "playwright");
   if (canonicalPath(playwrightDirectory) !== playwrightDirectory) throw new Error("Stability Playwright output must not redirect through a symlink");
   for (const gate of ["save-load-resource-stability", "long-session-resource-stability", "editing-overlay-sleep-recovery"]) {

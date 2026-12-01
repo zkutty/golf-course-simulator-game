@@ -93,6 +93,10 @@ Same-run artifact destinations:
 - `zk682-certification-packet-<full-sha>` — complete raw/normalized packet, 90 days
 - `coursecraft-<platform>-<arch>-unsigned-<full-sha>` — unsigned package, 30 days
 
+Stability diagnostics written inside the repository live in
+`artifacts/zk682/stability-diagnostics/`, separate from the raw packet and the
+regular Playwright output that later browser tests clear.
+
 Aggregation must download only exact SHA-suffixed artifacts from that run, run
 `release:build:zk682`, retain the packet even on HOLD, and fail unless all
 machine criteria pass and any HOLD blockers are physical-only.
