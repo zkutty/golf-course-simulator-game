@@ -496,10 +496,10 @@ export function buildLandscapeComponents(
 
 /**
  * Reuses rounded component geometry across dirty terrain updates. The flood
- * fill still runs for the authoritative tile array, but unchanged component
- * topology skips ring tracing and rounding. Presentation options are part of
- * the cache namespace because quality tiers intentionally use different
- * corner sampling.
+ * fill still runs for the authoritative tile array. Shared rings are traced
+ * and rounded when an update needs to materialize a component. Presentation
+ * options are part of the cache namespace because quality tiers intentionally
+ * use different corner sampling.
  */
 export function createLandscapeComponentCache(): LandscapeComponentCache {
   let previous = new Map<string, LandscapeComponent>();
@@ -507,7 +507,7 @@ export function createLandscapeComponentCache(): LandscapeComponentCache {
     update(tiles, width, height, options = {}) {
       const styleKey = `${width}x${height}:${options.cornerRadius ?? 0.36}:${options.cornerSegments ?? 3}`;
       const skeletons = buildLandscapeComponentSkeletons(tiles, width, height);
-      const sharedRings = sharedRingsForSkeletons(tiles, width, height, skeletons, options);
+      let sharedRings: ReadonlyMap<number, SurfacePoint[][]> | undefined;
       const components: LandscapeComponent[] = [];
       const changed: LandscapeComponent[] = [];
       let hits = 0;
@@ -521,6 +521,7 @@ export function createLandscapeComponentCache(): LandscapeComponentCache {
           components.push(cached);
           next.set(key, cached);
         } else {
+          sharedRings ??= sharedRingsForSkeletons(tiles, width, height, skeletons, options);
           const component = materializeLandscapeComponent(
             skeleton,
             width,

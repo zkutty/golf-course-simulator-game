@@ -114,28 +114,32 @@ describe("connected landscape geometry", () => {
 
   it("reuses unchanged component geometry and reports only dirty topology", () => {
     const cache = createLandscapeComponentCache();
-    const first = cache.update([
-      "fairway", "fairway", "rough", "rough",
-      "fairway", "fairway", "rough", "rough",
-    ], 4, 2);
-    expect(first.stats).toEqual({ hits: 0, misses: 2, components: 2 });
+    const contours = vi.spyOn(sharedBoundaries, "buildSharedBoundaryContours");
+    try {
+      const tiles: Terrain[] = [
+        "fairway", "fairway", "rough", "rough",
+        "fairway", "fairway", "rough", "rough",
+      ];
+      const first = cache.update(tiles, 4, 2);
+      expect(first.stats).toEqual({ hits: 0, misses: 2, components: 2 });
+      expect(contours).toHaveBeenCalledTimes(1);
 
-    const unchanged = cache.update([
-      "fairway", "fairway", "rough", "rough",
-      "fairway", "fairway", "rough", "rough",
-    ], 4, 2);
-    expect(unchanged.stats).toEqual({ hits: 2, misses: 0, components: 2 });
-    expect(unchanged.components[0]).toBe(first.components[0]);
-    expect(unchanged.components[1]).toBe(first.components[1]);
+      const unchanged = cache.update([...tiles], 4, 2);
+      expect(unchanged.stats).toEqual({ hits: 2, misses: 0, components: 2 });
+      expect(unchanged.components[0]).toBe(first.components[0]);
+      expect(unchanged.components[1]).toBe(first.components[1]);
+      expect(contours).toHaveBeenCalledTimes(1);
 
-    const split = cache.update([
-      "fairway", "rough", "rough", "rough",
-      "fairway", "fairway", "rough", "rough",
-    ], 4, 2);
-    expect(split.stats.misses).toBeGreaterThan(0);
-    expect(split.changed.length).toBe(split.stats.misses);
-    expect(split.components.find((component) => component.terrain === "rough")?.topologyKey)
-      .not.toBe(first.components.find((component) => component.terrain === "rough")?.topologyKey);
+      tiles[1] = "rough";
+      const split = cache.update(tiles, 4, 2);
+      expect(split.stats.misses).toBeGreaterThan(0);
+      expect(split.changed.length).toBe(split.stats.misses);
+      expect(split.components.find((component) => component.terrain === "rough")?.topologyKey)
+        .not.toBe(first.components.find((component) => component.terrain === "rough")?.topologyKey);
+      expect(contours).toHaveBeenCalledTimes(2);
+    } finally {
+      contours.mockRestore();
+    }
   });
 
   it("does not reuse geometry across quality presentation options", () => {
