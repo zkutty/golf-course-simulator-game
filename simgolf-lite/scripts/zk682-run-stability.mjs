@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ZK682_STABILITY_PRODUCER_VERSION } from "./zk682-stability-producer.mjs";
+import { stabilityScreenshotFiles } from "./zk682-stability-screenshot.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 export function parseStabilityArguments(args) {
@@ -83,6 +84,17 @@ export function validateStabilityOutputDirectory(appRoot, repositoryRoot, output
   return directory;
 }
 
+export function retainStabilityScreenshotAttachment(outputDirectory, playwrightDirectory) {
+  const [, attachment] = stabilityScreenshotFiles(outputDirectory, playwrightDirectory);
+  if (!attachment) return;
+  const destination = join(outputDirectory, "playwright", relative(playwrightDirectory, attachment));
+  if (canonicalPath(dirname(destination)) !== dirname(destination)) {
+    throw new Error("Stability screenshot attachment destination must not redirect through a symlink");
+  }
+  mkdirSync(dirname(destination), { recursive: true });
+  copyFileSync(attachment, destination, constants.COPYFILE_EXCL);
+}
+
 export function runStability(args = process.argv.slice(2)) {
   const flags = parseStabilityArguments(args);
   let gitRoot = root;
@@ -109,7 +121,13 @@ export function runStability(args = process.argv.slice(2)) {
   const buildDirectory = join(runDirectory, "build");
   const buildId = randomUUID();
   const receiptPath = join(runDirectory, "build-receipt.json");
-  const outputDirectory = validateStabilityOutputDirectory(realpathSync(root), repositoryRoot, resolve(flags["--output-dir"] ?? process.env.COURSECRAFT_ZK682_STABILITY_DIR ?? "artifacts/zk682/raw"));
+  const appRoot = realpathSync(root);
+  const outputDirectory = validateStabilityOutputDirectory(appRoot, repositoryRoot, resolve(flags["--output-dir"] ?? process.env.COURSECRAFT_ZK682_STABILITY_DIR ?? "artifacts/zk682/raw"));
+  // Keep automatic Playwright failure files outside the typed packet root.
+  const playwrightDirectory = within(repositoryRoot, outputDirectory)
+    ? join(appRoot, "test-results", "zk682-stability", buildId, "playwright")
+    : join(realpathSync(runDirectory), "playwright");
+  if (canonicalPath(playwrightDirectory) !== playwrightDirectory) throw new Error("Stability Playwright output must not redirect through a symlink");
   for (const gate of ["save-load-resource-stability", "long-session-resource-stability", "editing-overlay-sleep-recovery"]) {
     if (existsSync(join(outputDirectory, `${gate}.json`))) throw new Error("Stability output directory already contains reports; preserve them and select a fresh output directory");
   }
@@ -127,6 +145,7 @@ export function runStability(args = process.argv.slice(2)) {
     ZK682_STABILITY_BUILD_DIR: buildDirectory,
     ZK682_STABILITY_BUILD_RECEIPT: receiptPath,
     COURSECRAFT_ZK682_STABILITY_DIR: outputDirectory,
+    ZK682_STABILITY_PLAYWRIGHT_DIR: playwrightDirectory,
   };
   const commands = stabilityCommands(process.execPath, root, buildDirectory);
   const run = (command) => {
@@ -138,9 +157,22 @@ export function runStability(args = process.argv.slice(2)) {
   assertCandidate();
   const indexBytes = readFileSync(join(buildDirectory, "index.html"));
   writeFileSync(receiptPath, `${JSON.stringify({ producerVersion: ZK682_STABILITY_PRODUCER_VERSION, candidateCommit, buildId, buildDirectory, mode: "e2e", nodeEnv: "production", startedAt, completedAt: new Date().toISOString(), indexSha256: createHash("sha256").update(indexBytes).digest("hex") }, null, 2)}\n`, { flag: "wx" });
-  run(commands.test);
+  process.stdout.write(`[zk682 stability] Playwright output: ${playwrightDirectory}\n`);
+  let testError;
+  try {
+    run(commands.test);
+  } catch (error) {
+    testError = error;
+  }
+  try {
+    retainStabilityScreenshotAttachment(outputDirectory, playwrightDirectory);
+  } catch (error) {
+    if (!testError) throw error;
+    throw new AggregateError([testError, error], "Stability test and screenshot retention both failed");
+  }
+  if (testError) throw testError;
   assertCandidate();
-  process.stdout.write(`${JSON.stringify({ ok: true, producerVersion: ZK682_STABILITY_PRODUCER_VERSION, candidateCommit, buildId, buildDirectory, receiptPath, outputDirectory })}\n`);
+  process.stdout.write(`${JSON.stringify({ ok: true, producerVersion: ZK682_STABILITY_PRODUCER_VERSION, candidateCommit, buildId, buildDirectory, receiptPath, outputDirectory, playwrightDirectory })}\n`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) runStability();

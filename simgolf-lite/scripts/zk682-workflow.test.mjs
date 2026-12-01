@@ -41,14 +41,27 @@ test("Linux stability captures pristine candidate source before browser gates", 
   const pristineOrder = [
     "      - run: npx playwright install --with-deps chromium firefox webkit",
     "      - name: Collect supplemental stability evidence",
+    "        id: supplemental-stability",
     "        continue-on-error: true",
     '        run: npm run test:stability -- --expected-commit "$ZK682_EXPECTED_COMMIT"',
+    "      - name: Retain supplemental stability Playwright diagnostics",
+    "        if: always() && steps.supplemental-stability.outcome != 'skipped'",
+    "        continue-on-error: true",
+    "        uses: actions/upload-artifact@v4",
+    "        with:",
+    "          name: zk682-stability-diagnostics-${{ inputs.candidate_sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}",
+    "          path: simgolf-lite/test-results/zk682-stability",
+    "          if-no-files-found: warn",
+    "          retention-days: 90",
     "      - name: Production build receipt",
   ].join("\n");
   assert.ok(linux.includes(pristineOrder), "stability must run immediately after browser installation and before build or other gates");
   assert.equal(linux.split("- name: Collect supplemental stability evidence").length - 1, 1);
   assert.ok(linux.indexOf("- name: Upload exact-candidate Linux evidence") > linux.indexOf("- name: Collect renderer resource-growth evidence"));
-  assert.match(linux.slice(linux.indexOf("- name: Upload exact-candidate Linux evidence")), /if: always\(\)/);
+  const linuxUpload = linux.slice(linux.indexOf("- name: Upload exact-candidate Linux evidence"));
+  assert.match(linuxUpload, /if: always\(\)/);
+  assert.match(linuxUpload, /^          path: simgolf-lite\/artifacts\/zk682\/raw$/m);
+  assert.doesNotMatch(jobBlock("aggregate", null), /zk682-stability-diagnostics|test-results/);
 });
 
 test("supported-browser failure evidence is retained before another Playwright command", () => {

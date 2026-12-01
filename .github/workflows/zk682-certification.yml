@@ -42,8 +42,18 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium firefox webkit
       - name: Collect supplemental stability evidence
+        id: supplemental-stability
         continue-on-error: true
         run: npm run test:stability -- --expected-commit "$ZK682_EXPECTED_COMMIT"
+      - name: Retain supplemental stability Playwright diagnostics
+        if: always() && steps.supplemental-stability.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: zk682-stability-diagnostics-${{ inputs.candidate_sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: simgolf-lite/test-results/zk682-stability
+          if-no-files-found: warn
+          retention-days: 90
       - name: Production build receipt
         run: >-
           node scripts/zk682-run-command-receipt.mjs

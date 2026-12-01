@@ -87,6 +87,7 @@ the same workflow run.
 Same-run artifact destinations:
 
 - `zk682-linux-evidence-<full-sha>` — raw Linux evidence, 90 days
+- `zk682-stability-diagnostics-<full-sha>-run-<run-id>-attempt-<attempt>` — Playwright stability diagnostics retained for 90 days outside the aggregate input
 - `zk682-native-evidence-darwin-arm64-<full-sha>` — native evidence, 90 days
 - `zk682-native-evidence-win32-x64-<full-sha>` — native evidence, 90 days
 - `zk682-certification-packet-<full-sha>` — complete raw/normalized packet, 90 days

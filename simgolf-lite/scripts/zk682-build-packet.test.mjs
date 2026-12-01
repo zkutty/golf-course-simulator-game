@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -12,6 +12,8 @@ import { buildZk682Report, sha256 } from "./zk682-certification-contract.mjs";
 import { buildZk682Packet, ZK682_PACKET_RECEIPTS } from "./zk682-build-packet.mjs";
 import { createZk682StabilityReport, createZk682LegacySaveLoadDiagnostic, ZK682_STABILITY_THRESHOLDS } from "./zk682-stability-contract.mjs";
 import { createStabilityProducer, ZK682_STABILITY_FIXTURE } from "./zk682-stability-producer.mjs";
+import { retainStabilityScreenshotAttachment } from "./zk682-run-stability.mjs";
+import { verifyZk682WorkflowReport } from "./zk682-workflow-verdict.mjs";
 
 const NOW = "2026-09-29T12:00:00.000Z";
 const scenarioObservationFixture = () => ({ schemaVersion: 1, phase: "after-timed-samples", holeSetups: 36, renderedGolfers: 100, onCourse: 100, biome: "parkland", season: "spring", weather: "clear", weatherBiome: "parkland", weatherSeason: "spring" });
@@ -168,6 +170,67 @@ test("builder binds the producer-owned Playwright stability screenshot copy with
     writeFileSync(join(value.raw, screenshot.relative), "changed after binding");
     assert.throws(() => buildZk682Report(manifest, { root: value.root, expectedCommit: value.commit, commitExists: () => true,
       readCandidateFile: () => readFileSync(join(value.root, "package-lock.json")) }), /stability: raw artifact SHA-256 mismatch/);
+  } finally { rmSync(value.repository, { recursive: true, force: true }); }
+});
+
+test("separate Playwright failure diagnostics leave a complete red stability packet and a failed machine verdict", async () => {
+  const value = fixture();
+  try {
+    const screenshot = stabilityScreenshotLayout(value.raw);
+    const diagnostics = join(realpathSync(value.root), "test-results", "zk682-stability", "run");
+    const playwright = join(diagnostics, "playwright");
+    const screenshotBytes = readFileSync(screenshot.source);
+    const copy = write(diagnostics, screenshot.relative, screenshotBytes);
+    const failureFiles = ["error-context.md", "test-failed-1.png", "trace.zip", "video.webm"]
+      .map((file) => join(dirname(screenshot.directory), file));
+    for (const path of failureFiles) write(diagnostics, path, Buffer.from(path));
+    retainStabilityScreenshotAttachment(realpathSync(value.raw), playwright);
+    assert.deepEqual(readFileSync(join(value.raw, screenshot.relative)), screenshotBytes);
+    for (const path of failureFiles) {
+      assert.equal(readFileSync(join(diagnostics, path), "utf8"), path);
+      assert.equal(existsSync(join(value.raw, path)), false);
+    }
+
+    const input = supplemental("save-load-resource-stability", value.commit);
+    for (const sample of input.samples.slice(37)) sample.heap.runtimeUsedBytes += (sample.cycle - 36) * 60_000;
+    const saveLoad = createZk682StabilityReport(input);
+    assert.equal(saveLoad.passed, false);
+    assert.ok(saveLoad.errors.some((error) => /heap window 36-48/.test(error)));
+    write(value.raw, "save-load-resource-stability.json", saveLoad);
+    write(value.raw, "save-load-first12-diagnostic.json", createZk682LegacySaveLoadDiagnostic(saveLoad));
+    const { manifest, gates } = await buildZk682Packet({ root: value.root, candidateCommit: value.commit, invokeCertification: false });
+    const stability = gates.find(({ gateId }) => gateId === "stability");
+    assert.equal(stability.status, "fail");
+    assert.equal(stability.criteria.find(({ id }) => id === "save-load-resource-stability").status, "fail");
+    assert.deepEqual(stability.artifacts.filter(({ path }) => path.includes("zk682-stability-final")), [
+      { path: `artifacts/zk682/raw/${screenshot.relative}`, sha256: copy.sha256 },
+      { path: "artifacts/zk682/raw/zk682-stability-final.png", sha256: copy.sha256 },
+    ]);
+    const report = buildZk682Report(manifest, { root: value.root, expectedCommit: value.commit, commitExists: () => true,
+      readCandidateFile: () => readFileSync(join(value.root, "package-lock.json")) });
+    assert.equal(report.decision, "HOLD");
+    assert.equal(report.machinePassed, false);
+    assert.deepEqual(report.blockers.filter(({ status }) => status === "fail").map(({ criterionId }) => criterionId),
+      ["save-load-resource-stability"]);
+    assert.equal(verifyZk682WorkflowReport(report, value.commit).valid, false);
+
+    // Files with a familiar diagnostic name are still invalid inside the raw inventory.
+    write(value.raw, failureFiles[0], Buffer.from("unbound"));
+    await assert.rejects(() => buildZk682Packet({ root: value.root, candidateCommit: value.commit, invokeCertification: false }),
+      /unbound raw evidence.*error-context\.md/);
+  } finally { rmSync(value.repository, { recursive: true, force: true }); }
+});
+
+test("only a verified Playwright screenshot attachment can enter the raw inventory", () => {
+  const value = fixture();
+  try {
+    const screenshot = stabilityScreenshotLayout(value.raw);
+    const diagnostics = join(realpathSync(value.root), "test-results", "zk682-stability", "run");
+    const playwright = join(diagnostics, "playwright");
+    write(diagnostics, screenshot.relative, Buffer.from("wrong screenshot"));
+    assert.throws(() => retainStabilityScreenshotAttachment(realpathSync(value.raw), playwright),
+      /expected a regular byte-identical attachment/);
+    assert.equal(existsSync(join(value.raw, screenshot.relative)), false);
   } finally { rmSync(value.repository, { recursive: true, force: true }); }
 });
 

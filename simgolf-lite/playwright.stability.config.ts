@@ -8,9 +8,11 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("./", import.meta.url));
 const buildDirectory = process.env.ZK682_STABILITY_BUILD_DIR ?? "";
 const receiptPath = process.env.ZK682_STABILITY_BUILD_RECEIPT ?? "";
+const playwrightDirectory = process.env.ZK682_STABILITY_PLAYWRIGHT_DIR ?? "";
 const expectedCommit = process.env.ZK682_EXPECTED_COMMIT ?? "";
 const buildId = process.env.ZK682_STABILITY_BUILD_ID ?? "";
 if (!isAbsolute(buildDirectory) || !isAbsolute(receiptPath) || !/^[0-9a-f]{40}$/.test(expectedCommit) || !buildId) throw new Error("Use the stability runner to supply a fresh production build and full candidate identity");
+if (!isAbsolute(playwrightDirectory)) throw new Error("Use the stability runner to supply a separate Playwright output directory");
 const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 if (receipt.candidateCommit !== expectedCommit || receipt.buildId !== buildId || receipt.buildDirectory !== buildDirectory || receipt.mode !== "e2e" || receipt.nodeEnv !== "production") throw new Error("Stability build receipt does not match this invocation");
 if (createHash("sha256").update(readFileSync(join(buildDirectory, "index.html"))).digest("hex") !== receipt.indexSha256) throw new Error("Stability preview build differs from its fresh build receipt");
@@ -27,7 +29,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  outputDir: join(process.env.COURSECRAFT_ZK682_STABILITY_DIR ?? resolve(root, "test-results"), "playwright"),
+  outputDir: playwrightDirectory,
   reporter: "list",
   use: {
     ...devices["Desktop Chrome"],

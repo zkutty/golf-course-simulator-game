@@ -1,12 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { certifyOfflineIndexedDbSave } from "./pwa-save-evidence.mjs";
 import { validateZk682DesktopPersistenceSequence } from "./zk682-desktop-persistence-contract.mjs";
 import { evaluateZk682ResourceGrowth, ZK682_RESOURCE_GROWTH_THRESHOLDS } from "./zk682-resource-growth-contract.mjs";
 import { stabilitySchemaVersion, validateZk682LegacySaveLoadDiagnostic } from "./zk682-stability-contract.mjs";
+import { stabilityScreenshotFiles } from "./zk682-stability-screenshot.mjs";
 import { inspectZk682CommandReceipt } from "./zk682-command-receipt.mjs";
 import { m27ScenarioFromSource } from "./m27-scenario-evidence.mjs";
 import {
@@ -67,44 +67,11 @@ function walkFiles(directory, rejectSymlinksUnder) {
 }
 
 function bindStabilityScreenshotArtifacts(ctx) {
-  const screenshot = join(ctx.rawRoot, "zk682-stability-final.png");
-  const original = lstatSync(screenshot, { throwIfNoEntry: false });
-  if (original && (!original.isFile() || original.nlink !== 1 || realpathSync(screenshot) !== screenshot)) {
-    throw new Error("invalid Playwright stability screenshot: expected a regular, unlinked original");
-  }
-  const artifacts = original ? [ctx.bind(screenshot, true)] : [];
-
-  // Locked Playwright names this test's output directory from its spec and title.
-  let directory = ctx.rawRoot;
-  for (const part of ["playwright", "zk682-stability.e2e.ts-ZK--95686-lemental-stability-evidence", "attachments"]) {
-    directory = join(directory, part);
-    const entry = lstatSync(directory, { throwIfNoEntry: false });
-    if (!entry) return artifacts;
-    if (!entry.isDirectory() || realpathSync(directory) !== directory) {
-      throw new Error("invalid Playwright stability screenshot: expected a real attachment directory");
-    }
-  }
-  const names = readdirSync(directory);
-  if (names.length === 0) return artifacts;
-
-  // Playwright hashes the absolute source path for path attachments. The
-  // producer and aggregator use the same workspace path in certification CI.
-  const pathHash = createHash("sha1").update(screenshot).digest("hex");
-  const name = `zk682-stability-final-${pathHash}.png`;
-  if (names.length !== 1 || names[0] !== name || !original) {
-    throw new Error("invalid Playwright stability screenshot: expected one exact producer attachment and its original");
-  }
-  const attached = join(directory, name);
-  const entry = lstatSync(attached);
-  if (!entry.isFile() || entry.nlink !== 1 || realpathSync(attached) !== attached
-    || entry.size !== original.size || !readFileSync(screenshot).equals(readFileSync(attached))) {
-    throw new Error("invalid Playwright stability screenshot: expected a regular byte-identical attachment");
-  }
-  const attachmentArtifact = ctx.bind(attached, true);
-  if (attachmentArtifact.sha256 !== artifacts[0].sha256) {
+  const artifacts = stabilityScreenshotFiles(ctx.rawRoot, join(ctx.rawRoot, "playwright")).map((path) => ctx.bind(path, true));
+  if (artifacts[1] && artifacts[1].sha256 !== artifacts[0].sha256) {
     throw new Error("invalid Playwright stability screenshot: artifact digest changed during binding");
   }
-  return [...artifacts, attachmentArtifact];
+  return artifacts;
 }
 
 function createContext(root, candidateCommit, evidenceRoot) {
