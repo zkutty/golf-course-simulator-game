@@ -3039,19 +3039,25 @@ export default function App() {
   }
 
   useEffect(() => {
-    const hasExpandedSetup = course.holes.some((hole) => hole.teeBoxes?.forward || hole.teeBoxes?.championship || hole.pinPositions?.B || hole.pinPositions?.C);
-    const textMemberRating = computeCourseRatingAndSlope(activeOperatingCourse);
-    const tournamentReadiness = Object.fromEntries((["local", "regional", "championship"] as const).map((tier) => {
-      const result = evaluateTournamentCourseQualification(activeOperatingCourse, tier);
-      return [tier, { eligible: result.eligible, teeSet: result.teeSet, pinRotation: result.pinRotation, rating: result.rating, slope: result.slope, completeRotations: result.completeRotations, blockers: result.requirements.filter((item) => !item.passed).map((item) => ({ id: item.id, current: item.current, required: item.required })) }];
-    }));
-    const textTeeRatings = hasExpandedSetup
-      ? computeRatingsByTee(activeOperatingCourse)
-      : {
-          forward: { courseRating: 0, slope: 55, effectiveYardage: 0, setupComplete: false, rotationDeltas: {} },
-          member: { courseRating: textMemberRating.courseRating, slope: textMemberRating.slope, effectiveYardage: 0, setupComplete: false, rotationDeltas: {} },
-          championship: { courseRating: 0, slope: 55, effectiveYardage: 0, setupComplete: false, rotationDeltas: {} },
-        };
+    function deriveTextRatings() {
+      const hasExpandedSetup = course.holes.some((hole) => hole.teeBoxes?.forward || hole.teeBoxes?.championship || hole.pinPositions?.B || hole.pinPositions?.C);
+      const textMemberRating = computeCourseRatingAndSlope(activeOperatingCourse);
+      const tournamentReadiness = Object.fromEntries((["local", "regional", "championship"] as const).map((tier) => {
+        const result = evaluateTournamentCourseQualification(activeOperatingCourse, tier);
+        return [tier, { eligible: result.eligible, teeSet: result.teeSet, pinRotation: result.pinRotation, rating: result.rating, slope: result.slope, completeRotations: result.completeRotations, blockers: result.requirements.filter((item) => !item.passed).map((item) => ({ id: item.id, current: item.current, required: item.required })) }];
+      }));
+      const textTeeRatings = hasExpandedSetup
+        ? computeRatingsByTee(activeOperatingCourse)
+        : {
+            forward: { courseRating: 0, slope: 55, effectiveYardage: 0, setupComplete: false, rotationDeltas: {} },
+            member: { courseRating: textMemberRating.courseRating, slope: textMemberRating.slope, effectiveYardage: 0, setupComplete: false, rotationDeltas: {} },
+            championship: { courseRating: 0, slope: 55, effectiveYardage: 0, setupComplete: false, rotationDeltas: {} },
+          };
+      return { textTeeRatings, tournamentReadiness };
+    }
+    // Derive these from the captured course only if someone reads the text.
+    let textRatings: ReturnType<typeof deriveTextRatings> | undefined;
+    const getTextRatings = () => (textRatings ??= deriveTextRatings());
     const liveStateById = new Map((live.getSnapshot()?.state.golfers ?? []).map((golfer) => [golfer.id, golfer]));
     const textSurfaceCareSummary = surfaceCareConditionSummary(course);
     const textGreenKeeping = greenKeepingOverview(course, world);
@@ -3195,7 +3201,7 @@ export default function App() {
         obstacleCounts: course.obstacles.reduce((counts, obstacle) => ({ ...counts, [obstacle.type]: (counts[obstacle.type] ?? 0) + 1 }), {} as Partial<Record<ObstacleType, number>>),
         decorations: (course.decorations ?? []).map((decoration) => ({ kind: decoration.kind, x: decoration.x, y: decoration.y, rotation: decoration.rotation, span: decoration.span ?? null })),
         activePinRotation: course.activePinRotation ?? "A",
-        teeRatings: Object.fromEntries(Object.entries(textTeeRatings).map(([teeSet, summary]) => [teeSet, { rating: summary.courseRating, slope: summary.slope, yardage: summary.effectiveYardage, complete: summary.setupComplete, deltas: summary.rotationDeltas }])),
+        teeRatings: Object.fromEntries(Object.entries(getTextRatings().textTeeRatings).map(([teeSet, summary]) => [teeSet, { rating: summary.courseRating, slope: summary.slope, yardage: summary.effectiveYardage, complete: summary.setupComplete, deltas: summary.rotationDeltas }])),
         holeSetups: course.holes.map((hole) => ({ teeBoxes: hole.teeBoxes ?? { member: hole.tee }, pinPositions: hole.pinPositions ?? { A: hole.green }, parByTee: Object.fromEntries(TEE_SETS.map((teeSet) => [teeSet, getParSetting(hole, teeSet)])) })),
         courseManagerOpen: showCourseManager,
         activeCourseId: activeLayout.id,
@@ -3509,7 +3515,7 @@ export default function App() {
         scheduled: tournamentCalendar(world).events.filter((event) => event.status === "scheduled").length,
         cancelled: tournamentCalendar(world).events.filter((event) => event.status === "cancelled").length,
         warnings: tournamentCalendar(world).events.filter((event) => event.status === "scheduled" && event.warning).map((event) => ({ name: event.name, warning: event.warning })),
-        readiness: tournamentReadiness,
+        readiness: getTextRatings().tournamentReadiness,
         active: live.status.tournament ? { name: live.status.tournament.name, teeSet: live.status.tournament.teeSet, pinRotation: live.status.tournament.pinRotation, standings: live.status.tournament.standings.slice(0, 5) } : null,
       },
       selectedGolferEvidence: live.status.selected ? { golferId: live.status.selected.id, channel: currentShotEvidenceText(currentShotEvidence(liveStateById.get(live.status.selected.id))) } : null,
