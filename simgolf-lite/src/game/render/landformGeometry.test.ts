@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { courseWithEffectiveSurfaces } from "../conditions/surfaceCare";
+import { normalizeCourseLayouts } from "../models/courseLayouts";
+import type { Terrain } from "../models/types";
 import { worldToIso, type IsoRotation } from "./iso";
 import { buildVisualHeightfield } from "./landscapeGeometry";
-import { buildLandformPresentationPlan, buildLandformShoulders } from "./landformGeometry";
+import { buildLandformLevels, buildLandformPresentationPlan, buildLandformShoulders } from "./landformGeometry";
 import { buildMacroLandformRaster } from "./macroLandform";
 import { createMacroLandformFixture } from "../testing/macroLandformFixture";
-import { createM20TerrainReferenceCourse, createParklandVisualReferenceCourse } from "../testing/referenceCourse";
+import { createM20TerrainReferenceCourse, createM27ReleaseReferenceCourse, createParklandVisualReferenceCourse, createRenderPerfCourse } from "../testing/referenceCourse";
 
 describe("tile-snapped landform transitions", () => {
   it("retains surface material relief when M19 r270 has no front-facing slopes", () => {
@@ -104,5 +107,45 @@ describe("tile-snapped landform transitions", () => {
     });
     expect(new Set(keys).size).toBe(keys.length);
     expect(shoulders.every((shoulder) => !shoulder.closed && shoulder.points.length === 2)).toBe(true);
+  });
+});
+
+describe("landform level diagnostics", () => {
+  it.each([
+    ["save/load", createRenderPerfCourse, [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5]],
+    ["M27", createM27ReleaseReferenceCourse, [0.5, 1, 1.5, 2, 2.5, 3, 3.5]],
+  ] as const)("matches the full plan on the %s fixture", (_name, createCourse, expected) => {
+    const course = normalizeCourseLayouts(createCourse());
+    const tiles = courseWithEffectiveSurfaces(course).tiles;
+    const field = buildVisualHeightfield(course);
+    const { shoulders } = buildLandformPresentationPlan(field, tiles, course.elevations, course.theme, 1);
+    const fullPlanLevels = [...new Set(shoulders.map((shoulder) => shoulder.level))].sort((a, b) => a - b);
+
+    expect(fullPlanLevels).toEqual(expected);
+    expect(buildLandformLevels(field, tiles, course.elevations)).toEqual(fullPlanLevels);
+  });
+
+  it("preserves exact step admission, recessed exclusions and a missing elevation's zero default", () => {
+    const field = { width: 4, height: 2, vertices: new Float32Array(15) };
+    const tiles: Terrain[] = ["rough", "rough", "rough", "sand", "rough", "rough", "wetland", "water"];
+    const elevations = [0, 0.45, 0.9, 100];
+    elevations[5] = 0.89;
+    elevations[6] = 10;
+    elevations[7] = 100;
+    const levels = buildLandformLevels(field, tiles, elevations);
+
+    expect(levels).toEqual([0.225, 0.445, 0.675]);
+    expect(buildLandformLevels(field, tiles, [])).toEqual([]);
+  });
+
+  it("preserves the full plan's order when an unnormalized NaN reaches it", () => {
+    const field = { width: 2, height: 2, vertices: new Float32Array(9) };
+    const tiles: Terrain[] = Array(4).fill("rough");
+    const elevations = [10, 11, NaN, 0];
+    const { shoulders } = buildLandformPresentationPlan(field, tiles, elevations, "parkland", 1);
+    const fullPlanLevels = [...new Set(shoulders.map((shoulder) => shoulder.level))].sort((a, b) => a - b);
+
+    expect(fullPlanLevels.some(Number.isNaN)).toBe(true);
+    expect(buildLandformLevels(field, tiles, elevations)).toEqual(fullPlanLevels);
   });
 });

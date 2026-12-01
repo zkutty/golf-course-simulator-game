@@ -107,7 +107,7 @@ import {
   classifyBunkerVisualType,
 } from "../game/render/bunkerShapes";
 import { buildMacroLandformRaster } from "../game/render/macroLandform";
-import { buildLandformPresentationPlan } from "../game/render/landformGeometry";
+import { buildLandformLevels } from "../game/render/landformGeometry";
 import { isMaintained } from "../game/render/materialFields";
 import type { TerrainPresentationDiagnostics } from "../game/render/terrainPresentationPolicy";
 import { buildContinuousPathPlan } from "../game/paths/continuousPathPlan";
@@ -3859,13 +3859,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
 
     // Boundaries are provenance only; the broad material field above owns
     // visible relief. Never emit lines, closed rings or shoulder backfaces.
-    const landformPlan = buildLandformPresentationPlan(
-      heightfield,
-      effectiveTiles,
-      course.elevations,
-      course.theme,
-      1,
-    );
+    const landformLevels = buildLandformLevels(heightfield, effectiveTiles, course.elevations);
     layer.addChild(landformLayer);
     layer.addChild(recessedLayer);
     layer.addChild(bandLayer);
@@ -3894,7 +3888,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       surfaceForm: {
         mode: "material-field",
         samples: macroRaster.shadedSamples,
-        levels: [...new Set(landformPlan.shoulders.map((shoulder) => shoulder.level))].sort((a, b) => a - b),
+        levels: landformLevels,
       },
       hazards: hazardDepthDiagnostics,
     };
