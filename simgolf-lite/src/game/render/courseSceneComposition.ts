@@ -34,6 +34,13 @@ const HABITAT_TERRAINS: ReadonlySet<Terrain> = new Set(["rough", "deep_rough"]);
 const STRATEGIC_HAZARD_TERRAINS: ReadonlySet<Terrain> = new Set([
   "water", "wetland", "sand", "waste_area",
 ]);
+const HABITAT_FRAGMENT_LIMITS: Readonly<Record<ParklandHabitatFamily, number>> = {
+  woodland_floor: 0,
+  understory_edge: 0,
+  meadow_deep_rough_margin: 2,
+  wet_shore: 2,
+  rock_leaf_transition: 1,
+};
 
 export interface SceneGridBoundsV1 {
   readonly minX: number;
@@ -714,29 +721,24 @@ function* shapeCandidateAnchors(course: Course, cells: ReadonlySet<number>): Ite
 function shapeCandidates(course: Course, labels: ReadonlyMap<number, EvidenceLabel>): readonly HabitatCandidate[] {
   const groups = new Map<string, { label: EvidenceLabel; cells: Set<number> }>();
   for (const [value, label] of labels) {
+    if (HABITAT_FRAGMENT_LIMITS[label.family] === 0) continue;
     const key = `${label.family}|${label.evidence.ownerId}`;
-    const group = groups.get(key) ?? { label, cells: new Set<number>() };
+    let group = groups.get(key);
+    if (!group) {
+      group = { label, cells: new Set<number>() };
+      groups.set(key, group);
+    }
     group.cells.add(value);
-    groups.set(key, group);
   }
   const candidates: HabitatCandidate[] = [];
-  const fragmentPolicy: Readonly<Record<ParklandHabitatFamily, Readonly<{ maxFragments: number; maxCells: number }>>> = {
-    woodland_floor: { maxFragments: 0, maxCells: 0 },
-    understory_edge: { maxFragments: 0, maxCells: 0 },
-    meadow_deep_rough_margin: { maxFragments: 2, maxCells: 7 },
-    wet_shore: { maxFragments: 2, maxCells: 6 },
-    rock_leaf_transition: { maxFragments: 1, maxCells: 5 },
-  };
 
   for (const { label, cells } of [...groups.values()].sort((left, right) => left.label.evidence.ownerId.localeCompare(right.label.evidence.ownerId))) {
-    const policy = fragmentPolicy[label.family];
-    if (policy.maxFragments === 0) continue;
+    const maxFragments = HABITAT_FRAGMENT_LIMITS[label.family];
     const seed = textSalt(`${label.family}:${label.evidence.ownerId}`);
     const options = new Map<string, readonly HabitatTileCoordinate[]>();
     const has = (x: number, y: number) => inside(course, { x, y }) && cells.has(cell(course, x, y));
-    const add = (points: readonly HabitatTileCoordinate[]) => {
-      const occupied = points.slice().sort(comparePoints);
-      if (occupied.length < 2 || occupied.length > policy.maxCells) return;
+    // The eligible families use 2-cell strips or 2x2 blocks in row-major order.
+    const add = (occupied: readonly HabitatTileCoordinate[]) => {
       options.set(occupied.map(pointKey).join(";"), occupied);
     };
     // Only choose shapes already expressible by the reduced topology atlas.
@@ -744,18 +746,13 @@ function shapeCandidates(course: Course, labels: ReadonlyMap<number, EvidenceLab
     // separated deterministic subset rather than every overlapping square.
     for (const { x, y } of shapeCandidateAnchors(course, cells)) {
       if (!has(x, y)) continue;
-      // A full 3x3 square or a clipped corner needs at least eight cells.
-      if (policy.maxCells >= 8) {
-        const square3 = Array.from({ length: 9 }, (_, index) => ({ x: x + index % 3, y: y + Math.floor(index / 3) }));
-        if (square3.every((point) => has(point.x, point.y))) {
-          if (policy.maxCells >= 9) add(square3);
-          for (const corner of [square3[0], square3[2], square3[6], square3[8]]) add(square3.filter((point) => point !== corner));
-        }
+      const east = has(x + 1, y);
+      const south = has(x, y + 1);
+      if (east && south && has(x + 1, y + 1)) {
+        add([{ x, y }, { x: x + 1, y }, { x, y: y + 1 }, { x: x + 1, y: y + 1 }]);
       }
-      const square2 = [{ x, y }, { x: x + 1, y }, { x, y: y + 1 }, { x: x + 1, y: y + 1 }];
-      if (square2.every((point) => has(point.x, point.y))) add(square2);
-      if (has(x, y) && has(x + 1, y)) add([{ x, y }, { x: x + 1, y }]);
-      if (has(x, y) && has(x, y + 1)) add([{ x, y }, { x, y: y + 1 }]);
+      if (east) add([{ x, y }, { x: x + 1, y }]);
+      if (south) add([{ x, y }, { x, y: y + 1 }]);
     }
     const reserved = new Set<number>();
     const selected: (readonly HabitatTileCoordinate[])[] = [];
@@ -763,7 +760,7 @@ function shapeCandidates(course: Course, labels: ReadonlyMap<number, EvidenceLab
       || mix32(seed ^ cell(course, left[0].x, left[0].y)) - mix32(seed ^ cell(course, right[0].x, right[0].y))
       || left.map(pointKey).join(";").localeCompare(right.map(pointKey).join(";")));
     for (const occupied of orderedOptions) {
-      if (selected.length >= policy.maxFragments) break;
+      if (selected.length >= maxFragments) break;
       const conflictsWithSelectedFragment = occupied.some((point) => {
         for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
           const neighbor = { x: point.x + dx, y: point.y + dy };
