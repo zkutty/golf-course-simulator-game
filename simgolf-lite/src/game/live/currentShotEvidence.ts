@@ -14,6 +14,19 @@ export type CurrentShotEvidence =
   | { readonly phase: "reaction"; readonly holeId: string; readonly reaction: Readonly<HoleReaction> };
 
 type CursorCarrier = Pick<Golfer, "segments" | "segIndex" | "segElapsed" | "scoredHoles" | "holeIds" | "shotOutcomes" | "holeReactions">;
+/**
+ * Capture detached inputs when the game text hook is registered. Preserve JSON
+ * normalization and all golfer IDs, then resolve evidence when text is read.
+ */
+export function captureCurrentShotEvidenceInputs(golfers: readonly Golfer[]): ReadonlyMap<number, CursorCarrier> {
+  const inputs = golfers.map(({ id, segments, segIndex, segElapsed, scoredHoles, holeIds, shotOutcomes, holeReactions }) =>
+    ({ id, segments, segIndex, segElapsed, scoredHoles, holeIds, shotOutcomes, holeReactions }));
+  const detached = JSON.parse(JSON.stringify(inputs)) as Array<CursorCarrier & Pick<Golfer, "id">>;
+  const byId = new Map<number, CursorCarrier>();
+  for (const golfer of detached) byId.set(golfer.id, golfer);
+  return byId;
+}
+
 const unavailable = (reason: "missing" | "malformed" | "ambiguous" = "missing"): CurrentShotEvidence => Object.freeze({ phase: "unavailable", reason });
 const finitePoint = (p: Point | null | undefined): p is Point => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
 const samePoint = (a: Point | null | undefined, b: Point | null | undefined): boolean => finitePoint(a) && finitePoint(b) && a.x === b.x && a.y === b.y;

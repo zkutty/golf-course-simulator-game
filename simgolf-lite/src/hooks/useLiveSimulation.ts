@@ -38,7 +38,7 @@ import {
 } from "../game/live/paceHistory";
 import { buildMobilityOperationsReports } from "../game/m51/operationsReport";
 import { livePropertyShotTraces } from "../game/live/safetyEvidence";
-import { currentShotEvidence, type CurrentShotEvidence } from "../game/live/currentShotEvidence";
+import { captureCurrentShotEvidenceInputs, currentShotEvidence, type CurrentShotEvidence } from "../game/live/currentShotEvidence";
 
 const DAYS_PER_WEEK = 7;
 const STATUS_THROTTLE_MS = 150;
@@ -614,6 +614,9 @@ export function useLiveSimulation(args: {
 
   const liveActive = speed !== "paused" || status.onCourse > 0;
 
+  const captureShotEvidenceInputs = useCallback(() =>
+    captureCurrentShotEvidenceInputs(liveRef.current?.golfers ?? []), []);
+
   const getSnapshot = useCallback((): LiveSimulationSnapshotV1 | undefined => {
     const state = liveRef.current;
     if (!state) return undefined;
@@ -736,6 +739,7 @@ export function useLiveSimulation(args: {
     selectGolfer,
     selectedId,
     getSnapshot,
+    captureShotEvidenceInputs,
     restoreSnapshot,
     advanceTime,
     setPacePreset,

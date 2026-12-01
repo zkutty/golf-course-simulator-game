@@ -3058,7 +3058,7 @@ export default function App() {
     // Derive these from the captured course only if someone reads the text.
     let textRatings: ReturnType<typeof deriveTextRatings> | undefined;
     const getTextRatings = () => (textRatings ??= deriveTextRatings());
-    const liveStateById = new Map((live.getSnapshot()?.state.golfers ?? []).map((golfer) => [golfer.id, golfer]));
+    const shotEvidenceInputsById = live.captureShotEvidenceInputs();
     const textSurfaceCareSummary = surfaceCareConditionSummary(course);
     const textGreenKeeping = greenKeepingOverview(course, world);
     const textSurfaceCareEvidence = observedSurfaceCareEvidence(course);
@@ -3518,9 +3518,9 @@ export default function App() {
         readiness: getTextRatings().tournamentReadiness,
         active: live.status.tournament ? { name: live.status.tournament.name, teeSet: live.status.tournament.teeSet, pinRotation: live.status.tournament.pinRotation, standings: live.status.tournament.standings.slice(0, 5) } : null,
       },
-      selectedGolferEvidence: live.status.selected ? { golferId: live.status.selected.id, channel: currentShotEvidenceText(currentShotEvidence(liveStateById.get(live.status.selected.id))) } : null,
+      selectedGolferEvidence: live.status.selected ? { golferId: live.status.selected.id, channel: currentShotEvidenceText(currentShotEvidence(shotEvidenceInputsById.get(live.status.selected.id))) } : null,
       golfers: live.golfersRef.current.slice(0, 24).map((golfer) => {
-        const evidence = currentShotEvidence(liveStateById.get(golfer.id));
+        const evidence = currentShotEvidence(shotEvidenceInputsById.get(golfer.id));
         const latestOutcome = evidence.phase === "result" ? evidence.outcome : null;
         return {
           id: golfer.id,

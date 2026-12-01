@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { currentShotEvidence, currentShotEvidenceText } from "./currentShotEvidence";
+import { captureCurrentShotEvidenceInputs, currentShotEvidence, currentShotEvidenceText } from "./currentShotEvidence";
 import { appliedWindCues, currentShotEvidenceCues } from "../render/shotTruthCues";
 import { createM47CertificationCourse } from "../testing/m47Certification";
 import { liveCourseSnapshot, resolveLiveShot } from "./livePhysics";
 import { createGolferCapabilities } from "./capabilities";
 import { generateStrategicHolePlan } from "./strategicOptions";
 import type { LiveShotOutcome, HoleReaction } from "./m47Types";
-import type { Segment } from "./types";
+import type { Golfer, Segment } from "./types";
+import { DEFAULT_WORLD } from "../models/defaults";
+import { createRenderPerfCourse } from "../testing/referenceCourse";
+import { createRenderPerfLiveState } from "./simulation";
+import { snapshotLiveSimulation } from "./persistence";
 
 type Carrier = NonNullable<Parameters<typeof currentShotEvidence>[0]>;
 const personality = { skill: .6, consistency: .6, patience: .5, spendPropensity: .5, prefs: { difficulty: 0, scenery: 0, price: 0 } };
@@ -208,5 +212,87 @@ describe("current-shot evidence is owned by the simulation cursor", () => {
     expect(currentShotEvidence({ ...g, segIndex: g.segments.length, scoredHoles: 1, holeReactions: [reaction(id), reaction(id)] })).toEqual({ phase: "unavailable", reason: "ambiguous" });
     g.segments[1].holeId = "wrong-hole";
     expect(currentShotEvidence({ ...g, segIndex: 1 }).phase).toBe("unavailable");
+  });
+});
+
+describe("effect-time text shot inputs", () => {
+  const authority = createRenderPerfLiveState(createRenderPerfCourse(), DEFAULT_WORLD);
+  const golfer = (inputs = carrier(), id = 7): Golfer => ({ ...authority.golfers[0], ...inputs, id });
+  const fullSnapshot = (golfers: Golfer[]) => {
+    const snapshot = snapshotLiveSimulation({ state: { ...authority, golfers }, pendingCash: 0, speed: "paused", selectedGolferId: null });
+    return new Map(snapshot.state.golfers.map((g) => [g.id, g]));
+  };
+  const bytes = (inputs: Parameters<typeof currentShotEvidence>[0]) => JSON.stringify(currentShotEvidence(inputs));
+
+  it("preserves intent/result/reaction and legacy malformed bytes against the actual full save snapshot", () => {
+    const result = { ...carrier(), segIndex: 2 };
+    const react = carrier();
+    react.segIndex = 3;
+    react.scoredHoles = 1;
+    react.holeReactions = [reaction(react.shotOutcomes![0].holeId)];
+    const ambiguous = carrier();
+    ambiguous.shotOutcomes!.push(structuredClone(ambiguous.shotOutcomes![0]));
+    const historical = carrier();
+    historical.shotOutcomes = [];
+    const malformed = carrier();
+    malformed.segElapsed = Number.NaN;
+    const optionalNonfinite = carrier();
+    Object.assign(optionalNonfinite.shotOutcomes![0], { greenPutting: Number.NaN });
+    const cases = [
+      [carrier(), "intent"], [{ ...carrier(), segIndex: 1 }, "intent"], [result, "result"], [react, "reaction"],
+      [ambiguous, "unavailable"], [historical, "unavailable"], [malformed, "unavailable"], [optionalNonfinite, "intent"],
+    ] as const;
+    for (const [inputs, phase] of cases) {
+      const source = golfer(inputs);
+      const expected = fullSnapshot([source]);
+      expect(currentShotEvidence(expected.get(source.id)).phase).toBe(phase);
+      const captured = captureCurrentShotEvidenceInputs([source]);
+      expect(bytes(captured.get(source.id))).toBe(bytes(expected.get(source.id)));
+      expect(JSON.stringify(currentShotEvidenceText(currentShotEvidence(captured.get(source.id)))))
+        .toBe(JSON.stringify(currentShotEvidenceText(currentShotEvidence(expected.get(source.id)))));
+    }
+  });
+
+  it("keeps all captured IDs and last duplicate identity independent of later population/cursor mutation", () => {
+    const inputs = Array.from({ length: 30 }, (_, i) => golfer({ ...carrier(), segIndex: 2 }, i));
+    const last = golfer(carrier(shot("high")), 29);
+    // Duplicate IDs retain the original Map's last-write semantics.
+    inputs.push(last);
+    const expected = fullSnapshot(inputs);
+    const captured = captureCurrentShotEvidenceInputs(inputs);
+    expect([...captured.keys()]).toEqual([...expected.keys()]);
+    const saved = bytes(expected.get(29));
+    inputs[0].segIndex = 1;
+    last.segIndex = 2;
+    last.shotOutcomes![0].aim.x += 9;
+    inputs.length = 0;
+    expect(bytes(captured.get(29))).toBe(saved);
+    expect(bytes(captured.get(1000))).toBe(bytes(expected.get(1000)));
+    expect(captureCurrentShotEvidenceInputs([]).size).toBe(0);
+  });
+
+  it("does not select evidence during capture and does not share mutable inputs or later captures", () => {
+    const source = golfer(carrier());
+    const first = captureCurrentShotEvidenceInputs([source]);
+    const second = captureCurrentShotEvidenceInputs([source]);
+    expect(first.get(7)).toHaveProperty("segments");
+    expect(first.get(7)).not.toHaveProperty("phase");
+    first.get(7)!.segments[0].from.x += 4;
+    expect(second.get(7)!.segments[0].from.x).toBe(source.segments[0].from.x);
+    source.segElapsed = Number.POSITIVE_INFINITY;
+    const raw = captureCurrentShotEvidenceInputs([source]);
+    expect(raw.get(7)!.segElapsed).toBeNull();
+    expect(bytes(raw.get(7))).toBe(bytes(fullSnapshot([source]).get(7)));
+  });
+
+  it("serializes less input while capturing all 100 fixture golfers", () => {
+    const full = snapshotLiveSimulation({ state: authority, pendingCash: 0, speed: "paused", selectedGolferId: null });
+    const captured = captureCurrentShotEvidenceInputs(authority.golfers);
+    expect(authority.golfers).toHaveLength(100);
+    expect([...captured.keys()]).toEqual(authority.golfers.map((g) => g.id));
+    for (const g of authority.golfers) expect(bytes(captured.get(g.id))).toBe(bytes(full.state.golfers.find((item) => item.id === g.id)));
+    const fullUnits = JSON.stringify(full.state).length;
+    const carrierUnits = JSON.stringify([...captured.values()]).length;
+    expect(carrierUnits).toBeLessThan(fullUnits);
   });
 });
