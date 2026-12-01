@@ -381,12 +381,15 @@ function buildLandscapeComponentSkeletons(
   height: number,
 ): LandscapeComponentSkeleton[] {
   const components: LandscapeComponentSkeleton[] = [];
+  const ownerByCell = new Uint32Array(tiles.length);
   for (const { terrain, cells } of connectedTerrainGroups(tiles, width, height)) {
+    const componentId = components.length;
     let minX = width;
     let minY = height;
     let maxX = 0;
     let maxY = 0;
     for (const index of cells) {
+      ownerByCell[index] = componentId;
       const x = index % width;
       const y = Math.floor(index / width);
       minX = Math.min(minX, x);
@@ -402,8 +405,8 @@ function buildLandscapeComponentSkeletons(
       boundaryContextKey: "",
     });
   }
-  for (const component of components) {
-    const owned = new Set(component.cells);
+  for (let componentId = 0; componentId < components.length; componentId++) {
+    const component = components[componentId];
     const halo = new Set<number>();
     for (const index of component.cells) {
       const x = index % width;
@@ -414,7 +417,7 @@ function buildLandscapeComponentSkeletons(
         const ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
         const neighbor = ny * width + nx;
-        if (!owned.has(neighbor)) halo.add(neighbor);
+        if (ownerByCell[neighbor] !== componentId) halo.add(neighbor);
       }
     }
     component.boundaryContextKey = fnv1a([...halo]

@@ -57,12 +57,21 @@ describe("connected landscape geometry", () => {
   });
 
   it("does not join diagonal islands at a kissing corner", () => {
-    const components = buildLandscapeComponents([
+    const cache = createLandscapeComponentCache();
+    const tiles: Terrain[] = [
       "water", "rough",
       "rough", "water",
-    ], 2, 2).filter((component) => component.terrain === "water");
+    ];
+    const components = cache.update(tiles, 2, 2).components
+      .filter((component) => component.terrain === "water");
     expect(components).toHaveLength(2);
     expect(components.every((component) => component.rings.length === 1)).toBe(true);
+
+    tiles[3] = "rough";
+    const remaining = cache.update(tiles, 2, 2).components
+      .find((component) => component.terrain === "water")!;
+    expect(remaining.topologyKey).toBe(components[0].topologyKey);
+    expect(remaining).not.toBe(components[0]);
   });
 
   it("rounds within the original edge envelope and retains narrow corridors", () => {
