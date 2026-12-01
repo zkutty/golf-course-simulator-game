@@ -342,17 +342,18 @@ interface LandscapeComponentSkeleton {
   boundaryContextKey: string;
 }
 
-function buildLandscapeComponentSkeletons(
+function* connectedTerrainGroups(
   tiles: readonly Terrain[],
   width: number,
   height: number,
-): LandscapeComponentSkeleton[] {
-  if (width <= 0 || height <= 0 || tiles.length !== width * height) return [];
+  includeTerrain?: (terrain: Terrain) => boolean,
+): Generator<{ terrain: Terrain; cells: number[] }> {
+  if (width <= 0 || height <= 0 || tiles.length !== width * height) return;
   const visited = new Uint8Array(tiles.length);
-  const components: LandscapeComponentSkeleton[] = [];
   for (let seed = 0; seed < tiles.length; seed++) {
     if (visited[seed]) continue;
     const terrain = tiles[seed];
+    if (includeTerrain && !includeTerrain(terrain)) continue;
     const queue = [seed];
     visited[seed] = 1;
     for (let cursor = 0; cursor < queue.length; cursor++) {
@@ -369,8 +370,18 @@ function buildLandscapeComponentSkeletons(
         queue.push(neighbor);
       }
     }
-    const cells = queue;
-    cells.sort((a, b) => a - b);
+    queue.sort((a, b) => a - b);
+    yield { terrain, cells: queue };
+  }
+}
+
+function buildLandscapeComponentSkeletons(
+  tiles: readonly Terrain[],
+  width: number,
+  height: number,
+): LandscapeComponentSkeleton[] {
+  const components: LandscapeComponentSkeleton[] = [];
+  for (const { terrain, cells } of connectedTerrainGroups(tiles, width, height)) {
     let minX = width;
     let minY = height;
     let maxX = 0;
@@ -592,16 +603,14 @@ interface FlatGroup {
 
 function deriveFlatGroups(course: Course): FlatGroup[] {
   const groups: FlatGroup[] = [];
-  const components = buildLandscapeComponentSkeletons(course.tiles, course.width, course.height);
-  for (const component of components) {
-    if (
-      component.terrain !== "water" &&
-      component.terrain !== "wetland"
-    ) continue;
-    const elevations = component.cells.map((index) => course.elevations[index] ?? 0);
-    const inset = terrainSurfaceInsetPx(component.terrain) / ELEVATION_STEP_PX;
+  const wetTerrain = connectedTerrainGroups(
+    course.tiles, course.width, course.height, (terrain) => terrain === "water" || terrain === "wetland",
+  );
+  for (const { terrain, cells } of wetTerrain) {
+    const elevations = cells.map((index) => course.elevations[index] ?? 0);
+    const inset = terrainSurfaceInsetPx(terrain) / ELEVATION_STEP_PX;
     groups.push({
-      cells: component.cells,
+      cells,
       target: median(elevations) - inset,
       priority: 2,
     });
