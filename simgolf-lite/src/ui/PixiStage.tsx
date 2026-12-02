@@ -2095,6 +2095,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
       app.stage.addChild(world, screenOverlay);
 
       app.stage.eventMode = "static";
+      // The viewport picks from stage coordinates. Scene children only draw.
+      app.stage.interactiveChildren = false;
       app.stage.hitArea = app.screen;
 
       appRef.current = app;
