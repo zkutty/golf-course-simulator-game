@@ -107,6 +107,7 @@ import {
   classifyBunkerVisualType,
 } from "../game/render/bunkerShapes";
 import { buildMacroLandformRaster } from "../game/render/macroLandform";
+import { buildMacroLandformMeshData } from "../game/render/macroLandformMesh";
 import { buildLandformLevels } from "../game/render/landformGeometry";
 import { isMaintained } from "../game/render/materialFields";
 import type { TerrainPresentationDiagnostics } from "../game/render/terrainPresentationPolicy";
@@ -3792,37 +3793,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
       texture.source.style.scaleMode = "linear";
       return texture;
     };
-    const macroPositions: number[] = [];
-    const macroUvs: number[] = [];
-    const macroIndices: number[] = [];
-    const macroSubdivisions = 2;
-    const macroColumns = course.width * macroSubdivisions + 1;
-    for (let sy = 0; sy <= course.height * macroSubdivisions; sy++) {
-      for (let sx = 0; sx <= course.width * macroSubdivisions; sx++) {
-        const x = sx / macroSubdivisions;
-        const y = sy / macroSubdivisions;
-        const point = project({ x, y });
-        macroPositions.push(point.x, point.y);
-        macroUvs.push(x / course.width, y / course.height);
-      }
-    }
-    for (let sy = 0; sy < course.height * macroSubdivisions; sy++) {
-      for (let sx = 0; sx < course.width * macroSubdivisions; sx++) {
-        const topLeft = sy * macroColumns + sx;
-        const topRight = topLeft + 1;
-        const bottomLeft = topLeft + macroColumns;
-        const bottomRight = bottomLeft + 1;
-        macroIndices.push(
-          topLeft, topRight, bottomRight,
-          topLeft, bottomRight, bottomLeft,
-        );
-      }
-    }
-    const macroGeometry = () => new PIXI.MeshGeometry({
-      positions: new Float32Array(macroPositions),
-      uvs: new Float32Array(macroUvs),
-      indices: new Uint32Array(macroIndices),
-    });
+    const macroData = buildMacroLandformMeshData(course.width, course.height, project);
+    // Separate Buffer wrappers own their lifetimes; immutable typed data is
+    // shared just like the existing paired pathMacroData relief below.
+    const macroGeometry = () => new PIXI.MeshGeometry(macroData);
     // The opaque narrow core is above turf boundary motifs. Restore the
     // existing macro relief field on that exact clipped geometry, without
     // shading the underlying turf twice or changing structure layer order.
