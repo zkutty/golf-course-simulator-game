@@ -37,6 +37,7 @@ import type { ResolvedGraphicsQuality } from "../../../game/render/graphicsQuali
 import type { TerrainDetailFrame, TerrainDetailKind } from "../../../game/render/terrainDetails";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
+import { deriveProjectedSceneComposition, type ReadProjectedSceneComposition } from "./projectedSceneComposition";
 
 interface NaturalPropSceneEntry {
   readonly sprite: PIXI.Sprite;
@@ -68,6 +69,7 @@ export interface NaturalPropsSceneSystem extends RenderSceneSystem {
 }
 
 export interface NaturalPropsSceneDependencies {
+  readonly readComposition?: ReadProjectedSceneComposition;
   readonly getAtlasTexture?: typeof getPropFrame;
   readonly getHabitatAtlasTexture?: typeof getTerrainDetailFrame;
   readonly createFallbackTexture?: (
@@ -607,6 +609,8 @@ export function createNaturalPropsSceneSystem(
   onContentCount: (count: number) => void = () => {},
   dependencies: NaturalPropsSceneDependencies = {},
 ): NaturalPropsSceneSystem {
+  const readComposition = dependencies.readComposition
+    ?? ((snapshot) => deriveProjectedSceneComposition(snapshot, deriveCourseSceneComposition));
   const getAtlasTexture = dependencies.getAtlasTexture ?? getPropFrame;
   const getHabitatAtlasTexture = dependencies.getHabitatAtlasTexture ?? getTerrainDetailFrame;
   const createFallbackTexture = dependencies.createFallbackTexture ?? createFallbackObstacleTexture;
@@ -662,10 +666,8 @@ export function createNaturalPropsSceneSystem(
     if (!snapshot.showObstacles) return;
     const course = snapshot.course;
     const grove = course.theme === "parkland" && snapshot.graphicsQuality !== "low"
-      ? deriveGrovePresentation({ ...course, obstacles: [...snapshot.obstacles] }, deriveCourseSceneComposition({
-        course: { ...course, tiles: [...snapshot.effectiveTiles], obstacles: [...snapshot.obstacles], holes: [...snapshot.holes] },
-        seed: snapshot.worldSeed,
-      })) : null;
+      ? deriveGrovePresentation({ ...course, obstacles: [...snapshot.obstacles] }, readComposition(snapshot))
+      : null;
     const terrainNearWater = (x: number, y: number) => {
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
         const tx = x + dx;

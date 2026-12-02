@@ -20,6 +20,7 @@ import {
 } from "../../../render/habitatFieldAtlas";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
+import { deriveProjectedSceneComposition, type ReadProjectedSceneComposition } from "./projectedSceneComposition";
 
 export type HabitatFieldSceneStatus = "inactive" | "loading" | "ready" | "failed" | "destroyed";
 
@@ -60,6 +61,7 @@ export interface HabitatFieldSceneSystem extends RenderSceneSystem {
 export interface HabitatFieldSceneDependencies {
   readonly loader?: HabitatFieldAtlasLoader;
   readonly derivePlan?: typeof deriveCourseSceneComposition;
+  readonly readComposition?: ReadProjectedSceneComposition;
   readonly createContainer?: () => PIXI.Container;
   readonly createSprite?: (texture: PIXI.Texture) => PIXI.Sprite;
 }
@@ -268,15 +270,6 @@ function placementMatchesAtlas(
     && Math.abs(selected.anchor.y / selected.frame.height - expectedY) < 1e-12;
 }
 
-function snapshotCourse(snapshot: RenderSnapshot): RenderSnapshot["course"] {
-  return {
-    ...snapshot.course,
-    tiles: [...snapshot.effectiveTiles],
-    obstacles: [...snapshot.obstacles],
-    holes: [...snapshot.holes],
-  };
-}
-
 /**
  * Visual-only owner for the verified P2 habitat plan. It never mutates the
  * course, participates in picking, or creates tree/collision substitutes.
@@ -286,7 +279,10 @@ export function createHabitatFieldSceneSystem(
   dependencies: HabitatFieldSceneDependencies = {},
 ): HabitatFieldSceneSystem {
   const loader = dependencies.loader ?? createHabitatFieldAtlasLoader();
-  const derivePlan = dependencies.derivePlan ?? deriveCourseSceneComposition;
+  const derivePlan = dependencies.derivePlan;
+  const readComposition = !derivePlan && dependencies.readComposition
+    ? dependencies.readComposition
+    : (snapshot: RenderSnapshot) => deriveProjectedSceneComposition(snapshot, derivePlan ?? deriveCourseSceneComposition);
   const createContainer = dependencies.createContainer ?? (() => new PIXI.Container());
   const createSprite = dependencies.createSprite ?? ((texture) => new PIXI.Sprite(texture));
   const layer = createContainer();
@@ -444,7 +440,7 @@ export function createHabitatFieldSceneSystem(
 
     let plan: CourseSceneCompositionPlanV1;
     try {
-      plan = derivePlan({ course: snapshotCourse(snapshot), seed: snapshot.worldSeed });
+      plan = readComposition(snapshot);
     } catch (error) {
       const base = {
         ...emptyDiagnostics(),

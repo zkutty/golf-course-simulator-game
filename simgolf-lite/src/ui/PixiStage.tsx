@@ -165,6 +165,7 @@ import {
   type RenderSnapshot,
 } from "../game/render/renderSnapshot";
 import { SceneSystemHost } from "./renderer/SceneSystemHost";
+import { createSceneCompositionForSync } from "./renderer/scenes/projectedSceneComposition";
 import { createOpeningPreviewSceneSystem } from "./renderer/scenes/openingPreviewScene";
 import type { AtmosphereSceneSystem } from "./renderer/scenes/atmosphereScene";
 import {
@@ -936,7 +937,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PIXI.Application | null>(null);
   const layersRef = useRef<Layers | null>(null);
-  const sceneSystemHostRef = useRef<SceneSystemHost | null>(null);
+  const sceneSystemHostRef = useRef<Pick<SceneSystemHost, "sync" | "dispose"> | null>(null);
   const atmosphereSceneRef = useRef<AtmosphereSceneSystem | null>(null);
   const naturalPropsSceneRef = useRef<NaturalPropsSceneSystem | null>(null);
   const habitatFieldSceneRef = useRef<HabitatFieldSceneSystem | null>(null);
@@ -3938,7 +3939,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     const app = appRef.current;
     const layers = layersRef.current;
     const deferredWorldScenes = deferredWorldScenesRef.current;
-    if (!app || !layers || !deferredWorldScenes) {
+    const deriveComposition = sceneCameraDeriversRef.current?.[0];
+    if (!app || !layers || !deferredWorldScenes || !deriveComposition) {
       console.error("[PixiStage] Renderer became ready without its complete scene host");
       setRendererError(true);
       return;
@@ -3953,12 +3955,16 @@ export function PixiStage(requestedProps: PixiStageProps) {
       screenOverlay: layers.screenOverlay,
       screen: () => app.screen,
     });
+    const composition = createSceneCompositionForSync(deriveComposition);
     const naturalProps = deferredWorldScenes.createNaturalPropsSceneSystem(
       layers.objects,
       layers.sceneDecals.naturalProps,
+      undefined,
+      { readComposition: composition.read },
     );
     const habitatField = deferredWorldScenes.createHabitatFieldSceneSystem(
       layers.sceneDecals.naturalProps,
+      { readComposition: composition.read },
     );
     const playerProCollection = deferredWorldScenes.createPlayerProCollectionSceneSystem(layers.objects);
     const holeMarkers = deferredWorldScenes.createHoleMarkersSceneSystem(
@@ -3983,7 +3989,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       setRendererError(true);
       return;
     }
-    const host = new SceneSystemHost([
+    const systems = new SceneSystemHost([
       terrainWater,
       atmosphere,
       createSurfaceCareSceneSystem(
@@ -4010,6 +4016,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
       habitatField,
       createPropertyAssetsSceneSystem(layers.objects),
     ]);
+    const host = {
+      sync: (snapshot: RenderSnapshot) => composition.sync(systems, snapshot),
+      dispose: () => systems.dispose(),
+    };
     atmosphereSceneRef.current = atmosphere;
     naturalPropsSceneRef.current = naturalProps;
     habitatFieldSceneRef.current = habitatField;

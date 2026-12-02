@@ -8,13 +8,17 @@ import { deriveCourseSceneComposition } from "../../../game/render/courseSceneCo
 import { deriveGrovePresentation } from "../../../game/render/grovePresentation";
 import { ISO_ROTATIONS } from "../../../game/render/iso";
 import { createParklandVisualReferenceCourse } from "../../../game/testing/referenceCourse";
+import { PARKLAND_HABITAT_CATALOGS, PARKLAND_HABITAT_MANIFEST_HASH } from "../../../render/habitatFieldAtlas";
 import type { RenderSnapshot } from "../RenderSnapshot";
+import { SceneSystemHost } from "../SceneSystemHost";
+import { createHabitatFieldSceneSystem } from "./habitatFieldScene";
 import {
   createNaturalPropsSceneSystem,
   deriveHabitatMassPlans,
   deriveWetShoreComposition,
   naturalPropFallbackBiome,
 } from "./naturalPropsScene";
+import { createSceneCompositionForSync, type ReadProjectedSceneComposition } from "./projectedSceneComposition";
 
 class FakeContainer {
   children: unknown[] = [];
@@ -161,6 +165,122 @@ function snapshot(overrides: Partial<RenderSnapshot> = {}): RenderSnapshot {
 }
 
 describe("natural props scene ownership", () => {
+  it("shares one projected plan with the habitat scene per host update with the same display results", async () => {
+    const course = createParklandVisualReferenceCourse();
+    const input = snapshot({ course, obstacles: course.obstacles, effectiveTiles: course.tiles, holes: course.holes,
+      revisions: { ...snapshot().revisions, habitatField: 1 } });
+    const derive = vi.fn(deriveCourseSceneComposition);
+    const composition = createSceneCompositionForSync(derive);
+    const readComposition = vi.fn(composition.read);
+    const texture = fakeTexture();
+
+    const createPair = (readPlan?: ReadProjectedSceneComposition) => {
+      const objects = new FakeContainer();
+      const decals = new FakeContainer();
+      const natural = createNaturalPropsSceneSystem(
+        objects as unknown as PIXI.Container,
+        decals as unknown as PIXI.Container, undefined, {
+          readComposition: readPlan,
+          getAtlasTexture: () => texture,
+          getHabitatAtlasTexture: () => texture,
+          createSprite: fakeSprite,
+          createGraphics: fakeGraphics,
+          createContainer: fakeHabitatContainer,
+        },
+      );
+      const habitat = createHabitatFieldSceneSystem(decals as unknown as PIXI.Container, {
+        readComposition: readPlan,
+        loader: {
+          load: async (tier, colorMode) => ({
+            tier, colorMode, catalog: PARKLAND_HABITAT_CATALOGS[tier],
+            manifestHash: PARKLAND_HABITAT_MANIFEST_HASH, frameTexture: () => texture,
+          }),
+          destroy: vi.fn(),
+          residency: () => ["test-atlas"],
+        },
+        createContainer: fakeHabitatContainer,
+        createSprite: (assigned) => {
+          const sprite = fakeSprite(assigned);
+          sprite.setFromMatrix = (matrix) => { sprite.position.set(matrix.tx, matrix.ty); };
+          return sprite;
+        },
+      });
+      return { objects, decals, natural, habitat, host: new SceneSystemHost([natural, habitat]) };
+    };
+    const shared = createPair(readComposition);
+    const original = createPair();
+    const readChildren = (children: readonly unknown[]) => (children as Partial<PIXI.Sprite>[]).map((child) => ({
+      label: child.label, x: child.position?.x, y: child.position?.y, z: child.zIndex, width: child.width,
+    }));
+    const readPair = ({ objects, decals, natural, habitat }: ReturnType<typeof createPair>) => ({
+      objects: readChildren(objects.children),
+      decals: (decals.children as PIXI.Container[]).map((child) => ({ label: child.label, contents: readChildren(child.children ?? []) })),
+      natural: natural.contentCount(),
+      habitat: habitat.diagnostics(),
+    });
+
+    const effectiveTiles = [...input.effectiveTiles];
+    effectiveTiles[0] = effectiveTiles[0] === "rough" ? "deep_rough" : "rough";
+    const edited: RenderSnapshot = {
+      ...input,
+      effectiveTiles,
+      obstacles: input.obstacles.slice(1),
+      holes: input.holes.slice(1),
+      worldSeed: input.worldSeed + 1,
+      rotation: 90,
+      revisions: { ...input.revisions, naturalProps: 2, habitatField: 2 },
+    };
+    try {
+      for (const [index, frame] of [input, edited].entries()) {
+        expect(original.host.sync(frame)).toEqual(["naturalProps", "habitatField"]);
+        expect(composition.sync(shared.host, frame)).toEqual(["naturalProps", "habitatField"]);
+        await Promise.all([shared.habitat.whenSettled(), original.habitat.whenSettled()]);
+
+        expect(readComposition).toHaveBeenCalledTimes((index + 1) * 2);
+        expect(readComposition.mock.results[index * 2].value).toBe(readComposition.mock.results[index * 2 + 1].value);
+        expect(derive).toHaveBeenCalledTimes(index + 1);
+        expect(derive.mock.calls[index][0]).toEqual({
+          course: { ...frame.course, tiles: frame.effectiveTiles, holes: frame.holes, obstacles: frame.obstacles },
+          seed: frame.worldSeed,
+        });
+        expect(shared.habitat.diagnostics().renderedCount).toBeGreaterThan(0);
+        expect(shared.natural.contentCount()).toBeGreaterThan(0);
+        expect(readPair(shared)).toEqual(readPair(original));
+      }
+      expect(composition.sync(shared.host, edited)).toEqual([]);
+      expect(derive).toHaveBeenCalledTimes(2);
+    } finally {
+      shared.host.dispose();
+      original.host.dispose();
+    }
+  });
+
+  it("releases the shared plan after a failed sync so the same snapshot can retry", () => {
+    const derive = vi.fn(deriveCourseSceneComposition);
+    const composition = createSceneCompositionForSync(derive);
+    const input = snapshot({ revisions: { ...snapshot().revisions, habitatField: 1 } });
+    let shouldFail = true;
+    const host = new SceneSystemHost([
+      { id: "naturalProps", create: (frame) => {
+        composition.read(frame);
+        if (shouldFail) throw new Error("natural scene build failed");
+      } },
+      { id: "habitatField", create: (frame) => { composition.read(frame); } },
+    ]);
+
+    expect(() => composition.sync(host, input)).toThrow("natural scene build failed");
+    expect(derive).toHaveBeenCalledTimes(1);
+    expect(composition.read(input)).not.toBe(derive.mock.results[0].value);
+    expect(derive).toHaveBeenCalledTimes(2);
+
+    shouldFail = false;
+    expect(composition.sync(host, input)).toEqual(["naturalProps", "habitatField"]);
+    expect(derive).toHaveBeenCalledTimes(3);
+    expect(composition.read(input)).not.toBe(derive.mock.results[2].value);
+    expect(derive).toHaveBeenCalledTimes(4);
+    host.dispose();
+  });
+
   it("keeps source-tree bijection, anchors, depth and focus fading through every hierarchy rotation", () => {
     const course = createParklandVisualReferenceCourse();
     const before = JSON.stringify(course);
