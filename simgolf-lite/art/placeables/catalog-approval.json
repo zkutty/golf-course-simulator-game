@@ -1,0 +1,1154 @@
+{
+  "version": 1,
+  "issues": [
+    "ZK-1514",
+    "ZK-1515",
+    "ZK-1516"
+  ],
+  "approvedAt": "2026-11-10",
+  "reviewer": "Project owner (chat approval)",
+  "decision": "Promote the 60 staged source-fragment cleanups only; facility tier detail trial remains unapproved",
+  "method": "clear only audited detached components outside main silhouette",
+  "cleanups": [
+    {
+      "frame": "parkland_tree_birch",
+      "sourceSha256": "c85848f2edd9546b200e296dcc7f7b9ac668263663a180039dc4eeb142073511",
+      "approvedSha256": "2189704a77e24e455f7f7231851cba378c115f73d17af8e29c9730cf6e95064b",
+      "width": 128,
+      "height": 150,
+      "removedPixels": 216,
+      "masks": [
+        {
+          "x0": 2,
+          "y0": 93,
+          "x1": 14,
+          "y1": 123
+        },
+        {
+          "x0": 2,
+          "y0": 69,
+          "x1": 10,
+          "y1": 87
+        }
+      ]
+    },
+    {
+      "frame": "parkland_tree_dogwood",
+      "sourceSha256": "8cd2bb183aade034678e069e18ae8a4427f7e73e3df8d876628a9bc21c34c4dc",
+      "approvedSha256": "8a69ace92c93947c5ac7b053ff5b0d656fe84f7af833e3df71aa46766c6531c2",
+      "width": 128,
+      "height": 165,
+      "removedPixels": 464,
+      "masks": [
+        {
+          "x0": 47,
+          "y0": 2,
+          "x1": 87,
+          "y1": 24
+        }
+      ]
+    },
+    {
+      "frame": "parkland_bush_hedge",
+      "sourceSha256": "39c7e61ec216567ad3ace59c7edc0da6a4ebdcf6201c00539e5d0e508f87973c",
+      "approvedSha256": "56b5cec8936d5eaf5eb0cbd03139129185d132f634e67954c5dd90dcebd03e00",
+      "width": 128,
+      "height": 177,
+      "removedPixels": 285,
+      "masks": [
+        {
+          "x0": 53,
+          "y0": 2,
+          "x1": 71,
+          "y1": 32
+        }
+      ]
+    },
+    {
+      "frame": "parkland_bush_reeds",
+      "sourceSha256": "54f74858d5f07952afcbf4f74b72a1ef6fdf1d8c57d159c1858c11fef83af1b2",
+      "approvedSha256": "d8dbf0970c685cd13f4aae934df0edbc6236d2faf2702f0a9be2553b60099392",
+      "width": 128,
+      "height": 177,
+      "removedPixels": 1635,
+      "masks": [
+        {
+          "x0": 13,
+          "y0": 2,
+          "x1": 118,
+          "y1": 28
+        }
+      ]
+    },
+    {
+      "frame": "parkland_bush_wildflowers",
+      "sourceSha256": "230474fe8b7999f8e75beca214192109179b0afcc1690fe6034b2c00246a90f1",
+      "approvedSha256": "a95452b57633ba240ba926101708275ea85fbcbd694e03ee467c7ba1935d7175",
+      "width": 128,
+      "height": 154,
+      "removedPixels": 65,
+      "masks": [
+        {
+          "x0": 53,
+          "y0": 2,
+          "x1": 74,
+          "y1": 10
+        }
+      ]
+    },
+    {
+      "frame": "parkland_rock_stump",
+      "sourceSha256": "a9947a9fea964092b02bd5832659c7015bc8fd6cf477dca5207e38a535f4940c",
+      "approvedSha256": "bf1e9f986e2146bd0e8633151f88128cf8310c20ae26a1dea45def161621c9a4",
+      "width": 128,
+      "height": 174,
+      "removedPixels": 195,
+      "masks": [
+        {
+          "x0": 13,
+          "y0": 2,
+          "x1": 74,
+          "y1": 11
+        }
+      ]
+    },
+    {
+      "frame": "parkland_rock_angular",
+      "sourceSha256": "56460264093b3ea148c513be28169a9f89960d1cc7ff344ec612ca00bcbf3b1b",
+      "approvedSha256": "12e99341ba75fd046bbd4fcce7606d2d09f2b2fefecff9a5df72670b63d542fa",
+      "width": 128,
+      "height": 174,
+      "removedPixels": 324,
+      "masks": [
+        {
+          "x0": 19,
+          "y0": 2,
+          "x1": 104,
+          "y1": 12
+        }
+      ]
+    },
+    {
+      "frame": "parkland_fence",
+      "sourceSha256": "23151773f0a31705026eaa767c55c91d3574a4359bbdc356f5a81c75c8ac6bc1",
+      "approvedSha256": "9ab4a19a8b0c547a066f9cc1436cf21af20aa990e1494c7751b9362bffcf3899",
+      "width": 128,
+      "height": 140,
+      "removedPixels": 386,
+      "masks": [
+        {
+          "x0": 33,
+          "y0": 0,
+          "x1": 113,
+          "y1": 10
+        },
+        {
+          "x0": 64,
+          "y0": 5,
+          "x1": 71,
+          "y1": 9
+        },
+        {
+          "x0": 111,
+          "y0": 0,
+          "x1": 116,
+          "y1": 2
+        }
+      ]
+    },
+    {
+      "frame": "parkland_tee_sign",
+      "sourceSha256": "efde2842326e4048e067329833ac14daecf772e299017222dc9e52af1d5d5abd",
+      "approvedSha256": "8200b004e3b66d408360d665cb9dac4a7fc74bd1b61c1cff70d5e0b259652345",
+      "width": 120,
+      "height": 192,
+      "removedPixels": 673,
+      "masks": [
+        {
+          "x0": 37,
+          "y0": 0,
+          "x1": 109,
+          "y1": 19
+        }
+      ]
+    },
+    {
+      "frame": "parkland_lamp",
+      "sourceSha256": "a71bd03dbc166c28041035f027a0361b5d8f587b2407b2c6ab2ce4deae17c8c0",
+      "approvedSha256": "2e39f238832cc25f87ad198f6b91dfdb7c1c14ba77c7d65647dbaa92ea237d4e",
+      "width": 98,
+      "height": 192,
+      "removedPixels": 543,
+      "masks": [
+        {
+          "x0": 13,
+          "y0": 0,
+          "x1": 95,
+          "y1": 13
+        }
+      ]
+    },
+    {
+      "frame": "parkland_bin",
+      "sourceSha256": "1bcc1702d5f5cd67df624e8fe0e2ab5c88912441ac028785f3f83a748f7e8633",
+      "approvedSha256": "9919042127d9d4a1124ec2bd6f68c17fd7d8c6e28c91e78b3920b2b189c4d6cd",
+      "width": 128,
+      "height": 190,
+      "removedPixels": 123,
+      "masks": [
+        {
+          "x0": 32,
+          "y0": 178,
+          "x1": 48,
+          "y1": 189
+        },
+        {
+          "x0": 116,
+          "y0": 0,
+          "x1": 125,
+          "y1": 5
+        },
+        {
+          "x0": 108,
+          "y0": 0,
+          "x1": 113,
+          "y1": 2
+        }
+      ]
+    },
+    {
+      "frame": "parkland_parked_cart",
+      "sourceSha256": "d3ab910b4cb2d4b1378a070d7156d23556e7d967ebb1df853d093e6ef4b38507",
+      "approvedSha256": "0cb303aa6c827bdf7c8dda87612d10e917a5d1e53d6f654ad73ea2934189dd2e",
+      "width": 128,
+      "height": 143,
+      "removedPixels": 17,
+      "masks": [
+        {
+          "x0": 92,
+          "y0": 0,
+          "x1": 100,
+          "y1": 4
+        }
+      ]
+    },
+    {
+      "frame": "parkland_flower_bed",
+      "sourceSha256": "57bd4dcffcf246352edfc4d16995c010db5f1c0372ffeb7ff92bc1154614aa35",
+      "approvedSha256": "ac96d4ac6b3dc6b9dcadc8e93cd13dd49771a014494f0f1170b9a6fb6faec260",
+      "width": 128,
+      "height": 128,
+      "removedPixels": 137,
+      "masks": [
+        {
+          "x0": 64,
+          "y0": 0,
+          "x1": 95,
+          "y1": 9
+        }
+      ]
+    },
+    {
+      "frame": "parkland_clubhouse_t1",
+      "sourceSha256": "4d370cdbd6c661738b981b8db82fc0c1e86195606edd1bec54addb6eb6b7650c",
+      "approvedSha256": "f64c5606bf34f5ef7d892878b20e0272a5677c4e4f3f8e2ddfc0efd57220f965",
+      "width": 256,
+      "height": 256,
+      "removedPixels": 14,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 1,
+          "x1": 5,
+          "y1": 6
+        }
+      ]
+    },
+    {
+      "frame": "parkland_pro_shop_t1",
+      "sourceSha256": "1951d9fe711f2363dda39adc5f56d6d245a3a366bfde61b6d120a534ddb7f5e2",
+      "approvedSha256": "6f69760c389d6a273dc43a749bb5221b431710c935d39c09514ff334d269fec2",
+      "width": 192,
+      "height": 150,
+      "removedPixels": 698,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 71,
+          "x1": 19,
+          "y1": 144
+        }
+      ]
+    },
+    {
+      "frame": "parkland_pro_shop_t2",
+      "sourceSha256": "a45d9df80a0046ab2490d31f2a3dbb55779eef334c463b72b8aa8e08e03b25f5",
+      "approvedSha256": "b49848bd71936e10367dc52a9d26f78e7cae7330e4f32377421a8abea7f654d7",
+      "width": 192,
+      "height": 150,
+      "removedPixels": 698,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 71,
+          "x1": 19,
+          "y1": 144
+        }
+      ]
+    },
+    {
+      "frame": "parkland_pro_shop_t3",
+      "sourceSha256": "9a14f395c0255c3a9c3947da52b5578f0b18b6937b924aa3f6a2ac0cf25e8586",
+      "approvedSha256": "5242a86acb42af842cbf0d557d2ba1585ac575f92ed0c12313540dcdef596c6c",
+      "width": 192,
+      "height": 150,
+      "removedPixels": 698,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 71,
+          "x1": 19,
+          "y1": 144
+        }
+      ]
+    },
+    {
+      "frame": "parkland_snack_bar_t1",
+      "sourceSha256": "24f1588f076fc692368dd7a978213bbb27e836cd083940eba3f2f858d535565a",
+      "approvedSha256": "694f906e2f9b9d5bbc0d7f7d033bb36f1e5b7dab90e46fbb14de0406ee91c819",
+      "width": 192,
+      "height": 146,
+      "removedPixels": 231,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 99,
+          "x1": 10,
+          "y1": 129
+        },
+        {
+          "x0": 0,
+          "y0": 55,
+          "x1": 6,
+          "y1": 68
+        }
+      ]
+    },
+    {
+      "frame": "parkland_snack_bar_t2",
+      "sourceSha256": "3d3be7bd2472f2da4dba2c481c44119fb6ebb5fd6a72f443f23f249805e1a375",
+      "approvedSha256": "4cacb633c4cabfff7972f939757b8cb07ddfca9da8f0936b000db24841e348cf",
+      "width": 192,
+      "height": 146,
+      "removedPixels": 231,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 99,
+          "x1": 10,
+          "y1": 129
+        },
+        {
+          "x0": 0,
+          "y0": 55,
+          "x1": 6,
+          "y1": 68
+        }
+      ]
+    },
+    {
+      "frame": "parkland_snack_bar_t3",
+      "sourceSha256": "ac6a22f6bcbfa256950a8376381119983b8f06c46e78c28e08e8cb74f94090be",
+      "approvedSha256": "a05e851f957c2db9c0fc279cdbe40da873203a8ef0ba1492b8c06c68a7fcbf3e",
+      "width": 192,
+      "height": 146,
+      "removedPixels": 231,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 99,
+          "x1": 10,
+          "y1": 129
+        },
+        {
+          "x0": 0,
+          "y0": 55,
+          "x1": 6,
+          "y1": 68
+        }
+      ]
+    },
+    {
+      "frame": "links_tree_hawthorn",
+      "sourceSha256": "cb390974c168c12928191c8a93bb7c63fe5488ba96c1733d1f7e34f467930a6f",
+      "approvedSha256": "02f42df9657e60da658cca56e7d31c0cd0dabcf88d61a8390a1ba6434997c560",
+      "width": 128,
+      "height": 83,
+      "removedPixels": 10,
+      "masks": [
+        {
+          "x0": 2,
+          "y0": 2,
+          "x1": 8,
+          "y1": 9
+        }
+      ]
+    },
+    {
+      "frame": "links_bush_gorse",
+      "sourceSha256": "c6821de5deff1c87b78b7d32f8cc178c04d728ebcf2d2b45a5ffa18fa211105c",
+      "approvedSha256": "224139538df192ebd3e01cb9b93ee1a13bc8ba6e929ebd59d91e8ded21f5a9d4",
+      "width": 128,
+      "height": 166,
+      "removedPixels": 20,
+      "masks": [
+        {
+          "x0": 4,
+          "y0": 2,
+          "x1": 20,
+          "y1": 7
+        }
+      ]
+    },
+    {
+      "frame": "links_bush_heather",
+      "sourceSha256": "55c84e7059d81259db8526f2fb3ee720c9f980a580dffe5b21dacab1f91d2df6",
+      "approvedSha256": "9dea1c0e68593e3e83dead41ed00cd01b0b821fe2603d3459b06684a816ffd0e",
+      "width": 128,
+      "height": 145,
+      "removedPixels": 66,
+      "masks": [
+        {
+          "x0": 14,
+          "y0": 2,
+          "x1": 38,
+          "y1": 8
+        },
+        {
+          "x0": 37,
+          "y0": 2,
+          "x1": 52,
+          "y1": 7
+        }
+      ]
+    },
+    {
+      "frame": "links_bush_marram",
+      "sourceSha256": "39c70d1bb1c22261f044baf22d82dd75db140cb13cda1fb1433f5c0712faa868",
+      "approvedSha256": "4980b8648d4dea2865586c722f9b5302f79d359924f35a2993d7413ea7e57fba",
+      "width": 128,
+      "height": 183,
+      "removedPixels": 402,
+      "masks": [
+        {
+          "x0": 27,
+          "y0": 2,
+          "x1": 112,
+          "y1": 12
+        },
+        {
+          "x0": 110,
+          "y0": 2,
+          "x1": 117,
+          "y1": 6
+        }
+      ]
+    },
+    {
+      "frame": "links_rock_driftwood",
+      "sourceSha256": "6441ce3b5a55314dee50657510f93162ea963bd26ba062b903101a20761d7647",
+      "approvedSha256": "026034652d4da02665375b171f2e8226c4e3f96525eda798adbfe5e6e574dab8",
+      "width": 128,
+      "height": 163,
+      "removedPixels": 203,
+      "masks": [
+        {
+          "x0": 37,
+          "y0": 2,
+          "x1": 98,
+          "y1": 10
+        },
+        {
+          "x0": 98,
+          "y0": 2,
+          "x1": 105,
+          "y1": 7
+        }
+      ]
+    },
+    {
+      "frame": "links_fence",
+      "sourceSha256": "68102b57a4497990b72e4a88bfe2382829801355fa63761277d7867139418d4f",
+      "approvedSha256": "778d445bed03f50efb8635c2e53e962639a2ce033238958055001bd233c91b68",
+      "width": 128,
+      "height": 140,
+      "removedPixels": 386,
+      "masks": [
+        {
+          "x0": 33,
+          "y0": 0,
+          "x1": 113,
+          "y1": 10
+        },
+        {
+          "x0": 64,
+          "y0": 5,
+          "x1": 71,
+          "y1": 9
+        },
+        {
+          "x0": 111,
+          "y0": 0,
+          "x1": 116,
+          "y1": 2
+        }
+      ]
+    },
+    {
+      "frame": "links_bench",
+      "sourceSha256": "c2f6da9a323cdd9821951f7e1a02233c30a1a74025da25156ccaae27806c490b",
+      "approvedSha256": "7b26d97f615cdcb113583882da57f9ece9a01fed2b0885ebe02eb695adaab7a4",
+      "width": 128,
+      "height": 164,
+      "removedPixels": 269,
+      "masks": [
+        {
+          "x0": 55,
+          "y0": 0,
+          "x1": 108,
+          "y1": 10
+        },
+        {
+          "x0": 106,
+          "y0": 0,
+          "x1": 113,
+          "y1": 3
+        }
+      ]
+    },
+    {
+      "frame": "links_tee_sign",
+      "sourceSha256": "8372b0ddf453774f146a25f4153c7ceb9bee030b5598d1eb417db3107a87d8fd",
+      "approvedSha256": "f20272ee4ac003b01411986a276d82f7e15184db6f91e666ddc02ba2d1a7bb81",
+      "width": 120,
+      "height": 192,
+      "removedPixels": 673,
+      "masks": [
+        {
+          "x0": 37,
+          "y0": 0,
+          "x1": 109,
+          "y1": 19
+        }
+      ]
+    },
+    {
+      "frame": "links_lamp",
+      "sourceSha256": "f0e91dd4b1ff96adac37e1d6b7ce92ce739fc55d06f8d56df1251caa28889525",
+      "approvedSha256": "870ecf7938fe1131381186a4ac5695dbc15ccc2eb4161654627d73d060bdf806",
+      "width": 98,
+      "height": 192,
+      "removedPixels": 543,
+      "masks": [
+        {
+          "x0": 13,
+          "y0": 0,
+          "x1": 95,
+          "y1": 13
+        }
+      ]
+    },
+    {
+      "frame": "links_bin",
+      "sourceSha256": "a0147772bdc769a3c4a66da37cb87e3ff5330e1e0d3fb7c278230f7f7eca1f6a",
+      "approvedSha256": "3b8c12792ef13021f7b3c7a77a807d1bcafbe9b1e337fbb61e5ce13fb8da2eaf",
+      "width": 128,
+      "height": 190,
+      "removedPixels": 123,
+      "masks": [
+        {
+          "x0": 32,
+          "y0": 178,
+          "x1": 48,
+          "y1": 189
+        },
+        {
+          "x0": 116,
+          "y0": 0,
+          "x1": 125,
+          "y1": 5
+        },
+        {
+          "x0": 108,
+          "y0": 0,
+          "x1": 113,
+          "y1": 2
+        }
+      ]
+    },
+    {
+      "frame": "links_parked_cart",
+      "sourceSha256": "91e961399b41e0eb2e1c2d1cc0705c500345523f719b777a0a4291064ec75b7a",
+      "approvedSha256": "42759ec01aed34ecf7af9e26540155e75a9c73ac75d24ae8fc53114c3925f58f",
+      "width": 128,
+      "height": 143,
+      "removedPixels": 17,
+      "masks": [
+        {
+          "x0": 92,
+          "y0": 0,
+          "x1": 100,
+          "y1": 4
+        }
+      ]
+    },
+    {
+      "frame": "links_flower_bed",
+      "sourceSha256": "ae7cffa3e90d99abc7714edea109e3f2233b851c6dabc8bd116355ceddd04d55",
+      "approvedSha256": "f77150ca0207ad9796a6beb31e6e9e9bdeaaa47c9372a5d4a636aafe1900e26f",
+      "width": 128,
+      "height": 128,
+      "removedPixels": 137,
+      "masks": [
+        {
+          "x0": 64,
+          "y0": 0,
+          "x1": 95,
+          "y1": 9
+        }
+      ]
+    },
+    {
+      "frame": "links_planter",
+      "sourceSha256": "e1809b1e12c5a36ff8ab9208ce77631e6d41900394427018d281cc81ae2a9d04",
+      "approvedSha256": "e0b6f515c686f2ed8f2d3f811a05be191e55503ca6e4ee8ff5db6914c5dee298",
+      "width": 128,
+      "height": 158,
+      "removedPixels": 205,
+      "masks": [
+        {
+          "x0": 46,
+          "y0": 0,
+          "x1": 83,
+          "y1": 11
+        }
+      ]
+    },
+    {
+      "frame": "links_clubhouse_t1",
+      "sourceSha256": "d3dc6da71a2e660681b680e5752b80cab9d3208cddcb7328499df6af632b564c",
+      "approvedSha256": "cd3c6e5b0994e9b2319373bb65d6a6c389d827b780cc9b5499c952a0633c8889",
+      "width": 256,
+      "height": 256,
+      "removedPixels": 14,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 1,
+          "x1": 5,
+          "y1": 6
+        }
+      ]
+    },
+    {
+      "frame": "links_pro_shop_t1",
+      "sourceSha256": "aa8989cf2f30c7943a2db4b664cad06f3713ec853709d271a09136b214ba542d",
+      "approvedSha256": "7ee6b2427becfbcc259669022f5475930a0d71b09d74f5a95563c0b0f166af98",
+      "width": 192,
+      "height": 150,
+      "removedPixels": 698,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 71,
+          "x1": 19,
+          "y1": 144
+        }
+      ]
+    },
+    {
+      "frame": "links_pro_shop_t2",
+      "sourceSha256": "431eee268abf775fb22424b52e0520a327bc185c55f0c5f260cb1ef63c27fa6d",
+      "approvedSha256": "97b90802478f372c659956fb5345b85506aa450a674ed0ebbe0a1fa9b31eb004",
+      "width": 192,
+      "height": 150,
+      "removedPixels": 698,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 71,
+          "x1": 19,
+          "y1": 144
+        }
+      ]
+    },
+    {
+      "frame": "links_pro_shop_t3",
+      "sourceSha256": "ec387d331b6963bbb8779fbb249e105c67469341fc79a16438e84c6d3f230ebc",
+      "approvedSha256": "b3ac2f13b476049bb938998541f5adde0e3f958459de73f1516a2beb4e238340",
+      "width": 192,
+      "height": 150,
+      "removedPixels": 698,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 71,
+          "x1": 19,
+          "y1": 144
+        }
+      ]
+    },
+    {
+      "frame": "links_snack_bar_t1",
+      "sourceSha256": "9277e055352c6a04284a7b8a5ef811ed8077f31641dd0270ef3c5a0b712145e7",
+      "approvedSha256": "e5751f0f880d83be83316802b68ad7f3e98bca796ffa0bfd8e65915f9b11a97a",
+      "width": 192,
+      "height": 146,
+      "removedPixels": 231,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 99,
+          "x1": 10,
+          "y1": 129
+        },
+        {
+          "x0": 0,
+          "y0": 55,
+          "x1": 6,
+          "y1": 68
+        }
+      ]
+    },
+    {
+      "frame": "links_snack_bar_t2",
+      "sourceSha256": "9038ec7cd7cbe857df92bfcaf7668b862985ed8e1107b0ea0de178b6f6823c4b",
+      "approvedSha256": "af2a7639d2416e62ba98d79e8c5738c50aa2d9299254010e20565c557f4d1d16",
+      "width": 192,
+      "height": 146,
+      "removedPixels": 231,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 99,
+          "x1": 10,
+          "y1": 129
+        },
+        {
+          "x0": 0,
+          "y0": 55,
+          "x1": 6,
+          "y1": 68
+        }
+      ]
+    },
+    {
+      "frame": "links_snack_bar_t3",
+      "sourceSha256": "cf0441a38f3f173270a171f6b7fa08778fcac8d1e7686e68390b891b76a0395f",
+      "approvedSha256": "de2166d4f204a392620b260a8ccd07ab380761db7c3304bcb9b41c133e081e10",
+      "width": 192,
+      "height": 146,
+      "removedPixels": 231,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 99,
+          "x1": 10,
+          "y1": 129
+        },
+        {
+          "x0": 0,
+          "y0": 55,
+          "x1": 6,
+          "y1": 68
+        }
+      ]
+    },
+    {
+      "frame": "desert_tree_mesquite",
+      "sourceSha256": "daa6bb46753d7eb0697790d63c70474c8aff86aee512222abd6877ba22b6c32f",
+      "approvedSha256": "abdf5e4d062daacc59508c8be1f4788ed5af598d87d18a43b2416544ec5fb22a",
+      "width": 128,
+      "height": 138,
+      "removedPixels": 197,
+      "masks": [
+        {
+          "x0": 38,
+          "y0": 2,
+          "x1": 82,
+          "y1": 12
+        }
+      ]
+    },
+    {
+      "frame": "desert_tree_palm",
+      "sourceSha256": "dd33ed043059939d2ab5fe68026b4d6a852372166bd00849e28708a8dff8b83d",
+      "approvedSha256": "1b7841d479eeaa21086c132599985fb8b8cedf56b2a761f7b70c0ade22a3cd34",
+      "width": 128,
+      "height": 145,
+      "removedPixels": 105,
+      "masks": [
+        {
+          "x0": 50,
+          "y0": 2,
+          "x1": 85,
+          "y1": 9
+        },
+        {
+          "x0": 2,
+          "y0": 85,
+          "x1": 7,
+          "y1": 90
+        }
+      ]
+    },
+    {
+      "frame": "desert_bush_barrel_cactus",
+      "sourceSha256": "55fab198b9e860a6c7f5dab1884aaf3f5aba30c097fbf957a7e4e51ccae51ffb",
+      "approvedSha256": "5501f237f4ed038487594a6403c981e31afd965eb7b05a9dc643e901b5296366",
+      "width": 128,
+      "height": 97,
+      "removedPixels": 53,
+      "masks": [
+        {
+          "x0": 117,
+          "y0": 25,
+          "x1": 125,
+          "y1": 35
+        },
+        {
+          "x0": 117,
+          "y0": 18,
+          "x1": 125,
+          "y1": 27
+        },
+        {
+          "x0": 121,
+          "y0": 34,
+          "x1": 125,
+          "y1": 39
+        }
+      ]
+    },
+    {
+      "frame": "desert_bush_creosote",
+      "sourceSha256": "9914c15a652996ce0b34de5097eee083aa17458492ab22114392c9fb0f148d9c",
+      "approvedSha256": "37b230f015142cb4b613ab44a8d673410c6397493ad56e02b712a1d51571d00a",
+      "width": 128,
+      "height": 156,
+      "removedPixels": 111,
+      "masks": [
+        {
+          "x0": 51,
+          "y0": 2,
+          "x1": 81,
+          "y1": 11
+        }
+      ]
+    },
+    {
+      "frame": "desert_bush_agave",
+      "sourceSha256": "bb691bb0a01c9a852f9103a36dec5533db68c93ab803c3271f93f170537a7e78",
+      "approvedSha256": "8a550dfe48ea1fb8a40e0e072832b9107e6514ca13b2dfb2af794b92539084ee",
+      "width": 128,
+      "height": 155,
+      "removedPixels": 185,
+      "masks": [
+        {
+          "x0": 47,
+          "y0": 2,
+          "x1": 90,
+          "y1": 13
+        }
+      ]
+    },
+    {
+      "frame": "desert_fence",
+      "sourceSha256": "69d0c0181cb1f9ca0863b99824bd41aa41f95a13867df011fc0b106765fffc5d",
+      "approvedSha256": "014b88853d80392dc28d0372044b2b31e6cca1d4d265c170988623e55bc00e91",
+      "width": 128,
+      "height": 140,
+      "removedPixels": 386,
+      "masks": [
+        {
+          "x0": 33,
+          "y0": 0,
+          "x1": 113,
+          "y1": 10
+        },
+        {
+          "x0": 64,
+          "y0": 5,
+          "x1": 71,
+          "y1": 9
+        },
+        {
+          "x0": 111,
+          "y0": 0,
+          "x1": 116,
+          "y1": 2
+        }
+      ]
+    },
+    {
+      "frame": "desert_bench",
+      "sourceSha256": "fead767297384042f1880ec24a6782d68be6fbeaaa912276f37d0d60fdeb3ff5",
+      "approvedSha256": "d6aab52e6264e4428559dacf5ce7757f8a42e919e9d0d62ade0c490b72b77194",
+      "width": 128,
+      "height": 164,
+      "removedPixels": 269,
+      "masks": [
+        {
+          "x0": 55,
+          "y0": 0,
+          "x1": 108,
+          "y1": 10
+        },
+        {
+          "x0": 106,
+          "y0": 0,
+          "x1": 113,
+          "y1": 3
+        }
+      ]
+    },
+    {
+      "frame": "desert_tee_sign",
+      "sourceSha256": "65bcd5b5e5b04fe8724eda4a1174342f343cf32abbb951c0fc8320de24f44276",
+      "approvedSha256": "a901562fbd46021e8209270edb75754ea4641a0018ce4f26bfab92e79f69ee6a",
+      "width": 120,
+      "height": 192,
+      "removedPixels": 673,
+      "masks": [
+        {
+          "x0": 37,
+          "y0": 0,
+          "x1": 109,
+          "y1": 19
+        }
+      ]
+    },
+    {
+      "frame": "desert_lamp",
+      "sourceSha256": "567a4eed4b61d63810e0279d012da39431848725d977015d2bb9a2b8251f0c08",
+      "approvedSha256": "affc5c02ba7240c3ed86ca236ac78fbcbd8f8a542b31bbfc357a1f8cc4cb42d7",
+      "width": 98,
+      "height": 192,
+      "removedPixels": 543,
+      "masks": [
+        {
+          "x0": 13,
+          "y0": 0,
+          "x1": 95,
+          "y1": 13
+        }
+      ]
+    },
+    {
+      "frame": "desert_bin",
+      "sourceSha256": "6f0f7ef73b1137411729ea84d243350c9e3756f4e02cf5662b6f8b691cb9fbb6",
+      "approvedSha256": "a32097535556b23222d00e9d1f3af98ca394ab3f6fe78a003340514bffb5a5a9",
+      "width": 128,
+      "height": 190,
+      "removedPixels": 123,
+      "masks": [
+        {
+          "x0": 32,
+          "y0": 178,
+          "x1": 48,
+          "y1": 189
+        },
+        {
+          "x0": 116,
+          "y0": 0,
+          "x1": 125,
+          "y1": 5
+        },
+        {
+          "x0": 108,
+          "y0": 0,
+          "x1": 113,
+          "y1": 2
+        }
+      ]
+    },
+    {
+      "frame": "desert_parked_cart",
+      "sourceSha256": "e34ab7ee45ef3f75e15e4139a63247895956321cda5324924f3cfabde19bd6ef",
+      "approvedSha256": "3eda5f60b359cf88addf325d358e082e0c91fa2dd982417227e28fb6f8fab3dd",
+      "width": 128,
+      "height": 143,
+      "removedPixels": 17,
+      "masks": [
+        {
+          "x0": 92,
+          "y0": 0,
+          "x1": 100,
+          "y1": 4
+        }
+      ]
+    },
+    {
+      "frame": "desert_flower_bed",
+      "sourceSha256": "1701c90d49be6a16fac5a59d6e15584d621f88f19dd66363aad5df11a3d4152d",
+      "approvedSha256": "aee31246f958019bbc91e9b57552cfa04d0da29aee77f5c5c3570504754916ef",
+      "width": 128,
+      "height": 128,
+      "removedPixels": 137,
+      "masks": [
+        {
+          "x0": 64,
+          "y0": 0,
+          "x1": 95,
+          "y1": 9
+        }
+      ]
+    },
+    {
+      "frame": "desert_planter",
+      "sourceSha256": "e08c506ae680f512dee1647976cd51c76800e86a921ea733cc2fc94954d2dabc",
+      "approvedSha256": "0159cb7a2fe12e1e5181b87acc5bf1ca546375a1e266c9df592c3284e62fc63c",
+      "width": 128,
+      "height": 158,
+      "removedPixels": 205,
+      "masks": [
+        {
+          "x0": 46,
+          "y0": 0,
+          "x1": 83,
+          "y1": 11
+        }
+      ]
+    },
+    {
+      "frame": "desert_clubhouse_t1",
+      "sourceSha256": "4876b9c48c5eea8c3a0b898f0add758048cfea17716eb2484b099ed4fd7df040",
+      "approvedSha256": "8ab76beadef777cb076d22ef5b47beb6df358f32a5e8f3d4948e1af87144d18e",
+      "width": 256,
+      "height": 256,
+      "removedPixels": 14,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 1,
+          "x1": 5,
+          "y1": 6
+        }
+      ]
+    },
+    {
+      "frame": "desert_pro_shop_t1",
+      "sourceSha256": "427544030704d1a49175a9691f2583f16b887174afcf43801b7b3a393a00ee00",
+      "approvedSha256": "61fd1dfc3124193487d9e593da427a38cfb8e38cfe8a2a9455eee311c03066e4",
+      "width": 192,
+      "height": 150,
+      "removedPixels": 698,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 71,
+          "x1": 19,
+          "y1": 144
+        }
+      ]
+    },
+    {
+      "frame": "desert_pro_shop_t2",
+      "sourceSha256": "60e563e7c7e281062379cee1b0f629a873a2799f3f18a9cb5179564553ba3d27",
+      "approvedSha256": "0b69675c66ee52aa70a307cf604f84e43e62251f1487783c70c2d8572fa0f2f5",
+      "width": 192,
+      "height": 150,
+      "removedPixels": 698,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 71,
+          "x1": 19,
+          "y1": 144
+        }
+      ]
+    },
+    {
+      "frame": "desert_pro_shop_t3",
+      "sourceSha256": "b37baa9636a3c72c37199b5fc6f743ce1ef3a0bbdb1bd3e9f0ab23bde0c8c3fc",
+      "approvedSha256": "00facdc79a3d3b285513017ffc830c82dbadb88b25ff3b310c32f96a2d8ce4d9",
+      "width": 192,
+      "height": 150,
+      "removedPixels": 698,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 71,
+          "x1": 19,
+          "y1": 144
+        }
+      ]
+    },
+    {
+      "frame": "desert_snack_bar_t1",
+      "sourceSha256": "0fe4d1fba4b3f669b40285d89ee48441cfac2a5de4e97ef4b1335df7c36d1a2c",
+      "approvedSha256": "20573bc4752f657e264aa0cca05195efa0fda4b2d78a3e21feddf43e57485c20",
+      "width": 192,
+      "height": 146,
+      "removedPixels": 231,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 99,
+          "x1": 10,
+          "y1": 129
+        },
+        {
+          "x0": 0,
+          "y0": 55,
+          "x1": 6,
+          "y1": 68
+        }
+      ]
+    },
+    {
+      "frame": "desert_snack_bar_t2",
+      "sourceSha256": "8dcaa2d70e41df85092b477844b553dbed074e22ecdbe9bb38963f174c16c0d0",
+      "approvedSha256": "d91bb8e4a3f639621c8ede93e95136bea50cd2bdd31834a73c01a398760a801b",
+      "width": 192,
+      "height": 146,
+      "removedPixels": 231,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 99,
+          "x1": 10,
+          "y1": 129
+        },
+        {
+          "x0": 0,
+          "y0": 55,
+          "x1": 6,
+          "y1": 68
+        }
+      ]
+    },
+    {
+      "frame": "desert_snack_bar_t3",
+      "sourceSha256": "2693c9eb5ed8280f89919985497459ec6412507714e6719fb5552017288466bd",
+      "approvedSha256": "556c77bb5f62127266bd219ab029f1199d35c0677a899819d8bf765d01d521fc",
+      "width": 192,
+      "height": 146,
+      "removedPixels": 231,
+      "masks": [
+        {
+          "x0": 0,
+          "y0": 99,
+          "x1": 10,
+          "y1": 129
+        },
+        {
+          "x0": 0,
+          "y0": 55,
+          "x1": 6,
+          "y1": 68
+        }
+      ]
+    }
+  ]
+}

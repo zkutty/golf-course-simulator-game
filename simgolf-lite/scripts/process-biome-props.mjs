@@ -6,10 +6,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { loadBiomeKeys } from "./biome-registry.mjs";
+import { applyApprovedPlaceableCleanup } from "./apply-approved-placeable-cleanup.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INPUT = path.join(ROOT, "src/assets/props/processed");
-const OUTPUT = path.join(ROOT, "src/assets/props/natural");
+const OUTPUT = process.env.COURSECRAFT_NATURAL_OUT_DIR
+  ? path.resolve(process.env.COURSECRAFT_NATURAL_OUT_DIR)
+  : path.join(ROOT, "src/assets/props/natural");
 mkdirSync(OUTPUT, { recursive: true });
 
 const SHEETS = {
@@ -86,7 +89,8 @@ function split(theme, names) {
         out.data[dst + channel] = Math.round((a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty);
       }
     }
-    writeFileSync(path.join(OUTPUT, `${theme}_${names[index]}.png`), PNG.sync.write(out));
+    const frame = `${theme}_${names[index]}`;
+    writeFileSync(path.join(OUTPUT, `${frame}.png`), PNG.sync.write(applyApprovedPlaceableCleanup(frame, out)));
   }
 }
 

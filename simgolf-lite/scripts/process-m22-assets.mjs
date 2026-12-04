@@ -1,14 +1,18 @@
 // Convert the retained M22 4×4 chroma-key source sheet into deterministic,
 // alpha-cleaned theme/tier sprite sources consumed by build-atlas.mjs.
 import { PNG } from "pngjs";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { M22_DECOR_REGIONS, M22_SOURCE_SIZE } from "./m22-decor-regions.mjs";
+import { applyApprovedPlaceableCleanup } from "./apply-approved-placeable-cleanup.mjs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE = path.join(ROOT, "src/assets/props/source/m22-structures-decor-magenta.png");
-const OUT = path.join(ROOT, "src/assets/sprites");
+const OUT = process.env.COURSECRAFT_M22_OUT_DIR
+  ? path.resolve(process.env.COURSECRAFT_M22_OUT_DIR)
+  : path.join(ROOT, "src/assets/sprites");
+mkdirSync(OUT, { recursive: true });
 const source = PNG.sync.read(readFileSync(SOURCE));
 const key = [source.data[0], source.data[1], source.data[2]];
 const cells = [
@@ -150,8 +154,9 @@ for (let i = 0; i < cells.length; i++) {
       const suffix = isBuilding ? `_t${tier}` : "";
       const maxWidth = isBuilding ? (name === "clubhouse" ? 256 : 192) : 128;
       const maxHeight = isBuilding ? 256 : 192;
-      const frame = resizeToFit(grade(base, theme, tier), maxWidth, maxHeight, Boolean(M22_DECOR_REGIONS[name]));
-      writeFileSync(path.join(OUT, `${theme}_${name}${suffix}.png`), PNG.sync.write(frame));
+      const frame = `${theme}_${name}${suffix}`;
+      const image = resizeToFit(grade(base, theme, tier), maxWidth, maxHeight, Boolean(M22_DECOR_REGIONS[name]));
+      writeFileSync(path.join(OUT, `${frame}.png`), PNG.sync.write(applyApprovedPlaceableCleanup(frame, image)));
     }
   }
 }
