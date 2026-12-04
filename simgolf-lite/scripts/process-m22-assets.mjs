@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { M22_DECOR_REGIONS, M22_SOURCE_SIZE } from "./m22-decor-regions.mjs";
 import { applyApprovedPlaceableCleanup } from "./apply-approved-placeable-cleanup.mjs";
+import { applyApprovedDecorCleanup } from "./apply-approved-decor-cleanup.mjs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -156,7 +157,9 @@ for (let i = 0; i < cells.length; i++) {
       const maxHeight = isBuilding ? 256 : 192;
       const frame = `${theme}_${name}${suffix}`;
       const image = resizeToFit(grade(base, theme, tier), maxWidth, maxHeight, Boolean(M22_DECOR_REGIONS[name]));
-      writeFileSync(path.join(OUT, `${frame}.png`), PNG.sync.write(applyApprovedPlaceableCleanup(frame, image)));
+      const cleaned = applyApprovedPlaceableCleanup(frame, image);
+      const approved = applyApprovedDecorCleanup(frame, cleaned);
+      writeFileSync(path.join(OUT, `${frame}.png`), PNG.sync.write(approved));
     }
   }
 }

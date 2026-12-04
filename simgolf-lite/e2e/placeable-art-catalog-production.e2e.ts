@@ -12,7 +12,11 @@ for (const theme of themes) test(`certify approved catalog art in ${theme}`, asy
   const output = testInfo.outputPath("placeable-art");
   await mkdir(output, { recursive: true });
   const manifest = JSON.parse(await readFile(resolve(root, "public/atlases/biomes/manifest.json"), "utf8"));
-  const approval = JSON.parse(await readFile(resolve(root, "art/placeables/approval-port.json"), "utf8"));
+  const approvals = await Promise.all(["approval-port.json", "approval-decor.json"].map(async (filename) =>
+    JSON.parse(await readFile(resolve(root, "art/placeables", filename), "utf8")) as {
+      issues?: string[];
+      cleanups: Array<{ frame: string }>;
+    }));
   const errors: string[] = [];
   const failedAssets: string[] = [];
   const atlasHits = { props: 0, buildings: 0 };
@@ -88,10 +92,10 @@ for (const theme of themes) test(`certify approved catalog art in ${theme}`, asy
     quality: window.__coursecraftPixiTest!.rendererAtlasState().rendered.quality,
   }));
   await writeFile(resolve(output, "capture.json"), `${JSON.stringify({
-    issues: approval.issues, inputs: await placeableArtInputHashes(root),
+    issues: [...new Set(approvals.flatMap((approval) => approval.issues ?? []))], inputs: await placeableArtInputHashes(root),
     theme, fixture: "M22 visual reference", seed: 210225, viewport: { width: 1440, height: 900 },
     rotations: [0, 90, 180, 270], zooms: [0.5, 1, 2], ...settings,
-    approvedFrames: approval.cleanups.map((item: { frame: string }) => item.frame),
+    approvedFrames: approvals.flatMap((approval) => approval.cleanups.map((item) => item.frame)),
     atlasHits, errors, failedAssets, captures,
   }, null, 2)}\n`);
 });

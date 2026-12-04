@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 export async function placeableArtInputHashes(root: string): Promise<Record<string, string>> {
   const paths = [
     "art/placeables/approval-port.json",
+    "art/placeables/approval-decor.json",
     "art/placeables/inventory.json",
     "public/atlases/biomes/manifest.json",
   ];

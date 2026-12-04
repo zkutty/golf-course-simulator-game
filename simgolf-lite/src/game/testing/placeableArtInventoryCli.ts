@@ -210,7 +210,7 @@ if (existsSync(reviewPath)) {
   }
 }
 const approvedFrames = new Set<string>();
-for (const filename of ["approval-port.json"]) {
+for (const filename of ["approval-port.json", "approval-decor.json"]) {
   const file = join(root, "art/placeables", filename);
   if (!existsSync(file)) continue;
   const approval = JSON.parse(readFileSync(file, "utf8")) as {

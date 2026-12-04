@@ -1,0 +1,209 @@
+{
+  "version": 1,
+  "approvedOn": "2026-12-04",
+  "reviewer": "Project owner (chat approval)",
+  "baseCommit": "15adb6149bf41d205d9aecafff9ba06b552dd067",
+  "review": "CourseCraft decor review, candidate 2",
+  "reviewAuditSha256": "d4e18a51fa60987d11171bfab7d3808e8fbae1e502af9b2b3e458ecac5324d8e",
+  "issues": [
+    "ZK-1159",
+    "ZK-1515"
+  ],
+  "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+  "sourceSheetSha256": "6637187cc0da6fb7a55d5cfb3c2d2b8d8747ae2161bff7bba1d2216d2c8846af",
+  "decision": "Reduce magenta color spill on eight M22 decor kinds across three biomes. Bench alpha changes are confined to the two exposed slat gaps.",
+  "cleanups": [
+    {
+      "frame": "parkland_fence",
+      "kind": "fence",
+      "width": 128,
+      "height": 97,
+      "sourceSha256": "cfe944d196997283db3908f8e800643aeaac3e69f3e5258beb0cbf608f596ba6",
+      "approvedSha256": "caf9b08cc7de50015337e21d9de12d3309e34c0fae1d462c975d012d1741a461"
+    },
+    {
+      "frame": "parkland_bench",
+      "kind": "bench",
+      "width": 128,
+      "height": 113,
+      "sourceSha256": "0bcce6ba68db9b2445979112b4944f8e989179579edfa350ad53f33f3bbb2488",
+      "approvedSha256": "4f93dd8a37f08595d9b523b2185c8a38a6f7a132ab91fed543a4084aa3db025e"
+    },
+    {
+      "frame": "parkland_tee_sign",
+      "kind": "tee_sign",
+      "width": 128,
+      "height": 173,
+      "sourceSha256": "4bbd29e17b3c69b1690a5a54fc933a78c31d9fb8772fd93a7ef075cdcfd50fd9",
+      "approvedSha256": "801f9607861cd851601b1a5eba34867efac4a22e6334d952729c452388c38d4d"
+    },
+    {
+      "frame": "parkland_lamp",
+      "kind": "lamp",
+      "width": 64,
+      "height": 192,
+      "sourceSha256": "b1bd903615ef48f47f40b1bd1638ef9f26af081aa9e148c3d67428c0bc9e5327",
+      "approvedSha256": "fa31aed68dd9e4431a7a5d287a9e14674e6fdba6884d459a17d304cc3a795692"
+    },
+    {
+      "frame": "parkland_bin",
+      "kind": "bin",
+      "width": 113,
+      "height": 192,
+      "sourceSha256": "9797fe36827ffd6b012bfece1084316a71c0c821e8e60ea10633ca95c63b9b71",
+      "approvedSha256": "1f5ab7add0effa9d48fd8a7581f4dc493fe2a526cb3ed8edb16b110743203ed8"
+    },
+    {
+      "frame": "parkland_parked_cart",
+      "kind": "parked_cart",
+      "width": 128,
+      "height": 129,
+      "sourceSha256": "de386e19a150e6e90090b648605133010e1762cac3d7cd49fd9dff867d502530",
+      "approvedSha256": "f0bae52fe27200c86ed964c55e67431086d6b3e2cb8f5cd2f82479313e2acc33"
+    },
+    {
+      "frame": "parkland_flower_bed",
+      "kind": "flower_bed",
+      "width": 128,
+      "height": 100,
+      "sourceSha256": "a3e767af2095a18fec27c7ad64f749825d6fb454d84c90090266ccd4c24104cf",
+      "approvedSha256": "ed20bb97cd93db0e559af86630901d2922da8d049f5e58a71dab13a3b7649756"
+    },
+    {
+      "frame": "parkland_planter",
+      "kind": "planter",
+      "width": 128,
+      "height": 137,
+      "sourceSha256": "dfe964dfa6b393ebbfa8bfc801e934afdc12e2938d5c69874056aff39884595b",
+      "approvedSha256": "00422f26669f34d35f38354c8aec0c08e39dc3a0a4c2382fca8d10f7fd3e4d2d"
+    },
+    {
+      "frame": "links_fence",
+      "kind": "fence",
+      "width": 128,
+      "height": 97,
+      "sourceSha256": "15cc5f66be107a377ecfe899f0ae3f9bedcfe7450782efa34cfc0bcafe42b2d9",
+      "approvedSha256": "21ae87df4f8a4c652a9653af26840f0aed913c722d977fe8c5013739a013a3e4"
+    },
+    {
+      "frame": "links_bench",
+      "kind": "bench",
+      "width": 128,
+      "height": 113,
+      "sourceSha256": "55d9a2b10528fdf63ea43ba6c587b4cd29399a77eb5a502efd5b02c0d7f50a3a",
+      "approvedSha256": "c040a91e5ccb2bbf1c07338b123215273d218fb1bb85c3dd3dae80a01f04c556"
+    },
+    {
+      "frame": "links_tee_sign",
+      "kind": "tee_sign",
+      "width": 128,
+      "height": 173,
+      "sourceSha256": "c85be1d043464034726c0e532060dec1b62c52642fca08f89c1a4d418e2b6508",
+      "approvedSha256": "4da4c98a929c54c4e666101e03988c52b1bdb28281963e10feed45bfd8854808"
+    },
+    {
+      "frame": "links_lamp",
+      "kind": "lamp",
+      "width": 64,
+      "height": 192,
+      "sourceSha256": "ccd93653252c764a72e550fd1d27627117b04835dbdf9ae1859a3defcdb367ea",
+      "approvedSha256": "cdeee1c16a8009ba78c4bfb0a76131c5c4dc06cdff539377f9de3187c40df072"
+    },
+    {
+      "frame": "links_bin",
+      "kind": "bin",
+      "width": 113,
+      "height": 192,
+      "sourceSha256": "e162bb57672256c860ba96b322f307a70b1e35b97f39846a1729299f3ebb62c7",
+      "approvedSha256": "17e825e04384d39abd3195bce61f32b5e659421dfe64c7f24e5fb0d4b7096330"
+    },
+    {
+      "frame": "links_parked_cart",
+      "kind": "parked_cart",
+      "width": 128,
+      "height": 129,
+      "sourceSha256": "c606e6df4f978fb354c5c1d7e8b03a7ca8b094c5522d8880d7f42fb186ea5d5f",
+      "approvedSha256": "3e29a4077b9a45e48b0e4930b961e79f46d5de953e8131f141183e63e7e80e20"
+    },
+    {
+      "frame": "links_flower_bed",
+      "kind": "flower_bed",
+      "width": 128,
+      "height": 100,
+      "sourceSha256": "84bc23b5dc88c08bf3e5071f2767e097daf34e614547aa2ca5dbec21763e4246",
+      "approvedSha256": "8939ca473b8be76cc431d2b37af3e78c5e5dbfb794096ea12bb4836ac9ce7157"
+    },
+    {
+      "frame": "links_planter",
+      "kind": "planter",
+      "width": 128,
+      "height": 137,
+      "sourceSha256": "a65bc529ec31556e6d11128065adf65bd22ea5c6993032476e43e85355e11460",
+      "approvedSha256": "b9aeed53ade489a024c972235ca336e0d78b9f73396d2999734d8821a78e33cf"
+    },
+    {
+      "frame": "desert_fence",
+      "kind": "fence",
+      "width": 128,
+      "height": 97,
+      "sourceSha256": "2b03d88f0bbec627bae8074d4212240f2ce6018557e64682b10eba9160ccc219",
+      "approvedSha256": "f6ea93c123ef8515e5b91bad79004e1f858b2b7dfefdbea5bd6507f170f06b63"
+    },
+    {
+      "frame": "desert_bench",
+      "kind": "bench",
+      "width": 128,
+      "height": 113,
+      "sourceSha256": "db6ff7cef2e1439c8c5ef5b47f86e90a697417f77e68f262109df7908086c17d",
+      "approvedSha256": "d74bf229f662515973fe31b512379f00388423ed6627421e976079b975cdd642"
+    },
+    {
+      "frame": "desert_tee_sign",
+      "kind": "tee_sign",
+      "width": 128,
+      "height": 173,
+      "sourceSha256": "3e25756abd9ebdd6563f4dd000d65e442ea6847ffd18f9a028c9399e4161f2b1",
+      "approvedSha256": "39a22813fefdbf879756d1e70fcdcfad8cceffac4671b62de368cafd4a8f2f13"
+    },
+    {
+      "frame": "desert_lamp",
+      "kind": "lamp",
+      "width": 64,
+      "height": 192,
+      "sourceSha256": "5903b2858db81a0222fec6b3960d961b477775e4c3d56ef58f1c704c8730ed8f",
+      "approvedSha256": "afad7fa4c9d89310f0b55f3bce6fb7e3fcda14a0637ca6af1191bd72e096ef24"
+    },
+    {
+      "frame": "desert_bin",
+      "kind": "bin",
+      "width": 113,
+      "height": 192,
+      "sourceSha256": "94676c9e0bcc1dd2eb093eeedc215d2b3714b3b1ba5bae760e3d2e46d675b37b",
+      "approvedSha256": "058c1ad456bd14f514c73194b6055f005bbe71356816738e07fba3cc75c0d966"
+    },
+    {
+      "frame": "desert_parked_cart",
+      "kind": "parked_cart",
+      "width": 128,
+      "height": 129,
+      "sourceSha256": "0561e99dda4e4052dba5d131f27212257e963ec0c3e7ffb69f10f1a0dd41c499",
+      "approvedSha256": "68e1e0f386265b494dce29018b50e8a6a8e5e2455afd1a25d483ce3365e96675"
+    },
+    {
+      "frame": "desert_flower_bed",
+      "kind": "flower_bed",
+      "width": 128,
+      "height": 100,
+      "sourceSha256": "05f361c4cb8afeef89afa7591fb5490ca173b630443c338e0f3eb6dc3bfa4826",
+      "approvedSha256": "5ce90494977eabac48598cedee211a8688ccc0b33d250d5dbb7d6a1b490536d9"
+    },
+    {
+      "frame": "desert_planter",
+      "kind": "planter",
+      "width": 128,
+      "height": 137,
+      "sourceSha256": "5715cf23a9df633cef6d664ab592051809fd209ac11c080e348a56a90238df1b",
+      "approvedSha256": "8f022208d7e42215b5ff2198a33ad83288de0d6e920536828cd7f4ad6ea5ef17"
+    }
+  ]
+}

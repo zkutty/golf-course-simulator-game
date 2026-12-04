@@ -712,8 +712,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 97,
-        "bytes": 17850,
-        "sha256": "cfe944d196997283db3908f8e800643aeaac3e69f3e5258beb0cbf608f596ba6",
+        "bytes": 17986,
+        "sha256": "caf9b08cc7de50015337e21d9de12d3309e34c0fae1d462c975d012d1741a461",
         "partialAlphaPixels": 1391,
         "alphaBounds": {
           "minX": 4,
@@ -739,21 +739,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -771,9 +771,9 @@
       "sourceMetrics": {
         "width": 128,
         "height": 113,
-        "bytes": 21738,
-        "sha256": "0bcce6ba68db9b2445979112b4944f8e989179579edfa350ad53f33f3bbb2488",
-        "partialAlphaPixels": 1740,
+        "bytes": 21728,
+        "sha256": "4f93dd8a37f08595d9b523b2185c8a38a6f7a132ab91fed543a4084aa3db025e",
+        "partialAlphaPixels": 1752,
         "alphaBounds": {
           "minX": 4,
           "minY": 4,
@@ -782,7 +782,7 @@
         },
         "bottomPadding": 4,
         "mainComponent": {
-          "pixels": 5887,
+          "pixels": 5875,
           "minX": 4,
           "minY": 4,
           "maxX": 123,
@@ -798,21 +798,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -830,8 +830,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 173,
-        "bytes": 34825,
-        "sha256": "4bbd29e17b3c69b1690a5a54fc933a78c31d9fb8772fd93a7ef075cdcfd50fd9",
+        "bytes": 34965,
+        "sha256": "801f9607861cd851601b1a5eba34867efac4a22e6334d952729c452388c38d4d",
         "partialAlphaPixels": 1350,
         "alphaBounds": {
           "minX": 5,
@@ -857,21 +857,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -889,8 +889,8 @@
       "sourceMetrics": {
         "width": 64,
         "height": 192,
-        "bytes": 16526,
-        "sha256": "b1bd903615ef48f47f40b1bd1638ef9f26af081aa9e148c3d67428c0bc9e5327",
+        "bytes": 16504,
+        "sha256": "fa31aed68dd9e4431a7a5d287a9e14674e6fdba6884d459a17d304cc3a795692",
         "partialAlphaPixels": 1362,
         "alphaBounds": {
           "minX": 5,
@@ -916,21 +916,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -948,8 +948,8 @@
       "sourceMetrics": {
         "width": 113,
         "height": 192,
-        "bytes": 28928,
-        "sha256": "9797fe36827ffd6b012bfece1084316a71c0c821e8e60ea10633ca95c63b9b71",
+        "bytes": 28913,
+        "sha256": "1f5ab7add0effa9d48fd8a7581f4dc493fe2a526cb3ed8edb16b110743203ed8",
         "partialAlphaPixels": 1296,
         "alphaBounds": {
           "minX": 9,
@@ -975,21 +975,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1007,8 +1007,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 129,
-        "bytes": 27691,
-        "sha256": "de386e19a150e6e90090b648605133010e1762cac3d7cd49fd9dff867d502530",
+        "bytes": 27761,
+        "sha256": "f0bae52fe27200c86ed964c55e67431086d6b3e2cb8f5cd2f82479313e2acc33",
         "partialAlphaPixels": 1735,
         "alphaBounds": {
           "minX": 4,
@@ -1034,21 +1034,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1066,8 +1066,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 100,
-        "bytes": 22586,
-        "sha256": "a3e767af2095a18fec27c7ad64f749825d6fb454d84c90090266ccd4c24104cf",
+        "bytes": 22658,
+        "sha256": "ed20bb97cd93db0e559af86630901d2922da8d049f5e58a71dab13a3b7649756",
         "partialAlphaPixels": 940,
         "alphaBounds": {
           "minX": 4,
@@ -1096,21 +1096,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1128,8 +1128,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 137,
-        "bytes": 27853,
-        "sha256": "dfe964dfa6b393ebbfa8bfc801e934afdc12e2938d5c69874056aff39884595b",
+        "bytes": 27991,
+        "sha256": "00422f26669f34d35f38354c8aec0c08e39dc3a0a4c2382fca8d10f7fd3e4d2d",
         "partialAlphaPixels": 906,
         "alphaBounds": {
           "minX": 4,
@@ -1158,21 +1158,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1220,21 +1220,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1279,21 +1279,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1338,21 +1338,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1395,21 +1395,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1452,21 +1452,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1524,21 +1524,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1596,21 +1596,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1653,21 +1653,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1718,21 +1718,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1783,21 +1783,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1840,21 +1840,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1897,21 +1897,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -1954,21 +1954,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-parkland-high.969151849399.json",
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -2680,8 +2680,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 97,
-        "bytes": 17894,
-        "sha256": "15cc5f66be107a377ecfe899f0ae3f9bedcfe7450782efa34cfc0bcafe42b2d9",
+        "bytes": 18024,
+        "sha256": "21ae87df4f8a4c652a9653af26840f0aed913c722d977fe8c5013739a013a3e4",
         "partialAlphaPixels": 1391,
         "alphaBounds": {
           "minX": 4,
@@ -2707,21 +2707,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -2739,9 +2739,9 @@
       "sourceMetrics": {
         "width": 128,
         "height": 113,
-        "bytes": 21690,
-        "sha256": "55d9a2b10528fdf63ea43ba6c587b4cd29399a77eb5a502efd5b02c0d7f50a3a",
-        "partialAlphaPixels": 1740,
+        "bytes": 21779,
+        "sha256": "c040a91e5ccb2bbf1c07338b123215273d218fb1bb85c3dd3dae80a01f04c556",
+        "partialAlphaPixels": 1775,
         "alphaBounds": {
           "minX": 4,
           "minY": 4,
@@ -2750,7 +2750,7 @@
         },
         "bottomPadding": 4,
         "mainComponent": {
-          "pixels": 5887,
+          "pixels": 5885,
           "minX": 4,
           "minY": 4,
           "maxX": 123,
@@ -2766,21 +2766,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -2798,8 +2798,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 173,
-        "bytes": 34942,
-        "sha256": "c85be1d043464034726c0e532060dec1b62c52642fca08f89c1a4d418e2b6508",
+        "bytes": 35047,
+        "sha256": "4da4c98a929c54c4e666101e03988c52b1bdb28281963e10feed45bfd8854808",
         "partialAlphaPixels": 1350,
         "alphaBounds": {
           "minX": 5,
@@ -2825,21 +2825,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -2857,8 +2857,8 @@
       "sourceMetrics": {
         "width": 64,
         "height": 192,
-        "bytes": 16615,
-        "sha256": "ccd93653252c764a72e550fd1d27627117b04835dbdf9ae1859a3defcdb367ea",
+        "bytes": 16596,
+        "sha256": "cdeee1c16a8009ba78c4bfb0a76131c5c4dc06cdff539377f9de3187c40df072",
         "partialAlphaPixels": 1362,
         "alphaBounds": {
           "minX": 5,
@@ -2884,21 +2884,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -2916,8 +2916,8 @@
       "sourceMetrics": {
         "width": 113,
         "height": 192,
-        "bytes": 28825,
-        "sha256": "e162bb57672256c860ba96b322f307a70b1e35b97f39846a1729299f3ebb62c7",
+        "bytes": 28815,
+        "sha256": "17e825e04384d39abd3195bce61f32b5e659421dfe64c7f24e5fb0d4b7096330",
         "partialAlphaPixels": 1296,
         "alphaBounds": {
           "minX": 9,
@@ -2943,21 +2943,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -2975,8 +2975,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 129,
-        "bytes": 27727,
-        "sha256": "c606e6df4f978fb354c5c1d7e8b03a7ca8b094c5522d8880d7f42fb186ea5d5f",
+        "bytes": 27849,
+        "sha256": "3e29a4077b9a45e48b0e4930b961e79f46d5de953e8131f141183e63e7e80e20",
         "partialAlphaPixels": 1735,
         "alphaBounds": {
           "minX": 4,
@@ -3002,21 +3002,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3034,8 +3034,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 100,
-        "bytes": 22682,
-        "sha256": "84bc23b5dc88c08bf3e5071f2767e097daf34e614547aa2ca5dbec21763e4246",
+        "bytes": 22800,
+        "sha256": "8939ca473b8be76cc431d2b37af3e78c5e5dbfb794096ea12bb4836ac9ce7157",
         "partialAlphaPixels": 940,
         "alphaBounds": {
           "minX": 4,
@@ -3064,21 +3064,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3096,8 +3096,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 137,
-        "bytes": 27955,
-        "sha256": "a65bc529ec31556e6d11128065adf65bd22ea5c6993032476e43e85355e11460",
+        "bytes": 28097,
+        "sha256": "b9aeed53ade489a024c972235ca336e0d78b9f73396d2999734d8821a78e33cf",
         "partialAlphaPixels": 906,
         "alphaBounds": {
           "minX": 4,
@@ -3126,21 +3126,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3188,21 +3188,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3247,21 +3247,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3306,21 +3306,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3363,21 +3363,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3420,21 +3420,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3492,21 +3492,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3564,21 +3564,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3621,21 +3621,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3686,21 +3686,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3751,21 +3751,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3808,21 +3808,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3865,21 +3865,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -3922,21 +3922,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-links-high.5cc274c72788.json",
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -4648,8 +4648,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 97,
-        "bytes": 17851,
-        "sha256": "2b03d88f0bbec627bae8074d4212240f2ce6018557e64682b10eba9160ccc219",
+        "bytes": 17995,
+        "sha256": "f6ea93c123ef8515e5b91bad79004e1f858b2b7dfefdbea5bd6507f170f06b63",
         "partialAlphaPixels": 1391,
         "alphaBounds": {
           "minX": 4,
@@ -4675,21 +4675,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -4707,9 +4707,9 @@
       "sourceMetrics": {
         "width": 128,
         "height": 113,
-        "bytes": 21660,
-        "sha256": "db6ff7cef2e1439c8c5ef5b47f86e90a697417f77e68f262109df7908086c17d",
-        "partialAlphaPixels": 1740,
+        "bytes": 21670,
+        "sha256": "d74bf229f662515973fe31b512379f00388423ed6627421e976079b975cdd642",
+        "partialAlphaPixels": 1742,
         "alphaBounds": {
           "minX": 4,
           "minY": 4,
@@ -4734,21 +4734,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -4766,8 +4766,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 173,
-        "bytes": 34853,
-        "sha256": "3e25756abd9ebdd6563f4dd000d65e442ea6847ffd18f9a028c9399e4161f2b1",
+        "bytes": 34960,
+        "sha256": "39a22813fefdbf879756d1e70fcdcfad8cceffac4671b62de368cafd4a8f2f13",
         "partialAlphaPixels": 1350,
         "alphaBounds": {
           "minX": 5,
@@ -4793,21 +4793,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -4825,8 +4825,8 @@
       "sourceMetrics": {
         "width": 64,
         "height": 192,
-        "bytes": 16540,
-        "sha256": "5903b2858db81a0222fec6b3960d961b477775e4c3d56ef58f1c704c8730ed8f",
+        "bytes": 16547,
+        "sha256": "afad7fa4c9d89310f0b55f3bce6fb7e3fcda14a0637ca6af1191bd72e096ef24",
         "partialAlphaPixels": 1362,
         "alphaBounds": {
           "minX": 5,
@@ -4852,21 +4852,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -4884,8 +4884,8 @@
       "sourceMetrics": {
         "width": 113,
         "height": 192,
-        "bytes": 28797,
-        "sha256": "94676c9e0bcc1dd2eb093eeedc215d2b3714b3b1ba5bae760e3d2e46d675b37b",
+        "bytes": 28802,
+        "sha256": "058c1ad456bd14f514c73194b6055f005bbe71356816738e07fba3cc75c0d966",
         "partialAlphaPixels": 1296,
         "alphaBounds": {
           "minX": 9,
@@ -4911,21 +4911,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -4943,8 +4943,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 129,
-        "bytes": 27281,
-        "sha256": "0561e99dda4e4052dba5d131f27212257e963ec0c3e7ffb69f10f1a0dd41c499",
+        "bytes": 27428,
+        "sha256": "68e1e0f386265b494dce29018b50e8a6a8e5e2455afd1a25d483ce3365e96675",
         "partialAlphaPixels": 1735,
         "alphaBounds": {
           "minX": 4,
@@ -4970,21 +4970,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5002,8 +5002,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 100,
-        "bytes": 22592,
-        "sha256": "05f361c4cb8afeef89afa7591fb5490ca173b630443c338e0f3eb6dc3bfa4826",
+        "bytes": 22684,
+        "sha256": "5ce90494977eabac48598cedee211a8688ccc0b33d250d5dbb7d6a1b490536d9",
         "partialAlphaPixels": 940,
         "alphaBounds": {
           "minX": 4,
@@ -5032,21 +5032,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5064,8 +5064,8 @@
       "sourceMetrics": {
         "width": 128,
         "height": 137,
-        "bytes": 27841,
-        "sha256": "5715cf23a9df633cef6d664ab592051809fd209ac11c080e348a56a90238df1b",
+        "bytes": 27939,
+        "sha256": "8f022208d7e42215b5ff2198a33ad83288de0d6e920536828cd7f4ad6ea5ef17",
         "partialAlphaPixels": 906,
         "alphaBounds": {
           "minX": 4,
@@ -5094,21 +5094,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5156,21 +5156,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5215,21 +5215,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5274,21 +5274,21 @@
       "previewRoute": "design-dock",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5331,21 +5331,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5388,21 +5388,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5460,21 +5460,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5532,21 +5532,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5589,21 +5589,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5654,21 +5654,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5719,21 +5719,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5776,21 +5776,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5833,21 +5833,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
@@ -5890,21 +5890,21 @@
       "previewRoute": "facility-controls",
       "frames": {
         "high": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "medium": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,
           "pixelMatch": true
         },
         "low": {
-          "atlas": "buildings-decor-desert-high.40600037d54c.json",
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
           "present": true,
           "fallback": false,
           "dimensionsMatch": true,

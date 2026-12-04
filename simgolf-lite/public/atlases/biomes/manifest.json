@@ -50,10 +50,10 @@
       "high": {
         "base": {
           "buildings": {
-            "json": "buildings-decor-parkland-high.969151849399.json",
-            "image": "buildings-decor-parkland-high.9a908577d796.png",
+            "json": "buildings-decor-parkland-high.9acccf24999a.json",
+            "image": "buildings-decor-parkland-high.d3a397dc4edb.png",
             "jsonBytes": 8253,
-            "imageBytes": 1033331,
+            "imageBytes": 1034134,
             "frames": 23,
             "width": 976,
             "height": 823,
@@ -175,10 +175,10 @@
       "medium": {
         "base": {
           "buildings": {
-            "json": "buildings-decor-parkland-high.969151849399.json",
-            "image": "buildings-decor-parkland-high.9a908577d796.png",
+            "json": "buildings-decor-parkland-high.9acccf24999a.json",
+            "image": "buildings-decor-parkland-high.d3a397dc4edb.png",
             "jsonBytes": 8253,
-            "imageBytes": 1033331,
+            "imageBytes": 1034134,
             "frames": 23,
             "width": 976,
             "height": 823,
@@ -300,10 +300,10 @@
       "low": {
         "base": {
           "buildings": {
-            "json": "buildings-decor-parkland-high.969151849399.json",
-            "image": "buildings-decor-parkland-high.9a908577d796.png",
+            "json": "buildings-decor-parkland-high.9acccf24999a.json",
+            "image": "buildings-decor-parkland-high.d3a397dc4edb.png",
             "jsonBytes": 8253,
-            "imageBytes": 1033331,
+            "imageBytes": 1034134,
             "frames": 23,
             "width": 976,
             "height": 823,
@@ -333,10 +333,10 @@
       "high": {
         "base": {
           "buildings": {
-            "json": "buildings-decor-links-high.5cc274c72788.json",
-            "image": "buildings-decor-links-high.8704cd8b56f6.png",
+            "json": "buildings-decor-links-high.2d19459a6f93.json",
+            "image": "buildings-decor-links-high.3c426f75a887.png",
             "jsonBytes": 8184,
-            "imageBytes": 1036631,
+            "imageBytes": 1038014,
             "frames": 23,
             "width": 976,
             "height": 823,
@@ -458,10 +458,10 @@
       "medium": {
         "base": {
           "buildings": {
-            "json": "buildings-decor-links-high.5cc274c72788.json",
-            "image": "buildings-decor-links-high.8704cd8b56f6.png",
+            "json": "buildings-decor-links-high.2d19459a6f93.json",
+            "image": "buildings-decor-links-high.3c426f75a887.png",
             "jsonBytes": 8184,
-            "imageBytes": 1036631,
+            "imageBytes": 1038014,
             "frames": 23,
             "width": 976,
             "height": 823,
@@ -583,10 +583,10 @@
       "low": {
         "base": {
           "buildings": {
-            "json": "buildings-decor-links-high.5cc274c72788.json",
-            "image": "buildings-decor-links-high.8704cd8b56f6.png",
+            "json": "buildings-decor-links-high.2d19459a6f93.json",
+            "image": "buildings-decor-links-high.3c426f75a887.png",
             "jsonBytes": 8184,
-            "imageBytes": 1036631,
+            "imageBytes": 1038014,
             "frames": 23,
             "width": 976,
             "height": 823,
@@ -616,10 +616,10 @@
       "high": {
         "base": {
           "buildings": {
-            "json": "buildings-decor-desert-high.40600037d54c.json",
-            "image": "buildings-decor-desert-high.08cc469cbc18.png",
+            "json": "buildings-decor-desert-high.070f0701da0c.json",
+            "image": "buildings-decor-desert-high.a96678782ead.png",
             "jsonBytes": 8207,
-            "imageBytes": 1030730,
+            "imageBytes": 1031429,
             "frames": 23,
             "width": 976,
             "height": 823,
@@ -741,10 +741,10 @@
       "medium": {
         "base": {
           "buildings": {
-            "json": "buildings-decor-desert-high.40600037d54c.json",
-            "image": "buildings-decor-desert-high.08cc469cbc18.png",
+            "json": "buildings-decor-desert-high.070f0701da0c.json",
+            "image": "buildings-decor-desert-high.a96678782ead.png",
             "jsonBytes": 8207,
-            "imageBytes": 1030730,
+            "imageBytes": 1031429,
             "frames": 23,
             "width": 976,
             "height": 823,
@@ -866,10 +866,10 @@
       "low": {
         "base": {
           "buildings": {
-            "json": "buildings-decor-desert-high.40600037d54c.json",
-            "image": "buildings-decor-desert-high.08cc469cbc18.png",
+            "json": "buildings-decor-desert-high.070f0701da0c.json",
+            "image": "buildings-decor-desert-high.a96678782ead.png",
             "jsonBytes": 8207,
-            "imageBytes": 1030730,
+            "imageBytes": 1031429,
             "frames": 23,
             "width": 976,
             "height": 823,
