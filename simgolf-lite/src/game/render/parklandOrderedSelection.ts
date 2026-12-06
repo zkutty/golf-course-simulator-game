@@ -8,6 +8,7 @@ const MAX_MESHES = 10;
 const MAX_RANGES = 4096;
 const MAX_SELECTED_BYTES = 12 * 1024 * 1024;
 const CELLS_PER_RANGE = 16;
+const MAX_REFINED_CELLS = MAX_RANGES * 4;
 const MODEL_ERROR_LIMIT = 0.4;
 const RETENTION = 32;
 const stockBackBufferStart: unknown = Reflect.get(GlBackBufferSystem.prototype, "renderStart");
@@ -84,7 +85,9 @@ function axes(projection: OrderedProjection): readonly [Axis, Axis] | null {
   ];
 }
 
-function axisOutside(a: Axis, min: number, max: number): boolean | null {
+type ClipVisibility = "inside" | "boundary" | "outside";
+
+function axisVisibility(a: Axis, min: number, max: number): ClipVisibility | null {
   if (!between(min, -32768, 32768) || !between(max, min, 32768)
     || Math.fround(min) !== min || Math.fround(max) !== max) return null;
 
@@ -106,19 +109,24 @@ function axisOutside(a: Axis, min: number, max: number): boolean | null {
     up(hi - down(down(down(last) + a.translation) + a.unitOffset)),
   );
   if (up(up(error + endpointWidth) * (a.logicalSpan / 2)) > MODEL_ERROR_LIMIT) return null;
-  return down(lo - error) > a.clipLimit || up(hi + error) < -a.clipLimit;
+  const safeLo = down(lo - error), safeHi = up(hi + error);
+  if (safeLo > a.clipLimit || safeHi < -a.clipLimit) return "outside";
+  return safeLo >= -a.clipLimit && safeHi <= a.clipLimit ? "inside" : "boundary";
 }
 
-function rangeOutside(pair: readonly [Axis, Axis], range: OrderedRange): boolean | null {
-  const x = axisOutside(pair[0], range.minX, range.maxX);
-  const y = axisOutside(pair[1], range.minY, range.maxY);
-  return x === null || y === null ? null : x || y;
+function rangeVisibility(pair: readonly [Axis, Axis], range: OrderedRange): ClipVisibility | null {
+  const x = axisVisibility(pair[0], range.minX, range.maxX);
+  const y = axisVisibility(pair[1], range.minY, range.maxY);
+  if (x === null || y === null) return null;
+  if (x === "outside" || y === "outside") return "outside";
+  return x === "inside" && y === "inside" ? "inside" : "boundary";
 }
 
 /** Source-census and deterministic-control entry point for the conditional model. */
 export function orderedRangeOutside(projection: OrderedProjection, range: OrderedRange): boolean | null {
   const pair = axes(projection);
-  return pair && rangeOutside(pair, range);
+  const visibility = pair && rangeVisibility(pair, range);
+  return visibility === null ? null : visibility === "outside";
 }
 
 export interface ParklandOrderedMesh {
@@ -140,8 +148,28 @@ interface OwnedMesh {
   uvVersion: number;
   texture: Mesh["texture"];
   source: Mesh["texture"]["source"];
+  elementsPerCell: number;
   ranges: OrderedRange[];
   selected: Uint32Array | null;
+}
+
+type IndexSpan = Pick<OrderedRange, "start" | "end">;
+
+function appendIndexSpan(spans: IndexSpan[], start: number, end: number): void {
+  const previous = spans[spans.length - 1];
+  if (previous?.end === start) previous.end = end;
+  else spans.push({ start, end });
+}
+
+function referencedBounds(entry: OwnedMesh, start: number, end: number): OrderedRange {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let offset = start; offset < end; offset++) {
+    const vertex = entry.original[offset] * 2;
+    const x = entry.positionData[vertex], y = entry.positionData[vertex + 1];
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+  }
+  return { start, end, minX, maxX, minY, maxY };
 }
 
 function zeroDistortion(node: Container): boolean {
@@ -212,7 +240,7 @@ function capture(mesh: Mesh, layer: Container, counts: readonly number[], subdiv
     mesh, geometry, index: indexBuffer, original: indices, indexVersion: indexBuffer._updateID,
     position, positionData: positions, positionVersion: position._updateID,
     uv, uvData: uvs, uvVersion: uv._updateID, texture: mesh.texture, source: mesh.texture.source,
-    ranges, selected: null,
+    elementsPerCell, ranges, selected: null,
   };
 }
 
@@ -355,20 +383,39 @@ export function observeParklandOrderedSelection(
 
       // Qualify every range and account the whole family before allocating or
       // publishing any selected view. The lists are disposed after this step.
-      const plans: Array<{ entry: OwnedMesh; kept: OrderedRange[]; length: number }> = [];
+      const plans: Array<{ entry: OwnedMesh; kept: IndexSpan[]; length: number }> = [];
       let bytes = 0;
+      let refinementBudget = MAX_REFINED_CELLS;
       for (const entry of meshes) {
-        const kept: OrderedRange[] = [];
+        const kept: IndexSpan[] = [];
         let length = 0;
         for (const range of entry.ranges) {
-          const outside = rangeOutside(pair, range);
-          if (outside === null) {
+          const visibility = rangeVisibility(pair, range);
+          if (visibility === null) {
             retire();
             return;
           }
-          if (!outside) {
-            kept.push(range);
+          if (visibility === "outside") continue;
+          const cellCount = (range.end - range.start) / entry.elementsPerCell;
+          if (visibility === "inside" || cellCount === 1 || cellCount > refinementBudget) {
+            appendIndexSpan(kept, range.start, range.end);
             length += range.end - range.start;
+            continue;
+          }
+          refinementBudget -= cellCount;
+          // Preserve every triangle's original index order. Bounds come from
+          // actual references because the coarse partition only proves those
+          // references stay inside this entire range, not inside each cell.
+          for (let start = range.start; start < range.end; start += entry.elementsPerCell) {
+            const end = start + entry.elementsPerCell;
+            const cell = rangeVisibility(pair, referencedBounds(entry, start, end));
+            if (cell === null) {
+              retire();
+              return;
+            }
+            if (cell === "outside") continue;
+            appendIndexSpan(kept, start, end);
+            length += entry.elementsPerCell;
           }
         }
         if (length === 0 || length === entry.original.length) continue;

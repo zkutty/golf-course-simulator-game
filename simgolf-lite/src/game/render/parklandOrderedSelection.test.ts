@@ -67,7 +67,7 @@ describe("conditional packed clip envelope", () => {
   });
 });
 
-function scene(options: { outsideLast?: boolean; unqualifiedFormat?: boolean; capacityFixture?: boolean } = {}) {
+function scene(options: { outsideLast?: boolean; unqualifiedFormat?: boolean; capacityFixture?: boolean; boundaryFixture?: boolean } = {}) {
   const stage = new Container();
   const world = stage.addChild(new Container());
   const layer = world.addChild(new Container());
@@ -115,7 +115,7 @@ function scene(options: { outsideLast?: boolean; unqualifiedFormat?: boolean; ca
       }), "within-cell"));
     const mesh = layer.addChild(new Mesh({ geometry, texture: Texture.WHITE }));
     return { mesh, original: geometry.indices, index: geometry.indexBuffer,
-      componentCells: options.capacityFixture ? [capacityCells] : [1, 1, 1, 1, 1, 1] };
+      componentCells: options.capacityFixture ? [capacityCells] : options.boundaryFixture ? [6] : [1, 1, 1, 1, 1, 1] };
   });
   const register = () => selection?.register(meshes, 4, () => generationCurrent);
   const draw = (changes: Record<string, unknown> = {}) => pre.emit({
@@ -134,8 +134,8 @@ function expectFull(s: ReturnType<typeof scene>) {
 }
 
 describe("stock runner and MeshGeometry Buffer ownership", () => {
-  test("publishes ordered original spans once and preserves the entirely excluded peer", () => {
-    const s = scene({ outsideLast: true });
+  test.each([false, true])("publishes ordered original spans once with coarse boundary refinement %s", (boundaryFixture) => {
+    const s = scene({ outsideLast: true, boundaryFixture });
     s.register();
     s.draw();
     const { mesh, original, index } = s.meshes[0];
@@ -153,6 +153,21 @@ describe("stock runner and MeshGeometry Buffer ownership", () => {
     expectFull(s);
     expect(s.pre.items).toHaveLength(0);
     expect(s.ctx.items).toHaveLength(0);
+  });
+
+  test("a refined cell keeps triangles that reference a visible vertex from a neighboring cell", () => {
+    const s = scene({ boundaryFixture: true });
+    const { original, index } = s.meshes[0];
+    original[96] = original[0];
+    s.register();
+    s.draw();
+    expect(index.data).toEqual(Uint32Array.from([
+      ...original.subarray(0, 288), ...original.subarray(384, 480),
+    ]));
+    s.world.position.x = 1;
+    s.draw();
+    expectFull(s);
+    s.selection?.dispose();
   });
 
   test.each([
