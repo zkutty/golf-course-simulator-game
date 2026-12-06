@@ -122,6 +122,7 @@ export interface ViewportInputConfig {
   onOpeningFollowCanceled?: () => void;
   onRotationCommit(rotation: IsoRotation): void;
   onCameraUpdate?: (camera: CameraState) => void;
+  /** Receives the initial target center and subsequent coordinate changes. */
   onCameraCenter?: (center: Point) => void;
   onViewChange?: (view: IsoCameraSnapshot) => void;
   deriveFrame(mode: "normal" | "overview", viewport: { width: number; height: number }, rotation: IsoRotation): ViewportInputFrame | null;
@@ -343,6 +344,9 @@ export class ViewportInputController {
   private pan: PanState | null = null;
   private gestureScale = 1;
   private lastAmbientReportAt = 0;
+  private lastReportedCenterSubscriber: ViewportInputConfig["onCameraCenter"];
+  private lastReportedCenterX: number | null = null;
+  private lastReportedCenterY: number | null = null;
   private lastReportedCameraState: CameraState | null = null;
   private lastCameraState: CameraState | null | undefined;
   private lastReferenceId: string | null = null;
@@ -412,6 +416,9 @@ export class ViewportInputController {
       this.publishEditor();
     }
     this.applyExternalCamera(config.cameraState);
+    if (this.camera.initialized && config.onCameraCenter !== this.lastReportedCenterSubscriber) {
+      this.reportCameraCenter(this.camera.tcx, this.camera.tcy);
+    }
   }
 
   initializeDefault(): void {
@@ -723,7 +730,7 @@ export class ViewportInputController {
       if (rotationCommitted) this.reportView();
       if (at - this.lastAmbientReportAt >= 250) {
         this.lastAmbientReportAt = at;
-        this.config.onCameraCenter?.({ x: camera.tcx, y: camera.tcy });
+        this.reportCameraCenter(camera.tcx, camera.tcy);
         if (!rotationCommitted) this.reportView();
       }
     }
@@ -806,7 +813,7 @@ export class ViewportInputController {
       this.camera.zoom = zoom;
     }
     this.applyCamera();
-    this.config.onCameraCenter?.({ x: center.x, y: center.y });
+    this.reportCameraCenter(center.x, center.y);
     if (snap) this.reportView();
   }
 
@@ -825,12 +832,25 @@ export class ViewportInputController {
     this.counters.overlayInvalidations++;
   }
 
+  private reportCameraCenter(x: number, y: number): Point | undefined {
+    const onCameraCenter = this.config.onCameraCenter;
+    if (onCameraCenter === this.lastReportedCenterSubscriber
+      && x === this.lastReportedCenterX && y === this.lastReportedCenterY) return;
+    this.lastReportedCenterSubscriber = onCameraCenter;
+    if (!onCameraCenter) return;
+    this.lastReportedCenterX = x;
+    this.lastReportedCenterY = y;
+    const center = { x, y };
+    onCameraCenter(center);
+    return center;
+  }
+
   private reportCamera(): void {
-    const center = { x: this.camera.tcx, y: this.camera.tcy };
-    this.config.onCameraCenter?.(center);
+    const { tcx: x, tcy: y } = this.camera;
+    const center = this.reportCameraCenter(x, y);
     const cameraState = this.config.cameraState;
     if (cameraState && this.config.onCameraUpdate) {
-      const reported = { ...cameraState, center, zoom: this.camera.tzoom, bounds: undefined };
+      const reported = { ...cameraState, center: center ?? { x, y }, zoom: this.camera.tzoom, bounds: undefined };
       this.lastReportedCameraState = reported;
       this.config.onCameraUpdate(reported);
     }

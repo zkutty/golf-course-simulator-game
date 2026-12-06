@@ -156,6 +156,87 @@ describe("ViewportInputController", () => {
     expect(controller.snapshot().attached).toBe(false);
   });
 
+  it("does not repeat camera-center reports during a stationary rotation", () => {
+    const onCameraCenter = vi.fn();
+    const { config, controller, terrain, advance } = harness({ animationsEnabled: true, onCameraCenter });
+    controller.initializeDefault();
+    expect(onCameraCenter).toHaveBeenCalledExactlyOnceWith({ x: 12, y: 8 });
+    terrain.cull.mockClear();
+
+    window.dispatchEvent(keyEvent("e", "KeyE"));
+    advance(125);
+    advance(125);
+
+    expect(config.onRotationCommit).toHaveBeenCalledExactlyOnceWith(90);
+    expect(config.onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ rotation: 90 }));
+    expect(terrain.cull).toHaveBeenCalled();
+    expect(onCameraCenter).toHaveBeenCalledTimes(1);
+    controller.destroy();
+  });
+
+  it("reports a zoom change to the editor and reports only changed coordinates to the center subscriber", () => {
+    const onCameraCenter = vi.fn();
+    const onCameraUpdate = vi.fn();
+    const cameraState = { mode: "hole" as const, center: { x: 12, y: 8 }, zoom: 1.25, rotationDeg: 0 };
+    const { config, controller, element } = harness({ cameraState, onCameraCenter, onCameraUpdate });
+    controller.initializeDefault();
+    controller.update(config);
+
+    element.dispatchEvent(Object.assign(new Event("wheel", { cancelable: true }), {
+      deltaY: -120, deltaMode: 0, clientX: 400, clientY: 300,
+    }));
+    const zoomed = controller.cameraSnapshot();
+    expect(zoomed.tzoom).toBeGreaterThan(cameraState.zoom);
+    expect(onCameraUpdate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ zoom: zoomed.tzoom }));
+    expect(onCameraCenter).toHaveBeenCalledExactlyOnceWith(cameraState.center);
+
+    element.dispatchEvent(Object.assign(new Event("wheel", { cancelable: true }), {
+      deltaY: -120, deltaMode: 0, clientX: 480, clientY: 350,
+    }));
+    const panned = controller.cameraSnapshot();
+    expect(onCameraCenter).toHaveBeenCalledTimes(2);
+    expect(onCameraCenter).toHaveBeenLastCalledWith({ x: panned.tcx, y: panned.tcy });
+    expect({ x: panned.tcx, y: panned.tcy }).not.toEqual(cameraState.center);
+    controller.destroy();
+  });
+
+  it("reports changed opening targets and initializes a replacement center subscriber", () => {
+    const onCameraCenter = vi.fn();
+    const { config, controller, advance } = harness({ onCameraCenter });
+    const openingFocus = { x: 14, y: 9 };
+    const follow = { ...config, openingFollow: true, openingFocus };
+    controller.initializeDefault();
+    controller.update(follow);
+    advance(250);
+    advance(250);
+
+    expect(onCameraCenter.mock.calls).toEqual([[{ x: 12, y: 8 }], [openingFocus]]);
+
+    const replacement = vi.fn();
+    controller.update({ ...follow, onCameraCenter: replacement });
+    expect(replacement).toHaveBeenCalledExactlyOnceWith(openingFocus);
+    advance(250);
+    expect(replacement).toHaveBeenCalledTimes(1);
+
+    const movedFocus = { ...openingFocus, y: 10 };
+    controller.update({ ...follow, openingFocus: movedFocus, onCameraCenter: replacement });
+    advance(250);
+    expect(replacement).toHaveBeenLastCalledWith(movedFocus);
+
+    const stationary: ViewportInputConfig = { ...config, onCameraCenter: replacement };
+    controller.update(stationary);
+    advance(250);
+    expect(replacement.mock.calls).toEqual([[openingFocus], [movedFocus], [{ x: 12, y: 8 }]]);
+
+    stationary.onCameraCenter = undefined;
+    controller.update(stationary);
+    stationary.onCameraCenter = replacement;
+    controller.update(stationary);
+    expect(replacement).toHaveBeenCalledTimes(4);
+    expect(replacement).toHaveBeenLastCalledWith({ x: 12, y: 8 });
+    controller.destroy();
+  });
+
   it("preserves the pre-flyover camera and restores it after a skip", () => {
     const { controller, advance } = harness();
     controller.initializeDefault();
