@@ -564,23 +564,33 @@ export function appendParklandComposableCues(
   tintFor: (semantic: ParklandComposableSemantic) => number,
   reuseVertices: false | "within-cell" = false,
   registerCue?: (mesh: PIXI.Mesh) => void,
+  fieldGeometries?: readonly PIXI.MeshGeometry[],
 ): readonly ParklandComposableSemantic[] {
   const drawn: ParklandComposableSemantic[] = [];
-  for (const semantic of PARKLAND_COMPOSABLE_SEMANTICS) {
-    const entries = components
-      .filter((component) => component.terrain === semantic)
-      .flatMap((component) => component.cells.map((cell) => ({ cell, component })));
-    const mesh = createParklandComposableMesh(
-      cues[semantic],
-      entries,
-      courseWidth,
-      subdivisions,
-      (entry) => entry.cell,
-      (entry, x, y) => worldToIso(
-        x, y, sampleLandscapeSurfaceHeight(heightfield, entry.component, x, y), rotation,
-      ),
-      reuseVertices,
-    );
+  for (const [index, semantic] of PARKLAND_COMPOSABLE_SEMANTICS.entries()) {
+    const field = fieldGeometries?.[index];
+    let mesh: PIXI.Mesh | null;
+    if (field) {
+      // The field and cue use the same cells, projection and world UVs. Share
+      // the source arrays while each mesh owns its buffers and selected view.
+      const { positions, uvs, indices } = field;
+      mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry({ positions, uvs, indices }), texture: cues[semantic] });
+    } else {
+      const entries = components
+        .filter((component) => component.terrain === semantic)
+        .flatMap((component) => component.cells.map((cell) => ({ cell, component })));
+      mesh = createParklandComposableMesh(
+        cues[semantic],
+        entries,
+        courseWidth,
+        subdivisions,
+        (entry) => entry.cell,
+        (entry, x, y) => worldToIso(
+          x, y, sampleLandscapeSurfaceHeight(heightfield, entry.component, x, y), rotation,
+        ),
+        reuseVertices,
+      );
+    }
     if (!mesh) continue;
     mesh.eventMode = "none";
     mesh.label = `parkland-common-phase:semantic:${semantic}`;
@@ -821,6 +831,7 @@ export function appendParklandComposablePresentation(
     (role) => parklandCueTint(role, colors[role], standardColorVision),
     reuseWithinCell ? "within-cell" : false,
     orderedCues ? (mesh) => { orderedCues.push(mesh); } : undefined,
+    reuseWithinCell ? stagedFields.map((mesh) => mesh.geometry) : undefined,
   )) trace.recordSemantic(semantic);
   trace.recordPairFringes(appendParklandPairFringes(
     presentationLayer,

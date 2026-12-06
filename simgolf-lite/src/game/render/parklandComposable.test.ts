@@ -398,6 +398,20 @@ describe("certified opaque base fields", () => {
       expect(field.componentCells).toEqual([role === 4 ? 9 : 13]);
       expect(cue.componentCells).toEqual(field.componentCells);
       expect(cue.mesh.geometry.indices.length).toBe(field.componentCells[0] * 96);
+      const fieldGeometry = field.mesh.geometry;
+      const cueGeometry = cue.mesh.geometry;
+      expect(cueGeometry.positions).toBe(fieldGeometry.positions);
+      expect(cueGeometry.uvs).toBe(fieldGeometry.uvs);
+      const fullIndices = fieldGeometry.indices;
+      expect(cueGeometry.indices).toBe(fullIndices);
+      expect(cueGeometry.indexBuffer).not.toBe(fieldGeometry.indexBuffer);
+      expect(cueGeometry.getBuffer("aPosition")).not.toBe(fieldGeometry.getBuffer("aPosition"));
+      expect(cueGeometry.getBuffer("aUV")).not.toBe(fieldGeometry.getBuffer("aUV"));
+      fieldGeometry.indices = fullIndices.slice(0, 6);
+      expect(cueGeometry.indices).toBe(fullIndices);
+      cueGeometry.destroy(true);
+      expect(fieldGeometry.indexBuffer.destroyed).toBe(false);
+      expect(fieldGeometry.getBuffer("aPosition").destroyed).toBe(false);
     }
     const fallback = presentationMeshes({ proof: (role) => role !== "rough", registerOrdered });
     expect(fallback.meshes[0].label).toBe(backingLabel);
