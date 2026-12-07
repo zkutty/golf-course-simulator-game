@@ -3,7 +3,7 @@ import type { Course, Hole, Point } from "../game/models/types";
 import type { GolferRenderData } from "../game/live/types";
 import { computeHoleBoundingBox, type BoundingBox, type IsoCameraSnapshot } from "../game/render/camera";
 import { TILE_H, TILE_W, worldToIso } from "../game/render/iso";
-import { getElevation } from "../game/models/elevation";
+import { ELEVATION_MAX, getElevation } from "../game/models/elevation";
 import { translateCurrent } from "../i18n/core";
 import { MINIMAP_SIZE as SIZE, makeMinimapTransform, minimapCanvasPoint, minimapPointToWorld, type MinimapTransform } from "../game/render/minimap";
 import { getPinPosition, getTeeBox, PIN_ROTATIONS, TEE_SETS, resolveCourseSetup } from "../game/models/courseSetup";
@@ -45,6 +45,11 @@ function shade(hex: string, elevation: number): string {
   const channel = (shift: number) => Math.max(0, Math.min(255, Math.round(((value >> shift) & 255) * factor)));
   return `rgb(${channel(16)},${channel(8)},${channel(0)})`;
 }
+
+const SHADED_COLORS = Object.fromEntries(Object.entries(COLORS).map(([terrain, color]) => [
+  terrain,
+  Array.from({ length: ELEVATION_MAX + 1 }, (_, elevation) => shade(color, elevation)),
+]));
 
 function drawDiamond(ctx: CanvasRenderingContext2D, center: Point, scale: number, fill: string) {
   const hw = TILE_W * scale / 2;
@@ -103,7 +108,9 @@ export function HoleMinimap({ course, hole, holeIndex = 0, view, golfersRef, onC
           const iso = worldToIso(x + 0.5, y + 0.5, elevation);
           const p = minimapCanvasPoint(iso, transform);
           const terrain = course.tiles[y * course.width + x];
-          drawDiamond(ctx, p, transform.scale, shade(COLORS[terrain] ?? COLORS.rough, elevation));
+          const palette = SHADED_COLORS[terrain] ?? SHADED_COLORS.rough;
+          const fill = palette[elevation] ?? shade(COLORS[terrain] ?? COLORS.rough, elevation);
+          drawDiamond(ctx, p, transform.scale, fill);
           if (terrain === "water" || terrain === "wetland") {
             ctx.strokeStyle = "rgba(220,245,255,.48)";
             ctx.lineWidth = Math.max(.45, transform.scale * 2);

@@ -260,9 +260,9 @@ export function HUD(props: {
   const audio = useAudio();
 
   const holeSummary = useMemo(() => scoreCourseHoles(course, "overview"), [course]);
-  const price = useMemo(() => Math.round(priceAttractiveness(course) * 100), [course]);
+  const price = useMemo(() => showMetrics ? Math.round(priceAttractiveness(course) * 100) : 0, [course, showMetrics]);
   const liveDemand = useMemo(() => showMetrics ? demandBreakdown(course, world) : null, [course, showMetrics, world]);
-  const greenKeeping = useMemo(() => greenKeepingOverview(course, world), [course, world]);
+  const greenKeeping = useMemo(() => showUpgrades ? greenKeepingOverview(course, world) : null, [course, showUpgrades, world]);
   const greenProgram = useMemo(() => normalizeGreenProgram(course.greenProgram), [course.greenProgram]);
   const activeHole = useMemo(() => activeTab === "Editor" ? scoreSelectedCourseHole(course, activeHoleIndex) : undefined, [activeTab, activeHoleIndex, course]);
   const wizardCanConfirm = editorMode === "HOLE_WIZARD" && wizardStep === "CONFIRM" && !!draftTee && !!draftGreen;
@@ -273,16 +273,18 @@ export function HUD(props: {
   const tabs: Tab[] = viewMode === "ARCHITECT" ? ["Editor", "Metrics", "Results", "Upgrades"] : ["Editor", "Results", "Upgrades"];
   const terrainCounts = useMemo(() => {
     const acc: Partial<Record<Terrain, number>> = {};
+    if (!showMetrics) return acc;
     for (const t of course.tiles) acc[t] = (acc[t] ?? 0) + 1;
     return acc;
-  }, [course.tiles]);
+  }, [course.tiles, showMetrics]);
   const totalTiles = course.tiles.length || 1;
   const totalMaintWeight = useMemo(() => {
+    if (!showMetrics) return 0;
     return course.tiles.reduce(
       (sum, terrain) => sum + terrainMaintenanceWeight(terrain, course.theme),
       0,
     );
-  }, [course.theme, course.tiles]);
+  }, [course.theme, course.tiles, showMetrics]);
   const avgMaintWeight = totalMaintWeight / totalTiles;
   const needsRating = showMetrics || viewMode === "COZY";
   const rating = useMemo(() => needsRating ? computeCourseRatingAndSlope(course) : null, [course, needsRating]);
@@ -1563,7 +1565,7 @@ export function HUD(props: {
           </div>
         )}
 
-        {showUpgrades && (
+        {showUpgrades && greenKeeping && (
           <>
             <Section title={translateCurrent("auto.ui.hud.business")}>
               <div data-testid="hud-system-control" style={{ marginBottom: 8, fontSize: 11, color: "#59645b" }}>
