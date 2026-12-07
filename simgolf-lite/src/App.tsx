@@ -60,6 +60,7 @@ import { maxSlopeInRect } from "./game/models/elevation";
 import type { ObstacleType } from "./game/models/types";
 import { scoreCourseHoles, scoreSelectedCourseHole } from "./game/sim/holes";
 import { computeCourseRatingAndSlope, computeRatingForSetup, computeRatingsByTee } from "./game/sim/courseRating";
+import { releasePrivateRatingScoringOwner } from "./game/sim/privateRatingScoring";
 import { canTakeBridgeLoan, canTakeExpansionLoan } from "./game/sim/loanEligibility";
 import { legacyAwardForRun, loadLegacy, saveLegacy } from "./utils/legacy";
 import {
@@ -2825,6 +2826,7 @@ export default function App() {
       ...newWorld,
       playerPro: createDefaultPlayerPro({ seed: newWorld.runSeed, name: newWorld.founderName }),
     };
+    releasePrivateRatingScoringOwner();
     dispatch({ type: "NEW_GAME", course: newCourse, world: worldWithPlayerPro });
     markClean();
     setHistory([]);

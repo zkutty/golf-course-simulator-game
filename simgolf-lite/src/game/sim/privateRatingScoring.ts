@@ -162,11 +162,15 @@ export function scorePrivateRatingSetup(
   }
 }
 
+export function releasePrivateRatingScoringOwner(): void {
+  owner = undefined;
+}
+
 export function __privateRatingScoringStateForTests(): { owners: number; entries: number; active: boolean } {
   return { owners: owner ? 1 : 0, entries: owner?.entries.size ?? 0, active };
 }
 
 export function __resetPrivateRatingScoringForTests(): void {
-  owner = undefined;
+  releasePrivateRatingScoringOwner();
   active = false;
 }

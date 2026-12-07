@@ -258,6 +258,16 @@ describe("private rating scoring: fixed finite actual-scorer ledger", () => {
     checkCounts([5, 5, 256, 0]);
   });
 
+  it("releases the private scoring projection when starting a new run", () => {
+    const course = fixture();
+    const previous = candidate(course);
+    expect(privateScoring.__privateRatingScoringStateForTests().owners).toBe(1);
+    privateScoring.releasePrivateRatingScoringOwner();
+    expect(privateScoring.__privateRatingScoringStateForTests().owners).toBe(0);
+    expect(candidate(course)).toStrictEqual(previous);
+    checkCounts([0, 2, 2, 4]);
+  });
+
   it("preserves every falsy first cause and publishes no failed projection", () => {
     for (const cause of [undefined, null, false, 0, "", new Error("original")]) {
       privateScoring.__resetPrivateRatingScoringForTests();
