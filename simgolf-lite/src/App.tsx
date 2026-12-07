@@ -896,19 +896,27 @@ export default function App() {
     }
     setMinimapJump((current) => ({ center: point, nonce: (current?.nonce ?? 0) + 1 }));
   }, [course.holes]);
-  const architectureReviewBase = useMemo(
-    () => buildArchitectureReview(course, world, architectureFilters),
-    [architectureFilters, course, world],
-  );
+  const getArchitectureReviewBase = useMemo(() => {
+    let review: ArchitectureReviewData | undefined;
+    return () => (review ??= buildArchitectureReview(course, world, architectureFilters));
+  }, [architectureFilters, course, world]);
   const [architectureGreenStrategy, setArchitectureGreenStrategy] = useState<GreenStrategyHeatmap | null>(null);
   const [architectureReferenceReview, setArchitectureReferenceReview] = useState<{ base: ArchitectureReviewData; review: ArchitectureReviewData } | null>(null);
-  const architectureReview = useMemo(
-    () => withGreenStrategyHeatmap(architectureReferenceReview?.base === architectureReviewBase ? architectureReferenceReview.review : architectureReviewBase, architectureGreenStrategy),
-    [architectureGreenStrategy, architectureReferenceReview, architectureReviewBase],
-  );
+  const getArchitectureReview = useMemo(() => {
+    let review: ArchitectureReviewData | undefined;
+    return () => {
+      const base = getArchitectureReviewBase();
+      return (review ??= withGreenStrategyHeatmap(architectureReferenceReview?.base === base ? architectureReferenceReview.review : base, architectureGreenStrategy));
+    };
+  }, [architectureGreenStrategy, architectureReferenceReview, getArchitectureReviewBase]);
+  const architectureReview = showArchitectureReview ? getArchitectureReview() : null;
+  const greenReviewBase = architectureFilters.kind.startsWith("green-") ? getArchitectureReviewBase() : null;
+  const greenEvidence = greenReviewBase?.evidence;
+  const greenGeometryVersion = greenReviewBase?.currentGeometryVersion;
+  const referenceReviewBase = architectureFilters.kind === "reference" ? getArchitectureReviewBase() : null;
   useEffect(() => {
     let canceled = false;
-    if (!architectureFilters.kind.startsWith("green-")) {
+    if (greenEvidence === undefined || greenGeometryVersion === undefined) {
       setArchitectureGreenStrategy(null);
       return () => { canceled = true; };
     }
@@ -917,18 +925,18 @@ export default function App() {
       const result = module.buildGreenStrategyHeatmapForReview({
         course,
         filters: architectureFilters,
-        evidence: architectureReviewBase.evidence,
-        currentGeometryVersion: architectureReviewBase.currentGeometryVersion,
+        evidence: greenEvidence,
+        currentGeometryVersion: greenGeometryVersion,
       });
       if (!canceled) setArchitectureGreenStrategy(result);
     }).catch(() => {
       if (!canceled) setArchitectureGreenStrategy(null);
     });
     return () => { canceled = true; };
-  }, [architectureFilters, architectureReviewBase.currentGeometryVersion, architectureReviewBase.evidence, course]);
+  }, [architectureFilters, course, greenEvidence, greenGeometryVersion]);
   useEffect(() => {
     let canceled = false;
-    if (architectureFilters.kind !== "reference") {
+    if (!referenceReviewBase) {
       setArchitectureReferenceReview(null);
       return () => { canceled = true; };
     }
@@ -938,13 +946,13 @@ export default function App() {
       const teeSet = architectureFilters.teeSet === "all" ? "member" : architectureFilters.teeSet;
       const pinRotation = architectureFilters.pinRotation === "all" ? "A" : architectureFilters.pinRotation;
       const plans = module.architectureReferenceReview(selected, teeSet, pinRotation);
-      const review = module.withArchitectureReferencePlans(architectureReviewBase, plans, selected);
-      if (!canceled) setArchitectureReferenceReview({ base: architectureReviewBase, review });
+      const review = module.withArchitectureReferencePlans(referenceReviewBase, plans, selected);
+      if (!canceled) setArchitectureReferenceReview({ base: referenceReviewBase, review });
     }).catch(() => {
       if (!canceled) setArchitectureReferenceReview(null);
     });
     return () => { canceled = true; };
-  }, [architectureFilters, architectureReviewBase, course]);
+  }, [architectureFilters, course, referenceReviewBase]);
   useEffect(() => {
     if (normalizeCourseLayouts(course).layouts!.some((layout) => layout.id === architectureFilters.courseId)) return;
     setArchitectureFilters(defaultArchitectureFilters(course));
@@ -3333,7 +3341,7 @@ export default function App() {
       })(),
       systemControl: systemControlEnvelope(world),
       economy: { cash: world.cash, reputation: world.reputation, condition: world.isBankrupt ? "bankrupt" : course.condition },
-      architectureReview: {
+      architectureReview: ((architectureReview: ArchitectureReviewData) => ({
         panelOpen: showArchitectureReview,
         filters: architectureReview.filters,
         status: architectureReview.status,
@@ -3381,7 +3389,7 @@ export default function App() {
           shots: revision.shots,
           averageToPar: revision.averageToPar,
         })),
-      },
+      }))(getArchitectureReview()),
       livingClub: (() => {
         const living = normalizeLivingClub(world.livingClub);
         return {
@@ -3554,7 +3562,7 @@ export default function App() {
       if (window.render_game_to_text === renderText) delete window.render_game_to_text;
       if (window.advanceTime === live.advanceTime) delete window.advanceTime;
     };
-  }, [activeHoleAuthorityCourse.activePinRotation, activeHoleAuthorityCourse.holes, activeHoleIndex, activeHoleScore?.par, activeLayout.id, activeOperatingCourse, activePlayerRound, activeShotRoute, activeTutorial, architectureReport, architectureReview, appProfile.accessibility.colorVision, appProfile.accessibility.reducedMotion, appProfile.achievements.earned.length, appProfile.gameplay.tickerVisible, appProfile.graphics.quality, appProfile.graphics.treeSway, appProfile.graphics.waterAnimation, appProfile.tutorialCompleted, audioCameraCenter, course, decorationAction, decorationKind, decorationRotation, decorationSpan, designDockVisible, economicPressure, editorMode, effectiveAnimations, fineGreenBrush, fineGreenRadius, fixtureGraphicsQuality, flow.base, flow.modal, flow.paused, followSelected, holeEditMode, live, m52ReferenceCamera, minimapView, openingMarker, openingPlaybackUi.following, openingPlaybackUi.running, openingPlaybackUi.speed, pendingTeePlacement, pendingWeekReport, photoMode, playerPro, playerProSocialText, playerRoundLocksEditing, playerShotAim, playerPlayback.frameRef, records, resolvedGraphicsQuality, screen, seasonalPresentation, selected, selectedDesignItemId, selectedParcelId, selectedPlantId, selectedTeeSet, setupPlacement, showArchitectureReview, showCampaign, showCourseManager, showLandOffice, showLivingClub, showLiveOverview, showPlayerPro, showProgression, showPropertyManagement, showRetention, showSeasonsLegacy, showTournaments, terrainTool, tutorialProgress, viewMode, workspace, world]);
+  }, [activeHoleAuthorityCourse.activePinRotation, activeHoleAuthorityCourse.holes, activeHoleIndex, activeHoleScore?.par, activeLayout.id, activeOperatingCourse, activePlayerRound, activeShotRoute, activeTutorial, architectureReport, getArchitectureReview, appProfile.accessibility.colorVision, appProfile.accessibility.reducedMotion, appProfile.achievements.earned.length, appProfile.gameplay.tickerVisible, appProfile.graphics.quality, appProfile.graphics.treeSway, appProfile.graphics.waterAnimation, appProfile.tutorialCompleted, audioCameraCenter, course, decorationAction, decorationKind, decorationRotation, decorationSpan, designDockVisible, economicPressure, editorMode, effectiveAnimations, fineGreenBrush, fineGreenRadius, fixtureGraphicsQuality, flow.base, flow.modal, flow.paused, followSelected, holeEditMode, live, m52ReferenceCamera, minimapView, openingMarker, openingPlaybackUi.following, openingPlaybackUi.running, openingPlaybackUi.speed, pendingTeePlacement, pendingWeekReport, photoMode, playerPro, playerProSocialText, playerRoundLocksEditing, playerShotAim, playerPlayback.frameRef, records, resolvedGraphicsQuality, screen, seasonalPresentation, selected, selectedDesignItemId, selectedParcelId, selectedPlantId, selectedTeeSet, setupPlacement, showArchitectureReview, showCampaign, showCourseManager, showLandOffice, showLivingClub, showLiveOverview, showPlayerPro, showProgression, showPropertyManagement, showRetention, showSeasonsLegacy, showTournaments, terrainTool, tutorialProgress, viewMode, workspace, world]);
 
   useEffect(() => {
     if (import.meta.env.MODE !== "e2e") return;
@@ -6302,7 +6310,7 @@ export default function App() {
                 surveyMode={showLandOffice}
                 selectedParcelId={selectedParcelId}
                 architectureWarnings={architectureReport?.warnings}
-                architectureOverlay={showArchitectureReview ? architectureReview.overlay : null}
+                architectureOverlay={architectureReview?.overlay ?? null}
                 onArchitectureHoleSelect={jumpToArchitectureHole}
                 paceBottlenecks={live.status.pace.bottlenecks}
                 animationsEnabled={effectiveAnimations && resolvedGraphicsQuality !== "low"}
@@ -6540,7 +6548,7 @@ export default function App() {
             {showTournaments && !activeTutorial && <Suspense fallback={null}><TournamentPanel course={activeOperatingCourse} world={world} currentDay={live.status.dayIndex} liveTournament={live.status.tournament} operationsFocus={operationsFocus?.system === "tournaments" ? operationsFocus as { system: "tournaments"; nonce: number } : undefined} onSchedule={bookTournament} onClose={() => { setShowTournaments(false); setOperationsFocus(undefined); }} /></Suspense>}
             {showLandOffice && !activeTutorial && <LandOfficePanel course={course} world={world} selectedParcelId={selectedParcelId} onSelect={(parcelId) => setSelectedParcelId(parcelId)} onCenter={(center) => setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }))} onPurchase={purchaseParcel} onClose={() => setShowLandOffice(false)} />}
             {showCourseManager && !activeTutorial && <Suspense fallback={<div aria-live="polite" style={{ padding: 16 }}>{t("courseSetup.loadingInspector")}</div>}><CourseManagerPanel course={normalizeCourseLayouts(course)} world={world} onChange={(next) => { setCourse(() => next); setWorld((current) => revalidateScheduledTournaments(next, current)); }} onSelectHole={(holeId) => { const index = course.holes.findIndex((hole) => hole.id === holeId); if (index >= 0) { setActiveHoleIndex(index); setHoleEditMode("hole"); } }} onCenter={(center) => setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }))} onOpenGolfopedia={(entry) => { setGolfopediaEntry(entry); flowDispatch({ type: "OPEN_MODAL", modal: "golfopedia" }); }} onOpenArchitectureReview={() => { setShowArchitectureReview(true); setShowCourseManager(false); }} onClose={() => setShowCourseManager(false)} /></Suspense>}
-            {showArchitectureReview && !activeTutorial && <ArchitectureReviewPanel
+            {architectureReview && !activeTutorial && <ArchitectureReviewPanel
               course={course}
               review={architectureReview}
               onFilters={setArchitectureFilters}
