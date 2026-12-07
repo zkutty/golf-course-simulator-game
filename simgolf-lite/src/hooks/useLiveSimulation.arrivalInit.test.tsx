@@ -8,7 +8,7 @@ import { useLiveSimulation } from "./useLiveSimulation";
 const probe = vi.hoisted(() => ({
   effects: [] as EffectCallback[],
   eligibility: [] as Array<{ course: Course; preview: boolean | undefined; result: boolean }>,
-  openingHolds: [] as Array<{ eligible: boolean; held: boolean }>,
+  openingHolds: [] as boolean[],
 }));
 
 vi.mock("react", async (importOriginal) => {
@@ -33,7 +33,7 @@ vi.mock("../game/live/simulation", async (importOriginal) => {
     },
     shouldHoldUnopenedLiveDay: (...args: Parameters<typeof actual.shouldHoldUnopenedLiveDay>) => {
       const held = actual.shouldHoldUnopenedLiveDay(...args);
-      probe.openingHolds.push({ eligible: args[1], held });
+      probe.openingHolds.push(held);
       return held;
     },
   };
@@ -82,37 +82,45 @@ function renderInputs(inputs: readonly Input[]) {
   return renders;
 }
 
-it("retains initial eligibility across rerenders and updates it from the current course and policy effects", () => {
+it("checks eligibility lazily for an unopened day and uses the current course and policy", () => {
   const first: Input = { course: threeHolePreview(), publicThreeHoleOperation: false };
   const updatedTiles = first.course.tiles.slice();
   updatedTiles[0] = "rough";
-  const latest: Input = { course: { ...first.course, tiles: updatedTiles }, publicThreeHoleOperation: true };
-  const renders = renderInputs([first, first, latest]);
+  const edited: Input = { course: { ...first.course, tiles: updatedTiles }, publicThreeHoleOperation: false };
+  const latest: Input = { ...edited, publicThreeHoleOperation: true };
+  const renders = renderInputs([first, first, edited, latest]);
 
-  expect(renders).toHaveLength(3);
+  expect(renders).toHaveLength(4);
+  expect(probe.eligibility).toHaveLength(0);
+
+  const { live } = renders[3];
+  live.advanceTime(1);
+  live.advanceTime(1);
+  expect(probe.openingHolds).toEqual([true, true]);
   expect(probe.eligibility).toHaveLength(1);
   expect(probe.eligibility[0].course).toBe(first.course);
   expect(probe.eligibility[0]).toMatchObject({ preview: false, result: false });
 
-  const { live, effects } = renders[2];
+  // Run the ref sync and course reconciliation from the server-rendered test.
+  const [syncEdited, reconcileEdited] = renders[2].effects;
+  syncEdited();
+  reconcileEdited();
+  expect(probe.eligibility).toHaveLength(1);
   live.advanceTime(1);
-  expect(probe.openingHolds).toEqual([{ eligible: false, held: true }]);
-
-  // Run the real ref-sync and course/reconciliation effects from the final
-  // render. The separate rAF effect stays outside this server-rendered test.
-  const [syncInputs, updateEligibility] = effects;
-  syncInputs();
-  updateEligibility();
-  live.advanceTime(1);
-  expect(probe.openingHolds[1]).toEqual({ eligible: true, held: false });
+  expect(probe.openingHolds[2]).toBe(true);
   expect(probe.eligibility).toHaveLength(2);
-  expect(probe.eligibility[1].course).toBe(latest.course);
-  expect(probe.eligibility[1]).toMatchObject({ preview: true, result: true });
+  expect(probe.eligibility[1].course).toBe(edited.course);
+  expect(probe.eligibility[1]).toMatchObject({ preview: false, result: false });
 
-  const [remounted] = renderInputs([latest, first]);
+  const [syncPreview, reconcilePreview] = renders[3].effects;
+  syncPreview();
+  reconcilePreview();
+  live.advanceTime(1);
+  expect(probe.openingHolds[3]).toBe(false);
+  expect(probe.eligibility).toHaveLength(2);
+
+  const [, remounted] = renderInputs([latest, first]);
   remounted.live.advanceTime(1);
-  expect(probe.eligibility).toHaveLength(3);
-  expect(probe.eligibility[2].course).toBe(latest.course);
-  expect(probe.eligibility[2]).toMatchObject({ preview: true, result: true });
-  expect(probe.openingHolds[2]).toEqual({ eligible: true, held: false });
+  expect(probe.openingHolds[4]).toBe(false);
+  expect(probe.eligibility).toHaveLength(2);
 });

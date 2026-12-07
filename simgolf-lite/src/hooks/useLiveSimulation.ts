@@ -318,10 +318,11 @@ export function useLiveSimulation(args: {
   const onRoundRef = useRef(onRoundCompleted);
   const skipNextReconcileRef = useRef(false);
   const operationPolicyRef = useRef({ tutorialThreeHolePreview: publicThreeHoleOperation });
-  const [initialCourseCanReceiveArrivals] = useState(() =>
-    courseCanReceiveLiveArrivals(course, { tutorialThreeHolePreview: publicThreeHoleOperation })
-  );
-  const courseCanReceiveArrivalsRef = useRef(initialCourseCanReceiveArrivals);
+  const courseCanReceiveArrivalsRef = useRef<boolean | null>(null);
+  const canReceiveArrivals = useCallback(() => (
+    courseCanReceiveArrivalsRef.current ??=
+      courseCanReceiveLiveArrivals(courseRef.current, operationPolicyRef.current)
+  ), []);
 
   const buildRenderData = useCallback((live: LiveState) => {
     renderBufferIndexRef.current = renderBufferIndexRef.current === 0 ? 1 : 0;
@@ -356,7 +357,7 @@ export function useLiveSimulation(args: {
       prev.obstacles !== course.obstacles ||
       prev.buildings !== course.buildings;
     const live = liveRef.current;
-    courseCanReceiveArrivalsRef.current = courseCanReceiveLiveArrivals(course, operationPolicyRef.current);
+    courseCanReceiveArrivalsRef.current = null;
     if (enabled && live && ensureOpeningDayArrivals(live, course, worldRef.current, operationPolicyRef.current)) {
       statusDirtyRef.current = true;
     }
@@ -476,6 +477,7 @@ export function useLiveSimulation(args: {
     const nextDayIndex = (live.dayIndex + 1) % DAYS_PER_WEEK;
     const nextCourse = committedCourse;
     courseRef.current = nextCourse;
+    courseCanReceiveArrivalsRef.current = null;
     setCourse(() => nextCourse);
     const nextCalendarWorld: World = {
       ...committedWorld,
@@ -536,7 +538,7 @@ export function useLiveSimulation(args: {
     // clock at the clubhouse while the player authors a valid layout, even if
     // their preferred default speed is 1x. Once any round has started, course
     // edits never freeze or rewind that real day.
-    if (shouldHoldUnopenedLiveDay(live, courseCanReceiveArrivalsRef.current)) {
+    if (shouldHoldUnopenedLiveDay(live, canReceiveArrivals)) {
       clockRemainderRef.current = 0;
       return;
     }
@@ -564,7 +566,7 @@ export function useLiveSimulation(args: {
     for (const audioEvent of deriveLiveAudioEvents(previousRender, nextRender, courseRef.current).slice(0, eventCap)) {
       onAudioRef.current?.(audioEvent);
     }
-  }, [buildRenderData, setWorld, publishRenderPopulation]);
+  }, [buildRenderData, canReceiveArrivals, setWorld, publishRenderPopulation]);
 
   // Main clock loop.
   useEffect(() => {

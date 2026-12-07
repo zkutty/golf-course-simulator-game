@@ -83,18 +83,15 @@ export function courseCanReceiveLiveArrivals(course: Course, policy?: PublicOper
 
 export function shouldHoldUnopenedLiveDay(
   state: LiveState,
-  canReceiveArrivals: boolean,
+  canReceiveArrivals: boolean | (() => boolean),
 ): boolean {
-  return !canReceiveArrivals
-    // This is an opening-day guard, not an all-day freeze. Once the final tee
-    // window has passed, an empty day must be allowed to close and settle.
-    // That also preserves authoritative week closure for restored/synthetic
-    // late-day states that contain no arrivals.
-    && state.dayMinute <= LIVE.day.lastArrivalMinute
+  // Once the final tee window has passed, an empty day must close and settle.
+  return state.dayMinute <= LIVE.day.lastArrivalMinute
     && state.arrivals.length === 0
     && state.golfers.length === 0
     && state.roundsStarted === 0
-    && state.roundsFinished === 0;
+    && state.roundsFinished === 0
+    && !(typeof canReceiveArrivals === "function" ? canReceiveArrivals() : canReceiveArrivals);
 }
 
 export function createLiveState(
