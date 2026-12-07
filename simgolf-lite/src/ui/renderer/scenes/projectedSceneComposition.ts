@@ -7,6 +7,7 @@ import type { SceneSystemHost } from "../SceneSystemHost";
 
 type DeriveSceneComposition = typeof deriveCourseSceneComposition;
 export type ReadProjectedSceneComposition = (snapshot: RenderSnapshot) => CourseSceneCompositionPlanV1;
+export type SourceSceneComposition = readonly [course: RenderSnapshot["course"], seed: number, plan: CourseSceneCompositionPlanV1];
 
 export function deriveProjectedSceneComposition(snapshot: RenderSnapshot, derive: DeriveSceneComposition): CourseSceneCompositionPlanV1 {
   return derive({
@@ -20,14 +21,24 @@ export function deriveProjectedSceneComposition(snapshot: RenderSnapshot, derive
   });
 }
 
-/** Shares the projected plan without keeping it alive alongside the active snapshot. */
-export function createSceneCompositionForSync(derive: DeriveSceneComposition) {
+/** Shares a scene plan for the duration of one host update. */
+export function createSceneCompositionForSync(
+  derive: DeriveSceneComposition,
+  readSource?: () => SourceSceneComposition | null,
+) {
   let activeSnapshot: RenderSnapshot | undefined;
   let activePlan: CourseSceneCompositionPlanV1 | undefined;
 
   return {
     read(snapshot: RenderSnapshot): CourseSceneCompositionPlanV1 {
       if (snapshot !== activeSnapshot) return deriveProjectedSceneComposition(snapshot, derive);
+      if (!activePlan) {
+        const source = readSource?.();
+        const { course } = snapshot;
+        if (source && source[0] === course && source[1] === snapshot.worldSeed
+          && course.tiles === snapshot.effectiveTiles && course.obstacles === snapshot.obstacles
+          && course.holes === snapshot.holes) activePlan = source[2];
+      }
       return activePlan ??= deriveProjectedSceneComposition(snapshot, derive);
     },
     sync(host: Pick<SceneSystemHost, "sync">, snapshot: RenderSnapshot) {

@@ -63,7 +63,6 @@ import type { ResortOperations } from "../game/property/types";
 import type { Keybindings } from "../accessibility/keybindings";
 import { buildFlyoverKeys } from "../game/render/flyover";
 import { recordM35Metric } from "../game/render/m35Telemetry";
-import type { CourseSceneCompositionPlanV1 } from "../game/render/courseSceneComposition";
 import { computeAutoPar, computeHoleDistanceTiles } from "../game/sim/holeMetrics";
 import { getBiomeDefinition } from "../game/models/biomes";
 import type { ArchitectureReferencePlan } from "../game/architecture/referencePlan";
@@ -166,7 +165,7 @@ import {
   type RenderSnapshot,
 } from "../game/render/renderSnapshot";
 import { SceneSystemHost } from "./renderer/SceneSystemHost";
-import { createSceneCompositionForSync } from "./renderer/scenes/projectedSceneComposition";
+import { createSceneCompositionForSync, type SourceSceneComposition } from "./renderer/scenes/projectedSceneComposition";
 import { createOpeningPreviewSceneSystem } from "./renderer/scenes/openingPreviewScene";
 import type { AtmosphereSceneSystem } from "./renderer/scenes/atmosphereScene";
 import {
@@ -951,11 +950,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const deferredWorldScenesRef = useRef<DeferredWorldScenes | null>(null);
   const viewportInputControllerModuleRef = useRef<ViewportInputControllerModule | null>(null);
   const sceneCameraDeriversRef = useRef<readonly [DeriveCourseSceneComposition, DeriveCourseSceneCamera] | null>(null);
-  const [courseSceneCompositionEntry, setCourseSceneCompositionEntry] = useState<readonly [
-    Course,
-    number,
-    CourseSceneCompositionPlanV1,
-  ] | null>(null);
+  const [courseSceneCompositionEntry, setCourseSceneCompositionEntry] = useState<SourceSceneComposition | null>(null);
+  const currentCourseCompositionRef = useRef<SourceSceneComposition | null>(null);
+  useLayoutEffect(() => {
+    currentCourseCompositionRef.current = courseSceneCompositionEntry;
+    return () => { currentCourseCompositionRef.current = null; };
+  }, [courseSceneCompositionEntry]);
   const renderRevisionTrackerRef = useRef(new RenderRevisionTracker());
   const [appReady, setAppReady] = useState(false);
   const [rendererPresented, setRendererPresented] = useState(false);
@@ -3930,7 +3930,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       screenOverlay: layers.screenOverlay,
       screen: () => app.screen,
     });
-    const composition = createSceneCompositionForSync(deriveComposition);
+    const composition = createSceneCompositionForSync(deriveComposition, () => currentCourseCompositionRef.current);
     const naturalProps = deferredWorldScenes.createNaturalPropsSceneSystem(
       layers.objects,
       layers.sceneDecals.naturalProps,

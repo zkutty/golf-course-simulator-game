@@ -18,7 +18,7 @@ import {
   deriveWetShoreComposition,
   naturalPropFallbackBiome,
 } from "./naturalPropsScene";
-import { createSceneCompositionForSync, type ReadProjectedSceneComposition } from "./projectedSceneComposition";
+import { createSceneCompositionForSync, deriveProjectedSceneComposition, type ReadProjectedSceneComposition } from "./projectedSceneComposition";
 
 class FakeContainer {
   children: unknown[] = [];
@@ -165,6 +165,40 @@ function snapshot(overrides: Partial<RenderSnapshot> = {}): RenderSnapshot {
 }
 
 describe("natural props scene ownership", () => {
+  it("shares the camera plan only while all scene composition inputs match", () => {
+    const input = snapshot();
+    const { course } = input;
+    const plan = deriveCourseSceneComposition({ course, seed: input.worldSeed });
+    const derive = vi.fn(deriveCourseSceneComposition);
+    const composition = createSceneCompositionForSync(derive, () => [course, input.worldSeed, plan]);
+    const readFromHost = (snapshot: RenderSnapshot) => {
+      let result: ReturnType<ReadProjectedSceneComposition> | undefined;
+      composition.sync({ sync: (active) => {
+        result = composition.read(active);
+        return [];
+      } }, snapshot);
+      return result;
+    };
+    expect(readFromHost(input)).toBe(plan);
+    expect(derive).not.toHaveBeenCalled();
+
+    const effectiveTiles = [...input.effectiveTiles];
+    effectiveTiles[0] = effectiveTiles[0] === "water" ? "rough" : "water";
+    const changed = [
+      { ...input, course: { ...course } },
+      { ...input, worldSeed: input.worldSeed + 1 },
+      { ...input, effectiveTiles },
+      { ...input, obstacles: [] },
+      { ...input, holes: [] },
+    ];
+    for (const snapshot of changed) {
+      const result = readFromHost(snapshot);
+      expect(result).not.toBe(plan);
+      expect(result).toEqual(deriveProjectedSceneComposition(snapshot, deriveCourseSceneComposition));
+    }
+    expect(derive).toHaveBeenCalledTimes(changed.length);
+  });
+
   it("shares one projected plan with the habitat scene per host update with the same display results", async () => {
     const course = createParklandVisualReferenceCourse();
     const input = snapshot({ course, obstacles: course.obstacles, effectiveTiles: course.tiles, holes: course.holes,
