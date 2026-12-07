@@ -268,7 +268,7 @@ describe("registry-driven Design dock catalog", () => {
     expect(importedOak.seasonalRisk.level).toBe("high");
   });
 
-  it("renders one accessible listbox with persistent inspector and exact facts", () => {
+  it("keeps the collapsed design dock accessible without mounting its palette", () => {
     const catalog = buildDesignCatalog({
       theme: "parkland",
       season: "spring",
@@ -305,19 +305,9 @@ describe("registry-driven Design dock catalog", () => {
     expect(html).toContain('aria-controls="design-dock-content"');
     expect(html).toContain('id="design-dock-content" class="cc-design-dock__body" hidden=""');
     expect(html).toContain('data-tutorial-target="terrain-palette"');
-    expect(html).toContain('role="listbox"');
-    expect(html).toContain('id="design-tab-terrain"');
-    expect(html).toContain('aria-controls="design-panel-terrain"');
-    expect(html).toContain('id="design-panel-terrain"');
-    expect(html).toContain('id="design-panel-nature"');
-    expect(html).toContain('id="design-panel-decor"');
-    expect(html).toContain('tabindex="0"');
-    expect(html).toContain('tabindex="-1"');
-    expect(html).toContain('data-seasonal-variant=');
-    expect(html).toContain('data-preview-tint=');
-    expect(html).toContain('aria-label="Selected design material details"');
-    expect(html).toContain("Weekly care");
-    expect(html).toContain("Current-season risk");
+    expect(html).not.toContain('role="listbox"');
+    expect(html).not.toContain('data-testid="design-inspector"');
+    expect(html).not.toContain("<canvas");
     expect(html).not.toContain("Terrain brush width");
   });
 });

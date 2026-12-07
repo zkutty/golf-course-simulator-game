@@ -844,7 +844,11 @@ export default function App() {
   const [showTutorialOffer, setShowTutorialOffer] = useState(false);
   const [advisorMessage, setAdvisorMessage] = useState<AdvisorMessage | null>(null);
   const [advisorWake, setAdvisorWake] = useState(0);
-  const seenAdvisorMessagesRef = useRef(new Set(loadAppProfile().advisorSeen));
+  const seenAdvisorMessagesRef = useRef<Set<string> | null>(null);
+  if (seenAdvisorMessagesRef.current === null) {
+    seenAdvisorMessagesRef.current = new Set(appProfile.advisorSeen);
+  }
+  const seenAdvisorMessages = seenAdvisorMessagesRef.current;
   const advisorCooldownUntilRef = useRef(0);
   const [a11yMessage, setA11yMessage] = useState("");
   const [quickSaveAnnouncement, setQuickSaveAnnouncement] = useState<{ sequence: number; message: string } | null>(null);
@@ -2358,13 +2362,13 @@ export default function App() {
     if (screen !== "game") return;
     const el = canvasPaneRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => {
-      const r = el.getBoundingClientRect();
-      setPaneSize({ width: r.width, height: r.height });
-    });
+    const updateSize = () => {
+      const { width, height } = el.getBoundingClientRect();
+      setPaneSize((current) => current.width === width && current.height === height ? current : { width, height });
+    };
+    const ro = new ResizeObserver(updateSize);
     ro.observe(el);
-    const r = el.getBoundingClientRect();
-    setPaneSize({ width: r.width, height: r.height });
+    updateSize();
     return () => ro.disconnect();
   }, [screen]);
 
@@ -2652,20 +2656,21 @@ export default function App() {
     if (screen !== "game" || activeTutorial || showTutorialOffer || advisorMessage || flow.modal || flow.paused || showVictory || showBridgePrompt) return;
     if (Date.now() < advisorCooldownUntilRef.current) return;
     const frequency = loadAppProfile().advisorFrequency;
+    if (frequency === "off") return;
     const previous = history.length >= 2 ? history[history.length - 2] : undefined;
     const next = advisorMessages(activeOperatingCourse, world, last, previous, t).find(
-      (message) => allowsMessage(frequency, message) && !seenAdvisorMessagesRef.current.has(message.id)
+      (message) => allowsMessage(frequency, message) && !seenAdvisorMessages.has(message.id)
     );
     if (next) {
       setAdvisorMessage(next);
     }
-  }, [screen, activeTutorial, showTutorialOffer, advisorMessage, flow.modal, flow.paused, showVictory, showBridgePrompt, activeOperatingCourse, world, last, history, advisorWake, t]);
+  }, [screen, activeTutorial, showTutorialOffer, advisorMessage, flow.modal, flow.paused, showVictory, showBridgePrompt, activeOperatingCourse, world, last, history, advisorWake, seenAdvisorMessages, t]);
 
   function dismissAdvisor() {
     if (advisorMessage) {
-      seenAdvisorMessagesRef.current.add(advisorMessage.id);
+      seenAdvisorMessages.add(advisorMessage.id);
       const profile = loadAppProfile();
-      saveAppProfile({ ...profile, advisorSeen: [...seenAdvisorMessagesRef.current].slice(-100) });
+      saveAppProfile({ ...profile, advisorSeen: [...seenAdvisorMessages].slice(-100) });
     }
     setAdvisorMessage(null);
     const frequency = loadAppProfile().advisorFrequency;
@@ -6444,6 +6449,7 @@ export default function App() {
                   onUndo={undoTerrainEdit}
                   onRedo={redoTerrainEdit}
                   collapseSignal={designDockCollapseSignal}
+                  tutorialActive={Boolean(activeTutorial)}
                   onSelect={selectDesignItem}
                   decorationAction={decorationAction}
                   onDecorationAction={setDecorationAction}

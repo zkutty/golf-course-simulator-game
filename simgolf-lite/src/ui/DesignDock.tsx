@@ -65,6 +65,7 @@ interface DesignDockProps {
   onUndo: () => void;
   onRedo: () => void;
   collapseSignal?: number;
+  tutorialActive?: boolean;
   onSelect: (item: DesignCatalogItem) => void;
   decorationAction: "place" | "rotate" | "remove";
   onDecorationAction: (action: "place" | "rotate" | "remove") => void;
@@ -535,6 +536,7 @@ export function DesignDock(props: DesignDockProps) {
         </div>
 
         <div id="design-dock-content" className="cc-design-dock__body" hidden={collapsed}>
+          {(!collapsed || props.tutorialActive) && <>
           <div className="cc-design-categories" role="tablist" aria-label={t("designDock.categoriesAria")}>
             {DESIGN_CATEGORIES.map((nextCategory) => (
               <button
@@ -725,6 +727,7 @@ export function DesignDock(props: DesignDockProps) {
               </div>
             )}
           </aside>
+          </>}
         </div>
       </div>
     </section>
