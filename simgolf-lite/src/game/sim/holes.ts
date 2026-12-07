@@ -53,6 +53,7 @@ export interface CourseHoleSummary {
 type OverviewHoleScore = Omit<HoleScore, "bogeyShotsToGreen">;
 type CourseHoleOverview = Omit<CourseHoleSummary, "holes"> & { holes: OverviewHoleScore[] };
 type ScoreProjection = "rating" | "overview";
+type RatingProjectionOptions = { holeLimit?: number; matchingSourceHoles?: readonly (Hole | undefined)[] };
 
 export type RatingHoleScore = Pick<HoleScore, "isComplete" | "isValid" | "effectiveDistance" | "corridor" | "difficultyScore">;
 export interface RatingHoleSummary {
@@ -381,6 +382,7 @@ type HoleScoreCacheEntry = ScoredHole & {
   height: number;
   yardsPerTile: number;
   holeIndex: number;
+  holeGeometry: ReturnType<typeof holeScoringGeometry> | null;
   theme: Course["theme"];
   themeSensitive: boolean;
   obstacles: Course["obstacles"];
@@ -437,38 +439,46 @@ function dependenciesMatch<T>(dependencies: Map<number, T>, values: T[]): boolea
   return true;
 }
 
+function holeScoringGeometry(hole: Hole) {
+  return [hole.tee?.x, hole.tee?.y, hole.green?.x, hole.green?.y, hole.parMode, hole.parManual];
+}
+
 /**
  * Memoize each hole by the exact terrain/elevation cells its previous solve
  * read. A paint stroke only invalidates a hole when it changes an input that
  * participated in that hole's Dijkstra search, while immutable marker and
  * obstacle identities invalidate naturally.
  */
-export function scoreHole(course: Course, hole: Hole, holeIndex: number, preparedDomain: ShotSearchDomain, mode: "rating"): RatingHoleScore;
+export function scoreHole(course: Course, hole: Hole, holeIndex: number, preparedDomain: ShotSearchDomain, mode: "rating", matchingSourceHole?: Hole): RatingHoleScore;
 export function scoreHole(course: Course, hole: Hole, holeIndex: number, preparedDomain: ShotSearchDomain, mode: "overview"): OverviewHoleScore;
 export function scoreHole(course: Course, hole: Hole, holeIndex: number, preparedDomain?: ShotSearchDomain): HoleScore;
 export function scoreHole(
-  course: Course, hole: Hole, holeIndex: number, preparedDomain?: ShotSearchDomain, mode?: ScoreProjection,
+  course: Course, hole: Hole, holeIndex: number, preparedDomain?: ShotSearchDomain, mode?: ScoreProjection, matchingSourceHole?: Hole,
 ): OverviewHoleScore | RatingHoleScore {
   course = courseWithEffectiveSurfaces(course);
   const searchDomain = preparedDomain ?? prepareShotSearchDomain(course, hole);
   const projection = searchDomain.eligible ? mode : undefined;
-  const cached = holeScoreCache.get(hole);
   const elevations = course.elevations ?? [];
   const elevationToken = searchDomain.eligible ? elevationTokenFor(elevations) : null;
-  if (
-    cached &&
-    (cached.kind === "full" || cached.kind === projection || (projection === "rating" && cached.kind === "overview")) &&
-    sameShotSearchDomain(cached.searchDomain, searchDomain) &&
-    cached.elevationToken === elevationToken &&
-    cached.width === course.width &&
-    cached.height === course.height &&
-    cached.yardsPerTile === (course.yardsPerTile ?? 10) &&
-    cached.holeIndex === holeIndex &&
-    (!cached.themeSensitive || cached.theme === course.theme) &&
-    cached.obstacles === course.obstacles &&
-    dependenciesMatch(cached.tileDependencies, course.tiles) &&
-    dependenciesMatch(cached.elevationDependencies, elevations)
-  ) {
+  const holeGeometry = searchDomain.eligible ? holeScoringGeometry(hole) : null;
+  const readCached = (key: Hole | undefined) => {
+    const entry = key && holeScoreCache.get(key);
+    if (entry
+      && (entry.kind === "full" || entry.kind === projection || (projection === "rating" && entry.kind === "overview"))
+      && sameShotSearchDomain(entry.searchDomain, searchDomain)
+      && entry.elevationToken === elevationToken
+      && entry.width === course.width
+      && entry.height === course.height
+      && entry.yardsPerTile === (course.yardsPerTile ?? 10)
+      && entry.holeIndex === holeIndex
+      && (!holeGeometry || holeGeometry.every((value, index) => Object.is(value, entry.holeGeometry?.[index])))
+      && (!entry.themeSensitive || entry.theme === course.theme)
+      && entry.obstacles === course.obstacles
+      && dependenciesMatch(entry.tileDependencies, course.tiles)
+      && dependenciesMatch(entry.elevationDependencies, elevations)) return entry;
+  };
+  const cached = readCached(hole) ?? readCached(matchingSourceHole);
+  if (cached) {
     holeScoreCacheHits++;
     return cached.result;
   }
@@ -494,6 +504,7 @@ export function scoreHole(
     height: course.height,
     yardsPerTile: course.yardsPerTile ?? 10,
     holeIndex,
+    holeGeometry,
     theme: course.theme,
     // Theme-specific shot scoring currently applies only to deep rough. If
     // the exact tracked solve footprint never read deep rough, an otherwise
@@ -538,18 +549,20 @@ export function scoreSelectedCourseHole(course: Course, holeIndex: number): Hole
   return scoreHole(effectiveCourse, hole, holeIndex, prepareShotSearchDomain(effectiveCourse));
 }
 
-export function scoreCourseHoles(course: Course, mode: "rating", ratingHoleLimit?: number): RatingHoleSummary;
+export function scoreCourseHoles(course: Course, mode: "rating", options?: RatingProjectionOptions): RatingHoleSummary;
 export function scoreCourseHoles(course: Course, mode: "overview"): CourseHoleOverview;
 export function scoreCourseHoles(course: Course): CourseHoleSummary;
-export function scoreCourseHoles(course: Course, mode?: ScoreProjection, ratingHoleLimit?: number): RatingHoleSummary | CourseHoleOverview {
+export function scoreCourseHoles(course: Course, mode?: ScoreProjection, options?: RatingProjectionOptions): RatingHoleSummary | CourseHoleOverview {
   const cached = summaryCache.get(course);
   if (cached && (cached.kind === "full" || mode) && shotSearchConfigUnchanged(cached.searchDomain, cached.everOptimized)) return cached.result;
   const effectiveCourse = courseWithEffectiveSurfaces(course);
   const searchDomain = prepareShotSearchDomain(effectiveCourse);
   if (mode === "rating" && searchDomain.eligible) {
     // Validate the complete course while scoring only the holes the rating uses.
-    const holes = effectiveCourse.holes.slice(0, ratingHoleLimit);
-    return { holes: holes.map((hole, index) => scoreHole(effectiveCourse, hole, index, searchDomain, "rating")) };
+    const holes = effectiveCourse.holes.slice(0, options?.holeLimit);
+    return { holes: holes.map((hole, index) => (
+      scoreHole(effectiveCourse, hole, index, searchDomain, "rating", options?.matchingSourceHoles?.[index])
+    )) };
   }
   const everOptimized = !!cached?.everOptimized || searchDomain.eligible;
   if (mode === "overview" && searchDomain.eligible) {

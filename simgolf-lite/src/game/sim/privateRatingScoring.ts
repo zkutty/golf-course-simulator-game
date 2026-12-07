@@ -135,6 +135,7 @@ export function scorePrivateRatingSetup(
     }
     const previous = owner && sameOwner(owner, candidate) ? owner : undefined;
     let allEntriesAdmitted = true;
+    const matchingSourceHoles = score === "rating" ? new Array<Hole | undefined>(source.holes.length) : undefined;
     const holes = projected.holes.map((hole, index) => {
       const original = source.holes[index];
       const entry = entryFor(original, hole);
@@ -145,11 +146,13 @@ export function scorePrivateRatingSetup(
       const old = previous?.entries.get(original);
       const selected = old && sameEntry(old, entry) ? old : entry;
       candidate.entries.set(original, selected);
+      // Identical setups can use a score the source course has already computed.
+      if (matchingSourceHoles && sameData(entry.source, entry.projected)) matchingSourceHoles[index] = original;
       return selected.hole;
     });
     const scoringCourse = { ...projected, holes };
     const result = score === "rating" && allEntriesAdmitted
-      ? scoreCourseHoles(scoringCourse, "rating", ratingHoleLimit)
+      ? scoreCourseHoles(scoringCourse, "rating", { holeLimit: ratingHoleLimit, matchingSourceHoles })
       : fullScore(scoringCourse);
     // Failures and nested calls cannot publish a partially scored generation.
     owner = candidate;

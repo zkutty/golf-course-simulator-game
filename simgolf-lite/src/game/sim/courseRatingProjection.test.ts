@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { architectureReferencePlans } from "../architecture/referencePlan";
 import { BALANCE } from "../balance/balanceConfig";
 import { courseWithEffectiveSurfaces, normalizeSurfaceCareState, surfaceCareTopology } from "../conditions/surfaceCare";
-import { normalizeCourseLayouts } from "../models/courseLayouts";
+import { courseForLayout, normalizeCourseLayouts } from "../models/courseLayouts";
 import { courseForCourseSetup } from "../models/courseSetup";
 import { SURFACE_CARE_CELL_SIZE, type Course, type Terrain } from "../models/types";
 import { createM27ReleaseReferenceCourse, createReferenceCourse } from "../testing/referenceCourse";
@@ -69,6 +69,12 @@ it("keeps the exact cold M27 published rating and solves only its 18 Scratch pat
   const actual = computeCourseRatingAndSlope(structuredClone(fixture));
   expect(actual).toStrictEqual(expected);
   expect(solverCounts(solver)).toEqual({ SCRATCH: 18, BOGEY: 0 });
+
+  const warm = structuredClone(fixture);
+  scoreCourseHoles(courseForLayout(warm, "heritage"), "overview");
+  solver.mockClear();
+  expect(computeCourseRatingAndSlope(warm)).toStrictEqual(expected);
+  expect(solver).not.toHaveBeenCalled();
 });
 
 it("preserves published tees, rotations, reference plans and rating after marked terrain and care edits", () => {
@@ -143,6 +149,20 @@ it("preserves course-wide overview values and computes Bogey for the selected ho
   const { bogeyShotsToGreen, ...expectedHole } = full.holes[0];
   expect(bogeyShotsToGreen).toBeGreaterThan(0);
   expect(overview).toStrictEqual({ ...full, holes: [expectedHole] });
+});
+
+it("rechecks geometry before using an earlier overview for an unchanged tee and pin setup", () => {
+  const course = smallCourse();
+  course.holes[0].parMode = "MANUAL";
+  course.holes[0].parManual = 4;
+  scoreCourseHoles(course, "overview");
+
+  course.holes[0].tee!.x += 1;
+  const setup = courseForCourseSetup(course, "member", "A");
+  const solver = observedSolver();
+  const actual = privateRating.scorePrivateRatingSetup(course, setup, "rating");
+  expect(solverCounts(solver)).toEqual({ SCRATCH: 1, BOGEY: 0 });
+  expect(scoreCourseHoles(structuredClone(setup)).holes[0]).toMatchObject(actual.holes[0]);
 });
 
 it("invalidates rated read footprints and declines when an unrelated hole fails whole-course eligibility", () => {
