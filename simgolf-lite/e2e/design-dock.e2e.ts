@@ -298,7 +298,10 @@ test("terrain drag exposes the shared material ghost and full precommit summary"
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   const x = box!.x + box!.width * 0.48;
-  const y = box!.y + box!.height * 0.45;
+  const y = box!.y + box!.height * 0.34;
+  await expect.poll(() => canvas.evaluate((element, point) => (
+    document.elementFromPoint(point.x, point.y) === element
+  ), { x, y })).toBe(true);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 45, y + 18, { steps: 4 });
