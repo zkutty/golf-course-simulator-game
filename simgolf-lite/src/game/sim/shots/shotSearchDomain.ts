@@ -11,7 +11,8 @@ export interface ShotSearchDomain {
 }
 
 const terrains: readonly Terrain[] = ["rough", "deep_rough", "fairway", "sand", "waste_area", "water", "wetland", "green", "tee", "path"];
-const ownedContexts = new WeakMap<Course, ShotSearchDomain>();
+type TerrainReader = (index: number) => Terrain;
+const ownedContexts = new WeakMap<Course, { domain: ShotSearchDomain; readTerrain?: TerrainReader }>();
 
 // Private normalized-state boundary, not a transparent-Proxy detector. Inspect
 // descriptors rather than invoking getters. Standard synchronous intrinsics and
@@ -130,10 +131,10 @@ export function prepareShotSearchDomain(course: Course, selectedHole?: Hole): Sh
 }
 
 /** Only holes.ts binds its newly owned trackedCourse, for this synchronous call. */
-export function withShotSearchDomain<T>(course: Course, domain: ShotSearchDomain, operation: () => T): T {
+export function withShotSearchDomain<T>(course: Course, domain: ShotSearchDomain, operation: () => T, readTerrain?: TerrainReader): T {
   if (!domain.eligible) return operation();
   const previous = ownedContexts.get(course);
-  ownedContexts.set(course, domain);
+  ownedContexts.set(course, { domain, readTerrain });
   try { return operation(); }
   finally {
     if (previous) ownedContexts.set(course, previous);
@@ -141,8 +142,12 @@ export function withShotSearchDomain<T>(course: Course, domain: ShotSearchDomain
   }
 }
 
+export function scoringTerrainReader(course: Course): TerrainReader | undefined {
+  return ownedContexts.get(course)?.readTerrain;
+}
+
 export function scoringShotFloor(course: Course, tee: Point, green: Point, golfer: GolferProfile): 0 | 1 {
-  const domain = ownedContexts.get(course);
+  const domain = ownedContexts.get(course)?.domain;
   if (!domain || !point(tee) || !point(green) || !dataRecord(golfer) || !clubs(golfer.clubs)
     || !finite(golfer.yardsPerTile) || golfer.yardsPerTile <= 0 || !shotSearchConfigUnchanged(domain)) return 0;
   return 1;

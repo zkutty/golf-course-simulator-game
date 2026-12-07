@@ -493,11 +493,16 @@ export function scoreHole(
       ? { elevations: trackArrayReads(course.elevations, elevationDependencies) }
       : {}),
   };
+  const readTerrain = searchDomain.eligible ? (index: number) => {
+    const terrain = course.tiles[index];
+    if (Number.isInteger(index) && index >= 0) tileDependencies.set(index, terrain);
+    return terrain;
+  } : undefined;
   const scored = withShotSearchDomain(trackedCourse, searchDomain, (): ScoredHole => {
     if (projection === "rating") return { kind: projection, result: scoreHoleUncached(trackedCourse, hole, holeIndex, projection) };
     if (projection === "overview") return { kind: projection, result: scoreHoleUncached(trackedCourse, hole, holeIndex, projection) };
     return { kind: "full", result: scoreHoleUncached(trackedCourse, hole, holeIndex) };
-  });
+  }, readTerrain);
   holeScoreCache.set(hole, {
     searchDomain,
     width: course.width,

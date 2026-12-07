@@ -3,6 +3,7 @@ import type { Point } from "../../models/types";
 import { BALANCE } from "../../balance/balanceConfig";
 import { getBiomeDefinition } from "../../models/biomes";
 import { courseWithEffectiveSurfaces } from "../../conditions/surfaceCare";
+import { scoringTerrainReader } from "./shotSearchDomain";
 
 function clamp(x: number, a: number, b: number) {
   return Math.max(a, Math.min(b, x));
@@ -20,6 +21,7 @@ export function computeExpectedLandingPenalty(args: {
 }): LandingPenaltyResult {
   const course = courseWithEffectiveSurfaces(args.course);
   const { width, height, tiles } = course;
+  const readTerrain = scoringTerrainReader(course);
   const { target } = args;
   const r0 = Math.max(0.5, args.dispersionTiles);
   const r = Math.min(BALANCE.shots.landing.maxRadiusTiles, Math.ceil(r0));
@@ -42,8 +44,12 @@ export function computeExpectedLandingPenalty(args: {
       const w = Math.exp(-d2 / twoSigma2);
       totalW += w;
       const x = target.x + dx;
-      const t = outsideRow || x < 0 || x >= width ? "rough" : tiles[rowOffset + x];
-      weightByTerrain[t] = (weightByTerrain[t] ?? 0) + w;
+      let terrain: Terrain = "rough";
+      if (!(outsideRow || x < 0 || x >= width)) {
+        const index = rowOffset + x;
+        terrain = readTerrain ? readTerrain(index) : tiles[index];
+      }
+      weightByTerrain[terrain] = (weightByTerrain[terrain] ?? 0) + w;
     }
   }
 

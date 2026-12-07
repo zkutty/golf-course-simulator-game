@@ -1,9 +1,10 @@
-import type { Course, Point } from "../../models/types";
+import type { Course, Point, Terrain } from "../../models/types";
 import type { ClubSpec, GolferProfile } from "../golferProfiles";
 import { BALANCE } from "../../balance/balanceConfig";
 import { evalShotBase } from "./shotEval";
 import { isWaterHazard } from "../../models/terrainRules";
 import { courseWithEffectiveSurfaces } from "../../conditions/surfaceCare";
+import { scoringTerrainReader } from "./shotSearchDomain";
 import type { ShotHandedness, ShotSlopeContext } from "../../models/shotSlope";
 
 function clamp01(x: number) {
@@ -12,6 +13,7 @@ function clamp01(x: number) {
 
 function longestWaterRun(course: Course, from: Point, to: Point): number {
   const { width, height, tiles } = course;
+  const readTerrain = scoringTerrainReader(course);
   let x = from.x | 0;
   let y = from.y | 0;
   const targetX = to.x | 0;
@@ -34,7 +36,11 @@ function longestWaterRun(course: Course, from: Point, to: Point): number {
       err += dx;
       y += sy;
     }
-    const terrain = x < 0 || y < 0 || x >= width || y >= height ? "rough" : tiles[y * width + x];
+    let terrain: Terrain = "rough";
+    if (!(x < 0 || y < 0 || x >= width || y >= height)) {
+      const index = y * width + x;
+      terrain = readTerrain ? readTerrain(index) : tiles[index];
+    }
     if (isWaterHazard(terrain)) {
       run++;
       best = Math.max(best, run);

@@ -155,6 +155,33 @@ describe("global scoring frontier floor: fixed finite ledger", () => {
     counts(2);
   });
 
+  it("preserves the ordered terrain and elevation dependencies of normalized shot scoring", () => {
+    const course = fixture(32, 16, true);
+    const withDomain = domain.withShotSearchDomain;
+    const useProxyReads = vi.spyOn(domain, "withShotSearchDomain")
+      .mockImplementation((course, prepared, operation) => withDomain(course, prepared, operation));
+    const oracle = holes.scoreCourseHoles(course);
+    useProxyReads.mockRestore();
+
+    let directReads = 0;
+    const observeDirectReads = vi.spyOn(domain, "withShotSearchDomain")
+      .mockImplementation((course, prepared, operation, reader) => {
+        if (!reader) return withDomain(course, prepared, operation);
+        return withDomain(course, prepared, operation, (index) => {
+          directReads++;
+          return reader(index);
+        });
+      });
+    const candidate = holes.scoreCourseHoles(structuredClone(course));
+    observeDirectReads.mockRestore();
+    expect(directReads).toBeGreaterThan(0);
+    expect(candidate).toStrictEqual(oracle);
+    expect(dependencyMaps).toHaveLength(4);
+    expect(dependencyMaps[0].size).toBeGreaterThan(0);
+    expect([...dependencyMaps[2]]).toEqual([...dependencyMaps[0]]);
+    expect([...dependencyMaps[3]]).toEqual([...dependencyMaps[1]]);
+  });
+
   const traceRows = ["terrain mutation", "elevation leading zero", "point mutation", "width falsy throw",
     "landing original throw", "water accessor", "theme mutation", "club accessor"];
   for (const name of traceRows) it(`preserves original ordered reads and first cause for ${name}`, () => {
