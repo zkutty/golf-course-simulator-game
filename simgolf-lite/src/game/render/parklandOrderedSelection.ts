@@ -8,6 +8,7 @@ const MAX_MESHES = 10;
 const MAX_RANGES = 4096;
 const MAX_SELECTED_BYTES = 12 * 1024 * 1024;
 const CELLS_PER_RANGE = 16;
+const RELIEF_INDICES_PER_RANGE = 32 * 6;
 const MAX_REFINED_CELLS = MAX_RANGES * 4;
 const MODEL_ERROR_LIMIT = 0.4;
 const RETENTION = 32;
@@ -134,8 +135,18 @@ export interface ParklandOrderedMesh {
   componentCells: readonly number[];
 }
 
+export interface ParklandOrderedRelief {
+  layer: Container;
+  shadow: Mesh;
+  highlight: Mesh;
+}
+
+type ReliefBlend = "multiply" | "screen";
+
 interface OwnedMesh {
   mesh: Mesh;
+  parent: Container;
+  blend?: ReliefBlend;
   geometry: MeshGeometry;
   index: Buffer;
   original: Uint32Array;
@@ -182,24 +193,25 @@ function identity(node: Container): boolean {
     && node.position.x === 0 && node.position.y === 0 && node.pivot.x === 0 && node.pivot.y === 0;
 }
 
-function plain(node: Container): boolean {
+function plain(node: Container, blend?: ReliefBlend): boolean {
   return !node.destroyed && !node._onRender && node.effects?.length === 0 && !node.parentRenderLayer
     && node.visible && node.renderable && !node.cullable && !node.culled && !node.sortableChildren
-    && (node.blendMode === "normal" || node.blendMode === "inherit") && node.alpha === 1;
+    && (blend ? node.blendMode === blend : node.blendMode === "normal" || node.blendMode === "inherit")
+    && node.alpha === 1;
 }
 
-function stockMesh(mesh: Mesh, layer: Container): mesh is Mesh<MeshGeometry> {
+function stockMesh(mesh: Mesh, parent: Container, blend?: ReliefBlend): mesh is Mesh<MeshGeometry> {
   const g = mesh.geometry;
   return mesh.constructor === Mesh && g?.constructor === MeshGeometry
-    && mesh.parent === layer && !mesh.renderGroup && mesh.children.length === 0 && plain(mesh) && identity(mesh)
+    && mesh.parent === parent && !mesh.renderGroup && mesh.children.length === 0 && plain(mesh, blend) && identity(mesh)
     && !mesh.batched && !mesh.roundPixels && !mesh.shader && !!mesh.texture && !mesh.texture.destroyed
     && g.topology === "triangle-list" && g.instanceCount === 1
     && g.attributes.aPosition?.format === "float32x2" && g.attributes.aPosition.stride === 8 && g.attributes.aPosition.offset === 0
     && g.attributes.aUV?.format === "float32x2" && g.attributes.aUV.stride === 8 && g.attributes.aUV.offset === 0;
 }
 
-function capture(mesh: Mesh, layer: Container, counts: readonly number[], subdivisions: number): OwnedMesh | null {
-  if (!stockMesh(mesh, layer)) return null;
+function captureMesh(mesh: Mesh, parent: Container, blend?: ReliefBlend): OwnedMesh | null {
+  if (!stockMesh(mesh, parent, blend)) return null;
   const geometry = mesh.geometry;
   const { positions, indices, uvs, indexBuffer } = geometry;
   const position = geometry.attributes.aPosition.buffer;
@@ -207,12 +219,28 @@ function capture(mesh: Mesh, layer: Container, counts: readonly number[], subdiv
   if (!(positions instanceof Float32Array) || !(uvs instanceof Float32Array) || !(indices instanceof Uint32Array)
     || indexBuffer.constructor !== Buffer || position.constructor !== Buffer || uv.constructor !== Buffer
     || indexBuffer.shrinkToFit || uvs.length !== positions.length) return null;
+  return {
+    mesh, parent, blend, geometry, index: indexBuffer, original: indices, indexVersion: indexBuffer._updateID,
+    position, positionData: positions, positionVersion: position._updateID,
+    uv, uvData: uvs, uvVersion: uv._updateID, texture: mesh.texture, source: mesh.texture.source,
+    elementsPerCell: 0, ranges: [], selected: null,
+  };
+}
+
+function capture(mesh: Mesh, layer: Container, counts: readonly number[], subdivisions: number, peer?: OwnedMesh): OwnedMesh | null {
+  const entry = captureMesh(mesh, layer);
+  if (!entry) return null;
+  const { positionData: positions, original: indices, ranges } = entry;
+  if (peer && peer.original === indices && peer.positionData === positions) {
+    entry.ranges = peer.ranges;
+    entry.elementsPerCell = peer.elementsPerCell;
+    return entry;
+  }
   const verticesPerCell = (subdivisions + 1) ** 2;
   const elementsPerCell = 6 * subdivisions ** 2;
   const cells = counts.reduce((sum, count) => sum + count, 0);
   if (positions.length !== cells * verticesPerCell * 2 || indices.length !== cells * elementsPerCell) return null;
 
-  const ranges: OrderedRange[] = [];
   let cell = 0;
   // This call site is exclusive to the owned within-cell tessellator. Check
   // the partition invariant independently against its actual stored indices.
@@ -236,17 +264,37 @@ function capture(mesh: Mesh, layer: Container, counts: readonly number[], subdiv
       cell = next;
     }
   }
-  return {
-    mesh, geometry, index: indexBuffer, original: indices, indexVersion: indexBuffer._updateID,
-    position, positionData: positions, positionVersion: position._updateID,
-    uv, uvData: uvs, uvVersion: uv._updateID, texture: mesh.texture, source: mesh.texture.source,
-    elementsPerCell, ranges, selected: null,
-  };
+  entry.elementsPerCell = elementsPerCell;
+  return entry;
+}
+
+function plainReliefLayer(parent: Container, layer: Container): boolean {
+  return parent.parent === layer && !parent.renderGroup && plain(parent) && identity(parent);
+}
+
+function captureRelief(relief: ParklandOrderedRelief, layer: Container): OwnedMesh[] {
+  if (!plainReliefLayer(relief.layer, layer)) return [];
+  const shadow = captureMesh(relief.shadow, relief.layer, "multiply");
+  const highlight = captureMesh(relief.highlight, relief.layer, "screen");
+  if (!shadow || !highlight || shadow.original !== highlight.original || shadow.positionData !== highlight.positionData
+    || shadow.original.length % 6 !== 0 || Math.ceil(shadow.original.length / RELIEF_INDICES_PER_RANGE) > MAX_RANGES) return [];
+
+  // The paired passes use the same grid. Bound each group by its actual
+  // indexed vertices so this also covers grade changes and row boundaries.
+  for (let start = 0; start < shadow.original.length; start += RELIEF_INDICES_PER_RANGE) {
+    const range = referencedBounds(shadow, start, Math.min(start + RELIEF_INDICES_PER_RANGE, shadow.original.length));
+    if (!between(range.minX, -32768, 32768) || !between(range.maxX, range.minX, 32768)
+      || !between(range.minY, -32768, 32768) || !between(range.maxY, range.minY, 32768)) return [];
+    shadow.ranges.push(range);
+  }
+  highlight.ranges = shadow.ranges;
+  return [shadow, highlight];
 }
 
 function stillOwned(owned: OwnedMesh, layer: Container): boolean {
-  const { mesh, geometry, index, original, selected, position, uv, texture } = owned;
-  return stockMesh(mesh, layer) && mesh.geometry === geometry && mesh.texture === texture && texture.source === owned.source
+  const { mesh, parent, blend, geometry, index, original, selected, position, uv, texture } = owned;
+  return (parent === layer || plainReliefLayer(parent, layer)) && stockMesh(mesh, parent, blend)
+    && mesh.geometry === geometry && mesh.texture === texture && texture.source === owned.source
     && !owned.source.destroyed && geometry.indexBuffer === index && !index.destroyed
     && index.data === (selected ?? original) && index._updateID === owned.indexVersion
     && geometry.attributes.aPosition.buffer === position && !position.destroyed
@@ -256,7 +304,7 @@ function stillOwned(owned: OwnedMesh, layer: Container): boolean {
 }
 
 export interface ParklandOrderedSelection {
-  register(meshes: readonly ParklandOrderedMesh[], subdivisions: number, isCurrent: () => boolean): void;
+  register(meshes: readonly ParklandOrderedMesh[], subdivisions: number, isCurrent: () => boolean, relief?: ParklandOrderedRelief): void;
   dispose(): void;
 }
 
@@ -383,10 +431,14 @@ export function observeParklandOrderedSelection(
 
       // Qualify every range and account the whole family before allocating or
       // publishing any selected view. The lists are disposed after this step.
-      const plans: Array<{ entry: OwnedMesh; kept: IndexSpan[]; length: number }> = [];
-      let bytes = 0;
+      const plans: Array<{ peers: OwnedMesh[]; kept: IndexSpan[]; length: number }> = [];
       let refinementBudget = MAX_REFINED_CELLS;
       for (const entry of meshes) {
+        const previous = plans[plans.length - 1];
+        if (previous?.peers[0].ranges === entry.ranges) {
+          previous.peers.push(entry);
+          continue;
+        }
         const kept: IndexSpan[] = [];
         let length = 0;
         for (const range of entry.ranges) {
@@ -396,7 +448,8 @@ export function observeParklandOrderedSelection(
             return;
           }
           if (visibility === "outside") continue;
-          const cellCount = (range.end - range.start) / entry.elementsPerCell;
+          // Relief ranges share a different grid and need only the coarse clip.
+          const cellCount = entry.elementsPerCell ? (range.end - range.start) / entry.elementsPerCell : 1;
           if (visibility === "inside" || cellCount === 1 || cellCount > refinementBudget) {
             appendIndexSpan(kept, range.start, range.end);
             length += range.end - range.start;
@@ -419,32 +472,41 @@ export function observeParklandOrderedSelection(
           }
         }
         if (length === 0 || length === entry.original.length) continue;
-        bytes += length * Uint32Array.BYTES_PER_ELEMENT;
-        if (bytes > MAX_SELECTED_BYTES) {
-          retire();
-          return;
-        }
-        plans.push({ entry, kept, length });
+        plans.push({ peers: [entry], kept, length });
       }
+      let bytes = 0;
       try {
-        for (const { entry, kept, length } of plans) {
+        for (const { peers, kept, length } of plans) {
+          const plannedBytes = bytes + peers.length * length * Uint32Array.BYTES_PER_ELEMENT;
+          if (plannedBytes > MAX_SELECTED_BYTES) {
+            if (peers[0].blend) continue;
+            retire();
+            return;
+          }
+          bytes = plannedBytes;
           const view = new Uint32Array(length);
+          const { original } = peers[0];
           let offset = 0;
           for (const { start, end } of kept) {
-            view.set(entry.original.subarray(start, end), offset);
+            view.set(original.subarray(start, end), offset);
             offset += end - start;
           }
-          entry.selected = view;
+          // Selected arrays are immutable, just like the peers' original
+          // data. Each mesh still updates and restores its own index Buffer.
+          for (const entry of peers) entry.selected = view;
         }
-        for (const { entry } of plans) {
-          entry.index.data = entry.selected!;
-          entry.indexVersion = entry.index._updateID;
+        for (const { peers } of plans) {
+          for (const entry of peers) {
+            if (!entry.selected) continue;
+            entry.index.data = entry.selected;
+            entry.indexVersion = entry.index._updateID;
+          }
         }
       } catch {
         retire();
         return;
       }
-      if (!plans.length || !familyStillOwned(meshes)) {
+      if (!bytes || !familyStillOwned(meshes)) {
         retire();
         return;
       }
@@ -456,7 +518,7 @@ export function observeParklandOrderedSelection(
   context.add(listener);
 
   return {
-    register(meshes, subdivisions, isCurrent): void {
+    register(meshes, subdivisions, isCurrent, relief): void {
       if (!owns || registered) return;
       registered = true;
       if (meshes.length !== MAX_MESHES || (subdivisions !== 2 && subdivisions !== 4)) return;
@@ -470,14 +532,24 @@ export function observeParklandOrderedSelection(
       }
       const captured: OwnedMesh[] = [];
       const buffers = new Set<Buffer>();
-      for (const { mesh, componentCells } of meshes) {
-        const entry = capture(mesh, layer, componentCells, subdivisions);
-        if (!entry) return;
-        for (const buffer of [entry.index, entry.position, entry.uv]) {
-          if (buffers.has(buffer)) return;
-          buffers.add(buffer);
+      const ownsBuffers = (entries: readonly OwnedMesh[]) => {
+        for (const { index, position, uv } of entries) {
+          for (const buffer of [index, position, uv]) {
+            if (buffers.has(buffer)) return false;
+            buffers.add(buffer);
+          }
         }
+        return true;
+      };
+      for (const [index, { mesh, componentCells }] of meshes.entries()) {
+        const peer = meshes[index - 1]?.componentCells === componentCells ? captured[index - 1] : undefined;
+        const entry = capture(mesh, layer, componentCells, subdivisions, peer);
+        if (!entry || !ownsBuffers([entry])) return;
         captured.push(entry);
+      }
+      if (relief) {
+        const entries = captureRelief(relief, layer);
+        if (ownsBuffers(entries)) captured.push(...entries);
       }
       generation = { meshes: captured, isCurrent };
     },

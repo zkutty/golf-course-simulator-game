@@ -6,7 +6,7 @@ import {
 import type { Application } from "pixi.js";
 import { buildParklandComposableMeshGeometry } from "./parklandComposable";
 import { observeParklandOrderedSelection, orderedRangeOutside } from "./parklandOrderedSelection";
-import type { OrderedRange } from "./parklandOrderedSelection";
+import type { OrderedRange, ParklandOrderedRelief } from "./parklandOrderedSelection";
 
 const projection = { width: 256, height: 256, scale: 1, tx: 0, ty: 0 };
 const box = (minX: number, maxX: number, minY = 20, maxY = 30): OrderedRange => ({
@@ -117,7 +117,7 @@ function scene(options: { outsideLast?: boolean; unqualifiedFormat?: boolean; ca
     return { mesh, original: geometry.indices, index: geometry.indexBuffer,
       componentCells: options.capacityFixture ? [capacityCells] : options.boundaryFixture ? [6] : [1, 1, 1, 1, 1, 1] };
   });
-  const register = () => selection?.register(meshes, 4, () => generationCurrent);
+  const register = (relief?: ParklandOrderedRelief) => selection?.register(meshes, 4, () => generationCurrent, relief);
   const draw = (changes: Record<string, unknown> = {}) => pre.emit({
     container: stage, transform: stage.localTransform, target, ...changes,
   });
@@ -134,6 +134,45 @@ function expectFull(s: ReturnType<typeof scene>) {
 }
 
 describe("stock runner and MeshGeometry Buffer ownership", () => {
+  function addRelief(parent: Container) {
+    const layer = parent.addChild(new Container());
+    const data = buildParklandComposableMeshGeometry(Array.from({ length: 64 }, (_, cell) => cell), 8, 1,
+      (entry) => entry, (entry, x, y) => ({ x: x + (entry < 32 ? 20 : 400), y: y + 20 }), "within-cell");
+    const shadow = layer.addChild(new Mesh({ geometry: new MeshGeometry(data), texture: Texture.WHITE }));
+    shadow.blendMode = "multiply";
+    const highlight = layer.addChild(new Mesh({ geometry: new MeshGeometry(data), texture: Texture.WHITE }));
+    highlight.blendMode = "screen";
+    return { layer, shadow, highlight, original: data.indices };
+  }
+
+  test("clips the ordered relief pair and restores both passes before a changed layer can draw", () => {
+    const s = scene();
+    const { layer, shadow, highlight, original } = addRelief(s.layer);
+    s.register({ layer, shadow, highlight });
+    s.draw();
+    expect(shadow.geometry.indices).toEqual(original.subarray(0, 32 * 6));
+    expect(highlight.geometry.indices).toBe(shadow.geometry.indices);
+    expect(highlight.geometry.indexBuffer).not.toBe(shadow.geometry.indexBuffer);
+    layer.x = -380;
+    s.draw();
+    expect(shadow.geometry.indices).toBe(original);
+    expect(highlight.geometry.indices).toBe(original);
+    expectFull(s);
+    s.selection?.dispose();
+  });
+
+  test("an unqualified relief pass keeps both grids intact and leaves terrain selection available", () => {
+    const s = scene();
+    const { layer, shadow, highlight, original } = addRelief(s.layer);
+    highlight.blendMode = "add";
+    s.register({ layer, shadow, highlight });
+    s.draw();
+    expect(highlight.geometry.indices).toBe(original);
+    expect(shadow.geometry.indices).toBe(original);
+    expect(s.meshes[0].index.data).not.toBe(s.meshes[0].original);
+    s.selection?.dispose();
+  });
+
   test.each([false, true])("publishes ordered original spans once with coarse boundary refinement %s", (boundaryFixture) => {
     const s = scene({ outsideLast: true, boundaryFixture });
     s.register();

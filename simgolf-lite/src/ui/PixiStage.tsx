@@ -79,7 +79,7 @@ import {
 } from "../game/render/terrainMaterials";
 import { deriveGroundCover, visibleGroundCoverTier } from "../game/render/groundCover";
 import type { ParklandComposableDiagnostics } from "../game/render/parklandComposable";
-import type { ParklandOrderedSelection } from "../game/render/parklandOrderedSelection";
+import type { ParklandOrderedRelief, ParklandOrderedSelection } from "../game/render/parklandOrderedSelection";
 import { deriveTerrainDetail } from "../game/render/terrainDetails";
 import {
   seasonalTerrainTreatment,
@@ -3305,7 +3305,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     // material fields and their fallback backing.
     const canVerifyOpaqueFields = atlasContext.quality === quality
       && layer.parent === rendererLayers.world && rendererLayers.world.parent === appRef.current?.stage;
-    const orderedRegistration: { commit?: () => ParklandOrderedSelection | null } = {};
+    const orderedRegistration: { commit?: (relief?: ParklandOrderedRelief) => ParklandOrderedSelection | null } = {};
     const presentationLayer = composableSources
       ? composableRuntime!.appendParklandComposablePresentation(
         quality === "low" ? rendererLayers.terrain : layer,
@@ -3325,7 +3325,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           ? (semantic, texture) => isActiveOpaqueParklandField(atlasContext, semantic, texture)
           : undefined,
         (meshes, meshSubdivisions) => {
-          orderedRegistration.commit = () => {
+          orderedRegistration.commit = (relief) => {
             const app = appRef.current;
             if (!app || layer !== rendererLayers.smoothSurfaces) return null;
             const selection = composableRuntime!.observeParklandOrderedSelection(app, rendererLayers.world, layer,
@@ -3336,7 +3336,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
               const current = currentRenderSnapshotRef.current;
               return current.revisions.terrainWater === terrainRevision && current.atlasRevision === atlasGeneration
                 && current.graphicsQuality === quality;
-            });
+            }, relief);
             return selection;
           };
         },
@@ -3813,26 +3813,20 @@ export function PixiStage(requestedProps: PixiStageProps) {
       observePathRelief?.(mesh);
     };
     const generatedMacroTextures: PIXI.Texture[] = [];
-    const shadowTexture = textureFromRgba(macroRaster.shadow);
-    if (shadowTexture) {
-      generatedMacroTextures.push(terrainScene.ownGeneratedTexture(shadowTexture));
-      const shadow = new PIXI.Mesh({ geometry: macroGeometry(), texture: shadowTexture });
-      shadow.eventMode = "none";
-      shadow.label = "macro-landform-shadow";
-      shadow.blendMode = "multiply";
-      landformLayer.addChild(shadow);
-      appendPathRelief(shadowTexture, "multiply", "continuous-path-landform-shadow");
-    }
-    const highlightTexture = textureFromRgba(macroRaster.highlight);
-    if (highlightTexture) {
-      generatedMacroTextures.push(terrainScene.ownGeneratedTexture(highlightTexture));
-      const highlight = new PIXI.Mesh({ geometry: macroGeometry(), texture: highlightTexture });
-      highlight.eventMode = "none";
-      highlight.label = "macro-landform-highlight";
-      highlight.blendMode = "screen";
-      landformLayer.addChild(highlight);
-      appendPathRelief(highlightTexture, "screen", "continuous-path-landform-highlight");
-    }
+    const appendMacroRelief = (rgba: Uint8ClampedArray, blendMode: "multiply" | "screen", role: "shadow" | "highlight") => {
+      const texture = textureFromRgba(rgba);
+      if (!texture) return null;
+      generatedMacroTextures.push(terrainScene.ownGeneratedTexture(texture));
+      const mesh = new PIXI.Mesh({ geometry: macroGeometry(), texture });
+      mesh.eventMode = "none";
+      mesh.label = `macro-landform-${role}`;
+      mesh.blendMode = blendMode;
+      landformLayer.addChild(mesh);
+      appendPathRelief(texture, blendMode, `continuous-path-landform-${role}`);
+      return mesh;
+    };
+    const shadow = appendMacroRelief(macroRaster.shadow, "multiply", "shadow");
+    const highlight = appendMacroRelief(macroRaster.highlight, "screen", "highlight");
 
     // Boundaries are provenance only; the broad material field above owns
     // visible relief. Never emit lines, closed rings or shoulder backfaces.
@@ -3871,7 +3865,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
     };
     sharedContourDiagnosticsRef.current = sharedContourDiagnostics;
     stampAtlasGeneration(layer, atlasRevision);
-    const orderedSelection = orderedRegistration.commit?.() ?? null;
+    const orderedSelection = orderedRegistration.commit?.(
+      shadow && highlight ? { layer: landformLayer, shadow, highlight } : undefined,
+    ) ?? null;
     parklandOrderedSelectionRef.current = orderedSelection;
     recordM35Metric("connectedRebuild", performance.now() - rebuildStartedAt);
     return () => {
