@@ -182,7 +182,7 @@ describe("atmosphere scene lifecycle", () => {
     const tint = scene.stage.children[1] as PIXI.Sprite;
     const shimmer = scene.fx.children[0];
     const heron = scene.objects.children[0];
-    scene.system.tick({ dtMs: 6_000, nowMs: 10_000, dayMinute: 0, ambienceFx: true });
+    scene.system.tick({ dtMs: 16, nowMs: 10_000, dayMinute: 0, ambienceFx: true });
     expect(tint.tint).toBe(timeOfDayTint(0));
     expect(tint.visible).toBe(true);
     expect([tint.width, tint.height]).toEqual([800, 600]);
@@ -190,7 +190,10 @@ describe("atmosphere scene lifecycle", () => {
     expect(shimmer.visible).toBe(true);
     expect(heron.visible).toBe(true);
 
-    scene.system.tick({ dtMs: 6_000, nowMs: 10_000, dayMinute: 840, ambienceFx: true });
+    scene.system.tick({ dtMs: 200, nowMs: 10_200, dayMinute: 840, ambienceFx: true });
+    expect(tint.tint).not.toBe(timeOfDayTint(0));
+    expect(tint.tint).not.toBe(timeOfDayTint(840));
+    scene.system.tick({ dtMs: 6_000, nowMs: 16_200, dayMinute: 840, ambienceFx: true });
     expect(tint.tint).toBe(timeOfDayTint(840));
     scene.system.tick({ dtMs: 6_000, nowMs: 10_000, dayMinute: 840, ambienceFx: false });
     expect(tint.visible).toBe(false);
@@ -206,6 +209,11 @@ describe("atmosphere scene lifecycle", () => {
     expect(tint.visible).toBe(true);
     expect(shimmer.visible).toBe(true);
     expect(heron.visible).toBe(true);
+    scene.system.destroy!();
+
+    scene.system.create!(first);
+    scene.system.tick({ dtMs: 16, nowMs: 10_000, dayMinute: 840, ambienceFx: true });
+    expect((scene.stage.children[1] as PIXI.Sprite).tint).toBe(timeOfDayTint(840));
     scene.system.destroy!();
   });
 

@@ -110,7 +110,7 @@ export function createAtmosphereSceneSystem(
     flyT0: 0,
     respawnAt: 0,
   };
-  const tintCurrent = { r: 255, g: 255, b: 255 };
+  let tintCurrent: { r: number; g: number; b: number } | null = null;
 
   const destroy = () => {
     if (!layers.seasonalTerrain.destroyed) {
@@ -129,9 +129,7 @@ export function createAtmosphereSceneSystem(
     blobTexture = null;
     ownsBlobTexture = false;
     originalShimmerSource = null;
-    tintCurrent.r = 255;
-    tintCurrent.g = 255;
-    tintCurrent.b = 255;
+    tintCurrent = null;
     snapshot = null;
     created = false;
   };
@@ -209,10 +207,18 @@ export function createAtmosphereSceneSystem(
 
       if (tintQuad) {
         const target = ambientOn ? timeOfDayTint(dayMinute ?? 420) : 0xffffff;
-        const blend = 1 - Math.exp(-input.dtMs / 600);
-        tintCurrent.r += (((target >> 16) & 0xff) - tintCurrent.r) * blend;
-        tintCurrent.g += (((target >> 8) & 0xff) - tintCurrent.g) * blend;
-        tintCurrent.b += ((target & 0xff) - tintCurrent.b) * blend;
+        const red = (target >> 16) & 0xff;
+        const green = (target >> 8) & 0xff;
+        const blue = target & 0xff;
+        if (tintCurrent) {
+          const blend = 1 - Math.exp(-input.dtMs / 600);
+          tintCurrent.r += (red - tintCurrent.r) * blend;
+          tintCurrent.g += (green - tintCurrent.g) * blend;
+          tintCurrent.b += (blue - tintCurrent.b) * blend;
+        } else {
+          // Start at the loaded game time; ease only subsequent changes.
+          tintCurrent = { r: red, g: green, b: blue };
+        }
         const tint = (Math.round(tintCurrent.r) << 16)
           | (Math.round(tintCurrent.g) << 8)
           | Math.round(tintCurrent.b);
