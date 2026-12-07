@@ -201,6 +201,12 @@ it("retains the frozen raster and exact coordinate stream within its pre-counted
     { field: field(9, 4, "step"), tiles: new Array<Terrain>(36).fill("rough"), theme: "desert", density: 8 },
     { field: field(3, 7, "flat"), tiles: new Array<Terrain>(21).fill("rough"), theme: undefined, density: 2 },
     { field: field(11, 3, "irregular"), tiles: Array.from({ length: 33 }, (_, i) => i % 2 ? "rough" : excluded[i % 5]), theme: "parkland", density: 4 },
+    {
+      field: field(3, 21, "irregular"),
+      tiles: Array.from({ length: 63 }, (_, i) => i === 0 || i === 32 || i === 60 ? "rough" : "water"),
+      theme: "parkland",
+      density: 6,
+    },
     { field: field(5, 1, "irregular"), tiles: excluded, theme: "links", density: 3 },
     ...[-3, 99, 2.49, 3.5].map((density): RasterCase => ({
       field: field(2, 1, "irregular"), tiles: new Array<Terrain>(2).fill("rough"), theme: "desert", density,
@@ -210,15 +216,15 @@ it("retains the frozen raster and exact coordinate stream within its pre-counted
     candidateSource.replace("prepareAxis(rows, yOffset, y, field.height)", "prepareAxis(rows, yOffset, x, field.height)"),
     candidateSource.replace("table[offset + 1] = Math.min(maximum, first + 1)", "table[offset + 1] = Math.min(maximum, first)"),
   ];
-  // Ten pairs and two controls: no hidden baseline calls or later reruns.
+  // Eleven pairs and two controls: no hidden baseline calls or later reruns.
   const plannedRasterCalls = cases.length * 2 + mutants.length;
-  expect(plannedRasterCalls).toBe(22);
+  expect(plannedRasterCalls).toBe(24);
   expect(plannedRasterCalls).toBeLessThanOrEqual(24);
   let rasterCalls = 0;
   const saved: MacroLandformRaster[] = [];
   const instrumentation = candidateSource
     .replace("  const clamped =", "  counters.prepare(table, offset, coordinate);\n  const clamped =")
-    .replace("  const x0 = columns[xOffset];", "  counters.sample(columns, xOffset, rows, yOffset);\n  const x0 = columns[xOffset];");
+    .replace("  const ty = rows[yOffset + 2];", "  counters.sample(samples.columns, xOffset, rows, yOffset);\n  const ty = rows[yOffset + 2];");
   expect(instrumentation).not.toBe(candidateSource);
   const ledger = [];
   for (const c of cases) {

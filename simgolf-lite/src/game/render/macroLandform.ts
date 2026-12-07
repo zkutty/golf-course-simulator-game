@@ -40,10 +40,20 @@ function sampleTerrain(
   return tiles[cy * width + cx];
 }
 
-// Five filtered centers, each with its center and original +/-1.2 samples.
-// Each slot stores the unchanged clamp/index/fraction triple. Tables live only
-// for this raster; unshaded rows/columns never prepare entries.
-const AXIS_VALUES_PER_PIXEL = 5 * 3 * 3;
+const TENT_RADIUS = 1.2;
+const SURROUND_RADIUS = 2.4;
+const AXIS_SAMPLES_PER_PIXEL = 5 * 3;
+const AXIS_VALUES_PER_PIXEL = AXIS_SAMPLES_PER_PIXEL * 3;
+// The furthest vertical taps are center +/- (2.4 + 1.2). Include the
+// upper vertex of each bilinear interval when sizing the row window.
+const HORIZONTAL_CACHE_ROWS = Math.ceil(2 * (SURROUND_RADIUS + TENT_RADIUS)) + 2;
+
+interface HeightSamples {
+  columns: Float64Array;
+  rows: Float64Array;
+  horizontal: Float64Array;
+  horizontalStride: number;
+}
 
 function prepareAxisCoordinate(table: Float64Array, offset: number, coordinate: number, maximum: number): void {
   const clamped = Math.max(0, Math.min(maximum, coordinate));
@@ -55,69 +65,66 @@ function prepareAxisCoordinate(table: Float64Array, offset: number, coordinate: 
 
 function prepareFilteredAxis(table: Float64Array, offset: number, center: number, maximum: number): void {
   prepareAxisCoordinate(table, offset, center, maximum);
-  prepareAxisCoordinate(table, offset + 3, center - 1.2, maximum);
-  prepareAxisCoordinate(table, offset + 6, center + 1.2, maximum);
+  prepareAxisCoordinate(table, offset + 3, center - TENT_RADIUS, maximum);
+  prepareAxisCoordinate(table, offset + 6, center + TENT_RADIUS, maximum);
 }
 
 function prepareAxis(table: Float64Array, offset: number, coordinate: number, maximum: number): void {
   prepareFilteredAxis(table, offset, coordinate, maximum);
   prepareFilteredAxis(table, offset + 9, coordinate + 1.6, maximum);
   prepareFilteredAxis(table, offset + 18, coordinate - 1.6, maximum);
-  prepareFilteredAxis(table, offset + 27, coordinate - 2.4, maximum);
-  prepareFilteredAxis(table, offset + 36, coordinate + 2.4, maximum);
+  prepareFilteredAxis(table, offset + 27, coordinate - SURROUND_RADIUS, maximum);
+  prepareFilteredAxis(table, offset + 36, coordinate + SURROUND_RADIUS, maximum);
 }
 
-function samplePreparedHeight(
+function prepareHorizontalColumn(
   field: VisualHeightfield,
-  columns: Float64Array,
+  samples: HeightSamples,
   xOffset: number,
-  rows: Float64Array,
-  yOffset: number,
-): number {
-  const x0 = columns[xOffset];
-  const x1 = columns[xOffset + 1];
-  const tx = columns[xOffset + 2];
-  const y0 = rows[yOffset];
-  const y1 = rows[yOffset + 1];
+  firstRow: number,
+  lastRow: number,
+): void {
+  const { columns, horizontal, horizontalStride } = samples;
+  const { vertices } = field;
+  const vertexStride = field.width + 1;
+  const column = xOffset / 3;
+  for (let row = firstRow; row <= lastRow; row++) {
+    const vertex = row * vertexStride;
+    let into = (row % HORIZONTAL_CACHE_ROWS) * horizontalStride + column;
+    for (let axis = xOffset; axis < xOffset + AXIS_VALUES_PER_PIXEL; axis += 3) {
+      const tx = columns[axis + 2];
+      horizontal[into++] = vertices[vertex + columns[axis]] * (1 - tx) + vertices[vertex + columns[axis + 1]] * tx;
+    }
+  }
+}
+
+function samplePreparedHeight(samples: HeightSamples, xOffset: number, yOffset: number): number {
+  const { rows, horizontal } = samples;
   const ty = rows[yOffset + 2];
-  const stride = field.width + 1;
-  const top = field.vertices[y0 * stride + x0] * (1 - tx) +
-    field.vertices[y0 * stride + x1] * tx;
-  const bottom = field.vertices[y1 * stride + x0] * (1 - tx) +
-    field.vertices[y1 * stride + x1] * tx;
+  const column = xOffset / 3;
+  const top = horizontal[rows[yOffset] + column];
+  const bottom = horizontal[rows[yOffset + 1] + column];
   return top * (1 - ty) + bottom * ty;
 }
 
 /** Original tent-filter sum order, with coordinate preparation reused. */
-function filteredHeight(
-  field: VisualHeightfield,
-  columns: Float64Array,
-  xOffset: number,
-  rows: Float64Array,
-  yOffset: number,
-): number {
-  const center = samplePreparedHeight(field, columns, xOffset, rows, yOffset) * 4;
+function filteredHeight(samples: HeightSamples, xOffset: number, yOffset: number): number {
+  const center = samplePreparedHeight(samples, xOffset, yOffset) * 4;
   const cardinal =
-    samplePreparedHeight(field, columns, xOffset + 3, rows, yOffset) +
-    samplePreparedHeight(field, columns, xOffset + 6, rows, yOffset) +
-    samplePreparedHeight(field, columns, xOffset, rows, yOffset + 3) +
-    samplePreparedHeight(field, columns, xOffset, rows, yOffset + 6);
+    samplePreparedHeight(samples, xOffset + 3, yOffset) +
+    samplePreparedHeight(samples, xOffset + 6, yOffset) +
+    samplePreparedHeight(samples, xOffset, yOffset + 3) +
+    samplePreparedHeight(samples, xOffset, yOffset + 6);
   return (center + cardinal) / 8;
 }
 
-function filteredGradient(
-  field: VisualHeightfield,
-  columns: Float64Array,
-  xOffset: number,
-  rows: Float64Array,
-  yOffset: number,
-): { dx: number; dy: number } {
+function filteredGradient(samples: HeightSamples, xOffset: number, yOffset: number): { dx: number; dy: number } {
   const derivativeRadius = 1.6;
   return {
-    dx: (filteredHeight(field, columns, xOffset + 9, rows, yOffset) -
-      filteredHeight(field, columns, xOffset + 18, rows, yOffset)) / (derivativeRadius * 2),
-    dy: (filteredHeight(field, columns, xOffset, rows, yOffset + 9) -
-      filteredHeight(field, columns, xOffset, rows, yOffset + 18)) / (derivativeRadius * 2),
+    dx: (filteredHeight(samples, xOffset + 9, yOffset) -
+      filteredHeight(samples, xOffset + 18, yOffset)) / (derivativeRadius * 2),
+    dy: (filteredHeight(samples, xOffset, yOffset + 9) -
+      filteredHeight(samples, xOffset, yOffset + 18)) / (derivativeRadius * 2),
   };
 }
 
@@ -142,57 +149,67 @@ export function buildMacroLandformRaster(
   const profile = SHADE_PROFILES[owner];
   const columns = new Float64Array(width * AXIS_VALUES_PER_PIXEL);
   const rows = new Float64Array(height * AXIS_VALUES_PER_PIXEL);
-  const preparedColumns = new Uint8Array(width);
-  const preparedRows = new Uint8Array(height);
+  const horizontalStride = width * AXIS_SAMPLES_PER_PIXEL;
+  const samples = { columns, rows, horizontalStride, horizontal: new Float64Array(horizontalStride * HORIZONTAL_CACHE_ROWS) };
+  const preparedUntil = new Int32Array(width).fill(-1);
   let maximumGrade = 0;
   let shadedSamples = 0;
 
-  for (let py = 0; py < height; py++) for (let px = 0; px < width; px++) {
-    const x = (px + 0.5) / density;
+  for (let py = 0; py < height; py++) {
     const y = (py + 0.5) / density;
-    const terrain = sampleTerrain(tiles, field.width, field.height, x, y);
-    const offset = (py * width + px) * 4;
-    shadow[offset + 3] = 0;
-    highlight[offset + 3] = 0;
-    if (!isShadedLand(terrain)) continue;
-
-    const xOffset = px * AXIS_VALUES_PER_PIXEL;
     const yOffset = py * AXIS_VALUES_PER_PIXEL;
-    if (!preparedColumns[px]) {
-      prepareAxis(columns, xOffset, x, field.width);
-      preparedColumns[px] = 1;
-    }
-    if (!preparedRows[py]) {
-      prepareAxis(rows, yOffset, y, field.height);
-      preparedRows[py] = 1;
-    }
-    const { dx, dy } = filteredGradient(field, columns, xOffset, rows, yOffset);
-    maximumGrade = Math.max(maximumGrade, Math.hypot(dx, dy));
+    let firstRow = Infinity;
+    let lastRow = -1;
+    for (let px = 0; px < width; px++) {
+      const x = (px + 0.5) / density;
+      const terrain = sampleTerrain(tiles, field.width, field.height, x, y);
+      if (!isShadedLand(terrain)) continue;
+      const offset = (py * width + px) * 4;
 
-    // Diffuse exposure is a two-dimensional surface property, not a stroke
-    // following an elevation boundary. Broad normals carry the shoulder and
-    // local sky occlusion carries its foot. Flat summits remain flat, with no
-    // manufactured vertical face on the reverse bearing.
-    const center = filteredHeight(field, columns, xOffset, rows, yOffset);
-    const surround = (filteredHeight(field, columns, xOffset + 27, rows, yOffset) +
-      filteredHeight(field, columns, xOffset + 36, rows, yOffset) +
-      filteredHeight(field, columns, xOffset, rows, yOffset + 27) +
-      filteredHeight(field, columns, xOffset, rows, yOffset + 36)) / 4;
-    const exposure = (1 - 2.8 * (dx * .82 + dy * .57)) /
-      Math.sqrt(1 + 7.84 * (dx * dx + dy * dy)) - 1;
-    const shadowAlpha = Math.round(Math.min(100,
-      Math.max(0, -exposure) * profile.shadow + Math.max(0, surround - center) * profile.ambientGrade,
-    ));
-    const highlightAlpha = Math.round(Math.min(22, Math.max(0, exposure) * profile.highlight * .45));
-    if (shadowAlpha || highlightAlpha) shadedSamples++;
-    shadow[offset] = 0;
-    shadow[offset + 1] = 0;
-    shadow[offset + 2] = 0;
-    shadow[offset + 3] = shadowAlpha;
-    highlight[offset] = 255;
-    highlight[offset + 1] = 255;
-    highlight[offset + 2] = 255;
-    highlight[offset + 3] = highlightAlpha;
+      const xOffset = px * AXIS_VALUES_PER_PIXEL;
+      if (preparedUntil[px] === -1) prepareAxis(columns, xOffset, x, field.width);
+      if (lastRow === -1) {
+        prepareAxis(rows, yOffset, y, field.height);
+        for (let axis = yOffset; axis < yOffset + AXIS_VALUES_PER_PIXEL; axis += 3) {
+          const lower = rows[axis];
+          const upper = rows[axis + 1];
+          firstRow = Math.min(firstRow, lower);
+          lastRow = Math.max(lastRow, upper);
+          rows[axis] = (lower % HORIZONTAL_CACHE_ROWS) * horizontalStride;
+          rows[axis + 1] = (upper % HORIZONTAL_CACHE_ROWS) * horizontalStride;
+        }
+      }
+      if (preparedUntil[px] < lastRow) {
+        // Both ends advance monotonically with y. A column can skip entirely
+        // unshaded intervals, so begin at the first row the new window needs.
+        prepareHorizontalColumn(field, samples, xOffset, Math.max(firstRow, preparedUntil[px] + 1), lastRow);
+        preparedUntil[px] = lastRow;
+      }
+      const { dx, dy } = filteredGradient(samples, xOffset, yOffset);
+      maximumGrade = Math.max(maximumGrade, Math.hypot(dx, dy));
+
+      // Diffuse exposure is a two-dimensional surface property, not a stroke
+      // following an elevation boundary. Broad normals carry the shoulder and
+      // local sky occlusion carries its foot. Flat summits remain flat, with no
+      // manufactured vertical face on the reverse bearing.
+      const center = filteredHeight(samples, xOffset, yOffset);
+      const surround = (filteredHeight(samples, xOffset + 27, yOffset) +
+        filteredHeight(samples, xOffset + 36, yOffset) +
+        filteredHeight(samples, xOffset, yOffset + 27) +
+        filteredHeight(samples, xOffset, yOffset + 36)) / 4;
+      const exposure = (1 - 2.8 * (dx * .82 + dy * .57)) /
+        Math.sqrt(1 + 7.84 * (dx * dx + dy * dy)) - 1;
+      const shadowAlpha = Math.round(Math.min(100,
+        Math.max(0, -exposure) * profile.shadow + Math.max(0, surround - center) * profile.ambientGrade,
+      ));
+      const highlightAlpha = Math.round(Math.min(22, Math.max(0, exposure) * profile.highlight * .45));
+      if (shadowAlpha || highlightAlpha) shadedSamples++;
+      shadow[offset + 3] = shadowAlpha;
+      highlight[offset] = 255;
+      highlight[offset + 1] = 255;
+      highlight[offset + 2] = 255;
+      highlight[offset + 3] = highlightAlpha;
+    }
   }
 
   return { width, height, shadow, highlight, maximumGrade, shadedSamples };
