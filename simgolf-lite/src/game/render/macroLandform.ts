@@ -98,33 +98,37 @@ function prepareHorizontalColumn(
   }
 }
 
-function samplePreparedHeight(samples: HeightSamples, xOffset: number, yOffset: number): number {
+function samplePreparedHeight(samples: HeightSamples, column: number, yOffset: number): number {
   const { rows, horizontal } = samples;
   const ty = rows[yOffset + 2];
-  const column = xOffset / 3;
   const top = horizontal[rows[yOffset] + column];
   const bottom = horizontal[rows[yOffset + 1] + column];
   return top * (1 - ty) + bottom * ty;
 }
 
-/** Original tent-filter sum order, with coordinate preparation reused. */
-function filteredHeight(samples: HeightSamples, xOffset: number, yOffset: number): number {
-  const center = samplePreparedHeight(samples, xOffset, yOffset) * 4;
-  const cardinal =
-    samplePreparedHeight(samples, xOffset + 3, yOffset) +
-    samplePreparedHeight(samples, xOffset + 6, yOffset) +
-    samplePreparedHeight(samples, xOffset, yOffset + 3) +
-    samplePreparedHeight(samples, xOffset, yOffset + 6);
+/** Three taps share one row pair. Keep the original tent-filter sum order. */
+function filteredHeight(samples: HeightSamples, column: number, yOffset: number): number {
+  const { rows, horizontal } = samples;
+  const top = rows[yOffset] + column;
+  const bottom = rows[yOffset + 1] + column;
+  const yFraction = rows[yOffset + 2];
+  const topWeight = 1 - yFraction;
+  const center = (horizontal[top] * topWeight + horizontal[bottom] * yFraction) * 4;
+  const left = horizontal[top + 1] * topWeight + horizontal[bottom + 1] * yFraction;
+  const right = horizontal[top + 2] * topWeight + horizontal[bottom + 2] * yFraction;
+  const cardinal = left + right
+    + samplePreparedHeight(samples, column, yOffset + 3)
+    + samplePreparedHeight(samples, column, yOffset + 6);
   return (center + cardinal) / 8;
 }
 
-function filteredGradient(samples: HeightSamples, xOffset: number, yOffset: number): { dx: number; dy: number } {
+function filteredGradient(samples: HeightSamples, column: number, yOffset: number): { dx: number; dy: number } {
   const derivativeRadius = 1.6;
   return {
-    dx: (filteredHeight(samples, xOffset + 9, yOffset) -
-      filteredHeight(samples, xOffset + 18, yOffset)) / (derivativeRadius * 2),
-    dy: (filteredHeight(samples, xOffset, yOffset + 9) -
-      filteredHeight(samples, xOffset, yOffset + 18)) / (derivativeRadius * 2),
+    dx: (filteredHeight(samples, column + 3, yOffset) -
+      filteredHeight(samples, column + 6, yOffset)) / (derivativeRadius * 2),
+    dy: (filteredHeight(samples, column, yOffset + 9) -
+      filteredHeight(samples, column, yOffset + 18)) / (derivativeRadius * 2),
   };
 }
 
@@ -148,7 +152,9 @@ export function buildMacroLandformRaster(
   const owner = getBiomeDefinition(theme).content.materials.terrain;
   const profile = SHADE_PROFILES[owner];
   const columns = new Float64Array(width * AXIS_VALUES_PER_PIXEL);
-  const rows = new Float64Array(height * AXIS_VALUES_PER_PIXEL);
+  // Only the current output row needs these vertical interpolation weights.
+  const rows = new Float64Array(AXIS_VALUES_PER_PIXEL);
+  const yOffset = 0;
   const horizontalStride = width * AXIS_SAMPLES_PER_PIXEL;
   const samples = { columns, rows, horizontalStride, horizontal: new Float64Array(horizontalStride * HORIZONTAL_CACHE_ROWS) };
   const preparedUntil = new Int32Array(width).fill(-1);
@@ -157,7 +163,6 @@ export function buildMacroLandformRaster(
 
   for (let py = 0; py < height; py++) {
     const y = (py + 0.5) / density;
-    const yOffset = py * AXIS_VALUES_PER_PIXEL;
     let firstRow = Infinity;
     let lastRow = -1;
     for (let px = 0; px < width; px++) {
@@ -185,18 +190,19 @@ export function buildMacroLandformRaster(
         prepareHorizontalColumn(field, samples, xOffset, Math.max(firstRow, preparedUntil[px] + 1), lastRow);
         preparedUntil[px] = lastRow;
       }
-      const { dx, dy } = filteredGradient(samples, xOffset, yOffset);
+      const column = px * AXIS_SAMPLES_PER_PIXEL;
+      const { dx, dy } = filteredGradient(samples, column, yOffset);
       maximumGrade = Math.max(maximumGrade, Math.hypot(dx, dy));
 
       // Diffuse exposure is a two-dimensional surface property, not a stroke
       // following an elevation boundary. Broad normals carry the shoulder and
       // local sky occlusion carries its foot. Flat summits remain flat, with no
       // manufactured vertical face on the reverse bearing.
-      const center = filteredHeight(samples, xOffset, yOffset);
-      const surround = (filteredHeight(samples, xOffset + 27, yOffset) +
-        filteredHeight(samples, xOffset + 36, yOffset) +
-        filteredHeight(samples, xOffset, yOffset + 27) +
-        filteredHeight(samples, xOffset, yOffset + 36)) / 4;
+      const center = filteredHeight(samples, column, yOffset);
+      const surround = (filteredHeight(samples, column + 9, yOffset) +
+        filteredHeight(samples, column + 12, yOffset) +
+        filteredHeight(samples, column, yOffset + 27) +
+        filteredHeight(samples, column, yOffset + 36)) / 4;
       const exposure = (1 - 2.8 * (dx * .82 + dy * .57)) /
         Math.sqrt(1 + 7.84 * (dx * dx + dy * dy)) - 1;
       const shadowAlpha = Math.round(Math.min(100,

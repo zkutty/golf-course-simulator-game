@@ -222,9 +222,17 @@ it("retains the frozen raster and exact coordinate stream within its pre-counted
   expect(plannedRasterCalls).toBeLessThanOrEqual(24);
   let rasterCalls = 0;
   const saved: MacroLandformRaster[] = [];
-  const instrumentation = candidateSource
-    .replace("  const clamped =", "  counters.prepare(table, offset, coordinate);\n  const clamped =")
-    .replace("  const ty = rows[yOffset + 2];", "  counters.sample(samples.columns, xOffset, rows, yOffset);\n  const ty = rows[yOffset + 2];");
+  const hooks = [
+    ["  const clamped =", "  counters.prepare(table, offset, coordinate);"],
+    ["  const ty = rows[yOffset + 2];", "  counters.sample(samples.columns, column * 3, rows, yOffset);"],
+    ["  const center = (horizontal", "  counters.sample(samples.columns, column * 3, rows, yOffset);"],
+    ["  const left = horizontal", "  counters.sample(samples.columns, (column + 1) * 3, rows, yOffset);"],
+    ["  const right = horizontal", "  counters.sample(samples.columns, (column + 2) * 3, rows, yOffset);"],
+  ];
+  const instrumentation = hooks.reduce((source, [anchor, hook]) => {
+    expect(source.split(anchor)).toHaveLength(2);
+    return source.replace(anchor, `${hook}\n${anchor}`);
+  }, candidateSource);
   expect(instrumentation).not.toBe(candidateSource);
   const ledger = [];
   for (const c of cases) {
