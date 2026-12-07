@@ -111,7 +111,7 @@ function sameOwner(a: Owner, b: Owner): boolean {
 }
 
 /** Scoring-only identity reuse. Never return the private Course/Hole to callers. */
-export function scorePrivateRatingSetup(source: Course, projected: Course, score: "rating"): RatingHoleSummary;
+export function scorePrivateRatingSetup(source: Course, projected: Course, score: "rating", ratingHoleLimit?: number): RatingHoleSummary;
 export function scorePrivateRatingSetup(
   source: Course,
   projected: Course,
@@ -121,6 +121,7 @@ export function scorePrivateRatingSetup(
   source: Course,
   projected: Course,
   score: ((course: Course) => CourseHoleSummary) | "rating" = scoreCourseHoles,
+  ratingHoleLimit?: number,
 ): RatingHoleSummary | CourseHoleSummary {
   const fullScore = score === "rating" ? scoreCourseHoles : score;
   if (active) return fullScore(projected);
@@ -148,7 +149,7 @@ export function scorePrivateRatingSetup(
     });
     const scoringCourse = { ...projected, holes };
     const result = score === "rating" && allEntriesAdmitted
-      ? scoreCourseHoles(scoringCourse, "rating")
+      ? scoreCourseHoles(scoringCourse, "rating", ratingHoleLimit)
       : fullScore(scoringCourse);
     // Failures and nested calls cannot publish a partially scored generation.
     owner = candidate;

@@ -528,15 +528,17 @@ export function scoreSelectedCourseHole(course: Course, holeIndex: number): Hole
   return scoreHole(effectiveCourse, hole, holeIndex, prepareShotSearchDomain(effectiveCourse));
 }
 
-export function scoreCourseHoles(course: Course, mode: "rating"): RatingHoleSummary;
+export function scoreCourseHoles(course: Course, mode: "rating", ratingHoleLimit?: number): RatingHoleSummary;
 export function scoreCourseHoles(course: Course): CourseHoleSummary;
-export function scoreCourseHoles(course: Course, mode?: "rating"): RatingHoleSummary | CourseHoleSummary {
+export function scoreCourseHoles(course: Course, mode?: "rating", ratingHoleLimit?: number): RatingHoleSummary | CourseHoleSummary {
   const cached = summaryCache.get(course);
   if (cached && shotSearchConfigUnchanged(cached.searchDomain, cached.everOptimized)) return cached.result;
   const effectiveCourse = courseWithEffectiveSurfaces(course);
   const searchDomain = prepareShotSearchDomain(effectiveCourse);
   if (mode === "rating" && searchDomain.eligible) {
-    return { holes: effectiveCourse.holes.map((hole, index) => scoreHole(effectiveCourse, hole, index, searchDomain, "rating")) };
+    // Validate the complete course while scoring only the holes the rating uses.
+    const holes = effectiveCourse.holes.slice(0, ratingHoleLimit);
+    return { holes: holes.map((hole, index) => scoreHole(effectiveCourse, hole, index, searchDomain, "rating")) };
   }
   const result = scoreCourseHolesUncached(effectiveCourse, searchDomain);
   summaryCache.set(course, { result, searchDomain, everOptimized: !!cached?.everOptimized || searchDomain.eligible });

@@ -262,10 +262,10 @@ export function computeRatingForSetup(course: Course, teeSet: TeeSet, pinRotatio
     const cached = setups.get(cacheKey);
     if (cached) return cached;
     const setupCourse = courseForSetup(course, teeSet, pinRotation);
-    const holeSummary = scorePrivateRatingSetup(course, setupCourse, "rating");
+    const holesUsed = setupCourse.holes.length >= 18 ? 18 : 9;
+    const holeSummary = scorePrivateRatingSetup(course, setupCourse, "rating", holesUsed);
     const scratch = getGolferProfile("SCRATCH", setupCourse);
     const bogey = getGolferProfile("BOGEY", setupCourse);
-    const holesUsed = holeSummary.holes.length >= 18 ? 18 : 9;
     let scratchTotal = 0;
     let bogeyTotal = 0;
     let effectiveYardage = 0;

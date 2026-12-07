@@ -58,7 +58,7 @@ function smallCourse(): Course {
   };
 }
 
-it("keeps the exact cold M27 published rating and omits all 36 unused Bogey paths", () => {
+it("keeps the exact cold M27 published rating and solves only its 18 Scratch paths", () => {
   const fixture = normalizeCourseLayouts(createM27ReleaseReferenceCourse("parkland"));
   const solver = observedSolver();
   const expected = withFullScoring(() => computeCourseRatingAndSlope(structuredClone(fixture)));
@@ -68,7 +68,7 @@ it("keeps the exact cold M27 published rating and omits all 36 unused Bogey path
 
   const actual = computeCourseRatingAndSlope(structuredClone(fixture));
   expect(actual).toStrictEqual(expected);
-  expect(solverCounts(solver)).toEqual({ SCRATCH: 36, BOGEY: 0 });
+  expect(solverCounts(solver)).toEqual({ SCRATCH: 18, BOGEY: 0 });
 });
 
 it("preserves published tees, rotations, reference plans and rating after marked terrain and care edits", () => {
