@@ -1,6 +1,7 @@
 import { BALANCE } from "../../balance/balanceConfig";
 import { BIOME_DEFINITIONS } from "../../models/biomes";
 import type { Course, Hole, Point, Terrain } from "../../models/types";
+import type { FrozenShotSlopeReads } from "../../models/shotSlope";
 import { LEGACY_SOLVER_CLUB_PROFILES } from "../../rules/dispersionRegistry";
 import type { GolferProfile } from "../golferProfiles";
 
@@ -11,8 +12,11 @@ export interface ShotSearchDomain {
 }
 
 const terrains: readonly Terrain[] = ["rough", "deep_rough", "fairway", "sand", "waste_area", "water", "wetland", "green", "tee", "path"];
-type TerrainReader = (index: number) => Terrain;
-const ownedContexts = new WeakMap<Course, { domain: ShotSearchDomain; readTerrain?: TerrainReader }>();
+type ScoringGridReaders = {
+  terrain(index: number): Terrain;
+  slope: FrozenShotSlopeReads;
+};
+const ownedContexts = new WeakMap<Course, { domain: ShotSearchDomain; grid?: ScoringGridReaders }>();
 
 // Private normalized-state boundary, not a transparent-Proxy detector. Inspect
 // descriptors rather than invoking getters. Standard synchronous intrinsics and
@@ -131,10 +135,10 @@ export function prepareShotSearchDomain(course: Course, selectedHole?: Hole): Sh
 }
 
 /** Only holes.ts binds its newly owned trackedCourse, for this synchronous call. */
-export function withShotSearchDomain<T>(course: Course, domain: ShotSearchDomain, operation: () => T, readTerrain?: TerrainReader): T {
+export function withShotSearchDomain<T>(course: Course, domain: ShotSearchDomain, operation: () => T, grid?: ScoringGridReaders): T {
   if (!domain.eligible) return operation();
   const previous = ownedContexts.get(course);
-  ownedContexts.set(course, { domain, readTerrain });
+  ownedContexts.set(course, { domain, grid });
   try { return operation(); }
   finally {
     if (previous) ownedContexts.set(course, previous);
@@ -142,8 +146,12 @@ export function withShotSearchDomain<T>(course: Course, domain: ShotSearchDomain
   }
 }
 
-export function scoringTerrainReader(course: Course): TerrainReader | undefined {
-  return ownedContexts.get(course)?.readTerrain;
+export function scoringTerrainReader(course: Course): ScoringGridReaders["terrain"] | undefined {
+  return ownedContexts.get(course)?.grid?.terrain;
+}
+
+export function scoringSlopeReads(course: Course): FrozenShotSlopeReads | undefined {
+  return ownedContexts.get(course)?.grid?.slope;
 }
 
 export function scoringShotFloor(course: Course, tee: Point, green: Point, golfer: GolferProfile): 0 | 1 {

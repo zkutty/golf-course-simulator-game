@@ -67,6 +67,14 @@ export interface AnalyzeShotSlopeInput {
   yardsPerElevationStep?: number;
 }
 
+type ElevationReader = (index: number) => number;
+
+/** One synchronous scoring pass over an immutable elevation grid. */
+export interface FrozenShotSlopeReads {
+  elevation: ElevationReader;
+  originGradient?: { index: number; x: number; y: number };
+}
+
 const SIDEHILL_EPSILON = 0.025;
 export const MAX_NATURAL_CURVE_BIAS_TILES = 1.25;
 export const MAX_TOTAL_CURVE_BIAS_TILES = 2.75;
@@ -104,32 +112,40 @@ function boundedCell(value: number, size: number): number {
  * same tile center used by aimed shots and clamped at the edge, avoiding a
  * synthetic downhill gradient when a ball is beside the course boundary.
  */
-export function elevationAtFrozenPoint(course: FrozenCourseElevation, point: Point): number {
+export function elevationAtFrozenPoint(course: FrozenCourseElevation, point: Point, readElevation?: ElevationReader): number {
   const width = Math.max(0, Math.floor(finite(course.width)));
   const height = Math.max(0, Math.floor(finite(course.height)));
   if (width < 1 || height < 1) return 0;
   const x = boundedCell(point.x, width);
   const y = boundedCell(point.y, height);
-  return finite(course.elevations?.[y * width + x]);
+  const index = y * width + x;
+  return finite(readElevation ? readElevation(index) : course.elevations?.[index]);
 }
 
-function frozenGradient(course: FrozenCourseElevation, point: Point): { x: number; y: number } {
+function frozenGradient(course: FrozenCourseElevation, point: Point, reads?: FrozenShotSlopeReads): { x: number; y: number } {
   const width = Math.max(0, Math.floor(finite(course.width)));
   const height = Math.max(0, Math.floor(finite(course.height)));
   if (width < 1 || height < 1) return { x: 0, y: 0 };
   const x = boundedCell(point.x, width);
   const y = boundedCell(point.y, height);
-  const sample = (sampleX: number, sampleY: number) => elevationAtFrozenPoint(course, { x: sampleX, y: sampleY });
+  const index = y * width + x;
+  if (reads?.originGradient?.index === index) return reads.originGradient;
+  const readElevation = reads?.elevation;
+  const sample = readElevation
+    ? (sampleX: number, sampleY: number) => finite(readElevation(sampleY * width + sampleX))
+    : (sampleX: number, sampleY: number) => elevationAtFrozenPoint(course, { x: sampleX, y: sampleY });
   const left = sample(Math.max(0, x - 1), y);
   const right = sample(Math.min(width - 1, x + 1), y);
   const up = sample(x, Math.max(0, y - 1));
   const down = sample(x, Math.min(height - 1, y + 1));
   // Divide by the actual sample span so edge gradients remain one-sided but
   // physically scaled like their interior neighbors.
-  return {
+  const gradient = {
     x: (right - left) / Math.max(1, Math.min(width - 1, x + 1) - Math.max(0, x - 1)),
     y: (down - up) / Math.max(1, Math.min(height - 1, y + 1) - Math.max(0, y - 1)),
   };
+  if (reads) reads.originGradient = { index, ...gradient };
+  return gradient;
 }
 
 function freezeContext(context: ShotSlopeContextV1): ShotSlopeContextV1 {
@@ -220,7 +236,7 @@ export function resolveShotCurve(args: {
  * The single authoritative shot-slope analyzer. Its output is independent of
  * mutable course objects, deterministic, and safe to persist with a shot.
  */
-export function analyzeShotSlope(input: AnalyzeShotSlopeInput): ShotSlopeContextV1 {
+export function analyzeShotSlope(input: AnalyzeShotSlopeInput, reads?: FrozenShotSlopeReads): ShotSlopeContextV1 {
   const handedness: ShotHandedness = input.handedness === "left" ? "left" : "right";
   const dx = finite(input.to.x) - finite(input.from.x);
   const dy = finite(input.to.y) - finite(input.from.y);
@@ -228,14 +244,14 @@ export function analyzeShotSlope(input: AnalyzeShotSlopeInput): ShotSlopeContext
   const flatDistanceYards = distanceTiles * finitePositive(input.yardsPerTile, 10);
   const unitX = distanceTiles > 1e-9 ? dx / distanceTiles : 1;
   const unitY = distanceTiles > 1e-9 ? dy / distanceTiles : 0;
-  const targetElevationDelta = elevationAtFrozenPoint(input.course, input.to)
-    - elevationAtFrozenPoint(input.course, input.from);
+  const targetElevationDelta = elevationAtFrozenPoint(input.course, input.to, reads?.elevation)
+    - elevationAtFrozenPoint(input.course, input.from, reads?.elevation);
   const stepYards = finitePositive(input.yardsPerElevationStep, BALANCE.elevation.shotYardsPerStep);
   const playsLikeDistanceYards = Math.max(
     flatDistanceYards * 0.5,
     flatDistanceYards + targetElevationDelta * stepYards,
   );
-  const gradient = frozenGradient(input.course, input.from);
+  const gradient = frozenGradient(input.course, input.from, reads);
   const localGradient: ShotSlopeGradient = {
     alongTargetLine: canonicalZero(gradient.x * unitX + gradient.y * unitY),
     crossTargetLine: canonicalZero(gradient.x * -unitY + gradient.y * unitX),

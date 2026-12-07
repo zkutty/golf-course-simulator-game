@@ -163,18 +163,28 @@ describe("global scoring frontier floor: fixed finite ledger", () => {
     const oracle = holes.scoreCourseHoles(course);
     useProxyReads.mockRestore();
 
-    let directReads = 0;
+    let terrainReads = 0;
+    let elevationReads = 0;
     const observeDirectReads = vi.spyOn(domain, "withShotSearchDomain")
-      .mockImplementation((course, prepared, operation, reader) => {
-        if (!reader) return withDomain(course, prepared, operation);
-        return withDomain(course, prepared, operation, (index) => {
-          directReads++;
-          return reader(index);
+      .mockImplementation((course, prepared, operation, grid) => {
+        if (!grid) return withDomain(course, prepared, operation);
+        return withDomain(course, prepared, operation, {
+          terrain(index) {
+            terrainReads++;
+            return grid.terrain(index);
+          },
+          slope: {
+            elevation(index) {
+              elevationReads++;
+              return grid.slope.elevation(index);
+            },
+          },
         });
       });
     const candidate = holes.scoreCourseHoles(structuredClone(course));
     observeDirectReads.mockRestore();
-    expect(directReads).toBeGreaterThan(0);
+    expect(terrainReads).toBeGreaterThan(0);
+    expect(elevationReads).toBeGreaterThan(0);
     expect(candidate).toStrictEqual(oracle);
     expect(dependencyMaps).toHaveLength(4);
     expect(dependencyMaps[0].size).toBeGreaterThan(0);

@@ -7,6 +7,7 @@ import {
   type ShotHandedness,
   type ShotSlopeContext,
 } from "../../models/shotSlope";
+import { scoringSlopeReads } from "./shotSearchDomain";
 
 export interface ShotEval {
   distanceYards: number;
@@ -55,7 +56,7 @@ export function evalShotBase(args: {
       yardsPerTile: golfer.yardsPerTile,
       handedness: args.handedness,
       yardsPerElevationStep: BALANCE.elevation.shotYardsPerStep,
-    }) : undefined);
+    }, scoringSlopeReads(course)) : undefined);
   const elevDelta = shotSlope?.targetElevationDelta ?? 0;
   // Uphill plays longer, downhill shorter (never below half the flat
   // distance, so extreme drops can't make shots free). The frozen context
