@@ -100,8 +100,13 @@ function transactionalIndexedDb() {
       return tx as unknown as IDBTransaction;
     },
   } as unknown as IDBDatabase;
-  const open = deferredRequest<IDBDatabase>(database);
-  const factory = { open: () => { queueMicrotask(() => open.onsuccess?.(new Event("success"))); return open; } } as unknown as IDBFactory;
+  const factory = {
+    open: () => {
+      const request = deferredRequest<IDBDatabase>(database);
+      queueMicrotask(() => request.onsuccess?.(new Event("success")));
+      return request;
+    },
+  } as unknown as IDBFactory;
   return {
     factory, values, transactions,
     holdCommit: () => { holdNext = true; return new Promise<void>((resolve) => { signalHeld = resolve; }); },
@@ -221,6 +226,25 @@ describe("atomic IndexedDB slot publication", () => {
     await driver.set("coursecraft_saves_manifest_v1", JSON.stringify([previous, { ...previous, id: "other-runtime", storageKey: "other-runtime-payload" }]));
     await saveToSlot("new", "manual", "New", payload(9));
     expect((await listSlots()).map((meta) => meta.id).sort()).toEqual(["first", "new", "other-runtime"]);
+  });
+
+  it("loads and exports a slot replaced by another IndexedDB connection", async () => {
+    const fake = transactionalIndexedDb();
+    const reader = __createIndexedDbKVForTests(fake.factory);
+    const writer = __createIndexedDbKVForTests(fake.factory);
+    await Promise.all([reader.ready, writer.ready]);
+    __setSaveStoreKVForTests(reader);
+    const previous = await saveToSlot("shared", "manual", "Shared", payload(2));
+    const prepared = await saveToSlot("prepared", "manual", "Prepared", payload(9));
+    const bytes = fake.values.get(prepared.storageKey!)!;
+    await writer.commitSlot!({
+      ...prepared, id: previous.id, name: previous.name, storageKey: "coursecraft_save_shared@external",
+    }, async () => bytes);
+
+    expect(fake.values.has(previous.storageKey!)).toBe(false);
+    await expect(loadSlot("shared")).resolves.toMatchObject({ world: { week: 9 } });
+    await expect(exportSlot("shared")).resolves.toBe(bytes);
+    await expect(loadSlot("missing")).resolves.toBeNull();
   });
 });
 

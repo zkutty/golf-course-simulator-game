@@ -524,10 +524,23 @@ export async function loadSlot(id: string): Promise<SavePayload | null> {
   return result.ok ? result.payload : null;
 }
 
+async function readSlotPayload(id: string): Promise<string | null> {
+  const keyFor = (manifest: SaveSlotMeta[]) => payloadKey(manifest.find((meta) => meta.id === id), id);
+  let key = keyFor(await readManifest());
+  while (true) {
+    const raw = await kv.get(key);
+    if (raw !== null) return raw;
+    // An overlapping save may have committed a new revision and deleted the
+    // key from our cached manifest. Stop once the durable key also comes up empty.
+    const durableKey = keyFor(parseManifest(await kv.get(MANIFEST_KEY)));
+    if (durableKey === key) return null;
+    key = durableKey;
+  }
+}
+
 export async function loadSlotResult(id: string): Promise<SaveLoadResult> {
   await migrateLegacyOnce();
-  const manifest = await readManifest();
-  const raw = await kv.get(payloadKey(manifest.find((meta) => meta.id === id), id));
+  const raw = await readSlotPayload(id);
   if (!raw) {
     return { ok: false, error: { code: "INVALID_SHAPE", message: "That save slot is missing." } };
   }
@@ -582,9 +595,7 @@ export async function mostRecentSlot(): Promise<SaveSlotMeta | null> {
 // ---------------------------------------------------------------------
 
 export async function exportSlot(id: string): Promise<string | null> {
-  const manifest = await readManifest();
-  const raw = await kv.get(payloadKey(manifest.find((meta) => meta.id === id), id));
-  return raw ?? null;
+  return readSlotPayload(id);
 }
 
 /**
