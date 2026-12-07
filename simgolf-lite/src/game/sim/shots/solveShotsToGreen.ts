@@ -174,6 +174,10 @@ export function solveShotsToGreen(args: {
     const cx = curK % 10_000;
     const cy = Math.floor(curK / 10_000);
     const from: Point = { x: cx, y: cy };
+    // A scored route replaces an existing one only when strictly cheaper.
+    // Stable internal inputs prove the edge floor, so a landing already at
+    // or below that bound cannot change its score or selected predecessor.
+    const minimumDistance = curD + 1;
 
     for (const club of golfer.clubs) {
       const maxTiles = Math.max(1, Math.floor((club.carryYards / golfer.yardsPerTile) * 1.05));
@@ -183,11 +187,12 @@ export function solveShotsToGreen(args: {
           const to: Point = { x: from.x + ax * dTiles, y: from.y + ay * dTiles };
           if (!inBounds(course, to)) continue;
           if (!candidateOK(tileAt(course, to))) continue;
+          const toK = key(to);
+          const old = dist.get(toK);
+          if (strokeFloor === 1 && old !== undefined && minimumDistance >= old) continue;
           const ev = evalShotExpectedCost({ course, from, to, golfer, club });
           if (!ev.isValid || !Number.isFinite(ev.expectedShotCost)) continue;
           const nd = curD + ev.expectedShotCost;
-          const toK = key(to);
-          const old = dist.get(toK);
           if (old == null || nd < old) {
             dist.set(toK, nd);
             prev.set(toK, {
@@ -207,11 +212,12 @@ export function solveShotsToGreen(args: {
         }
       }
 
-      // Always consider direct-to-green as a candidate landing (important for doglegs).
+      // Direct-to-green uses the same distance bound as sampled landings.
+      const old = dist.get(goalK);
+      if (strokeFloor === 1 && old !== undefined && minimumDistance >= old) continue;
       const evG = evalShotExpectedCost({ course, from, to: green, golfer, club });
       if (evG.isValid && Number.isFinite(evG.expectedShotCost)) {
         const nd = curD + evG.expectedShotCost;
-        const old = dist.get(goalK);
         if (old == null || nd < old) {
           dist.set(goalK, nd);
           prev.set(goalK, {
