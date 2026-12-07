@@ -43,7 +43,7 @@ export function advisorMessages(
   t: Translator = (key, params) => translate("en", key, params),
 ): AdvisorMessage[] {
   const messages: AdvisorMessage[] = [];
-  const holes = scoreCourseHoles(course);
+  const holes = scoreCourseHoles(course, "overview");
   const valid = holes.holes.filter((hole) => hole.isComplete && hole.isValid);
   const weeklyExpenses = Math.max(1, last?.costs ?? world.maintenanceBudget + world.staffLevel * 500);
   const invalidEvent = tournamentCalendar(world).events.find((event) => event.status === "scheduled" && event.warning);

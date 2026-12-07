@@ -7,7 +7,7 @@ import { courseForCourseSetup } from "../models/courseSetup";
 import { SURFACE_CARE_CELL_SIZE, type Course, type Terrain } from "../models/types";
 import { createM27ReleaseReferenceCourse, createReferenceCourse } from "../testing/referenceCourse";
 import { computeCourseRatingAndSlope, computeRatingForSetup, computeRatingsByTee } from "./courseRating";
-import { __getHoleScoreCacheStatsForTests, __resetHoleScoreCacheForTests, scoreCourseHoles } from "./holes";
+import { __getHoleScoreCacheStatsForTests, __resetHoleScoreCacheForTests, scoreCourseHoles, scoreSelectedCourseHole } from "./holes";
 import * as privateRating from "./privateRatingScoring";
 import * as shots from "./shots/solveShotsToGreen";
 
@@ -125,6 +125,24 @@ it("keeps incomplete projections out of the full cache and reuses the genuine wa
   expect(scoreCourseHoles(course)).toBe(full);
   expect(scoreCourseHoles(course, "rating").holes[0]).toBe(full.holes[0]);
   expect(solver).not.toHaveBeenCalled();
+});
+
+it("preserves course-wide overview values and computes Bogey for the selected hole", () => {
+  const course = smallCourse();
+  const solver = observedSolver();
+  const overview = scoreCourseHoles(course, "overview");
+  expect(solverCounts(solver)).toEqual({ SCRATCH: 1, BOGEY: 0 });
+  expect(overview.holes[0]).not.toHaveProperty("bogeyShotsToGreen");
+  expect(scoreCourseHoles(course, "overview")).toBe(overview);
+
+  solver.mockClear();
+  const selected = scoreSelectedCourseHole(course, 0);
+  expect(solverCounts(solver)).toEqual({ SCRATCH: 1, BOGEY: 1 });
+  const full = scoreCourseHoles(course);
+  expect(full.holes[0]).toBe(selected);
+  const { bogeyShotsToGreen, ...expectedHole } = full.holes[0];
+  expect(bogeyShotsToGreen).toBeGreaterThan(0);
+  expect(overview).toStrictEqual({ ...full, holes: [expectedHole] });
 });
 
 it("invalidates rated read footprints and declines when an unrelated hole fails whole-course eligibility", () => {

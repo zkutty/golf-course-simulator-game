@@ -23,7 +23,7 @@ import {
 import { useAudio } from "../audio/audioContext";
 import type { BuildingTier, ConcessionType, Course, DecorationKind, DecorationRotation, Point, Terrain, WeekResult, World } from "../game/models/types";
 import { demandBreakdown, priceAttractiveness } from "../game/sim/score";
-import { scoreCourseHoles } from "../game/sim/holes";
+import { scoreCourseHoles, scoreSelectedCourseHole } from "../game/sim/holes";
 import { computeHoleDistanceTiles } from "../game/sim/holeMetrics";
 import { computeCourseRatingAndSlope, computeRatingsByTee } from "../game/sim/courseRating";
 import { canTakeBridgeLoan, canTakeExpansionLoan } from "../game/sim/loanEligibility";
@@ -259,12 +259,12 @@ export function HUD(props: {
   const costMult = pressure.terrainCostMult;
   const audio = useAudio();
 
-  const holeSummary = useMemo(() => scoreCourseHoles(course), [course]);
+  const holeSummary = useMemo(() => scoreCourseHoles(course, "overview"), [course]);
   const price = useMemo(() => Math.round(priceAttractiveness(course) * 100), [course]);
   const liveDemand = useMemo(() => showMetrics ? demandBreakdown(course, world) : null, [course, showMetrics, world]);
   const greenKeeping = useMemo(() => greenKeepingOverview(course, world), [course, world]);
   const greenProgram = useMemo(() => normalizeGreenProgram(course.greenProgram), [course.greenProgram]);
-  const activeHole = holeSummary.holes[activeHoleIndex];
+  const activeHole = useMemo(() => activeTab === "Editor" ? scoreSelectedCourseHole(course, activeHoleIndex) : undefined, [activeTab, activeHoleIndex, course]);
   const wizardCanConfirm = editorMode === "HOLE_WIZARD" && wizardStep === "CONFIRM" && !!draftTee && !!draftGreen;
   const holeDef = course.holes[activeHoleIndex];
   const distanceTiles =

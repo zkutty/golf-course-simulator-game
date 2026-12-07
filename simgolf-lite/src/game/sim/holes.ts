@@ -50,6 +50,10 @@ export interface CourseHoleSummary {
   courseQuality: number; // 0..100
 }
 
+type OverviewHoleScore = Omit<HoleScore, "bogeyShotsToGreen">;
+type CourseHoleOverview = Omit<CourseHoleSummary, "holes"> & { holes: OverviewHoleScore[] };
+type ScoreProjection = "rating" | "overview";
+
 export type RatingHoleScore = Pick<HoleScore, "isComplete" | "isValid" | "effectiveDistance" | "corridor" | "difficultyScore">;
 export interface RatingHoleSummary {
   holes: RatingHoleScore[];
@@ -99,19 +103,20 @@ export function sampleLine(a: Point, b: Point, samples = 13): Point[] {
 }
 
 function scoreHoleUncached(course: Course, hole: Hole, holeIndex: number, mode: "rating"): RatingHoleScore;
+function scoreHoleUncached(course: Course, hole: Hole, holeIndex: number, mode: "overview"): OverviewHoleScore;
 function scoreHoleUncached(course: Course, hole: Hole, holeIndex: number): HoleScore;
-function scoreHoleUncached(course: Course, hole: Hole, holeIndex: number, mode?: "rating"): HoleScore | RatingHoleScore {
+function scoreHoleUncached(course: Course, hole: Hole, holeIndex: number, mode?: ScoreProjection): OverviewHoleScore | RatingHoleScore {
   const issues: string[] = [];
   if (!hole.tee || !hole.green) {
     const par = hole.parMode === "MANUAL" ? (hole.parManual ?? 4) : 4;
-    const missing: HoleScore = {
+    const missing = {
       holeIndex,
       isComplete: false,
       isValid: false,
       par,
       autoPar: 4,
       scratchShotsToGreen: Infinity,
-      bogeyShotsToGreen: Infinity,
+      ...(mode === "overview" ? {} : { bogeyShotsToGreen: Infinity }),
       reachableInTwo: false,
       straightDistance: 0,
       effectiveDistance: 0,
@@ -156,12 +161,11 @@ function scoreHoleUncached(course: Course, hole: Hole, holeIndex: number, mode?:
 
   const straightDistance = dist(tee, green);
   const scratch = getGolferProfile("SCRATCH", course);
-  const bogey = mode === "rating" ? null : getGolferProfile("BOGEY", course);
+  const bogey = mode ? null : getGolferProfile("BOGEY", course);
   const scratchSolve = solveShotsToGreen({ course, tee, green, golfer: scratch });
-  const bogeySolve = mode === "rating" ? null : solveShotsToGreen({ course, tee, green, golfer: bogey! });
+  const bogeySolve = bogey ? solveShotsToGreen({ course, tee, green, golfer: bogey }) : null;
 
   const scratchShotsToGreen = scratchSolve.expectedShotsToGreen;
-  const bogeyShotsToGreen = mode === "rating" ? undefined : bogeySolve!.expectedShotsToGreen;
   const reachable = scratchSolve.reachable;
 
   const minDistOk = straightDistance * scratch.yardsPerTile >= BALANCE.shots.hole.minHoleDistanceYards;
@@ -350,7 +354,7 @@ function scoreHoleUncached(course: Course, hole: Hole, holeIndex: number, mode?:
     par,
     autoPar,
     scratchShotsToGreen,
-    bogeyShotsToGreen: bogeyShotsToGreen!,
+    ...(mode === "overview" ? {} : { bogeyShotsToGreen: bogeySolve!.expectedShotsToGreen }),
     reachableInTwo,
     straightDistance,
     effectiveDistance,
@@ -367,7 +371,9 @@ function scoreHoleUncached(course: Course, hole: Hole, holeIndex: number, mode?:
   };
 }
 
-type ScoredHole = { kind: "full"; result: HoleScore } | { kind: "rating"; result: RatingHoleScore };
+type ScoredHole = { kind: "full"; result: HoleScore }
+  | { kind: "overview"; result: OverviewHoleScore }
+  | { kind: "rating"; result: RatingHoleScore };
 
 type HoleScoreCacheEntry = ScoredHole & {
   searchDomain: ShotSearchDomain;
@@ -438,19 +444,20 @@ function dependenciesMatch<T>(dependencies: Map<number, T>, values: T[]): boolea
  * obstacle identities invalidate naturally.
  */
 export function scoreHole(course: Course, hole: Hole, holeIndex: number, preparedDomain: ShotSearchDomain, mode: "rating"): RatingHoleScore;
+export function scoreHole(course: Course, hole: Hole, holeIndex: number, preparedDomain: ShotSearchDomain, mode: "overview"): OverviewHoleScore;
 export function scoreHole(course: Course, hole: Hole, holeIndex: number, preparedDomain?: ShotSearchDomain): HoleScore;
 export function scoreHole(
-  course: Course, hole: Hole, holeIndex: number, preparedDomain?: ShotSearchDomain, mode?: "rating",
-): HoleScore | RatingHoleScore {
+  course: Course, hole: Hole, holeIndex: number, preparedDomain?: ShotSearchDomain, mode?: ScoreProjection,
+): OverviewHoleScore | RatingHoleScore {
   course = courseWithEffectiveSurfaces(course);
   const searchDomain = preparedDomain ?? prepareShotSearchDomain(course, hole);
-  const ratingOnly = mode === "rating" && searchDomain.eligible;
+  const projection = searchDomain.eligible ? mode : undefined;
   const cached = holeScoreCache.get(hole);
   const elevations = course.elevations ?? [];
   const elevationToken = searchDomain.eligible ? elevationTokenFor(elevations) : null;
   if (
     cached &&
-    (ratingOnly || cached.kind === "full") &&
+    (cached.kind === "full" || cached.kind === projection || (projection === "rating" && cached.kind === "overview")) &&
     sameShotSearchDomain(cached.searchDomain, searchDomain) &&
     cached.elevationToken === elevationToken &&
     cached.width === course.width &&
@@ -476,10 +483,11 @@ export function scoreHole(
       ? { elevations: trackArrayReads(course.elevations, elevationDependencies) }
       : {}),
   };
-  const scored = withShotSearchDomain(trackedCourse, searchDomain, (): ScoredHole =>
-    ratingOnly
-      ? { kind: "rating", result: scoreHoleUncached(trackedCourse, hole, holeIndex, "rating") }
-      : { kind: "full", result: scoreHoleUncached(trackedCourse, hole, holeIndex) });
+  const scored = withShotSearchDomain(trackedCourse, searchDomain, (): ScoredHole => {
+    if (projection === "rating") return { kind: projection, result: scoreHoleUncached(trackedCourse, hole, holeIndex, projection) };
+    if (projection === "overview") return { kind: projection, result: scoreHoleUncached(trackedCourse, hole, holeIndex, projection) };
+    return { kind: "full", result: scoreHoleUncached(trackedCourse, hole, holeIndex) };
+  });
   holeScoreCache.set(hole, {
     searchDomain,
     width: course.width,
@@ -517,7 +525,9 @@ export function __resetHoleScoreCacheForTests(): void {
 // Whole-summary identity caching handles repeated reads in one render. The
 // per-hole dependency cache above carries expensive solves across immutable
 // course objects produced by drag painting/sculpting.
-const summaryCache = new WeakMap<Course, { result: CourseHoleSummary; searchDomain: ShotSearchDomain; everOptimized: boolean }>();
+type CachedCourseSummary = ({ kind: "full"; result: CourseHoleSummary } | { kind: "overview"; result: CourseHoleOverview })
+  & { searchDomain: ShotSearchDomain; everOptimized: boolean };
+const summaryCache = new WeakMap<Course, CachedCourseSummary>();
 
 export function scoreSelectedCourseHole(course: Course, holeIndex: number): HoleScore | undefined {
   if (!Number.isInteger(holeIndex) || holeIndex < 0 || holeIndex >= course.holes.length) return;
@@ -529,10 +539,11 @@ export function scoreSelectedCourseHole(course: Course, holeIndex: number): Hole
 }
 
 export function scoreCourseHoles(course: Course, mode: "rating", ratingHoleLimit?: number): RatingHoleSummary;
+export function scoreCourseHoles(course: Course, mode: "overview"): CourseHoleOverview;
 export function scoreCourseHoles(course: Course): CourseHoleSummary;
-export function scoreCourseHoles(course: Course, mode?: "rating", ratingHoleLimit?: number): RatingHoleSummary | CourseHoleSummary {
+export function scoreCourseHoles(course: Course, mode?: ScoreProjection, ratingHoleLimit?: number): RatingHoleSummary | CourseHoleOverview {
   const cached = summaryCache.get(course);
-  if (cached && shotSearchConfigUnchanged(cached.searchDomain, cached.everOptimized)) return cached.result;
+  if (cached && (cached.kind === "full" || mode) && shotSearchConfigUnchanged(cached.searchDomain, cached.everOptimized)) return cached.result;
   const effectiveCourse = courseWithEffectiveSurfaces(course);
   const searchDomain = prepareShotSearchDomain(effectiveCourse);
   if (mode === "rating" && searchDomain.eligible) {
@@ -540,13 +551,20 @@ export function scoreCourseHoles(course: Course, mode?: "rating", ratingHoleLimi
     const holes = effectiveCourse.holes.slice(0, ratingHoleLimit);
     return { holes: holes.map((hole, index) => scoreHole(effectiveCourse, hole, index, searchDomain, "rating")) };
   }
-  const result = scoreCourseHolesUncached(effectiveCourse, searchDomain);
-  summaryCache.set(course, { result, searchDomain, everOptimized: !!cached?.everOptimized || searchDomain.eligible });
+  const everOptimized = !!cached?.everOptimized || searchDomain.eligible;
+  if (mode === "overview" && searchDomain.eligible) {
+    const holes = effectiveCourse.holes.map((hole, index) => scoreHole(effectiveCourse, hole, index, searchDomain, "overview"));
+    const result = summarizeCourseHoles(effectiveCourse, holes);
+    summaryCache.set(course, { kind: "overview", result, searchDomain, everOptimized });
+    return result;
+  }
+  const holes = effectiveCourse.holes.map((hole, index) => scoreHole(effectiveCourse, hole, index, searchDomain));
+  const result = summarizeCourseHoles(effectiveCourse, holes);
+  summaryCache.set(course, { kind: "full", result, searchDomain, everOptimized });
   return result;
 }
 
-function scoreCourseHolesUncached(course: Course, searchDomain: ShotSearchDomain): CourseHoleSummary {
-  const holes = course.holes.map((h, i) => scoreHole(course, h, i, searchDomain));
+function summarizeCourseHoles<Score extends OverviewHoleScore>(course: Course, holes: Score[]) {
   const scored = holes.filter((h) => h.isComplete);
   const holeQualityAvg =
     scored.length === 0 ? 0 : scored.reduce((acc, h) => acc + h.overallHoleScore, 0) / scored.length;
