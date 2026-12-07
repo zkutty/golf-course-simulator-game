@@ -27,6 +27,9 @@ export function createEstateSurveySceneSystem(layer: PIXI.Container): RenderScen
       const boundaryColor = snapshot.colorVision === "tritanopia"
         ? 0xff4f8b
         : snapshot.colorVision === "protanopia" ? 0x3f9cff : 0xffd45a;
+      const unownedFill = { color: 0x111820, alpha: snapshot.surveyMode ? .08 : .22 };
+      const selectedFill = { color: boundaryColor, alpha: .2 };
+      let pendingFill: typeof unownedFill | undefined;
       const diamond = (graphics: PIXI.Graphics, x: number, y: number) => {
         const top = worldToIso(
           x + 0.5,
@@ -42,8 +45,11 @@ export function createEstateSurveySceneSystem(layer: PIXI.Container): RenderScen
         const parcel = estate.parcels[parcelIndex];
         const selected = parcelIndex === selectedIndex && snapshot.surveyMode;
         if (!owned.has(parcel.id) || selected) {
+          const style = selected ? selectedFill : unownedFill;
+          // Tile order matters where translucent diamonds overlap at different elevations.
+          if (pendingFill && pendingFill !== style) fill.fill(pendingFill);
           diamond(fill, x, y);
-          fill.fill({ color: selected ? boundaryColor : 0x111820, alpha: selected ? .2 : snapshot.surveyMode ? .08 : .22 });
+          pendingFill = style;
         }
         if (snapshot.surveyMode) {
           const differs = x === 0 || y === 0 || x === snapshot.course.width - 1 || y === snapshot.course.height - 1 || map[index - 1] !== parcelIndex || map[index + 1] !== parcelIndex || map[index - snapshot.course.width] !== parcelIndex || map[index + snapshot.course.width] !== parcelIndex;
@@ -53,6 +59,7 @@ export function createEstateSurveySceneSystem(layer: PIXI.Container): RenderScen
           }
         }
       }
+      if (pendingFill) fill.fill(pendingFill);
       fill.label = ESTATE_LABEL;
       boundary.label = ESTATE_LABEL;
       fill.eventMode = "none";
