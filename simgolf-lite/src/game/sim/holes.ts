@@ -1,4 +1,5 @@
 import type { Course, Hole, Obstacle, Point, Terrain } from "../models/types";
+import { COURSE_HEIGHT, COURSE_WIDTH } from "../models/constants";
 import { computeHoleDistanceTiles, computePathDistanceTiles } from "./holeMetrics";
 import { BALANCE } from "../balance/balanceConfig";
 import { getGolferProfile } from "./golferProfiles";
@@ -493,10 +494,18 @@ export function scoreHole(
       ? { elevations: trackArrayReads(course.elevations, elevationDependencies) }
       : {}),
   };
+  // Each normalized tile is stable for this synchronous score. Record its
+  // first direct read once, keeping the ordered dependency map for cache checks.
+  const recordedTerrain = searchDomain.eligible && course.tiles.length <= COURSE_WIDTH * COURSE_HEIGHT
+    ? new Uint8Array(course.tiles.length)
+    : null;
   const grid = searchDomain.eligible ? {
     terrain(index: number) {
       const terrain = course.tiles[index];
-      if (Number.isInteger(index) && index >= 0) tileDependencies.set(index, terrain);
+      if ((recordedTerrain === null || !recordedTerrain[index]) && Number.isInteger(index) && index >= 0) {
+        if (recordedTerrain) recordedTerrain[index] = 1;
+        tileDependencies.set(index, terrain);
+      }
       return terrain;
     },
     slope: {
