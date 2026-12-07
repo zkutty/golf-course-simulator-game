@@ -2298,14 +2298,17 @@ export function PixiStage(requestedProps: PixiStageProps) {
     if (!appReady || !courseSceneComposition) return;
     const controller = viewportInputControllerRef.current;
     if (!controller) return;
-    controller.initializeDefault();
-    const signature = [
-      course.name, course.width, course.height, activeHoleIndex,
-      course.activePinRotation ?? "A", selectedTeeSet ?? "member",
-      courseSceneComposition.courseHash, courseSceneComposition.obstacleHash,
-      courseSceneComposition.semanticSeed, showGridOverlays ? "overview" : "normal",
-    ].join(":");
-    if (!cameraState && !props.referenceCamera) controller.autoFit(signature);
+    if (cameraState || props.referenceCamera) {
+      controller.initializeDefault();
+    } else {
+      const signature = [
+        course.name, course.width, course.height, activeHoleIndex,
+        course.activePinRotation ?? "A", selectedTeeSet ?? "member",
+        courseSceneComposition.courseHash, courseSceneComposition.obstacleHash,
+        courseSceneComposition.semanticSeed, showGridOverlays ? "overview" : "normal",
+      ].join(":");
+      controller.autoFit(signature);
+    }
     controller.applyReferenceCamera(props.referenceCamera ?? null);
   }, [
     activeHoleIndex, appReady, cameraState, course.activePinRotation,

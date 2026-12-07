@@ -259,6 +259,29 @@ describe("ViewportInputController", () => {
     controller.destroy();
   });
 
+  it("fits the default camera once when a scene arrives and again when its key changes", () => {
+    const deriveFrame = vi.fn(() => ({ center: { x: 12, y: 8 }, zoom: 1.25 }));
+    const { config, controller, terrain } = harness({ deriveFrame });
+    terrain.cull.mockClear();
+
+    controller.autoFit("first scene");
+    expect({ fits: deriveFrame.mock.calls.length, culls: terrain.cull.mock.calls.length }).toEqual({ fits: 1, culls: 1 });
+    expect(deriveFrame).toHaveBeenCalledExactlyOnceWith("normal", { width: 800, height: 600 }, 0);
+    expect(config.onViewChange).toHaveBeenCalledTimes(1);
+
+    controller.autoFit("first scene");
+    expect(deriveFrame).toHaveBeenCalledTimes(1);
+    expect(terrain.cull).toHaveBeenCalledTimes(1);
+
+    deriveFrame.mockReturnValue({ center: { x: 14, y: 9 }, zoom: 1.5 });
+    controller.autoFit("second scene");
+    expect(deriveFrame).toHaveBeenCalledTimes(2);
+    expect(terrain.cull).toHaveBeenCalledTimes(2);
+    expect(config.onViewChange).toHaveBeenCalledTimes(2);
+    expect(config.onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ center: { x: 14, y: 9 }, zoom: 1.5 }));
+    controller.destroy();
+  });
+
   it("only reports changed settled-follow views, including resized and course-clipped bounds", () => {
     const { config, controller, advance, resize } = harness();
     const viewChange = vi.mocked(config.onViewChange!);
