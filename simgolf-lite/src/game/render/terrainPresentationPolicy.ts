@@ -104,29 +104,22 @@ function singletonCells(
   height: number,
   terrain: Terrain,
 ): readonly number[] {
-  const visited = new Uint8Array(tiles.length);
   const singleton: number[] = [];
-  for (let seed = 0; seed < tiles.length; seed++) {
-    if (visited[seed] || tiles[seed] !== terrain) continue;
-    const component: number[] = [];
-    const queue = [seed];
-    visited[seed] = 1;
-    for (let cursor = 0; cursor < queue.length; cursor++) {
-      const cell = queue[cursor];
-      component.push(cell);
-      const x = cell % width;
-      const y = Math.floor(cell / width);
-      for (const [dx, dy] of CARDINALS) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-        const neighbor = ny * width + nx;
-        if (visited[neighbor] || tiles[neighbor] !== terrain) continue;
-        visited[neighbor] = 1;
-        queue.push(neighbor);
+  for (let cell = 0; cell < tiles.length; cell++) {
+    if (tiles[cell] !== terrain) continue;
+    const x = cell % width;
+    const y = Math.floor(cell / width);
+    let connected = false;
+    for (const [dx, dy] of CARDINALS) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      if (tiles[ny * width + nx] === terrain) {
+        connected = true;
+        break;
       }
     }
-    if (component.length === 1) singleton.push(component[0]);
+    if (!connected) singleton.push(cell);
   }
   return singleton;
 }
@@ -188,12 +181,13 @@ export function buildTerrainPresentationMap(
   }
   mappings.sort((a, b) => a.cell - b.cell || a.to.localeCompare(b.to));
   for (const mapping of mappings) presentationTiles[mapping.cell] = mapping.to;
+  const authoritativeBytes = terrainBytes(authoritativeTiles);
   const result = {
     authoritativeTiles,
     presentationTiles,
     mappings,
-    authoritativeBytes: terrainBytes(authoritativeTiles),
-    presentationBytes: terrainBytes(presentationTiles),
+    authoritativeBytes,
+    presentationBytes: mappings.length ? terrainBytes(presentationTiles) : authoritativeBytes,
     policy: {
       classification: TERRAIN_PRESENTATION_POLICY,
       tileSurface: TILE_SURFACE_TERRAINS,

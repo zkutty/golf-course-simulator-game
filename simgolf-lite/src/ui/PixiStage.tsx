@@ -1120,7 +1120,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     course.tiles,
     course.width,
   ]);
-  const landscapeComponentCacheRef = useRef(createLandscapeComponentCache());
+  const landscapeComponentCacheRef = useRef(createLandscapeComponentCache({ immutableTiles: true }));
   const landscapeComponents = useMemo(() => {
     const options = landscapeOptionsForQuality(props.graphicsQuality);
     const snapshot = landscapeComponentCacheRef.current.update(

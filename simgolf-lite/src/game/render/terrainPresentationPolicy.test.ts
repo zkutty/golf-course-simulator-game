@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createParklandVisualReferenceCourse } from "../testing/referenceCourse";
+import type { Terrain } from "../models/types";
 import { buildParklandPairFringePlan } from "./parklandPairFringes";
 import {
   ORGANIC_HAZARD_TERRAINS,
@@ -52,6 +53,24 @@ describe("ZK-1200 terrain presentation policy", () => {
     expect(links.mappings).toEqual([]);
     expect(links.presentationTiles).toEqual(course.tiles);
     expect(links.authoritativeBytes).toBe(links.presentationBytes);
+  });
+
+  it("remaps cardinal singletons only and uses the original neighbors for each decision", () => {
+    const tiles: Terrain[] = [
+      "deep_rough", "path", "rough", "fairway", "fairway", "fairway",
+      "green", "path", "path", "fairway", "rough", "fairway",
+      "deep_rough", "deep_rough", "path", "fairway", "deep_rough", "fairway",
+      "rough", "rough", "rough", "rough", "fairway", "fairway",
+    ];
+    const { mappings, presentationTiles } = buildTerrainPresentationMap(tiles, 6, 4, "parkland");
+    expect(mappings.map(({ cell, from, to }) => [cell, from, to])).toEqual([
+      [0, "deep_rough", "rough"],
+      [10, "rough", "fairway"],
+      [16, "deep_rough", "rough"],
+    ]);
+    expect(presentationTiles.slice(12, 14)).toEqual(["deep_rough", "deep_rough"]);
+    expect(presentationTiles[2]).toBe("rough");
+    expect(tiles[16]).toBe("deep_rough");
   });
 
   it("feeds both presentation sides to the pair planner with exact 87/7 ownership", () => {

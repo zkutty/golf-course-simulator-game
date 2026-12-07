@@ -151,6 +151,35 @@ describe("connected landscape geometry", () => {
     }
   });
 
+  it("skips tracing an unchanged immutable snapshot and retries after quality or cache changes", () => {
+    const cache = createLandscapeComponentCache({ immutableTiles: true });
+    let indexedReads = 0;
+    const tiles = new Proxy<Terrain[]>(["fairway", "rough"], {
+      get(target, key, receiver) {
+        if (key === "0" || key === "1") indexedReads++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const first = cache.update(tiles, 2, 1);
+    expect(indexedReads).toBeGreaterThan(0);
+    const originalComponents = first.components.slice();
+    first.components.reverse();
+
+    indexedReads = 0;
+    const unchanged = cache.update(tiles, 2, 1);
+    expect(indexedReads).toBe(0);
+    expect(unchanged.components).toEqual(originalComponents);
+    expect(unchanged.components[0]).toBe(originalComponents[0]);
+    expect(unchanged.stats).toEqual({ hits: 2, misses: 0, components: 2 });
+
+    expect(cache.update(tiles, 2, 1, { cornerSegments: 4 }).stats.misses).toBe(2);
+    expect(indexedReads).toBeGreaterThan(0);
+    cache.clear();
+    indexedReads = 0;
+    expect(cache.update(tiles, 2, 1, { cornerSegments: 4 }).stats.misses).toBe(2);
+    expect(indexedReads).toBeGreaterThan(0);
+  });
+
   it("does not reuse geometry across quality presentation options", () => {
     const cache = createLandscapeComponentCache();
     const high = cache.update(["fairway"], 1, 1, { cornerRadius: 0.4, cornerSegments: 4 });

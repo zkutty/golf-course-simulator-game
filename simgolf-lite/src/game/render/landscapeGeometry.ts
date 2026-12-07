@@ -497,18 +497,32 @@ export function buildLandscapeComponents(
   ));
 }
 
+function sameTerrainTiles(a: readonly Terrain[], b: readonly Terrain[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index++) {
+    if (a[index] !== b[index]) return false;
+  }
+  return true;
+}
+
 /**
- * Reuses rounded component geometry across dirty terrain updates. The flood
- * fill still runs for the authoritative tile array. Shared rings are traced
- * and rounded when an update needs to materialize a component. Presentation
- * options are part of the cache namespace because quality tiers intentionally
- * use different corner sampling.
+ * Reuses rounded component geometry across dirty terrain updates. Callers
+ * with immutable tile snapshots can also skip tracing identical terrain.
+ * Presentation options are part of the cache namespace because quality
+ * tiers intentionally use different corner sampling.
  */
-export function createLandscapeComponentCache(): LandscapeComponentCache {
+export function createLandscapeComponentCache({ immutableTiles = false } = {}): LandscapeComponentCache {
   let previous = new Map<string, LandscapeComponent>();
+  let lastInput: { tiles: readonly Terrain[]; styleKey: string; components: LandscapeComponent[] } | undefined;
   return {
     update(tiles, width, height, options = {}) {
       const styleKey = `${width}x${height}:${options.cornerRadius ?? 0.36}:${options.cornerSegments ?? 3}`;
+      if (lastInput?.styleKey === styleKey && sameTerrainTiles(lastInput.tiles, tiles)) {
+        lastInput.tiles = tiles;
+        const components = lastInput.components.slice();
+        return { components, changed: [], stats: { hits: components.length, misses: 0, components: components.length } };
+      }
       const skeletons = buildLandscapeComponentSkeletons(tiles, width, height);
       let sharedRings: ReadonlyMap<number, SurfacePoint[][]> | undefined;
       const components: LandscapeComponent[] = [];
@@ -538,6 +552,7 @@ export function createLandscapeComponentCache(): LandscapeComponentCache {
         }
       }
       previous = next;
+      if (immutableTiles) lastInput = { tiles, styleKey, components: components.slice() };
       return {
         components,
         changed,
@@ -546,6 +561,7 @@ export function createLandscapeComponentCache(): LandscapeComponentCache {
     },
     clear() {
       previous = new Map();
+      lastInput = undefined;
     },
   };
 }
