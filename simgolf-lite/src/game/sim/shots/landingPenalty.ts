@@ -8,11 +8,6 @@ function clamp(x: number, a: number, b: number) {
   return Math.max(a, Math.min(b, x));
 }
 
-function tileAt(course: Course, p: Point): Terrain {
-  if (p.x < 0 || p.y < 0 || p.x >= course.width || p.y >= course.height) return "rough";
-  return course.tiles[p.y * course.width + p.x];
-}
-
 export interface LandingPenaltyResult {
   expectedPenalty: number;
   probs: Partial<Record<Terrain, number>>;
@@ -24,9 +19,11 @@ export function computeExpectedLandingPenalty(args: {
   dispersionTiles: number;
 }): LandingPenaltyResult {
   const course = courseWithEffectiveSurfaces(args.course);
+  const { width, height, tiles } = course;
   const { target } = args;
   const r0 = Math.max(0.5, args.dispersionTiles);
   const r = Math.min(BALANCE.shots.landing.maxRadiusTiles, Math.ceil(r0));
+  const radiusSquared = r0 * r0;
 
   // Simple Gaussian-ish weight: closer tiles more likely.
   const sigma = Math.max(0.8, r0 * 0.55);
@@ -36,12 +33,16 @@ export function computeExpectedLandingPenalty(args: {
   const weightByTerrain: Partial<Record<Terrain, number>> = {};
 
   for (let dy = -r; dy <= r; dy++) {
+    const y = target.y + dy;
+    const outsideRow = y < 0 || y >= height;
+    const rowOffset = y * width;
     for (let dx = -r; dx <= r; dx++) {
       const d2 = dx * dx + dy * dy;
-      if (d2 > r0 * r0) continue;
+      if (d2 > radiusSquared) continue;
       const w = Math.exp(-d2 / twoSigma2);
       totalW += w;
-      const t = tileAt(course, { x: target.x + dx, y: target.y + dy });
+      const x = target.x + dx;
+      const t = outsideRow || x < 0 || x >= width ? "rough" : tiles[rowOffset + x];
       weightByTerrain[t] = (weightByTerrain[t] ?? 0) + w;
     }
   }

@@ -10,36 +10,39 @@ function clamp01(x: number) {
   return Math.max(0, Math.min(1, x));
 }
 
-function bresenham(a: Point, b: Point): Point[] {
-  const pts: Point[] = [];
-  let x0 = a.x | 0;
-  let y0 = a.y | 0;
-  const x1 = b.x | 0;
-  const y1 = b.y | 0;
-  const dx = Math.abs(x1 - x0);
-  const dy = -Math.abs(y1 - y0);
-  const sx = x0 < x1 ? 1 : -1;
-  const sy = y0 < y1 ? 1 : -1;
+function longestWaterRun(course: Course, from: Point, to: Point): number {
+  const { width, height, tiles } = course;
+  let x = from.x | 0;
+  let y = from.y | 0;
+  const targetX = to.x | 0;
+  const targetY = to.y | 0;
+  const dx = Math.abs(targetX - x);
+  const dy = -Math.abs(targetY - y);
+  const sx = x < targetX ? 1 : -1;
+  const sy = y < targetY ? 1 : -1;
   let err = dx + dy;
-  while (true) {
-    pts.push({ x: x0, y: y0 });
-    if (x0 === x1 && y0 === y1) break;
+  let run = 0;
+  let best = 0;
+  // Walk the Bresenham line after the start tile.
+  while (x !== targetX || y !== targetY) {
     const e2 = 2 * err;
     if (e2 >= dy) {
       err += dy;
-      x0 += sx;
+      x += sx;
     }
     if (e2 <= dx) {
       err += dx;
-      y0 += sy;
+      y += sy;
+    }
+    const terrain = x < 0 || y < 0 || x >= width || y >= height ? "rough" : tiles[y * width + x];
+    if (isWaterHazard(terrain)) {
+      run++;
+      best = Math.max(best, run);
+    } else {
+      run = 0;
     }
   }
-  return pts;
-}
-
-function tileAt(course: Course, p: Point) {
-  if (p.x < 0 || p.y < 0 || p.x >= course.width || p.y >= course.height) return "rough";
-  return course.tiles[p.y * course.width + p.x];
+  return best;
 }
 
 export function evalShotWithWaterCarry(args: {
@@ -67,20 +70,7 @@ export function evalShotWithWaterCarry(args: {
     handedness: args.handedness,
   });
 
-  const line = bresenham(from, to);
-  // compute longest contiguous water segment crossed along the shot line (excluding the start tile)
-  let run = 0;
-  let best = 0;
-  for (let i = 1; i < line.length; i++) {
-    const t = tileAt(course, line[i]);
-    if (isWaterHazard(t)) {
-      run++;
-      best = Math.max(best, run);
-    } else {
-      run = 0;
-    }
-  }
-  const waterCarryYards = best * golfer.yardsPerTile;
+  const waterCarryYards = longestWaterRun(course, from, to) * golfer.yardsPerTile;
 
   if (waterCarryYards > 0) {
     const required = waterCarryYards + BALANCE.shots.water.carryBufferYards;
