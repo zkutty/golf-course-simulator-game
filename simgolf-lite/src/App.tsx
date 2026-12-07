@@ -2436,10 +2436,6 @@ export default function App() {
     };
   }, [activeHoleIndex, activeTutorial?.stage, costMult, course]);
 
-  const eligibleBridge = useMemo(() => {
-    return canTakeBridgeLoan(course, world, BALANCE);
-  }, [course, world, BALANCE]);
-
   // Hole edit mode functions
   function enterHoleEditMode(holeIndex: number, teeSet: TeeSet = selectedTeeSet) {
     const hole = course.holes[holeIndex];
@@ -2592,7 +2588,9 @@ export default function App() {
     const distressNow = world.distressWeeks ?? 0;
     if (distressNow !== prevDistress) {
       setPrevDistress(distressNow);
-      if (prevDistress === 0 && distressNow > 0 && eligibleBridge) setShowBridgePrompt(true);
+      if (prevDistress === 0 && distressNow > 0 && canTakeBridgeLoan(course, world, BALANCE)) {
+        setShowBridgePrompt(true);
+      }
       if (distressNow === 0) setShowBridgePrompt(false);
     }
   }
@@ -4725,7 +4723,7 @@ export default function App() {
   }
 
   function takeBridgeLoan() {
-    if (!eligibleBridge) return;
+    if (!canTakeBridgeLoan(course, world, BALANCE)) return;
     dispatch({ type: "TAKE_LOAN", kind: "BRIDGE" });
     setShowBridgePrompt(false);
   }
@@ -5754,7 +5752,10 @@ export default function App() {
     restartRun(currentRunSetup((Date.now() % 1_000_000) | 0));
   }
 
-  const rating = useMemo(() => computeCourseRatingAndSlope(course), [course]);
+  const showDefeat = world.isBankrupt || world.objectives?.outcome === "LOST";
+  const outcomeRating = showDefeat || (showVictory && world.objectives && !world.isBankrupt)
+    ? computeCourseRatingAndSlope(course)
+    : null;
   const weeksSurvived = Math.max(0, world.week - 1);
   const photoRestoreRef = useRef<{ speed: SpeedName; center: Point; camera: CameraState | null } | null>(null);
 
@@ -5805,6 +5806,7 @@ export default function App() {
   async function captureCard(download = true): Promise<Blob | null> {
     const canvas = photoCanvas();
     if (!canvas) return null;
+    const rating = computeCourseRatingAndSlope(course);
     const blob = await createCourseCard(canvas, course, world, recordsRef.current, rating.courseRating);
     lastCourseCardRef.current = blob;
     if (download) downloadBlob(blob, `${course.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-card.png`);
@@ -6225,15 +6227,15 @@ export default function App() {
         />
       )}
       <div className="cc-main">
-        {(world.isBankrupt || world.objectives?.outcome === "LOST") && (
+        {showDefeat && outcomeRating && (
         <DefeatModal
           reason={world.isBankrupt ? "BANKRUPT" : world.objectives?.lostReason ?? "DEADLINE"}
           objectives={world.objectives}
           weeksSurvived={weeksSurvived}
           peakCash={peakCash}
           peakRep={peakRep}
-          courseRating={rating.courseRating}
-          slope={rating.slope}
+          courseRating={outcomeRating.courseRating}
+          slope={outcomeRating.slope}
           seed={world.runSeed}
           onRetrySeed={(seed) => {
             const scenario = getScenario(world.scenarioId);
@@ -6247,14 +6249,14 @@ export default function App() {
           onLoad={() => { setSaveModalCanSave(false); flowDispatch({ type: "OPEN_MODAL", modal: "save-load" }); }}
         />
       )}
-        {showVictory && world.objectives && !world.isBankrupt && (
+        {showVictory && world.objectives && !world.isBankrupt && outcomeRating && (
         <VictoryModal
           objectives={world.objectives}
           courseName={course.name}
           week={world.week}
           cash={world.cash}
           reputation={world.reputation}
-          courseRating={rating.courseRating}
+          courseRating={outcomeRating.courseRating}
           careerNote={
             world.mode === "career" && world.scenarioId
               ? world.campaign?.medal
