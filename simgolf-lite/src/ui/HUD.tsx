@@ -246,6 +246,8 @@ export function HUD(props: {
         : props.managementFocus
           ? "Upgrades"
           : tab;
+  const showMetrics = activeTab === "Metrics";
+  const showUpgrades = activeTab === "Upgrades";
   const pressure = getEconomicPressure(economicPressureForWorld(world));
   const experience = getExperienceProfile(world.experienceProfile);
   const systemControl = useMemo(() => systemControlEnvelope(world), [world]);
@@ -259,7 +261,7 @@ export function HUD(props: {
 
   const holeSummary = useMemo(() => scoreCourseHoles(course), [course]);
   const price = useMemo(() => Math.round(priceAttractiveness(course) * 100), [course]);
-  const liveDemand = useMemo(() => demandBreakdown(course, world), [course, world]);
+  const liveDemand = useMemo(() => showMetrics ? demandBreakdown(course, world) : null, [course, showMetrics, world]);
   const greenKeeping = useMemo(() => greenKeepingOverview(course, world), [course, world]);
   const greenProgram = useMemo(() => normalizeGreenProgram(course.greenProgram), [course.greenProgram]);
   const activeHole = holeSummary.holes[activeHoleIndex];
@@ -282,8 +284,9 @@ export function HUD(props: {
     );
   }, [course.theme, course.tiles]);
   const avgMaintWeight = totalMaintWeight / totalTiles;
-  const rating = useMemo(() => computeCourseRatingAndSlope(course), [course]);
-  const teeRatings = useMemo(() => computeRatingsByTee(course), [course]);
+  const needsRating = showMetrics || viewMode === "COZY";
+  const rating = useMemo(() => needsRating ? computeCourseRatingAndSlope(course) : null, [course, needsRating]);
+  const teeRatings = useMemo(() => showMetrics ? computeRatingsByTee(course) : null, [course, showMetrics]);
 
   const vibe = useMemo(() => {
     const complete = holeSummary.holes.filter((h) => h.isComplete && h.isValid);
@@ -295,7 +298,7 @@ export function HUD(props: {
       complete.length === 0
         ? 0
         : complete.reduce((a, h) => a + h.difficultyScore, 0) / complete.length;
-    const slope = rating.slope ?? 113;
+    const slope = rating?.slope ?? 113;
 
     // Tone comes from difficulty/aesthetics/slope; biome identity comes only
     // from the authoritative registry and remains on the localization path.
@@ -319,14 +322,14 @@ export function HUD(props: {
           : "★★☆☆☆";
 
     return { vibeLabel, sentiment, stars, avgAest, avgDiff, slope };
-  }, [course.theme, holeSummary, rating.slope]);
+  }, [course.theme, holeSummary, rating?.slope]);
 
   const validHoles = useMemo(() => {
     return holeSummary.holes.filter((h) => h.isComplete && h.isValid).length;
   }, [holeSummary]);
   const loansBarred = world.constraints?.noLoans === true;
-  const bridgeEligible = canTakeBridgeLoan(course, world, BALANCE);
-  const expansionEligible = canTakeExpansionLoan(course, world, BALANCE);
+  const bridgeEligible = showUpgrades && canTakeBridgeLoan(course, world, BALANCE);
+  const expansionEligible = showUpgrades && canTakeExpansionLoan(course, world, BALANCE);
   const requestLoan = (kind: "bridge" | "expansion") => {
     const terms = BALANCE.loans[kind];
     const commit = kind === "bridge" ? onTakeBridgeLoan : onTakeExpansionLoan;
@@ -1201,7 +1204,7 @@ export function HUD(props: {
           </>
         )}
 
-        {activeTab === "Metrics" && (
+        {showMetrics && liveDemand && rating && teeRatings && (
           <>
             <Section title={translateCurrent("auto.ui.hud.course.metrics")}>
               <div data-tooltip={REPORT_HELP["Course quality"]}><T id="auto.ui.hud.course.quality" />{Math.round(holeSummary.courseQuality)}/100</div>
@@ -1560,7 +1563,7 @@ export function HUD(props: {
           </div>
         )}
 
-        {activeTab === "Upgrades" && (
+        {showUpgrades && (
           <>
             <Section title={translateCurrent("auto.ui.hud.business")}>
               <div data-testid="hud-system-control" style={{ marginBottom: 8, fontSize: 11, color: "#59645b" }}>
