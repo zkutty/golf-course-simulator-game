@@ -124,6 +124,7 @@ export interface ViewportInputConfig {
   onCameraUpdate?: (camera: CameraState) => void;
   /** Receives the initial target center and subsequent coordinate changes. */
   onCameraCenter?: (center: Point) => void;
+  /** Receives the initial view and subsequent camera or viewport changes. */
   onViewChange?: (view: IsoCameraSnapshot) => void;
   deriveFrame(mode: "normal" | "overview", viewport: { width: number; height: number }, rotation: IsoRotation): ViewportInputFrame | null;
   onFlyoverEnd?(): void;
@@ -348,6 +349,17 @@ export class ViewportInputController {
   private lastReportedCenterX: number | null = null;
   private lastReportedCenterY: number | null = null;
   private lastReportedCameraState: CameraState | null = null;
+  private lastReportedView: {
+    subscriber: NonNullable<ViewportInputConfig["onViewChange"]>;
+    cx: number;
+    cy: number;
+    zoom: number;
+    rotation: IsoRotation;
+    screenWidth: number;
+    screenHeight: number;
+    courseWidth: number;
+    courseHeight: number;
+  } | null = null;
   private lastCameraState: CameraState | null | undefined;
   private lastReferenceId: string | null = null;
   private lastAutoFitSignature: string | null = null;
@@ -418,6 +430,9 @@ export class ViewportInputController {
     this.applyExternalCamera(config.cameraState);
     if (this.camera.initialized && config.onCameraCenter !== this.lastReportedCenterSubscriber) {
       this.reportCameraCenter(this.camera.tcx, this.camera.tcy);
+    }
+    if (this.camera.initialized && config.onViewChange !== this.lastReportedView?.subscriber) {
+      this.reportView();
     }
   }
 
@@ -858,26 +873,42 @@ export class ViewportInputController {
   }
 
   private reportView(): void {
-    if (!this.config.onViewChange || this.camera.zoom <= 0) return;
-    const centerIso = worldToIso(this.camera.cx, this.camera.cy, 0, this.rotation);
-    const halfWidth = this.ports.app.screen.width / (2 * this.camera.zoom);
-    const halfHeight = this.ports.app.screen.height / (2 * this.camera.zoom);
+    const { onViewChange, course } = this.config;
+    if (!onViewChange) {
+      this.lastReportedView = null;
+      return;
+    }
+    const { cx, cy, zoom } = this.camera;
+    if (zoom <= 0) return;
+    const rotation = this.rotation;
+    const { width: screenWidth, height: screenHeight } = this.ports.app.screen;
+    const { width: courseWidth, height: courseHeight } = course;
+    const previous = this.lastReportedView;
+    if (previous?.subscriber === onViewChange
+      && previous.cx === cx && previous.cy === cy && previous.zoom === zoom
+      && previous.rotation === rotation
+      && previous.screenWidth === screenWidth && previous.screenHeight === screenHeight
+      && previous.courseWidth === courseWidth && previous.courseHeight === courseHeight) return;
+
+    const centerIso = worldToIso(cx, cy, 0, rotation);
+    const halfWidth = screenWidth / (2 * zoom);
+    const halfHeight = screenHeight / (2 * zoom);
     const corners = [
-      isoToWorld(centerIso.x - halfWidth, centerIso.y - halfHeight, this.rotation),
-      isoToWorld(centerIso.x + halfWidth, centerIso.y - halfHeight, this.rotation),
-      isoToWorld(centerIso.x + halfWidth, centerIso.y + halfHeight, this.rotation),
-      isoToWorld(centerIso.x - halfWidth, centerIso.y + halfHeight, this.rotation),
+      isoToWorld(centerIso.x - halfWidth, centerIso.y - halfHeight, rotation),
+      isoToWorld(centerIso.x + halfWidth, centerIso.y - halfHeight, rotation),
+      isoToWorld(centerIso.x + halfWidth, centerIso.y + halfHeight, rotation),
+      isoToWorld(centerIso.x - halfWidth, centerIso.y + halfHeight, rotation),
     ];
-    const { course } = this.config;
-    this.config.onViewChange({
-      center: { x: this.camera.cx, y: this.camera.cy },
-      zoom: this.camera.zoom,
-      rotation: this.rotation,
+    this.lastReportedView = { subscriber: onViewChange, cx, cy, zoom, rotation, screenWidth, screenHeight, courseWidth, courseHeight };
+    onViewChange({
+      center: { x: cx, y: cy },
+      zoom,
+      rotation,
       bounds: {
         minX: Math.max(0, Math.min(...corners.map((point) => point.x))),
         minY: Math.max(0, Math.min(...corners.map((point) => point.y))),
-        maxX: Math.min(course.width - 1, Math.max(...corners.map((point) => point.x))),
-        maxY: Math.min(course.height - 1, Math.max(...corners.map((point) => point.y))),
+        maxX: Math.min(courseWidth - 1, Math.max(...corners.map((point) => point.x))),
+        maxY: Math.min(courseHeight - 1, Math.max(...corners.map((point) => point.y))),
       },
     });
     this.counters.viewReports++;

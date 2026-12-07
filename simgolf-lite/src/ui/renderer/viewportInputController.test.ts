@@ -237,6 +237,68 @@ describe("ViewportInputController", () => {
     controller.destroy();
   });
 
+  it("deduplicates identical camera fits and delivers the view to a replacement subscriber", () => {
+    const { config, controller } = harness();
+    const viewChange = vi.mocked(config.onViewChange!);
+    controller.initializeDefault();
+    const initial = viewChange.mock.lastCall![0];
+    controller.autoFit("first scene");
+    controller.fitDefaultView(true);
+
+    expect(viewChange).toHaveBeenCalledExactlyOnceWith(initial);
+
+    const replacement = vi.fn();
+    controller.update({ ...config, onViewChange: replacement });
+    expect(replacement).toHaveBeenCalledExactlyOnceWith(initial);
+    controller.fitDefaultView(true);
+    expect(replacement).toHaveBeenCalledTimes(1);
+
+    controller.update({ ...config, onViewChange: undefined });
+    controller.update({ ...config, onViewChange: replacement });
+    expect(replacement.mock.calls).toEqual([[initial], [initial]]);
+    controller.destroy();
+  });
+
+  it("only reports changed settled-follow views, including resized and course-clipped bounds", () => {
+    const { config, controller, advance, resize } = harness();
+    const viewChange = vi.mocked(config.onViewChange!);
+    const openingFocus = { x: 14, y: 9 };
+    const follow = { ...config, openingFollow: true, openingFocus };
+    controller.initializeDefault();
+    controller.update(follow);
+    advance(250);
+    const followed = viewChange.mock.lastCall![0];
+    expect(followed.center).toEqual(openingFocus);
+
+    advance(250);
+    expect(viewChange).toHaveBeenCalledTimes(2);
+
+    resize(640, 360);
+    expect(viewChange).toHaveBeenCalledTimes(2);
+    advance(250);
+    const resized = viewChange.mock.lastCall![0];
+    expect(viewChange).toHaveBeenCalledTimes(3);
+    expect(resized).toMatchObject({ center: followed.center, zoom: followed.zoom, rotation: followed.rotation });
+    expect(resized.bounds).not.toEqual(followed.bounds);
+
+    const narrower = { ...config.course, width: 19 };
+    controller.update({ ...follow, course: narrower });
+    advance(250);
+    expect(viewChange).toHaveBeenCalledTimes(4);
+    expect(viewChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      center: openingFocus,
+      bounds: expect.objectContaining({ maxX: 18 }),
+    }));
+
+    controller.update({ ...config, course: narrower });
+    window.dispatchEvent(keyEvent("d", "KeyD"));
+    advance(250);
+    expect(viewChange).toHaveBeenCalledTimes(5);
+    expect(viewChange.mock.lastCall![0].center).toEqual(controller.snapshot().camera.center);
+    expect(viewChange.mock.lastCall![0].center).not.toEqual(openingFocus);
+    controller.destroy();
+  });
+
   it("preserves the pre-flyover camera and restores it after a skip", () => {
     const { controller, advance } = harness();
     controller.initializeDefault();
@@ -488,8 +550,7 @@ describe("committed rotation projection authority", () => {
       if (animationsEnabled) {
         expect(viewChange).not.toHaveBeenCalled();
         advance(125);
-        expect(viewChange).toHaveBeenLastCalledWith(expect.objectContaining({ rotation: 0 }));
-        viewChange.mockClear();
+        expect(viewChange).not.toHaveBeenCalled();
         // Completion falls inside the 250ms ambient-report interval.
         advance(125);
       }
