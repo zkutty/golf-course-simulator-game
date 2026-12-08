@@ -88,6 +88,7 @@ import {
   hillReliefStrength,
   terrainReliefStyle,
   terrainSurfaceInsetPx,
+  type TerrainReliefStyle,
 } from "../game/render/terrainRelief";
 import {
   buildVisualHeightfield,
@@ -839,6 +840,9 @@ function visualHeightfieldForRenderer(
  */
 const CHUNK_TILES = 16;
 const CHUNK_DEBUG = false; // dev flag: chunk borders + rebuild logging
+const TERRAIN_EDGES = AUTOTILE_DIRECTIONS
+  .filter(({ dx, dy }) => dx === 0 || dy === 0)
+  .map(({ dx, dy }) => ({ x: dx, y: dy }));
 
 // Keep the ownership observer on the atlas fixture, outside unrelated E2E heap measurements.
 const pathLayerOwnership = import.meta.env.MODE === "e2e"
@@ -2650,6 +2654,30 @@ export function PixiStage(requestedProps: PixiStageProps) {
       seasonalByTerrain[terrain]?.signature ?? `${terrain}:same-biome-base`,
     ).join("|");
     const cliffFaces = getBiomeDefinition(course.theme).presentation.cliffFaces;
+    const hillCapEdges = composableTurfOwnsTransitions ? [] : TERRAIN_EDGES;
+    const capStrength = hillReliefStrength(course.theme);
+    const reliefStyles = Object.fromEntries(TERRAIN_KINDS.map((terrain) => [
+      terrain, terrainReliefStyle(course.theme, terrain),
+    ])) as Record<Terrain, TerrainReliefStyle | null>;
+    const transitionNeighbors = Object.fromEntries(TERRAIN_KINDS.map((terrain) => [
+      terrain,
+      new Set(TERRAIN_KINDS.filter((neighbor) =>
+        terrainBoundaryFor(terrain, neighbor)?.owner === terrain
+        && !(composableTurfOwnsTransitions && composableRuntime!.isParklandComposableTransition(terrain, neighbor)),
+      )),
+    ]));
+    // Mow stripes (ZKU-149) use the nearest hole's tee-to-green axis.
+    // Every chunk reads the same axes for this course projection.
+    const holeAxes = course.holes
+      .filter((hole) => hole.tee && hole.green)
+      .map((hole) => {
+        const ax = hole.tee!.x;
+        const ay = hole.tee!.y;
+        const dx = hole.green!.x - ax;
+        const dy = hole.green!.y - ay;
+        const len2 = Math.max(1e-6, dx * dx + dy * dy);
+        return { ax, ay, dx, dy, len2 };
+      });
 
     /** Rebuild one chunk's contents in place (cliffs first, tops in depth order). */
     const buildChunk = (chunk: TerrainWaterChunk, cx: number, cy: number) => {
@@ -2671,10 +2699,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
       chunk.container.addChild(reliefBanks);
       const hillCaps = new PIXI.Graphics();
       const face = (x: number, y: number, d: Point, color: number) => {
-        // The connected Parkland scene owns one broad grade surface. Keeping
-        // the legacy per-level cliff quads underneath it exposes parallel dark
-        // rails through the tessellated top plane.
-        if (composableTurfOwnsTransitions) return;
         const e = elev(x, y);
         const nx = x + d.x;
         const ny = y + d.y;
@@ -2698,19 +2722,15 @@ export function PixiStage(requestedProps: PixiStageProps) {
         cliffs.poly([a.x, a.y, b.x, b.y, b.x, b.y + drop, a.x, a.y + drop]);
         cliffs.fill(color);
       };
-      const recessedFace = (x: number, y: number, d: Point) => {
-        const terrain = visualTerrainAt(x, y);
-        if (composableTurfOwnsTransitions && terrain === "sand") return;
-        const style = terrainReliefStyle(course.theme, terrain);
-        if (!style) return;
+      const recessedFace = (x: number, y: number, e: number, d: Point, style: TerrainReliefStyle) => {
         const nx = x + d.x;
         const ny = y + d.y;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h || elev(nx, ny) !== elev(x, y)) return;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || elev(nx, ny) !== e) return;
         const neighborInset = terrainSurfaceInsetPx(visualTerrainAt(nx, ny));
         if (neighborInset >= style.surfaceInsetPx) return;
         const [c1, c2] = edgeCorners(x, y, d.x, d.y);
-        const a = worldToIso(c1.x, c1.y, elev(x, y), rotation);
-        const b = worldToIso(c2.x, c2.y, elev(x, y), rotation);
+        const a = worldToIso(c1.x, c1.y, e, rotation);
+        const b = worldToIso(c2.x, c2.y, e, rotation);
         reliefBanks.poly([
           a.x, a.y + neighborInset,
           b.x, b.y + neighborInset,
@@ -2731,26 +2751,18 @@ export function PixiStage(requestedProps: PixiStageProps) {
       );
 
       for (const { x, y } of order) {
-        face(x, y, dSW, cliffFaces.sw);
-        face(x, y, dSE, cliffFaces.se);
-        for (const direction of AUTOTILE_DIRECTIONS.filter((entry) => entry.dx === 0 || entry.dy === 0)) {
-          recessedFace(x, y, { x: direction.dx, y: direction.dy });
+        // The connected Parkland scene already owns these cliffs and bunkers.
+        if (!composableTurfOwnsTransitions) {
+          face(x, y, dSW, cliffFaces.sw);
+          face(x, y, dSE, cliffFaces.se);
         }
+        const terrain = visualTerrainAt(x, y);
+        if (composableTurfOwnsTransitions && terrain === "sand") continue;
+        const style = reliefStyles[terrain];
+        if (!style) continue;
+        const e = elev(x, y);
+        for (const edge of TERRAIN_EDGES) recessedFace(x, y, e, edge, style);
       }
-      // Mow stripes (ZKU-149): fairway/green tiles get alternating light/dark
-      // bands oriented along the nearest hole's tee→green axis; fairway far
-      // from any hole falls back to a global diagonal. Pure tint math — no
-      // extra sprites, cached with the chunk.
-      const holeAxes = course.holes
-        .filter((hole) => hole.tee && hole.green)
-        .map((hole) => {
-          const ax = hole.tee!.x;
-          const ay = hole.tee!.y;
-          const dx = hole.green!.x - ax;
-          const dy = hole.green!.y - ay;
-          const len2 = Math.max(1e-6, dx * dx + dy * dy);
-          return { ax, ay, dx, dy, len2 };
-        });
       for (const { x, y } of order) {
         const terrain = visualTerrainAt(x, y);
         const joinedMaintainedTop = lowJoinedMaintainedTopReady && isMaintained(terrain);
@@ -2889,64 +2901,57 @@ export function PixiStage(requestedProps: PixiStageProps) {
         // the seam, so banks/lips never double-render. Elevation joins remain
         // exclusively the cliff layer. Rotation maps all 256 masks into the
         // fixed screen-oriented atlas frame set.
-        let boundaryMask = 0;
-        for (let index = 0; index < AUTOTILE_DIRECTIONS.length; index++) {
-          const { dx, dy } = AUTOTILE_DIRECTIONS[index];
-          const nx = x + dx;
-          const ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-          const nTerrain = visualTerrainAt(nx, ny);
-          if (
-            composableTurfOwnsTransitions
-            && composableRuntime!.isParklandComposableTransition(terrain, nTerrain)
-          ) continue;
-          const boundary = terrainBoundaryFor(terrain, nTerrain);
-          if (!boundary || boundary.owner !== terrain) continue;
-          if (elev(nx, ny) !== e) continue;
-          boundaryMask |= 1 << index;
-        }
-        const features = autotileFeatures(rotateAutotileMask(boundaryMask, rotation));
-        for (const feature of underlayTerrain === terrain ? features : []) {
-          const transitionTexture = material.source === "atlas-2x"
-            ? getTerrainFrame(course.theme, props.graphicsQuality, terrainTransitionFrame(material, feature))
-            : null;
-          if (!transitionTexture) continue;
-          terrainScene.borrowTexture(transitionTexture);
-          const lip = new PIXI.Sprite(transitionTexture);
-          lip.anchor.set(0.5, 0);
-          // Recessed hazards keep their lip on the surrounding ground plane;
-          // the base material sits below it and the bank face bridges the gap.
-          lip.position.set(groundPosition.x, groundPosition.y);
-          lip.width = TILE_W;
-          lip.height = TILE_H;
-          lip.tint = props.colorVision === "standard"
-            ? shade(seasonal?.textureTint ?? 0xffffff, slopeShade)
-            : legacyTint;
-          chunk.container.addChild(lip);
-          if ((terrain === "water" || terrain === "wetland") && feature.kind === "edge") {
-            chunk.foamSprites.push({ sprite: lip, phase: ((x * 5 + y * 11) % 16) / 16 * Math.PI * 2 });
+        if (underlayTerrain === terrain && material.source === "atlas-2x") {
+          const neighbors = transitionNeighbors[terrain];
+          let boundaryMask = 0;
+          for (let index = 0; index < AUTOTILE_DIRECTIONS.length; index++) {
+            const { dx, dy } = AUTOTILE_DIRECTIONS[index];
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            if (!neighbors.has(visualTerrainAt(nx, ny)) || elev(nx, ny) !== e) continue;
+            boundaryMask |= 1 << index;
+          }
+          if (boundaryMask !== 0) {
+            for (const feature of autotileFeatures(rotateAutotileMask(boundaryMask, rotation))) {
+              const transitionTexture = getTerrainFrame(course.theme, props.graphicsQuality, terrainTransitionFrame(material, feature));
+              if (!transitionTexture) continue;
+              terrainScene.borrowTexture(transitionTexture);
+              const lip = new PIXI.Sprite(transitionTexture);
+              lip.anchor.set(0.5, 0);
+              // Recessed hazards keep their lip on the surrounding ground plane;
+              // the base material sits below it and the bank face bridges the gap.
+              lip.position.set(groundPosition.x, groundPosition.y);
+              lip.width = TILE_W;
+              lip.height = TILE_H;
+              lip.tint = props.colorVision === "standard"
+                ? shade(seasonal?.textureTint ?? 0xffffff, slopeShade)
+                : legacyTint;
+              chunk.container.addChild(lip);
+              if ((terrain === "water" || terrain === "wetland") && feature.kind === "edge") {
+                chunk.foamSprites.push({ sprite: lip, phase: ((x * 5 + y * 11) % 16) / 16 * Math.PI * 2 });
+              }
+            }
           }
         }
 
         // A restrained bevel on the higher tile softens elevation steps into
         // rounded hill caps. Links intentionally carries the strongest cue.
-        const capStrength = hillReliefStrength(course.theme);
-        for (const direction of AUTOTILE_DIRECTIONS.filter((entry) => entry.dx === 0 || entry.dy === 0)) {
-          if (composableTurfOwnsTransitions) continue;
-          const nx = x + direction.dx;
-          const ny = y + direction.dy;
+        for (const edge of hillCapEdges) {
+          const nx = x + edge.x;
+          const ny = y + edge.y;
           if (nx < 0 || ny < 0 || nx >= w || ny >= h || elev(nx, ny) >= e) continue;
           if (!shouldRenderLegacyElevationFace(
             terrain,
             visualTerrainAt(nx, ny),
             Boolean(presentationRuntime),
           )) continue;
-          const [c1, c2] = edgeCorners(x, y, direction.dx, direction.dy);
+          const [c1, c2] = edgeCorners(x, y, edge.x, edge.y);
           const a = worldToIso(c1.x, c1.y, e, rotation);
           const b = worldToIso(c2.x, c2.y, e, rotation);
           const isFront =
-            (direction.dx === dSW.x && direction.dy === dSW.y) ||
-            (direction.dx === dSE.x && direction.dy === dSE.y);
+            (edge.x === dSW.x && edge.y === dSW.y) ||
+            (edge.x === dSE.x && edge.y === dSE.y);
           hillCaps.moveTo(a.x, a.y + surfaceInset);
           hillCaps.lineTo(b.x, b.y + surfaceInset);
           hillCaps.stroke({
