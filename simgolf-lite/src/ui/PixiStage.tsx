@@ -469,7 +469,7 @@ function createLandscapeMaterialTexture(
     }
   }
 
-  const texture = PIXI.Texture.from(canvas);
+  const texture = new PIXI.Texture({ source: new PIXI.CanvasSource({ resource: canvas }) });
   texture.source.style.addressMode = "repeat";
   texture.source.style.scaleMode = "linear";
   return texture;
@@ -582,7 +582,7 @@ function createCompactedPathCoreTexture(
     });
   }
 
-  const texture = PIXI.Texture.from(canvas);
+  const texture = new PIXI.Texture({ source: new PIXI.CanvasSource({ resource: canvas }) });
   texture.source.style.addressMode = "repeat";
   texture.source.style.scaleMode = "linear";
   return texture;
@@ -3799,7 +3799,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const image = context.createImageData(macroRaster.width, macroRaster.height);
       image.data.set(rgba);
       context.putImageData(image, 0, 0);
-      const texture = PIXI.Texture.from(canvas);
+      // The terrain scene owns each generated canvas texture and releases it on rebuild.
+      const texture = new PIXI.Texture({ source: new PIXI.CanvasSource({ resource: canvas }) });
       texture.source.style.scaleMode = "linear";
       return texture;
     };
