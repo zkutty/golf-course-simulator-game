@@ -1,5 +1,6 @@
 import { resetPathPreviewTelemetry } from "./game/render/pathPreviewTelemetry";
 import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, useCallback, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 import { formatCurrency } from "./i18n/format";
 import { useI18n } from "./i18n/useI18n";
 import { perfProfiler } from "./utils/performanceProfiler";
@@ -5907,8 +5908,11 @@ export default function App() {
       }}
       onSaved={() => markClean(payloadSequenceRef.current)}
       onLoaded={(payload) => {
-        setPendingLoadingContext(savedLoadingBiomeContext(payload));
-        flowDispatch({ type: "BEGIN_LOADING", label: t("loading.restoreCourse") });
+        // Commit the loading screen and tear down the outgoing renderer before restoring.
+        flushSync(() => {
+          setPendingLoadingContext(savedLoadingBiomeContext(payload));
+          flowDispatch({ type: "BEGIN_LOADING", label: t("loading.restoreCourse") });
+        });
         window.requestAnimationFrame(() => {
           window.setTimeout(() => {
             const applied = applyLoadedGame(payload);
