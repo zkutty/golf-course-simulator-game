@@ -76,6 +76,7 @@ const dequeueAchievement = (queue: AchievementDefinition[]) => queue.slice(1);
 const HoleInspector = lazy(() => import("./ui/HoleInspector").then((module) => ({ default: module.HoleInspector })));
 const HUD = lazy(() => import("./ui/HUD").then((module) => ({ default: module.HUD })));
 const HoleMinimap = lazy(() => import("./ui/HoleMinimap").then((module) => ({ default: module.HoleMinimap })));
+import { createMinimapViewport } from "./ui/minimapViewport";
 const holeEditorNavButtonStyle: CSSProperties = {
   padding: "8px 16px", borderRadius: 6, border: "1px solid #ddd", background: "#fff",
   fontWeight: 600, fontSize: 13, cursor: "pointer",
@@ -393,12 +394,17 @@ import { ContentLibraryPanel } from "./ui/ContentLibraryPanel";
 import { IS_DEMO, saveAvailableInEdition } from "./config/edition";
 import {
   recordBugAction,
+  updateBugDiagnosticCamera,
   updateBugDiagnosticContext,
 } from "./bug-reporting/diagnostics";
 
 type EditorMode = "PAINT" | "HOLE_WIZARD" | "OBSTACLE" | "SCULPT" | "BUILDING" | "DECOR";
 type WizardStep = "TEE" | "GREEN" | "CONFIRM" | "MOVE_TEE" | "MOVE_GREEN";
 type ViewMode = "global" | "hole";
+
+function diagnosticCamera(view: IsoCameraSnapshot) {
+  return { centerX: view.center.x, centerY: view.center.y, rotation: view.rotation, zoom: view.zoom };
+}
 
 const PixiStage = lazy(() => import("./ui/PixiStage").then(({ PixiStage }) => ({ default: PixiStage })));
 
@@ -739,10 +745,17 @@ export default function App() {
   const [holeEditMode, setHoleEditMode] = useState<ViewMode>("global"); // "global" or "hole"
   const [holeEditCamera, setHoleEditCamera] = useState<CameraState | null>(null);
   const [designDockCollapseSignal, setDesignDockCollapseSignal] = useState(0);
-  const [minimapView, setMinimapView] = useState<IsoCameraSnapshot | null>(null);
+  const [minimapViewport] = useState(createMinimapViewport);
+  const handleViewportChange = useCallback((view: IsoCameraSnapshot) => {
+    minimapViewport.publish(view);
+    updateBugDiagnosticCamera(diagnosticCamera(view));
+  }, [minimapViewport]);
   const [minimapJump, setMinimapJump] = useState<{ center: Point; nonce: number } | null>(null);
   const [m52ReferenceCamera, setM52ReferenceCamera] = useState<BiomeCameraBookmark | null>(null);
   const [audioCameraCenter, setAudioCameraCenter] = useState<Point>(() => ({ x: course.width / 2, y: course.height / 2 }));
+  const handleAudioCameraCenter = useCallback((center: Point) => {
+    setAudioCameraCenter((previous) => previous.x === center.x && previous.y === center.y ? previous : center);
+  }, []);
   const audioCameraCenterRef = useRef(audioCameraCenter);
   const holeEditCameraManualRef = useRef(false); // Track if camera was manually set
   const [showFixOverlay, setShowFixOverlay] = useState(false);
@@ -1314,6 +1327,7 @@ export default function App() {
         : showSeasonsLegacy ? "seasons"
         : showTournaments ? "tournaments"
         : undefined);
+    const view = minimapViewport.getSnapshot();
     updateBugDiagnosticContext({
       activeCourseId: activeLayout.id,
       day: live.status.dayIndex,
@@ -1328,16 +1342,7 @@ export default function App() {
           ? `SCULPT:${fineGreenBrush}:${fineGreenRadius}`
           : editorMode,
       week: world.week,
-      ...(minimapView
-        ? {
-            camera: {
-              centerX: minimapView.center.x,
-              centerY: minimapView.center.y,
-              rotation: minimapView.rotation,
-              zoom: minimapView.zoom,
-            },
-          }
-        : {}),
+      ...(view ? { camera: diagnosticCamera(view) } : {}),
     });
   }, [
     activeHoleIndex,
@@ -1347,7 +1352,7 @@ export default function App() {
     fineGreenRadius,
     flow.modal,
     live.status.dayIndex,
-    minimapView,
+    minimapViewport,
     screen,
     selected,
     showArchitectureReview,
@@ -3082,6 +3087,15 @@ export default function App() {
       seed: world.runSeed,
       reducedMotion: appProfile.accessibility.reducedMotion || !effectiveAnimations,
     });
+    function viewportText() {
+      const view = minimapViewport.getSnapshot();
+      return {
+        center: view?.center ?? audioCameraCenter,
+        zoom: view?.zoom ?? null,
+        rotation: view?.rotation ?? 0,
+        visibleEstateBounds: view?.bounds ?? null,
+      };
+    }
     const renderText = () => JSON.stringify({
       coordinateSystem: "tile coordinates; origin top-left, +x right, +y down",
       screen,
@@ -3293,10 +3307,7 @@ export default function App() {
         })(),
       },
       camera: {
-        center: minimapView?.center ?? audioCameraCenter,
-        zoom: minimapView?.zoom ?? null,
-        rotation: minimapView?.rotation ?? 0,
-        visibleEstateBounds: minimapView?.bounds ?? null,
+        ...viewportText(),
         viewMode,
         renderer: "pixi",
         regionalSurround: true,
@@ -3565,7 +3576,7 @@ export default function App() {
       if (window.render_game_to_text === renderText) delete window.render_game_to_text;
       if (window.advanceTime === live.advanceTime) delete window.advanceTime;
     };
-  }, [activeHoleAuthorityCourse.activePinRotation, activeHoleAuthorityCourse.holes, activeHoleIndex, activeHoleScore?.par, activeLayout.id, activeOperatingCourse, activePlayerRound, activeShotRoute, activeTutorial, architectureReport, getArchitectureReview, appProfile.accessibility.colorVision, appProfile.accessibility.reducedMotion, appProfile.achievements.earned.length, appProfile.gameplay.tickerVisible, appProfile.graphics.quality, appProfile.graphics.treeSway, appProfile.graphics.waterAnimation, appProfile.tutorialCompleted, audioCameraCenter, course, decorationAction, decorationKind, decorationRotation, decorationSpan, designDockVisible, economicPressure, editorMode, effectiveAnimations, fineGreenBrush, fineGreenRadius, fixtureGraphicsQuality, flow.base, flow.modal, flow.paused, followSelected, holeEditMode, live, m52ReferenceCamera, minimapView, openingMarker, openingPlaybackUi.following, openingPlaybackUi.running, openingPlaybackUi.speed, pendingTeePlacement, pendingWeekReport, photoMode, playerPro, playerProSocialText, playerRoundLocksEditing, playerShotAim, playerPlayback.frameRef, records, resolvedGraphicsQuality, screen, seasonalPresentation, selected, selectedDesignItemId, selectedParcelId, selectedPlantId, selectedTeeSet, setupPlacement, showArchitectureReview, showCampaign, showCourseManager, showLandOffice, showLivingClub, showLiveOverview, showPlayerPro, showProgression, showPropertyManagement, showRetention, showSeasonsLegacy, showTournaments, terrainTool, tutorialProgress, viewMode, workspace, world]);
+  }, [activeHoleAuthorityCourse.activePinRotation, activeHoleAuthorityCourse.holes, activeHoleIndex, activeHoleScore?.par, activeLayout.id, activeOperatingCourse, activePlayerRound, activeShotRoute, activeTutorial, architectureReport, getArchitectureReview, appProfile.accessibility.colorVision, appProfile.accessibility.reducedMotion, appProfile.achievements.earned.length, appProfile.gameplay.tickerVisible, appProfile.graphics.quality, appProfile.graphics.treeSway, appProfile.graphics.waterAnimation, appProfile.tutorialCompleted, audioCameraCenter, course, decorationAction, decorationKind, decorationRotation, decorationSpan, designDockVisible, economicPressure, editorMode, effectiveAnimations, fineGreenBrush, fineGreenRadius, fixtureGraphicsQuality, flow.base, flow.modal, flow.paused, followSelected, holeEditMode, live, m52ReferenceCamera, minimapViewport, openingMarker, openingPlaybackUi.following, openingPlaybackUi.running, openingPlaybackUi.speed, pendingTeePlacement, pendingWeekReport, photoMode, playerPro, playerProSocialText, playerRoundLocksEditing, playerShotAim, playerPlayback.frameRef, records, resolvedGraphicsQuality, screen, seasonalPresentation, selected, selectedDesignItemId, selectedParcelId, selectedPlantId, selectedTeeSet, setupPlacement, showArchitectureReview, showCampaign, showCourseManager, showLandOffice, showLivingClub, showLiveOverview, showPlayerPro, showProgression, showPropertyManagement, showRetention, showSeasonsLegacy, showTournaments, terrainTool, tutorialProgress, viewMode, workspace, world]);
 
   useEffect(() => {
     if (import.meta.env.MODE !== "e2e") return;
@@ -6399,8 +6410,8 @@ export default function App() {
                   holeEditCameraManualRef.current = true;
                   setHoleEditCamera(camera);
                 }}
-                onCameraCenter={setAudioCameraCenter}
-                onViewChange={setMinimapView}
+                onCameraCenter={handleAudioCameraCenter}
+                onViewChange={handleViewportChange}
                 cameraJump={minimapJump}
                 referenceCamera={m52ReferenceCamera}
             />
@@ -6678,7 +6689,7 @@ export default function App() {
               key={viewMode}
               course={activeOperatingCourse}
               closed={workspace === "operate" && viewMode === "COZY"}
-              view={minimapView}
+              viewport={minimapViewport}
               golfersRef={live.golfersRef}
               onCenter={(center: Point) => {
                 if (holeEditCamera) setHoleEditCamera({ ...holeEditCamera, center });

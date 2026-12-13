@@ -95,6 +95,15 @@ function errorFromUnknown(value: unknown): Error {
   return new Error('Unhandled rejection')
 }
 
+function safeCamera(camera: NonNullable<BugGameContext['camera']>): BugGameContext['camera'] {
+  const centerX = safeNumber(camera.centerX, -1_000_000, 1_000_000)
+  const centerY = safeNumber(camera.centerY, -1_000_000, 1_000_000)
+  const rotation = safeNumber(camera.rotation, -360, 360)
+  const zoom = safeNumber(camera.zoom, 0.01, 100)
+  if (centerX === undefined || centerY === undefined || rotation === undefined || zoom === undefined) return
+  return { centerX, centerY, rotation, zoom }
+}
+
 function safeGameContext(value: BugGameContext): BugGameContext {
   const safe: BugGameContext = {}
   const activeCourseId = compactString(value.activeCourseId)
@@ -116,26 +125,20 @@ function safeGameContext(value: BugGameContext): BugGameContext {
   if (holeIndex !== undefined) safe.holeIndex = holeIndex
   if (week !== undefined) safe.week = week
 
-  if (value.camera) {
-    const centerX = safeNumber(value.camera.centerX, -1_000_000, 1_000_000)
-    const centerY = safeNumber(value.camera.centerY, -1_000_000, 1_000_000)
-    const rotation = safeNumber(value.camera.rotation, -360, 360)
-    const zoom = safeNumber(value.camera.zoom, 0.01, 100)
-    if (
-      centerX !== undefined &&
-      centerY !== undefined &&
-      rotation !== undefined &&
-      zoom !== undefined
-    ) {
-      safe.camera = { centerX, centerY, rotation, zoom }
-    }
-  }
+  const camera = value.camera && safeCamera(value.camera)
+  if (camera) safe.camera = camera
   return safe
 }
 
 /** Store only an allowlisted, bounded view of the current game state. */
 export function updateBugDiagnosticContext(next: BugGameContext): void {
   gameContext = safeGameContext(next)
+}
+
+export function updateBugDiagnosticCamera(camera: NonNullable<BugGameContext['camera']>): void {
+  const safe = safeCamera(camera)
+  if (safe) gameContext.camera = safe
+  else delete gameContext.camera
 }
 
 /**

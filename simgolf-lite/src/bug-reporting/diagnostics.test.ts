@@ -6,6 +6,7 @@ import {
   latestBugSource,
   recordBugAction,
   resetBugDiagnostics,
+  updateBugDiagnosticCamera,
   updateBugDiagnosticContext,
 } from './diagnostics'
 
@@ -81,6 +82,20 @@ describe('bug diagnostics', () => {
       seed: 'seed-123',
       camera: { centerX: 20, centerY: 30, rotation: 45, zoom: 2 },
     })
+  })
+
+  it('updates camera diagnostics without replacing the rest of the game context', () => {
+    updateBugDiagnosticContext({ activeCourseId: 'course-1', screen: 'game' })
+    updateBugDiagnosticCamera({ centerX: 20, centerY: 30, rotation: 90, zoom: 2 })
+
+    expect(createBugDiagnostics().game).toEqual({
+      activeCourseId: 'course-1',
+      screen: 'game',
+      camera: { centerX: 20, centerY: 30, rotation: 90, zoom: 2 },
+    })
+
+    updateBugDiagnosticCamera({ centerX: NaN, centerY: 30, rotation: 90, zoom: 2 })
+    expect(createBugDiagnostics().game).toEqual({ activeCourseId: 'course-1', screen: 'game' })
   })
 
   it('captures bounded crash context locally until the player submits it', () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Course, Hole, Point } from "../game/models/types";
 import type { GolferRenderData } from "../game/live/types";
 import { computeHoleBoundingBox, type BoundingBox, type IsoCameraSnapshot } from "../game/render/camera";
@@ -8,6 +8,7 @@ import { translateCurrent } from "../i18n/core";
 import { MINIMAP_SIZE as SIZE, makeMinimapTransform, minimapCanvasPoint, minimapPointToWorld, type MinimapTransform } from "../game/render/minimap";
 import { getPinPosition, getTeeBox, PIN_ROTATIONS, TEE_SETS, resolveCourseSetup } from "../game/models/courseSetup";
 import { decodeParcelMap } from "../game/estate/estate";
+import type { MinimapViewport } from "./minimapViewport";
 
 const COLORS: Record<string, string> = {
   fairway: "#76ad58",
@@ -26,7 +27,7 @@ interface HoleMinimapProps {
   course: Course;
   hole?: Hole;
   holeIndex?: number;
-  view?: IsoCameraSnapshot | null;
+  viewport?: MinimapViewport;
   golfersRef?: React.RefObject<GolferRenderData[]>;
   onCenter?: (center: Point) => void;
   thumbnail?: boolean;
@@ -71,8 +72,16 @@ function strokeDiamond(ctx: CanvasRenderingContext2D, center: Point, scale: numb
   ctx.strokeStyle = stroke; ctx.lineWidth = Math.max(.55, scale * 2); ctx.stroke();
 }
 
+const subscribeToStaticViewport = () => () => {};
+const readStaticViewport = (): IsoCameraSnapshot | null => null;
+
 /** North-up isometric course overview and reusable per-hole thumbnail. */
-export function HoleMinimap({ course, hole, holeIndex = 0, view, golfersRef, onCenter, thumbnail = false, closed = false }: HoleMinimapProps) {
+export function HoleMinimap({ course, hole, holeIndex = 0, viewport, golfersRef, onCenter, thumbnail = false, closed = false }: HoleMinimapProps) {
+  const view = useSyncExternalStore(
+    viewport?.subscribe ?? subscribeToStaticViewport,
+    viewport?.getSnapshot ?? readStaticViewport,
+    readStaticViewport,
+  );
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const baseRef = useRef<HTMLCanvasElement | null>(null);
   const transformRef = useRef<MinimapTransform | null>(null);
