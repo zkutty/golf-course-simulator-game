@@ -374,18 +374,6 @@ export function createLiveEntitiesSceneSystem(
 
   const tickEntities = (input: LiveEntityTickInput) => {
     if (!authority) return;
-    const { course, effectiveTiles, rotation, surfaceHeightAt } = authority;
-    const {
-      nowMs,
-      animationsEnabled,
-      selectedGolferId,
-      followSelected,
-      cullBounds,
-      worldPointToScreen,
-      followCamera,
-      startleAtmosphere,
-      tickMobilityEntities,
-    } = input;
     const population = readPopulation?.();
     if (population && population.generation !== populationGeneration) {
       clearPopulation(true);
@@ -399,6 +387,30 @@ export function createLiveEntitiesSceneSystem(
     const golfers = population
       ? input.renderGolfers === false ? [] : population.golfers
       : input.golfers;
+    if (golfers.length === 0 && pool.size === 0 && bubbles.size === 0 && scheduler.active.length === 0) {
+      input.tickMobilityEntities();
+      return;
+    }
+    tickGolferEntities(input, authority, golfers, population != null);
+  };
+
+  function tickGolferEntities(
+    input: LiveEntityTickInput,
+    { course, effectiveTiles, rotation, surfaceHeightAt }: LiveEntityAuthority,
+    golfers: readonly GolferRenderData[],
+    trackPopulation: boolean,
+  ) {
+    const {
+      nowMs,
+      animationsEnabled,
+      selectedGolferId,
+      followSelected,
+      cullBounds,
+      worldPointToScreen,
+      followCamera,
+      startleAtmosphere,
+      tickMobilityEntities,
+    } = input;
     const seen = new Set<number>();
     const golferById = new Map<number, GolferRenderData>();
     for (const golfer of golfers) {
@@ -497,7 +509,7 @@ export function createLiveEntitiesSceneSystem(
       emote.prevMood = golfer.mood;
       if (!emote.feeChecked) {
         emote.feeChecked = true;
-        if (population) feeProcessedIds.add(golfer.id);
+        if (trackPopulation) feeProcessedIds.add(golfer.id);
         if (golfer.scoredHoles === 0) showEmote(feeEmote(course.baseGreenFee, golfer.id));
       }
       if (
@@ -763,7 +775,7 @@ export function createLiveEntitiesSceneSystem(
         container.visible = anchors[index].x > -9000;
       }
     }
-  };
+  }
 
   return {
     id: "liveEntities",

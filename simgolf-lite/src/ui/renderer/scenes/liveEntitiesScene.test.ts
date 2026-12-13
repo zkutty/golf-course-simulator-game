@@ -248,6 +248,10 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
     });
     tick(scene, [], retiredBeforeMobility);
     expect(retiredBeforeMobility).toHaveBeenCalledOnce();
+
+    const emptyCourseMobility = tick(scene, []);
+    expect(emptyCourseMobility).toHaveBeenCalledOnce();
+    expect(scene.system.diagnostics()).toEqual({ golfers: 0, bubbles: 0, ripples: 0, impacts: 0 });
   });
 
   it("borrows atlas textures while destroying its sprites and containers idempotently", () => {
