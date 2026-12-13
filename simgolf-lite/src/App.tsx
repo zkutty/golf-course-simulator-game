@@ -4724,6 +4724,22 @@ export default function App() {
     flowDispatch({ type: "OPEN_MODAL", modal: "save-load" });
   }
 
+  function finishSaveRestore(payload: SavePayload, announce = false) {
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        // GameSession publishes to a synchronous store. Commit its new course
+        // together with the screen transition and the rest of the restored UI.
+        flushSync(() => {
+          const applied = applyLoadedGame(payload);
+          setPendingLoadingContext(null);
+          flowDispatch({ type: applied ? "ENTER_GAME" : "BACK_TO_TITLE" });
+          if (applied && announce) setPaintError(t("save.loaded"));
+        });
+        if (announce) window.setTimeout(setPaintError, 2000, null);
+      }, 0);
+    });
+  }
+
   async function continueFromMenu() {
     void audio.unlock();
     const recent = await mostRecentSlot();
@@ -4740,13 +4756,7 @@ export default function App() {
       return;
     }
     setPendingLoadingContext(savedLoadingBiomeContext(loaded));
-    window.requestAnimationFrame(() => {
-      window.setTimeout(() => {
-        const applied = applyLoadedGame(loaded);
-        setPendingLoadingContext(null);
-        flowDispatch({ type: applied ? "ENTER_GAME" : "BACK_TO_TITLE" });
-      }, 0);
-    });
+    finishSaveRestore(loaded);
   }
 
   function takeBridgeLoan() {
@@ -5924,15 +5934,7 @@ export default function App() {
           setPendingLoadingContext(savedLoadingBiomeContext(payload));
           flowDispatch({ type: "BEGIN_LOADING", label: t("loading.restoreCourse") });
         });
-        window.requestAnimationFrame(() => {
-          window.setTimeout(() => {
-            const applied = applyLoadedGame(payload);
-            setPendingLoadingContext(null);
-            flowDispatch({ type: applied ? "ENTER_GAME" : "BACK_TO_TITLE" });
-            if (applied) setPaintError(t("save.loaded"));
-          }, 0);
-        });
-        window.setTimeout(setPaintError, 2000, null);
+        finishSaveRestore(payload, true);
       }}
     />
     </DeferredSurface>
