@@ -6508,7 +6508,9 @@ export default function App() {
                 flyoverNonce={flyoverNonce}
                 showShotPlan={showShotPlan && !openingMarker}
                 editorMode={editorMode}
+                selectedBuildingType={buildingType}
                 selectedDecorationKind={decorationKind}
+                decorationAction={decorationAction}
                 decorationRotation={decorationRotation}
                 decorationSpan={decorationSpan}
                 colorVision={appProfile.accessibility.colorVision}
@@ -7031,6 +7033,10 @@ export default function App() {
             return;
           }
           dispatch({ type: "CONFIGURE_BUILDING", x, y, tier, price });
+        }}
+        onUpgradeCartRental={(buildingId, quotedTier) => {
+          if (quotedTier > reputationTier(gameSession.getState().world.reputation).buildingTierCap) return;
+          dispatch({ type: "UPGRADE_MOBILITY_RENTAL_TIER", buildingId, quotedTier });
         }}
         activeHoleIndex={activeHoleIndex}
         setActiveHoleIndex={setActiveHoleIndex}

@@ -5,7 +5,7 @@ import { frontCorner, placeObject } from "../../../game/render/objectPlacement";
 import { placementFeedback, type PlacementFeedback } from "../../../game/render/placementFeedback";
 import { TILE_W, tileCenterIso, tileDiamondCorners } from "../../../game/render/iso";
 import type { Point } from "../../../game/models/types";
-import { firstFairwayPropScale, firstFairwayPropTexture } from "./firstFairwayProps";
+import { firstFairwayPropScale } from "./firstFairwayProps";
 import type { OverlaysDiagnosticsLayers, OverlayTickInput } from "./overlaysDiagnosticsScene";
 
 /** A single pointer-transparent preview, with no course or atlas ownership. */
@@ -41,7 +41,7 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
     const texture = getPropFrame(input.course.theme, input.graphicsQuality, frame);
     if (!texture) return;
     const tree = input.firstFairway && tool.kind === "nature";
-    prop.texture = tree ? firstFairwayPropTexture(texture, frame) : texture;
+    prop.texture = texture;
     const scale = width * TILE_W / texture.width * (tree ? firstFairwayPropScale(tool.item.type) : 1);
     const along = tool.kind === "decor" && (tool.item.kind === "bridge" || tool.item.kind === "boardwalk");
     prop.scale.set((flip !== (along && input.rotation % 180 !== 0) ? -1 : 1) * scale, scale);

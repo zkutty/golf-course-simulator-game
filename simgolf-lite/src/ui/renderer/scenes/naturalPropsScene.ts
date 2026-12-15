@@ -30,7 +30,7 @@ import {
 } from "../../../game/render/habitatComposition";
 import { deriveCourseSceneComposition } from "../../../game/render/courseSceneComposition";
 import { composeArrivalGarden } from "../../../game/render/firstFairwayGarden";
-import { firstFairwayPropScale, firstFairwayPropTexture } from "./firstFairwayProps";
+import { firstFairwayPropScale } from "./firstFairwayProps";
 import { deriveGrovePresentation } from "../../../game/render/grovePresentation";
 import { isWaterHazard } from "../../../game/models/terrainRules";
 import { worldToIso } from "../../../game/render/iso";
@@ -865,7 +865,7 @@ export function createNaturalPropsSceneSystem(
         snapshot.surfaceHeightAt(anchor.x, anchor.y),
         snapshot.rotation,
       );
-      const sprite = createSprite(firstFairway ? firstFairwayPropTexture(texture, selected.variant.frame) : texture);
+      const sprite = createSprite(texture);
       if (firstFairway) sprite.eventMode = "none";
       sprite.label = `structure-prop:natural:${key}`;
       sprite.anchor.set(selected.variant.anchor[0], selected.variant.anchor[1]);
@@ -947,7 +947,7 @@ export function createNaturalPropsSceneSystem(
       const footprint = { x: accent.tile.x, y: accent.tile.y, w: 1, d: 1 };
       const anchor = frontCorner(footprint, snapshot.rotation);
       const placement = placeObject(footprint, snapshot.surfaceHeightAt(anchor.x, anchor.y), snapshot.rotation);
-      const sprite = createSprite(firstFairway ? firstFairwayPropTexture(texture, accent.frame) : texture);
+      const sprite = createSprite(texture);
       sprite.label = `habitat-accent:${accent.source.x},${accent.source.y}:${accent.tile.x},${accent.tile.y}`;
       sprite.eventMode = "none";
       sprite.anchor.set(0.5, 1);

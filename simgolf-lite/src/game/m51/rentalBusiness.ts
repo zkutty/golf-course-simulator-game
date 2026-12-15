@@ -27,7 +27,7 @@ export function mobilityRentalPreview(course: Course, buildingId: string, mode: 
   return { buildingId, mode, enabled: product.enabled, price: product.price, owned, reserved, salvageable, capacity, availableCapacity: capacity - Object.values(state.fleet).filter((unit) => unit.buildingId === buildingId).length, capitalCost: MOBILITY_BUSINESS.fleetUnitCost[mode], perUseCost: MOBILITY_BUSINESS.perUseCost[mode], serviceMinutes: MOBILITY_BUSINESS.serviceMinutes[mode], estimatedDemand: demand, breakEvenUses: margin ? Math.ceil(MOBILITY_BUSINESS.fleetUnitCost[mode] / margin) : null };
 }
 
-export function mutateMobilityRental(course: Course, world: World, action: { type: "configure"; buildingId: string; mode: "pushcart" | "riding_cart"; enabled?: boolean; price?: number } | { type: "purchase"; buildingId: string; mode: "pushcart" | "riding_cart"; quantity: number } | { type: "salvage"; buildingId: string; mode: "pushcart" | "riding_cart"; quantity: number; reservedFleetUnitIds: readonly string[] } | { type: "upgrade"; buildingId: string }): { course: Course; world: World } | null {
+export function mutateMobilityRental(course: Course, world: World, action: { type: "configure"; buildingId: string; mode: "pushcart" | "riding_cart"; enabled?: boolean; price?: number } | { type: "purchase"; buildingId: string; mode: "pushcart" | "riding_cart"; quantity: number } | { type: "salvage"; buildingId: string; mode: "pushcart" | "riding_cart"; quantity: number; reservedFleetUnitIds: readonly string[] } | { type: "upgrade"; buildingId: string; quotedTier?: 2 | 3 }): { course: Course; world: World } | null {
   const state = normalizeM51CourseMobilityState(course.m51, course); const rental = state.cartRentals[action.buildingId]; if (!rental) return null;
   if (action.type === "configure") {
     const price = action.price == null ? rental.products[action.mode].price : Math.max(0, Math.min(MOBILITY_BUSINESS.maxPrice, Math.round(action.price)));
@@ -37,6 +37,7 @@ export function mutateMobilityRental(course: Course, world: World, action: { typ
   if (action.type === "upgrade") {
     if (rental.tier >= 3) return null;
     const nextTier = (rental.tier + 1) as 2 | 3; const cost = MOBILITY_BUSINESS.tierExpansionCost[nextTier];
+    if (action.quotedTier != null && action.quotedTier !== nextTier) return null;
     if (world.cash < cost || world.isBankrupt) return null;
     return { course: { ...course, buildings: course.buildings.map((building) => building.id === action.buildingId ? { ...building, tier: nextTier } : building), m51: { ...state, cartRentals: { ...state.cartRentals, [action.buildingId]: { ...rental, tier: nextTier } } } }, world: { ...world, cash: world.cash - cost } };
   }

@@ -73,7 +73,7 @@ function compactWaterRingCourse(radius: number): Course {
   };
 }
 
-function renderParLabels(course: Course, activeHoleIndex = 0) {
+function renderParLabels(course: Course, activeHoleIndex = 0, overrides: Partial<ComponentProps<typeof HUD>> = {}) {
   const props: ComponentProps<typeof HUD> = {
     course,
     world: DEFAULT_WORLD,
@@ -100,6 +100,7 @@ function renderParLabels(course: Course, activeHoleIndex = 0) {
     decorationAction: "place",
     setDecorationAction: () => undefined,
     onConfigureBuilding: () => undefined,
+    onUpgradeCartRental: () => undefined,
     activeHoleIndex,
     setActiveHoleIndex: () => undefined,
     wizardStep: "TEE",
@@ -132,6 +133,7 @@ function renderParLabels(course: Course, activeHoleIndex = 0) {
     setShowShotPlan: () => undefined,
     onOpenGolfopedia: () => undefined,
     onStartTutorial: () => undefined,
+    ...overrides,
   };
   return renderToStaticMarkup(
     <I18nContext.Provider value={{ locale: "en", setLocale: () => undefined, t: (key, params) => translate("en", key, params) }}>
@@ -141,6 +143,44 @@ function renderParLabels(course: Course, activeHoleIndex = 0) {
     </I18nContext.Provider>,
   );
 }
+
+describe("Cart Rental pricing and tiers", () => {
+  const cartRental = { id: "rental-verified", type: "cart_rental", tier: 1, x: 4, y: 6 } as const;
+  const operatingWorld = { ...DEFAULT_WORLD, reputation: 85, cash: 10_000 };
+
+  it("quotes the next paid tier and sends prices to the operating panel while other concessions keep their controls", () => {
+    const course = {
+      ...DEFAULT_COURSE,
+      buildings: [cartRental, { type: "pro_shop" as const, x: 7, y: 6 }],
+    };
+    const markup = renderParLabels(course, 0, { editorMode: "BUILDING", world: operatingWorld });
+    expect(markup).toContain('data-testid="cart-rental-controls" data-building-id="rental-verified"');
+    expect(markup).toContain("Current tier: 1");
+    const button = markup.match(/<button[^>]*data-testid="cart-rental-upgrade"[^>]*>([^<]+)<\/button>/);
+    expect(button?.[1]).toBe("Upgrade to tier 2 for $4,000");
+    expect(button?.[0]).not.toContain('disabled=""');
+    expect(markup).toContain("Manage rental prices in Operate → Mobility.");
+    expect(markup).not.toContain('aria-label="Cart Rental tier"');
+    expect(markup).not.toContain('aria-label="Cart Rental price"');
+    expect(markup).toContain('aria-label="Pro Shop tier"');
+    expect(markup).toContain('aria-label="Pro Shop price"');
+  });
+
+  it.each([
+    { tier: 1, reputation: 64, cash: 10_000, isBankrupt: false, label: "Upgrade to tier 2 for $4,000", reason: "Unlocks at 65 reputation." },
+    { tier: 2, reputation: 84, cash: 10_000, isBankrupt: false, label: "Upgrade to tier 3 for $9,000", reason: "Unlocks at 85 reputation." },
+    { tier: 2, reputation: 85, cash: 8_999, isBankrupt: false, label: "Upgrade to tier 3 for $9,000", reason: "Not enough cash for this upgrade." },
+    { tier: 1, reputation: 85, cash: 10_000, isBankrupt: true, label: "Upgrade to tier 2 for $4,000", reason: "Upgrades are unavailable during bankruptcy." },
+    { tier: 3, reputation: 85, cash: 10_000, isBankrupt: false, label: "Maximum tier reached", reason: "" },
+  ] as const)("disables the tier $tier control with the applicable restriction ($reason)", ({ tier, reputation, cash, isBankrupt, label, reason }) => {
+    const course = { ...DEFAULT_COURSE, buildings: [{ ...cartRental, tier }] };
+    const markup = renderParLabels(course, 0, { editorMode: "BUILDING", world: { ...operatingWorld, reputation, cash, isBankrupt } });
+    const button = markup.match(/<button[^>]*data-testid="cart-rental-upgrade"[^>]*>([^<]+)<\/button>/);
+    expect(button?.[1]).toBe(label);
+    expect(button?.[0]).toContain('disabled=""');
+    if (reason) expect(markup).toContain(reason);
+  });
+});
 
 function parLabel(markup: string, testId: "active-hole-summary-par" | "active-hole-distance-par") {
   const match = markup.match(new RegExp(`<span data-testid="${testId}">([^<]*?)([345])</span>`));

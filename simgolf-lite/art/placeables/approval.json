@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "issue": "ZK-1513",
+  "approvedAt": "2026-11-10",
+  "reviewer": "Project owner (chat approval)",
+  "decision": "Promote four source-preserving cleanups; keep current oak and cart rental art",
+  "keepCurrent": [
+    "parkland_tree_oak",
+    "parkland_cart_rental_t1"
+  ],
+  "cleanups": [
+    {
+      "frame": "parkland_bush_wild_shrub",
+      "sourceSha256": "f0edbfcc6a1ed5f21eb6fd3e6ec26a0470efeab8ee1cac112676ce3bc2e3d1b5",
+      "approvedSha256": "d108cd73e55cd1eee096f610f5e1e351072f87fcfaf415597430afb73b71bb33",
+      "width": 128,
+      "height": 159,
+      "clearBeforeY": 34,
+      "removedPixels": 265
+    },
+    {
+      "frame": "parkland_rock_granite",
+      "sourceSha256": "ec3e044c1eee74580a94842707126bfb54c690eb17fb2f012bb022f71a583684",
+      "approvedSha256": "b9a354e7010a9acb90aeac44e2d1c61d69ad1abe6691f0f59482465c26ee4ee2",
+      "width": 128,
+      "height": 157,
+      "clearBeforeY": 40,
+      "removedPixels": 136
+    },
+    {
+      "frame": "parkland_bench",
+      "sourceSha256": "91e9f2029e648bc1879de28a3e48d4451b411814581969021bd59a56ce48f3d5",
+      "approvedSha256": "f6c535c5b66fcb29b0471a0299facd651b80eacfadc04fd4a1ea547b355c2ef1",
+      "width": 128,
+      "height": 164,
+      "clearBeforeY": 52,
+      "removedPixels": 275
+    },
+    {
+      "frame": "parkland_planter",
+      "sourceSha256": "e4e51bf948f0c737dc56cd49af55fa94b8207e144032f7c7e5bbde7b9dd4900f",
+      "approvedSha256": "6ce985e9ef831e626fd19587f3fb77ae343d286d93643c72a4718750eb756fc1",
+      "width": 128,
+      "height": 158,
+      "clearBeforeY": 17,
+      "removedPixels": 205
+    }
+  ]
+}

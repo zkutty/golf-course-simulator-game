@@ -12,7 +12,7 @@ import { currentM27PhaseObservation, startM27PhaseObservation } from "../game/re
 import { destroySceneSubtree } from "../game/render/destroySceneSubtree";
 import { releaseIdleGraphicsPools } from "../game/render/releaseIdleGraphicsPools";
 import * as PIXI from "pixi.js";
-import type { Course, DecorationKind, DecorationRotation, Hole, Obstacle, Point, SurfaceFeature, TeeSet, Terrain, TerrainAuthoringTool } from "../game/models/types";
+import type { ConcessionType, Course, DecorationKind, DecorationRotation, Hole, Obstacle, Point, SurfaceFeature, TeeSet, Terrain, TerrainAuthoringTool } from "../game/models/types";
 import type { ShotRoutePresentation } from "../game/presentation/shotRoutePresentation";
 import type { GolferRenderData } from "../game/live/types";
 import type { PlayerPlayableRound, PlayerProPoint } from "../game/models/playerProTypes";
@@ -635,7 +635,9 @@ export interface PixiStageProps {
   flyoverNonce: number;
   showShotPlan: boolean;
   editorMode: "PAINT" | "HOLE_WIZARD" | "OBSTACLE" | "SCULPT" | "BUILDING" | "DECOR";
+  selectedBuildingType: ConcessionType;
   selectedDecorationKind?: DecorationKind;
+  decorationAction: "place" | "rotate" | "remove";
   decorationRotation?: DecorationRotation;
   decorationSpan?: number;
   sculptRadius?: number;
@@ -2023,6 +2025,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
         width,
         height,
         backgroundColor: 0xdfe8d8, // soft parchment-green backdrop
+        // Avoid presenting empty frames while the scene modules and atlases load.
+        autoStart: false,
         antialias: true,
         resolution: (window.devicePixelRatio || 1) * initialRendererConfigRef.current.resolutionScale,
         autoDensity: true,
@@ -2141,6 +2145,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
         () => currentRenderSnapshotRef.current,
         () => {
           if (!cancelled && appRef.current === app) {
+            // Present the first populated root before queuing more animated
+            // frames behind the loading card.
+            app.stop();
             setRendererPresented(true);
             m27Phases?.stamp("firstRootPresented");
           }
@@ -2351,7 +2358,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     if (!appReady) return;
     const layers = layersRef.current;
     const terrainScene = terrainWaterSceneRef.current;
-    if (!layers || !terrainScene) return;
+    const app = appRef.current;
+    if (!layers || !terrainScene || !app) return;
     terrainScene.setRenderer("surround", () => {
     layers.surround.removeChildren().forEach(destroySceneSubtree);
     layers.estateSeam.removeChildren().forEach(destroySceneSubtree);
@@ -2370,17 +2378,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
       graphics.poly(corners.flatMap((point) => [point.x, point.y]));
     };
 
-    // The base plane is deliberately far larger than any legal camera view.
-    // It is one four-vertex primitive, so the visual guarantee is effectively
-    // free and there is no finite scenic tile grid whose edge can be exposed.
-    quad(
-      ground,
-      -SCENIC_PLANE_TILES,
-      -SCENIC_PLANE_TILES,
-      course.width + SCENIC_PLANE_TILES * 2,
-      course.height + SCENIC_PLANE_TILES * 2,
-    );
-    ground.fill(palette.base);
+    // The solid base covers every legal camera view. Clear to its exact
+    // palette color instead of drawing a full-viewport multisampled polygon.
+    app.renderer.background.color = palette.base;
 
     for (const patch of model.patches) {
       quad(ground, patch.x, patch.y, patch.width, patch.height);
@@ -4103,6 +4103,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   // ---------------------------------------------------------------------
 
   const { ambienceFx: tickerAmbienceFx, animationsEnabled: tickerAnimationsEnabled, colorVision: tickerColorVision, decorationRotation: tickerDecorationRotation, decorationSpan: tickerDecorationSpan, followSelected: tickerFollowSelected, graphicsQuality: tickerGraphicsQuality, onFrameTime: tickerOnFrameTime, playerShotPreview: tickerPlayerShotPreview, reducedMotion: tickerReducedMotion, sculptRadius: tickerSculptRadius, seasonalVisualState: tickerSeasonalVisualState, selectedDecorationKind: tickerSelectedDecorationKind, selectedGolferId: tickerSelectedGolferId, showGolfers: tickerShowGolfers, treeSway: tickerTreeSway, waterAnimation: tickerWaterAnimation } = props;
+  const { selectedBuildingType, decorationAction } = props;
 
   useEffect(() => {
     if (!appReady) return;
@@ -4141,7 +4142,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
         seasonalVisualState: tickerSeasonalVisualState,
         reducedMotion: tickerReducedMotion,
         sculptRadius: tickerSculptRadius,
+        selectedBuildingType,
         selectedDecorationKind: tickerSelectedDecorationKind,
+        decorationAction,
         decorationRotation: tickerDecorationRotation,
         decorationSpan: tickerDecorationSpan,
         playerShotPlayback: playerShotPlaybackRef?.current ?? null,
@@ -4288,7 +4291,21 @@ export function PixiStage(requestedProps: PixiStageProps) {
     return () => {
       app.ticker?.remove(tick);
     };
-  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, tickerSelectedDecorationKind, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt]);
+  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt]);
+
+  useEffect(() => {
+    const app = appRef.current;
+    if (!appReady || !app) return;
+    if (!rendererPresented) {
+      app.start();
+      return;
+    }
+    // Give the browser one paint to reveal the course before resuming animation.
+    const frame = requestAnimationFrame(() => {
+      if (appRef.current === app) app.start();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [appReady, rendererPresented]);
 
   // Camera and editor input listeners are owned by ViewportInputController.
 

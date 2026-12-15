@@ -1,6 +1,10 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 
+// These 44 isolated cases exceed one Nightly shard. Let Playwright split
+// the file between shards while each CI worker still runs one case at a time.
+if (process.env.CI) test.describe.configure({ mode: "parallel" });
+
 const fixture = "/e2e/fixtures/zk382-campaign-scene.html";
 const receiptsOverride = process.env.CAMPAIGN_EVIDENCE_DIR ?? null;
 const receiptPath = (info: TestInfo, filename: string) => {

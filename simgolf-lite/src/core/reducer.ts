@@ -240,7 +240,7 @@ export function applyAction(state: GameState, action: Action): GameState {
       newState = { ...newState, course: result.course, world: result.world }; economyVersion++; break;
     }
     case "UPGRADE_MOBILITY_RENTAL_TIER": {
-      const result = mutateMobilityRental(state.course, state.world, { type: "upgrade", buildingId: action.buildingId });
+      const result = mutateMobilityRental(state.course, state.world, { type: "upgrade", buildingId: action.buildingId, quotedTier: action.quotedTier });
       if (!result) break;
       newState = { ...newState, course: result.course, world: result.world }; economyVersion++; break;
     }

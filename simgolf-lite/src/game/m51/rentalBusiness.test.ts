@@ -52,6 +52,26 @@ describe("M51 Cart Rental operating business", () => {
     expect(live.m51!.assignments[0].fleetUnitIds).toEqual([activeId]);
   });
 
+  it("charges only the quoted tier when the same upgrade is dispatched twice", () => {
+    const initial = state();
+    const otherRental = { ...initial.course.buildings[0], id: "other-rental", x: 8 };
+    initial.course.buildings.push(otherRental);
+    const action = { type: "UPGRADE_MOBILITY_RENTAL_TIER", buildingId: "rental", quotedTier: 2 } as const;
+
+    const upgraded = applyAction(initial, action);
+    expect(upgraded).toMatchObject({
+      course: { buildings: [{ id: "rental", tier: 2 }, otherRental], m51: { cartRentals: { rental: { tier: 2 } } } },
+      world: { cash: 26_000 }, economyVersion: 1,
+    });
+    const repeated = applyAction(upgraded, action);
+    expect(repeated).toEqual(upgraded);
+    const final = applyAction(repeated, { ...action, quotedTier: 3 });
+    expect(final).toMatchObject({
+      course: { buildings: [{ id: "rental", tier: 3 }, otherRental], m51: { cartRentals: { rental: { tier: 3 } } } },
+      world: { cash: 17_000 }, economyVersion: 2,
+    });
+  });
+
   it("is replay-safe, leaves an active mid-day snapshot untouched, and migrates legacy rental defaults without a charge", () => {
     const action = { type: "PURCHASE_MOBILITY_FLEET" as const, buildingId: "rental", mode: "pushcart" as const, quantity: 2 };
     const replayA = applyAction(state(), action); const replayB = applyAction(state(), action);
