@@ -165,6 +165,33 @@ function snapshot(overrides: Partial<RenderSnapshot> = {}): RenderSnapshot {
 }
 
 describe("natural props scene ownership", () => {
+  it("keeps a planted oak at its preview size and releases the garden when visibility is disabled", () => {
+    const objects = new FakeContainer();
+    const decals = new FakeContainer();
+    const scene = createNaturalPropsSceneSystem(
+      objects as unknown as PIXI.Container, decals as unknown as PIXI.Container, undefined,
+      { getAtlasTexture: fakeTexture, createGraphics: fakeGraphics, createSprite: fakeSprite },
+    );
+    const course = createParklandVisualReferenceCourse();
+    course.obstacles = [{ type: "tree", x: 14, y: 6, origin: "player", plantId: "parkland-oak" }];
+    const frame = snapshot({ course, obstacles: course.obstacles, effectiveTiles: course.tiles, holes: course.holes });
+    scene.create?.(frame);
+    const baseline = objects.children[0] as PIXI.Sprite;
+    for (const rotation of ISO_ROTATIONS) {
+      scene.update?.({ ...frame, firstFairway: true, rotation });
+      const oak = objects.children[0] as PIXI.Sprite;
+      expect(oak.width).toBeCloseTo(baseline.width * 1.75);
+      expect(oak.eventMode).toBe("none");
+      const shadow = decals.children[0] as PIXI.Graphics;
+      expect(shadow.position.y).toBeCloseTo(oak.position.y - oak.width / 32);
+      expect(shadow.ellipse).toHaveBeenCalledTimes(2);
+    }
+    scene.update?.({ ...frame, firstFairway: true, showObstacles: false });
+    expect(objects.children).toHaveLength(0);
+    expect(decals.children).toHaveLength(0);
+    scene.destroy?.();
+  });
+
   it("shares the camera plan only while all scene composition inputs match", () => {
     const input = snapshot();
     const { course } = input;

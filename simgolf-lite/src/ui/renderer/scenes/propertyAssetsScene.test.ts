@@ -190,6 +190,37 @@ function hasOperation(graphic: FakeGraphics, name: string, argument: unknown): b
 }
 
 describe("property asset scene ownership", () => {
+  it("grounds the opt-in Parkland arrival behind objects at each rotation and restores the original on exit", () => {
+    const objects = container();
+    const scene = createPropertyAssetsSceneSystem(objects as unknown as PIXI.Container, {
+      createGraphics: () => graphics() as unknown as PIXI.Graphics,
+    });
+    const parking = asset("property-parking-starter", "parking", "access", 3, {
+      surface: "gravel", width: 6, height: 5,
+      pedestrianRoute: { id: "starter-arrival-pedestrian", points: [{ x: 5, y: 1 }, { x: 5, y: 0 }] },
+    });
+    const frame = snapshot(1, [parking], () => 0);
+    const course = { ...frame.course, theme: "parkland" as const };
+    const baseline = { ...frame, course };
+    scene.create?.(baseline);
+    const baselineOps = (objects.children[0] as FakeGraphics).operations;
+    for (const rotation of [0, 90, 180, 270] as const) {
+      scene.update?.({ ...baseline, firstFairway: true, rotation });
+      expect(objects.children).toHaveLength(1);
+      const graphic = objects.children[0] as FakeGraphics;
+      expect(graphic.zIndex).toBeLessThan(-course.width - course.height);
+      expect(graphic.operations).toContainEqual(["moveTo", ...Object.values(worldToIso(5.5, 1.5, 0, rotation))]);
+      expect(hasOperation(graphic, "stroke", { width: 14, color: 0xe0c595 })).toBe(true);
+      expect(graphic.operations.filter(([op]) => op === "poly")).toHaveLength(4 + 5 * (parking.tier + 2));
+    }
+    scene.update?.({ ...baseline, firstFairway: true, course: { ...course, theme: "links" } });
+    expect((objects.children[0] as FakeGraphics).operations).toEqual(baselineOps);
+    scene.update?.(baseline);
+    expect((objects.children[0] as FakeGraphics).operations).toEqual(baselineOps);
+    scene.destroy?.();
+    expect(objects.children).toHaveLength(0);
+  });
+
   it("preserves every representative M31-M33 drawing branch and asset order", () => {
     const objects = container();
     const created: FakeGraphics[] = [];

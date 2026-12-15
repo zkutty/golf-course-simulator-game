@@ -117,6 +117,8 @@ export type RenderRevisions = Readonly<
 
 /** Canonical typed payload consumed by every hosted Pixi scene system. */
 export interface RenderSnapshot {
+  /** Optional Parkland arrival dressing. Never persisted in course state. */
+  readonly firstFairway?: boolean;
   readonly course: Course;
   /** Natural obstacles may be previewed independently of the persisted course object. */
   readonly obstacles: readonly Obstacle[];
@@ -221,6 +223,7 @@ export interface ArchitectureOverlayRevisionInput {
 }
 
 export interface PropertyAssetsRevisionInput {
+  readonly firstFairway?: boolean;
   readonly course: Pick<Course, "property" | "theme">;
   readonly hasResortServicePressure: boolean;
   readonly rotation: IsoRotation;
@@ -404,6 +407,7 @@ export function propertyAssetsRevisionDependencies(
   return [
     input.course.property?.assets,
     input.course.property?.units,
+    Boolean(input.firstFairway),
     input.course.theme,
     Boolean(input.hasResortServicePressure),
     input.rotation,
