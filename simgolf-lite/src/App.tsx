@@ -6886,6 +6886,10 @@ export default function App() {
           }
           dispatch({ type: "CONFIGURE_BUILDING", x, y, tier, price });
         }}
+        onUpgradeCartRental={(buildingId, quotedTier) => {
+          if (quotedTier > reputationTier(gameSession.getState().world.reputation).buildingTierCap) return;
+          dispatch({ type: "UPGRADE_MOBILITY_RENTAL_TIER", buildingId, quotedTier });
+        }}
         activeHoleIndex={activeHoleIndex}
         setActiveHoleIndex={setActiveHoleIndex}
         onEnterHoleEditMode={enterHoleEditMode}

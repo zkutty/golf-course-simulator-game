@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { formatCurrency, formatNumber, formatWeekLabel } from "../i18n/format";
 import type { TutorialTarget } from "../game/onboarding/tutorial";
 import type { SculptBrush, SculptRadius } from "../game/models/sculpt";
@@ -46,7 +46,9 @@ import { T } from "../i18n/T";
 import { translateCurrent } from "../i18n/core";
 import type { MessageKey } from "../i18n/catalog";
 import { HoleMinimap } from "./HoleMinimap";
-import { concessionMinReputation, isConcessionUnlocked, reputationTier } from "../game/progression/progression";
+import { concessionMinReputation, isConcessionUnlocked, REPUTATION_TIERS, reputationTier } from "../game/progression/progression";
+import { normalizeM51CourseMobilityState } from "../game/m51/mobility";
+import { MOBILITY_BUSINESS, type MobilityCartRentalConfiguration } from "../game/m51/types";
 import { courseVibeLabel } from "./courseVibe";
 import {
   biomeContextAttributes,
@@ -105,6 +107,7 @@ export function HUD(props: {
   decorationAction: "place" | "rotate" | "remove";
   setDecorationAction: (action: "place" | "rotate" | "remove") => void;
   onConfigureBuilding: (x: number, y: number, tier: BuildingTier, price: number) => void;
+  onUpgradeCartRental: (buildingId: string, quotedTier: 2 | 3) => void;
   activeHoleIndex: number;
   setActiveHoleIndex: (n: number) => void;
   onEnterHoleEditMode?: (holeIndex: number) => void;
@@ -164,6 +167,7 @@ export function HUD(props: {
     setBuildingType,
     concessionTypes,
     onConfigureBuilding,
+    onUpgradeCartRental,
     activeHoleIndex,
     setActiveHoleIndex,
     onEnterHoleEditMode,
@@ -259,6 +263,9 @@ export function HUD(props: {
   const costMult = pressure.terrainCostMult;
   const audio = useAudio();
 
+  const cartRentals = useMemo(() => editorMode === "BUILDING"
+    ? normalizeM51CourseMobilityState(course.m51, course).cartRentals
+    : undefined, [course, editorMode]);
   const holeSummary = useMemo(() => scoreCourseHoles(course, "overview"), [course]);
   const price = useMemo(() => showMetrics ? Math.round(priceAttractiveness(course) * 100) : 0, [course, showMetrics]);
   const liveDemand = useMemo(() => showMetrics ? demandBreakdown(course, world) : null, [course, showMetrics, world]);
@@ -1010,11 +1017,18 @@ export function HUD(props: {
                     {course.buildings.filter(isConcession).map((building, i) => {
                       const spec = BUILDING_SPECS[building.type];
                       const tier = building.tier ?? 1;
+                      const isCartRental = building.type === "cart_rental";
                       const price = building.price ?? spec.defaultPrice!;
                       return (
-                        <div key={`${building.x},${building.y},${i}`} style={{ padding: 8, border: "1px solid #ddd", borderRadius: 8, background: "#fff" }}>
+                        <div key={building.id ?? `${building.x},${building.y},${i}`} style={{ padding: 8, border: "1px solid #ddd", borderRadius: 8, background: "#fff" }}>
                           <div style={{ fontSize: 12, marginBottom: 6 }}><b>{spec.name}</b> <T id="auto.ui.hud.at" />{building.x},{building.y}</div>
-                          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          {isCartRental ? <CartRentalControls
+                            buildingId={building.id}
+                            tier={tier}
+                            rental={building.id ? cartRentals?.[building.id] : undefined}
+                            world={world}
+                            onUpgrade={onUpgradeCartRental}
+                          /> : <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                             <select
                               aria-label={translateCurrent("hud.buildingTierLabel", { building: spec.name })}
                               value={tier}
@@ -1030,7 +1044,7 @@ export function HUD(props: {
                                 style={{ width: 58 }}
                               />
                             </label>
-                          </div>
+                          </div>}
                         </div>
                       );
                     })}
@@ -2003,6 +2017,51 @@ function BreakdownTableDetailed(props: {
       ))}
     </div>
   );
+}
+
+function CartRentalControls({ buildingId, tier, rental, world, onUpgrade }: {
+  buildingId?: string;
+  tier: BuildingTier;
+  rental?: MobilityCartRentalConfiguration;
+  world: Pick<World, "cash" | "reputation" | "isBankrupt">;
+  onUpgrade: (buildingId: string, quotedTier: 2 | 3) => void;
+}) {
+  const reasonId = useId();
+  const currentTier = rental?.tier ?? tier;
+  const nextTier = currentTier === 1 ? 2 : currentTier === 2 ? 3 : undefined;
+  const cost = nextTier ? MOBILITY_BUSINESS.tierExpansionCost[nextTier] : 0;
+  let reason: string | undefined;
+  if (!rental) {
+    reason = translateCurrent("hud.cartRental.unavailable");
+  } else if (nextTier) {
+    const unlock = REPUTATION_TIERS.find(({ buildingTierCap }) => buildingTierCap >= nextTier);
+    if (world.isBankrupt) reason = translateCurrent("hud.cartRental.bankrupt");
+    else if (unlock && world.reputation < unlock.minReputation) reason = translateCurrent("progression.locked", { reputation: unlock.minReputation });
+    else if (world.cash < cost) reason = translateCurrent("hud.cartRental.insufficientCash");
+  }
+
+  return <div data-testid="cart-rental-controls" data-building-id={buildingId} style={{ display: "grid", gap: 4, justifyItems: "start", fontSize: 12 }}>
+    <div data-testid="cart-rental-tier" aria-live="polite"><T id="hud.cartRental.currentTier" params={{ tier: currentTier }} /></div>
+    <button
+      type="button"
+      data-testid="cart-rental-upgrade"
+      disabled={!nextTier || Boolean(reason)}
+      aria-describedby={reason ? reasonId : undefined}
+      onClick={(event) => {
+        // The next quote can render before a pointer double-click finishes.
+        if (event.detail <= 1 && rental && nextTier && !reason) onUpgrade(rental.buildingId, nextTier);
+      }}
+      onKeyDown={(event) => {
+        if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+      }}
+    >
+      {nextTier
+        ? <T id="hud.cartRental.upgrade" params={{ tier: nextTier, cost: formatCurrency(cost) }} />
+        : <T id="hud.cartRental.maxTier" />}
+    </button>
+    {reason && <small id={reasonId}>{reason}</small>}
+    <small><T id="hud.cartRental.pricingHint" params={{ operate: translateCurrent("workspace.operate"), mobility: translateCurrent("live.tab.mobility") }} /></small>
+  </div>;
 }
 
 function Section(props: { title: string; children: React.ReactNode }) {
