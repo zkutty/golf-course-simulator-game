@@ -51,15 +51,31 @@ export function surfacePathPreviewPolygons(
     }
     return result;
   };
-  for (const layer of plan.layers) for (let index = 0; index < layer.indices.length; index += 3) {
-    const triangle = layer.indices.slice(index, index + 3).map((vertex) => ({ x: layer.positions[vertex * 2], y: layer.positions[vertex * 2 + 1] }));
-    const minX = Math.max(0, Math.floor(Math.min(...triangle.map((point) => point.x))));
-    const minY = Math.max(0, Math.floor(Math.min(...triangle.map((point) => point.y))));
-    const maxX = Math.min(width - 1, Math.ceil(Math.max(...triangle.map((point) => point.x))) - 1);
-    const maxY = Math.min(height - 1, Math.ceil(Math.max(...triangle.map((point) => point.y))) - 1);
+  for (const { indices, positions } of plan.layers) for (let index = 0; index < indices.length; index += 3) {
+    const a = indices[index] * 2;
+    const b = indices[index + 1] * 2;
+    const c = indices[index + 2] * 2;
+    const left = Math.min(positions[a], positions[b], positions[c]);
+    const right = Math.max(positions[a], positions[b], positions[c]);
+    const top = Math.min(positions[a + 1], positions[b + 1], positions[c + 1]);
+    const bottom = Math.max(positions[a + 1], positions[b + 1], positions[c + 1]);
+    const minX = Math.max(0, Math.floor(left));
+    const minY = Math.max(0, Math.floor(top));
+    const maxX = Math.min(width - 1, Math.ceil(right) - 1);
+    const maxY = Math.min(height - 1, Math.ceil(bottom) - 1);
+    let triangle: Point[] | undefined;
     for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
       if (!active.has(y * width + x)) continue;
-      const polygon = clip(clip(clip(clip(triangle, "x", x, 1), "x", x + 1, -1), "y", y, 1), "y", y + 1, -1);
+      triangle ??= [
+        { x: positions[a], y: positions[a + 1] },
+        { x: positions[b], y: positions[b + 1] },
+        { x: positions[c], y: positions[c + 1] },
+      ];
+      // Ribbon triangles usually already fit their accepted tile. Only triangles
+      // crossing a tile edge need the four exact clipping passes.
+      const polygon = left >= x && right <= x + 1 && top >= y && bottom <= y + 1
+        ? triangle
+        : clip(clip(clip(clip(triangle, "x", x, 1), "x", x + 1, -1), "y", y, 1), "y", y + 1, -1);
       if (polygon.length >= 3 && Math.abs(ringSignedArea(polygon)) > 1e-12) polygons.push(polygon);
     }
   }
@@ -169,7 +185,28 @@ function drawSurfaceEditor(
   // These disjoint polygons come only from the final G triangles intersecting
   // the edit footprint. Empty loop interiors stay empty without ring repair.
   if (pathPreviewPolygons.length) {
-    for (const polygon of pathPreviewPolygons) graphics.poly(polygon.map(project).flatMap((point) => [point.x, point.y]));
+    // Adjacent triangles share world vertices. Sample and project each exact
+    // coordinate once in this draw, with the current surface and rotation.
+    const projectedByX = new Map<number, Map<number, Point>>();
+    for (const polygon of pathPreviewPolygons) {
+      const positions = new Array<number>(polygon.length * 2);
+      for (let index = 0; index < polygon.length; index++) {
+        const point = polygon[index];
+        let projectedByY = projectedByX.get(point.x);
+        if (!projectedByY) {
+          projectedByY = new Map();
+          projectedByX.set(point.x, projectedByY);
+        }
+        let projected = projectedByY.get(point.y);
+        if (!projected) {
+          projected = project(point);
+          projectedByY.set(point.y, projected);
+        }
+        positions[index * 2] = projected.x;
+        positions[index * 2 + 1] = projected.y;
+      }
+      graphics.poly(positions);
+    }
     graphics.fill({ color: state.pathPreviewAffordable === false ? 0xff7664 : 0xffe28a, alpha: .38 });
   }
 
