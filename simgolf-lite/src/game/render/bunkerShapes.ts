@@ -124,6 +124,58 @@ function singleTileBunker(
 }
 
 /**
+ * Filter by distance around the closed shore, including through the seam at
+ * sample zero. The footprint of the filter scales down for tiny ponds and
+ * islands. Limit movement at the tips of one-cell channels before applying
+ * the gentle, periodic bank variation.
+ */
+function pondRing(
+  ring: readonly SurfacePoint[],
+  seed: number,
+  wetland: boolean,
+): SurfacePoint[] {
+  const samples = sampleClosedRing(ring, 0.17);
+  const count = samples.length;
+  const spacing = samples[1].distance;
+  const perimeter = spacing * count;
+  const sigma = Math.min(0.62, perimeter * 0.062);
+  const radius = Math.ceil(3 * sigma / spacing);
+  const weights = Array.from({ length: radius + 1 }, (_, i) =>
+    Math.exp(-0.5 * (i * spacing / sigma) ** 2));
+  const total = 2 * weights.reduce((sum, weight) => sum + weight, 0) - 1;
+  const smooth = samples.map((point, i) => {
+    let dx = 0;
+    let dy = 0;
+    for (let k = 1; k <= radius; k++) {
+      const before = samples[(i - k + count) % count];
+      const after = samples[(i + k) % count];
+      dx += weights[k] * (before.x + after.x - 2 * point.x);
+      dy += weights[k] * (before.y + after.y - 2 * point.y);
+    }
+    const divisor = Math.max(total, Math.hypot(dx, dy) / 0.3);
+    return { x: point.x + dx / divisor, y: point.y + dy / divisor };
+  });
+  const phase = random01(seed, 0) * Math.PI * 2;
+  const secondary = random01(seed, 1) * Math.PI * 2;
+  const bays = Math.max(2, Math.round(perimeter / (wetland ? 3.1 : 4.2)));
+  const amplitude = Math.min(1, perimeter / 9);
+  return smooth.map((point, i) => {
+    const previous = smooth[(i + count - 1) % count];
+    const next = smooth[(i + 1) % count];
+    const dx = next.x - previous.x;
+    const dy = next.y - previous.y;
+    const angle = i / count * Math.PI * 2;
+    const inset = (wetland ? 0.085 : 0.067) + amplitude * (
+      0.046 * Math.sin(bays * angle + phase) +
+      0.014 * Math.sin((2 * bays + 1) * angle + secondary)
+    );
+    // Filled terrain is on the right, even for a counter-wound island.
+    const offset = inset / Math.max(1e-6, Math.hypot(dx, dy));
+    return { x: point.x - dy * offset, y: point.y + dx * offset };
+  });
+}
+
+/**
  * Insets a connected tile union and gives its boundary slow, deterministic
  * scallops. Because traced component edges keep filled terrain on their
  * right, the right-hand normal moves both outer rings and hole rings toward
@@ -135,36 +187,20 @@ function connectedBunkerRing(
   ringIndex: number,
   cellCount: number,
   visualType: BunkerVisualType,
-  terrain: "sand" | "water" | "wetland" = "sand",
 ): SurfacePoint[] {
   if (ring.length < 3) return ring.map((point) => ({ ...point }));
   const seed = hashString(`${topologyKey}:${ringIndex}`);
   const phaseA = random01(seed, 0) * Math.PI * 2;
   const phaseB = random01(seed, 1) * Math.PI * 2;
-  const baseInset = terrain === "water"
-    ? cellCount <= 4 ? 0.105 : 0.075
-    : terrain === "wetland"
-      ? cellCount <= 4 ? 0.13 : 0.095
-      : visualType === "pot"
-        ? 0.18
-        : visualType === "greenside"
-          ? cellCount <= 4 ? 0.16 : 0.145
-          : cellCount <= 4 ? 0.14 : 0.12;
-  const waveStrength = terrain === "water"
-    ? 1.28
-    : terrain === "wetland"
-      ? 1.42
-      : visualType === "fairway" ? 0.82 : 1;
-  const samples = sampleClosedRing(
-    ring,
-    terrain === "water" || terrain === "wetland"
-      ? 0.2
-      : visualType === "fairway" ? 0.28 : 0.22,
-  );
-  const lobeLength = (terrain === "water" ? 1.75 : terrain === "wetland" ? 1.42 : 1.35)
-    + random01(seed, 2) * 0.7;
-  const secondaryLength = (terrain === "water" ? 0.88 : 0.68)
-    + random01(seed, 3) * 0.28;
+  const baseInset = visualType === "pot"
+    ? 0.18
+    : visualType === "greenside"
+      ? cellCount <= 4 ? 0.16 : 0.145
+      : cellCount <= 4 ? 0.14 : 0.12;
+  const waveStrength = visualType === "fairway" ? 0.82 : 1;
+  const samples = sampleClosedRing(ring, visualType === "fairway" ? 0.28 : 0.22);
+  const lobeLength = 1.35 + random01(seed, 2) * 0.7;
+  const secondaryLength = 0.68 + random01(seed, 3) * 0.28;
 
   const insetRing = samples.map((point, index) => {
     const previous = samples[(index - 1 + samples.length) % samples.length];
@@ -176,23 +212,17 @@ function connectedBunkerRing(
     const normalY = tangentX / length;
     const slowWave = Math.sin(
       point.distance / lobeLength * Math.PI * 2 + phaseA,
-    ) * (terrain === "water" ? 0.065 : 0.05) * waveStrength;
+    ) * 0.05 * waveStrength;
     const secondaryWave = Math.sin(
       point.distance / secondaryLength * Math.PI * 2 + phaseB,
     ) * 0.018 * waveStrength;
     const grain = (random01(seed, index + 11) - 0.5) * 0.006 * waveStrength;
-    const inset = Math.max(terrain === "water" ? 0.045 : terrain === "sand" ? 0.105 : 0.07, Math.min(
-      terrain === "water" ? 0.2 : terrain === "wetland" ? 0.23 : 0.205,
-      (
-      baseInset + slowWave + secondaryWave + grain
-      ),
-    ));
+    const inset = Math.max(0.105, Math.min(0.205, baseInset + slowWave + secondaryWave + grain));
     return {
       x: point.x + normalX * inset,
       y: point.y + normalY * inset,
     };
   });
-  if (terrain !== "sand") return insetRing;
 
   // Round the joined bank at the scale of a tile, after deriving its seeded
   // scallops. Convex turns can ease farther inward. At a concave turn the
@@ -295,12 +325,5 @@ export function buildHazardVisualRings(
   }
   return rings
     .filter((ring) => ring.length >= 3)
-    .map((ring, index) => connectedBunkerRing(
-      ring,
-      `${terrain}:${topologyKey}`,
-      index,
-      cellCount,
-      "fairway",
-      terrain,
-    ));
+    .map((ring, index) => pondRing(ring, hashString(`${terrain}:${topologyKey}:${index}`), terrain === "wetland"));
 }

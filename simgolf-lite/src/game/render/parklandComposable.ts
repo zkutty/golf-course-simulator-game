@@ -729,8 +729,9 @@ function appendParklandMeadowFinish(
   heightfield: VisualHeightfield,
   rotation: IsoRotation,
 ) {
-  const cells = components.filter(({ terrain }) => terrain === "rough" || terrain === "deep_rough")
-    .flatMap(({ cells }) => cells);
+  const cells = components.filter(({ terrain }) =>
+    terrain === "rough" || terrain === "deep_rough" || terrain === "water" || terrain === "wetland" || terrain === "sand"
+  ).flatMap(({ cells }) => cells);
   if (!cells.length) return;
   if (!meadowFinishTexture || meadowFinishTexture.destroyed) {
     const source = new PIXI.BufferImageSource({
@@ -937,6 +938,24 @@ export function appendParklandComposablePresentation(
     rotation,
     standardColorVision,
   ));
+  // Draw the backing before the continuous meadow finish at grade.
+  // The recessed floor is narrower than the authoritative cell footprint.
+  // Leaving the legacy chunk exposed there reveals square backing corners.
+  if (semanticFields || sources.quality === "low") {
+    const backing = components.filter(c => c.terrain === "sand" || c.terrain === "water" || c.terrain === "wetland")
+      .flatMap(c => c.cells);
+    if (backing.length) {
+      const turf = createParklandComposableMesh(
+        semanticFields?.rough ?? sources.undercoat, backing, course.width, subdivisions, cell => cell,
+        (_, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation), false,
+      );
+      if (turf) {
+        turf.eventMode = "none";
+        turf.label = "parkland-hazard-grass";
+        presentationLayer.addChild(turf);
+      }
+    }
+  }
   if (standardColorVision && sources.quality !== "low") {
     appendParklandMeadowFinish(presentationLayer, components, course.width, subdivisions, heightfield, rotation);
   }

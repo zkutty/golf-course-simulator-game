@@ -100,6 +100,7 @@ import {
   shouldRenderLegacyElevationFace,
   type LandscapeComponent,
 } from "../game/render/landscapeGeometry";
+import { createBankRamp, pondSurface } from "./renderer/scenes/pondShore";
 import { buildHazardBankFacePlan, hazardChunkUnderlay, hazardDepthProfile, isInteriorBankFacingViewer } from "../game/render/hazardDepth";
 import { buildLandscapeBoundaryRuns } from "../game/render/landscapeEdges";
 import { buildSignedContourRibbons, shouldProjectContourRibbon } from "../game/render/contourRibbons";
@@ -3290,6 +3291,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     bandLayer.eventMode = "none";
     bandLayer.sortableChildren = true;
 
+    const pondLayer = new PIXI.Container();
+    pondLayer.eventMode = "none";
     const recessedLayer = new PIXI.Container();
     recessedLayer.eventMode = "none";
     const landformLayer = new PIXI.Container();
@@ -3368,24 +3371,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
       )
       : layer;
     if (presentationLayer !== layer) terrainScene.lowPresentationLayer = presentationLayer;
-    // Beneath each rounded lip, continue the same rough texture at grade.
-    // The recessed floor is narrower than the authoritative cell footprint.
-    // Leaving the legacy chunk exposed there reveals square backing corners.
-    if (composableSemanticFields) {
-      const backing = sortedComponents.filter(c => c.terrain === "sand" || c.terrain === "water" || c.terrain === "wetland")
-        .flatMap(c => c.cells);
-      if (backing.length) {
-        const turf = composableRuntime!.createParklandComposableMesh(
-          composableSemanticFields.rough, backing, course.width, subdivisions, cell => cell,
-          (_, x, y) => worldToIso(x, y, sampleVisualHeight(heightfield, x, y), rotation), false,
-        );
-        if (turf) {
-          turf.eventMode = "none";
-          turf.label = "parkland-hazard-grass";
-          presentationLayer.addChild(turf);
-        }
-      }
-    }
     // Low keeps its economical turf/hazard renderer. The shared path meshes
     // are installed above that presentation at every quality tier.
     if (quality === "low" && composableActive) {
@@ -3415,24 +3400,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
           visualType,
         );
         const visualRings = authoredRings.map((ring) => {
-          // At overview resolution the canonical ring's small scallops alias
-          // back into its source cell staircase. Three bounded Chaikin passes
-          // retain the accepted ring inside its authored envelope while
-          // presenting one continuous lake/bunker silhouette.
+          // Pond rings are already filtered by world distance. Repeated
+          // averaging here would collapse small ponds and dry islands.
+          if (!isSand) return ring;
           let smoothed = ring.map((point) => ({ ...point }));
-          if (!isSand) for (let pass = 0; pass < 3 && smoothed.length >= 9; pass++) {
-            const source = smoothed;
-            smoothed = source.map((_point, index) => {
-              let x = 0;
-              let y = 0;
-              for (let offset = -4; offset <= 4; offset++) {
-                const sample = source[(index + offset + source.length) % source.length];
-                x += sample.x;
-                y += sample.y;
-              }
-              return { x: x / 9, y: y / 9 };
-            });
-          }
           for (let pass = 0; pass < 2 && smoothed.length >= 3; pass++) {
             smoothed = smoothed.flatMap((point, index) => {
               const next = smoothed[(index + 1) % smoothed.length];
@@ -3448,7 +3419,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           hazardComponent.terrain,
           hazardComponent.cells.length,
           ring,
-          true,
+          isSand,
         ));
         const hazardMesh = composableRuntime!.createParklandComposableMesh(
           textureFor(hazardComponent.terrain),
@@ -3475,8 +3446,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
         presentationLayer.addChild(hazardMesh, mask);
         const edge = new PIXI.Graphics();
         edge.eventMode = "none";
-        for (const ring of visualRings) {
-          const points = ring.map(project);
+        for (const [index, ring] of visualRings.entries()) {
+          const points = (isSand ? ring : plans[index]?.innerRing ?? ring).map(project);
           if (points.length < 3) continue;
           edge.moveTo(points[0].x, points[0].y);
           for (let index = 1; index < points.length; index++) edge.lineTo(points[index].x, points[index].y);
@@ -3545,6 +3516,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
           bunkerVisualType ?? undefined,
         )
         : component.rings;
+      const isPond = component.terrain === "water" || component.terrain === "wetland";
+      let bankRamp = terrainScene.landscapeMaterialTextures.get("pond-bank");
+      if (isPond && (!bankRamp || bankRamp.destroyed)) {
+        bankRamp = terrainScene.ownGeneratedTexture(createBankRamp());
+        terrainScene.landscapeMaterialTextures.set("pond-bank", bankRamp);
+      }
       const hazardPlans = visualRings.map((ring) => (
         buildHazardBankFacePlan(component.terrain, component.cells.length, ring)
       ));
@@ -3556,15 +3533,19 @@ export function PixiStage(requestedProps: PixiStageProps) {
         const maskRings = hazardPlans.some(Boolean)
           ? visualRings.map((ring, index) => hazardPlans[index]?.innerRing ?? ring)
           : visualRings;
-        const mask = composableRuntime!.createLandscapeRingMask(maskRings, (point) => worldToIso(
+        const projectFloor = (point: Point) => worldToIso(
           point.x, point.y,
           sampleLandscapeSurfaceHeight(heightfield, component, point.x, point.y, true),
           rotation,
-        ));
-        mesh.mask = mask;
-        layer.addChild(mesh, mask);
+        );
+        const mask = composableRuntime!.createLandscapeRingMask(maskRings, projectFloor);
+        const surface = isPond && bankRamp
+          ? pondSurface(mesh, maskRings, projectFloor, component.cells.length, component.terrain === "wetland", bankRamp)
+          : mesh;
+        surface.mask = mask;
+        (isPond ? pondLayer : layer).addChild(surface, mask);
       }
-      if (component.terrain === "water" || component.terrain === "wetland") {
+      if (isPond) {
         const firstCell = component.cells[0];
         const gx = firstCell % course.width;
         const gy = Math.floor(firstCell / course.width);
@@ -3615,7 +3596,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
             const gradePlaneInset = projectDepthPoint({ ...inner, height: gradeHeight });
             const floor = projectDepthPoint({ ...inner, height: floorHeight });
             positions.push(grade.x, grade.y, floor.x, floor.y);
-            uvs.push(0, 0, 1, 1);
+            uvs.push(0.25, 0, 0.25, 1);
             gradePoints.push(grade);
             gradePlaneInsetPoints.push(gradePlaneInset);
             floorPoints.push(floor);
@@ -3663,7 +3644,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
                 uvs: new Float32Array(uvs),
                 indices: new Uint32Array(indices),
               }),
-              texture: PIXI.Texture.WHITE,
+              texture: isSand ? PIXI.Texture.WHITE : bankRamp,
             });
             bank.eventMode = "none";
             bank.label = label;
@@ -3673,13 +3654,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
           };
           addBankFace(
             farIndices,
-            isSand ? shade(themedColors.rough, 0.98) : shade(themedColors.rough, 0.9),
+            isSand ? shade(themedColors.rough, 0.98) : shade(themedColors.rough, 1.18),
             0.9,
             `hazard-bank-far:${component.terrain}`,
           );
           addBankFace(
             nearIndices,
-            isSand ? shade(bankLight, course.theme === "parkland" ? .91 : .72) : shade(bankLight, 0.8),
+            isSand ? shade(bankLight, course.theme === "parkland" ? .91 : .72) : mixColor(bankLight, 0xcabc80, 0.5),
             1,
             `hazard-bank-near:${component.terrain}`,
           );
@@ -3694,7 +3675,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           recessedLayer.addChild(lip);
           {
             floorSeam.stroke({
-              width: isSand ? 1.8 : 2,
+              width: isSand ? 1.8 : 1.1,
               color: isSand ? shade(bankDark, 0.55) : shade(bankDark, 0.75),
               alpha: 0.7,
               cap: "round",
@@ -3816,12 +3797,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
       }
     }
 
-    // One world-anchored filtered light field makes subpixel heightfield roll
-    // legible at normal scale. Purpose-built hazard and path planes are
-    // transparent in the source raster, so this layer owns only broad grade.
+    // Light the continuous turf backing below each organic pond. A square
+    // hole in the lighting field would expose the original painted corners.
+    // The masked water planes sit above this grade and below their banks.
     const macroRaster = buildMacroLandformRaster(
       heightfield,
-      effectiveTiles,
+      effectiveTiles.map(terrain => terrain === "water" || terrain === "wetland" ? "rough" : terrain),
       course.theme,
       quality === "high" ? 6 : 4,
       "parkland-daylight",
@@ -3877,6 +3858,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     // visible relief. Never emit lines, closed rings or shoulder backfaces.
     const landformLevels = buildLandformLevels(heightfield, effectiveTiles, course.elevations);
     layer.addChild(landformLayer);
+    layer.addChild(pondLayer);
     layer.addChild(recessedLayer);
     layer.addChild(bandLayer);
     layer.addChild(pathMaterialLayer);
