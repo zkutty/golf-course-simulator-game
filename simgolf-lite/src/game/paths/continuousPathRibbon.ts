@@ -4,12 +4,21 @@ import type { PathChain } from './continuousPathTopology';
 
 const EPS = 1e-8;
 type Polygon = Point[];
-interface Line { a: Point; b: Point; }
-interface Interval { low: Line; high: Line; }
+interface Line { a: Point; dx: number; dy: number; left: number; right: number; top: number; bottom: number; }
+interface SweepPolygon { left: number; right: number; lines: Line[]; }
+interface IntervalBounds { low: Line; high: Line; }
+interface Interval extends IntervalBounds { lowY: number; highY: number; }
 interface CellShapes { levels: [Polygon[], Polygon[], Polygon[]]; }
-const yAt = (line: Line, x: number) => line.a.y + (line.b.y - line.a.y) * (x - line.a.x) / (line.b.x - line.a.x);
+const yAt = (line: Line, x: number) => line.a.y + line.dy * (x - line.a.x) / line.dx;
 const pointKey = (p: Point) => `${Math.round(p.x * 1e7)},${Math.round(p.y * 1e7)}`;
-const area = (points: readonly Point[]) => points.reduce((sum, p, i) => { const q = points[(i + 1) % points.length]; return sum + p.x * q.y - p.y * q.x; }, 0) / 2;
+function area(points: readonly Point[]): number {
+  let sum = 0;
+  for (let index = 0; index < points.length; index++) {
+    const a = points[index]; const b = points[(index + 1) % points.length];
+    sum = sum + a.x * b.y - a.y * b.x;
+  }
+  return sum / 2;
+}
 
 /** Convex clipping is applied to the primitive, not just its vertices. */
 function clipToTile(polygon: Polygon, x: number, y: number): Polygon {
@@ -58,61 +67,83 @@ function strokePrimitives(chain: PathChain, radius: number): Polygon[] {
   return primitives;
 }
 
-function intervalsAt(polygons: readonly Polygon[], x: number): Interval[] {
+function intervalsAt(polygons: readonly SweepPolygon[], x: number): Interval[] {
   const intervals: Interval[] = [];
   for (const polygon of polygons) {
-    const crossings: { y: number; line: Line }[] = [];
-    for (let i = 0; i < polygon.length; i++) {
-      const a = polygon[i]; const b = polygon[(i + 1) % polygon.length];
-      if (Math.abs(b.x - a.x) < EPS || x <= Math.min(a.x, b.x) || x >= Math.max(a.x, b.x)) continue;
-      const line = { a, b }; crossings.push({ y: yAt(line, x), line });
+    if (x <= polygon.left || x >= polygon.right) continue;
+    let low: Line | undefined;
+    let high: Line | undefined;
+    let lowY = Infinity;
+    let highY = -Infinity;
+    let crossings = 0;
+    for (const line of polygon.lines) {
+      if (x <= line.left || x >= line.right) continue;
+      const y = yAt(line, x);
+      // Preserve the old stable sort's first low and last high on ties.
+      if (y < lowY) { low = line; lowY = y; }
+      if (y >= highY) { high = line; highY = y; }
+      crossings++;
     }
-    crossings.sort((a, b) => a.y - b.y);
-    if (crossings.length >= 2) intervals.push({ low: crossings[0].line, high: crossings.at(-1)!.line });
+    if (crossings >= 2 && low && high) intervals.push({ low, high, lowY, highY });
   }
-  intervals.sort((a, b) => yAt(a.low, x) - yAt(b.low, x) || yAt(a.high, x) - yAt(b.high, x));
+  intervals.sort((a, b) => a.lowY - b.lowY || a.highY - b.highY);
   const union: Interval[] = [];
   for (const interval of intervals) {
-    const last = union.at(-1);
-    if (last && yAt(interval.low, x) <= yAt(last.high, x) + EPS) { if (yAt(interval.high, x) > yAt(last.high, x)) last.high = interval.high; }
-    else union.push({ ...interval });
+    const last = union[union.length - 1];
+    if (last && interval.lowY <= last.highY + EPS) {
+      if (interval.highY > last.highY) { last.high = interval.high; last.highY = interval.highY; }
+    } else union.push(interval);
   }
   return union;
 }
 
-function difference(outer: readonly Interval[], inner: readonly Interval[], x: number): Interval[] {
-  const result: Interval[] = [];
+function difference(outer: readonly Interval[], inner: readonly Interval[]): IntervalBounds[] {
+  const result: IntervalBounds[] = [];
   for (const interval of outer) {
     let low = interval.low;
+    let lowY = interval.lowY;
     for (const hole of inner) {
-      if (yAt(hole.high, x) <= yAt(low, x) + EPS || yAt(hole.low, x) >= yAt(interval.high, x) - EPS) continue;
-      if (yAt(hole.low, x) > yAt(low, x) + EPS) result.push({ low, high: hole.low });
-      if (yAt(hole.high, x) > yAt(low, x)) low = hole.high;
-      if (yAt(low, x) >= yAt(interval.high, x) - EPS) break;
+      if (hole.highY <= lowY + EPS || hole.lowY >= interval.highY - EPS) continue;
+      if (hole.lowY > lowY + EPS) result.push({ low, high: hole.low });
+      if (hole.highY > lowY) { low = hole.high; lowY = hole.highY; }
+      if (lowY >= interval.highY - EPS) break;
     }
-    if (yAt(low, x) < yAt(interval.high, x) - EPS) result.push({ low, high: interval.high });
+    if (lowY < interval.highY - EPS) result.push({ low, high: interval.high });
   }
   return result;
 }
 
 /** Every boundary-order change is a sweep cut; interval union is then exact. */
-function sweepCuts(levels: CellShapes['levels']): number[] {
+function prepareSweep(levels: CellShapes['levels']): { levels: SweepPolygon[][]; cuts: number[] } {
   const lines: Line[] = []; const cuts: number[] = []; const seen = new Set<string>();
-  for (const polygons of levels) for (const polygon of polygons) for (let i = 0; i < polygon.length; i++) {
-    const a = polygon[i]; const b = polygon[(i + 1) % polygon.length]; cuts.push(a.x);
-    const ka = pointKey(a); const kb = pointKey(b); const lineKey = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
-    if (!seen.has(lineKey)) { lines.push({ a, b }); seen.add(lineKey); }
-  }
+  const prepared = levels.map(polygons => polygons.map(polygon => {
+    const keys = polygon.map(pointKey);
+    const sweep: SweepPolygon = { left: Infinity, right: -Infinity, lines: [] };
+    for (let i = 0; i < polygon.length; i++) {
+      const next = (i + 1) % polygon.length;
+      const a = polygon[i]; const b = polygon[next];
+      const line: Line = { a, dx: b.x - a.x, dy: b.y - a.y,
+        left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) };
+      cuts.push(a.x);
+      sweep.left = Math.min(sweep.left, a.x);
+      sweep.right = Math.max(sweep.right, a.x);
+      if (Math.abs(line.dx) >= EPS) sweep.lines.push(line);
+      const ka = keys[i]; const kb = keys[next]; const lineKey = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+      if (!seen.has(lineKey)) { lines.push(line); seen.add(lineKey); }
+    }
+    return sweep;
+  }));
   for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
     const a = lines[i]; const b = lines[j];
-    if (Math.min(a.a.x, a.b.x) > Math.max(b.a.x, b.b.x) + EPS || Math.min(b.a.x, b.b.x) > Math.max(a.a.x, a.b.x) + EPS || Math.min(a.a.y, a.b.y) > Math.max(b.a.y, b.b.y) + EPS || Math.min(b.a.y, b.b.y) > Math.max(a.a.y, a.b.y) + EPS) continue;
-    const dx = a.b.x - a.a.x; const dy = a.b.y - a.a.y; const ex = b.b.x - b.a.x; const ey = b.b.y - b.a.y; const determinant = dx * ey - dy * ex;
+    if (a.left > b.right + EPS || b.left > a.right + EPS || a.top > b.bottom + EPS || b.top > a.bottom + EPS) continue;
+    const determinant = a.dx * b.dy - a.dy * b.dx;
     if (Math.abs(determinant) < 1e-12) continue;
-    const qx = b.a.x - a.a.x; const qy = b.a.y - a.a.y; const t = (qx * ey - qy * ex) / determinant; const u = (qx * dy - qy * dx) / determinant;
-    if (t > EPS && t < 1 - EPS && u > -EPS && u < 1 + EPS) cuts.push(a.a.x + dx * t);
+    const qx = b.a.x - a.a.x; const qy = b.a.y - a.a.y;
+    const t = (qx * b.dy - qy * b.dx) / determinant; const u = (qx * a.dy - qy * a.dx) / determinant;
+    if (t > EPS && t < 1 - EPS && u > -EPS && u < 1 + EPS) cuts.push(a.a.x + a.dx * t);
   }
   cuts.sort((a, b) => a - b);
-  return cuts.filter((x, i) => !i || x - cuts[i - 1] > EPS);
+  return { levels: prepared, cuts: cuts.filter((x, i) => !i || x - cuts[i - 1] > EPS) };
 }
 
 function cutBound(cuts: readonly number[], value: number, inclusive: boolean): number {
@@ -279,6 +310,27 @@ export function createDeferredPathLayer(role: PathRibbonRole, positions: readonl
   };
 }
 
+interface RibbonBuffer { positions: number[]; indices: number[]; }
+
+function appendTrapezoid(buffer: RibbonBuffer, interval: IntervalBounds, left: number, right: number): void {
+  const ay = yAt(interval.low, left);
+  const by = yAt(interval.low, right);
+  const cy = yAt(interval.high, right);
+  const dy = yAt(interval.high, left);
+  // Keep the same shoelace operation order and diagonal as the polygon path.
+  const ab = 0 + left * by - ay * right;
+  const abc = ab + right * cy - by * right;
+  const abcd = abc + right * dy - cy * left + left * ay - dy * left;
+  if (!(abcd / 2 > 1e-12)) return;
+
+  const base = buffer.positions.length / 2;
+  buffer.positions.push(left, ay, right, by, right, cy, left, dy);
+  if ((abc + right * ay - cy * left) / 2 > 1e-12) buffer.indices.push(base, base + 1, base + 2);
+  if ((0 + left * cy - ay * right + right * dy - cy * left + left * ay - dy * left) / 2 > 1e-12) {
+    buffer.indices.push(base, base + 2, base + 3);
+  }
+}
+
 /**
  * Exact vector interval unions, decomposed at primitive intersections. Tiles
  * are clipping bins only: there is no tile inset, tile cap or texture reset.
@@ -289,33 +341,37 @@ export function buildPathRibbon(chains: readonly PathChain[], coverage: readonly
   for (const chain of chains) {
     const allowed = new Set(chain.coverage); const radii = [.36, .44, .5];
     for (let level = 0; level < 3; level++) for (const primitive of strokePrimitives(chain, chain.width * radii[level])) {
-      const minX = Math.max(0, Math.floor(Math.min(...primitive.map((p) => p.x)))); const maxX = Math.min(width - 1, Math.floor(Math.max(...primitive.map((p) => p.x))));
-      const minY = Math.max(0, Math.floor(Math.min(...primitive.map((p) => p.y)))); const maxY = Math.min(height - 1, Math.floor(Math.max(...primitive.map((p) => p.y))));
+      let left = Infinity; let right = -Infinity; let top = Infinity; let bottom = -Infinity;
+      for (const { x, y } of primitive) {
+        left = Math.min(left, x); right = Math.max(right, x);
+        top = Math.min(top, y); bottom = Math.max(bottom, y);
+      }
+      const minX = Math.max(0, Math.floor(left)); const maxX = Math.min(width - 1, Math.floor(right));
+      const minY = Math.max(0, Math.floor(top)); const maxY = Math.min(height - 1, Math.floor(bottom));
       for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
-        const cell = y * width + x; if (!active.has(cell) || !allowed.has(cell)) continue; const clipped = clipToTile(primitive, x, y); if (!clipped.length) continue;
+        const cell = y * width + x;
+        if (!active.has(cell) || !allowed.has(cell)) continue;
+        const contained = left >= x && right <= x + 1 && top >= y && bottom <= y + 1;
+        const clipped = contained ? primitive : clipToTile(primitive, x, y);
+        if (!clipped.length || contained && !(Math.abs(area(primitive)) > 1e-12)) continue;
         let shapes = cells.get(cell); if (!shapes) { shapes = { levels: [[], [], []] }; cells.set(cell, shapes); } shapes.levels[level].push(clipped);
       }
     }
   }
-  const polygons: Record<PathRibbonRole, Polygon[]> = { core: [], edge: [], shoulder: [] };
+  const buffers: Record<PathRibbonRole, RibbonBuffer> = {
+    core: { positions: [], indices: [] },
+    edge: { positions: [], indices: [] },
+    shoulder: { positions: [], indices: [] },
+  };
   for (const [, cell] of [...cells].sort(([a], [b]) => a - b)) {
-    const cuts = sweepCuts(cell.levels);
+    const { cuts, levels } = prepareSweep(cell.levels);
     for (let i = 1; i < cuts.length; i++) {
       const x0 = cuts[i - 1]; const x1 = cuts[i]; if (x1 - x0 < EPS) continue; const middle = (x0 + x1) / 2;
-      const unions = cell.levels.map((level) => intervalsAt(level, middle));
-      const zones: Record<PathRibbonRole, Interval[]> = { core: unions[0], edge: difference(unions[1], unions[0], middle), shoulder: difference(unions[2], unions[1], middle) };
-      for (const role of ['core', 'edge', 'shoulder'] as const) for (const interval of zones[role]) {
-        const trapezoid = [{ x: x0, y: yAt(interval.low, x0) }, { x: x1, y: yAt(interval.low, x1) }, { x: x1, y: yAt(interval.high, x1) }, { x: x0, y: yAt(interval.high, x0) }];
-        if (area(trapezoid) > 1e-12) polygons[role].push(trapezoid);
-      }
+      const unions = levels.map((level) => intervalsAt(level, middle));
+      for (const interval of unions[0]) appendTrapezoid(buffers.core, interval, x0, x1);
+      for (const interval of difference(unions[1], unions[0])) appendTrapezoid(buffers.edge, interval, x0, x1);
+      for (const interval of difference(unions[2], unions[1])) appendTrapezoid(buffers.shoulder, interval, x0, x1);
     }
   }
-  return (['shoulder', 'edge', 'core'] as const).map((role) => {
-    const positions: number[] = []; const indices: number[] = [];
-    for (const polygon of polygons[role]) {
-      const base = positions.length / 2; for (const p of polygon) positions.push(p.x, p.y);
-      for (const [a, b, c] of [[0, 1, 2], [0, 2, 3]]) if (area([polygon[a], polygon[b], polygon[c]]) > 1e-12) indices.push(base + a, base + b, base + c);
-    }
-    return createDeferredPathLayer(role, positions, indices);
-  });
+  return (['shoulder', 'edge', 'core'] as const).map((role) => createDeferredPathLayer(role, buffers[role].positions, buffers[role].indices));
 }
