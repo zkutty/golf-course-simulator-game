@@ -404,30 +404,44 @@ test("P714 [pilot] parkland high saved-S and cross close rotation0", async ({ pa
   await capture(page, info, file, buildContinuousPathPlan(file.course), "close-bank0-r0", banks[0], 2.25, 0, "high");
 });
 
-test("P714 [visual-matrix] 34 desktop biome and elevation captures at actual normal1 and close2.25", async ({ page }, info) => {
-  test.setTimeout(1_800_000); await page.setViewportSize({ width: 2560, height: 1440 }); await boot(page);
-  const file = normalizedFixture(fixture()); const loaded = await publicLoad(page, file); const plan = buildContinuousPathPlan(file.course);
-  let captures = 0;
-  for (const rotation of rotations) {
-    for (let bank = 0; bank < 2; bank++) { await capture(page, info, file, plan, `normal-bank${bank}-r${rotation}`, union(banks[bank * 2], banks[bank * 2 + 1]), 1, rotation, "high"); captures++; }
-    for (let bank = 0; bank < 4; bank++) {
-      if (bank === 0 && rotation === 0 && process.env.ZK714_PILOT_CAPTURE_ACCEPTED === "1") {
-        const prior = JSON.parse(await readFile(resolve(evidence, "close-bank0-r0.json"), "utf8"));
-        expect(prior).toMatchObject({ candidate, sourceHashes, fixtureHash: hash(file), zoom: 2.25, rotation: 0, quality: "high" });
-      } else { await capture(page, info, file, plan, `close-bank${bank}-r${rotation}`, banks[bank], 2.25, rotation, "high"); captures++; }
+// A 34-capture case exceeded its 30-minute limit on Linux. Keep the same
+// ordered views while allowing each bounded group to finish with a result.
+test.describe("P714 [visual-matrix] 34 desktop biome and elevation captures at actual normal1 and close2.25", () => {
+  test.describe.configure({ retries: 0 });
+
+  for (const group of [[rotations[0], rotations[1]], [rotations[2], rotations[3]]] as const) {
+    test(`rotations ${group.join("/")}`, async ({ page }, info) => {
+      test.setTimeout(1_500_000); await page.setViewportSize({ width: 2560, height: 1440 }); await boot(page);
+      const file = normalizedFixture(fixture()); const loaded = await publicLoad(page, file); const plan = buildContinuousPathPlan(file.course);
+      let captures = 0;
+      for (const rotation of group) {
+        for (let bank = 0; bank < 2; bank++) { await capture(page, info, file, plan, `normal-bank${bank}-r${rotation}`, union(banks[bank * 2], banks[bank * 2 + 1]), 1, rotation, "high"); captures++; }
+        for (let bank = 0; bank < 4; bank++) {
+          if (bank === 0 && rotation === 0 && process.env.ZK714_PILOT_CAPTURE_ACCEPTED === "1") {
+            const prior = JSON.parse(await readFile(resolve(evidence, "close-bank0-r0.json"), "utf8"));
+            expect(prior).toMatchObject({ candidate, sourceHashes, fixtureHash: hash(file), zoom: 2.25, rotation: 0, quality: "high" });
+          } else { await capture(page, info, file, plan, `close-bank${bank}-r${rotation}`, banks[bank], 2.25, rotation, "high"); captures++; }
+        }
+      }
+      expect(await surface(page)).toEqual(loaded);
+      expect(captures).toBe(group[0] === 0 && process.env.ZK714_PILOT_CAPTURE_ACCEPTED === "1" ? 11 : 12);
+    });
+  }
+
+  test("remaining biomes, qualities, and elevation", async ({ page }, info) => {
+    test.setTimeout(1_500_000); await page.setViewportSize({ width: 2560, height: 1440 }); await boot(page);
+    const file = normalizedFixture(fixture());
+    let captures = 0;
+    for (const theme of ["parkland", "links", "desert"] as const) for (const quality of ["low", "medium", "high"] as const) {
+      if (theme === "parkland" && quality === "high") continue;
+      const themed = normalizedFixture(fixture("matrix", theme)); await publicLoad(page, themed);
+      await capture(page, info, themed, buildContinuousPathPlan(themed.course), `representative-${theme}-${quality}`, banks[0], 2.25, 0, quality); captures++;
     }
-  }
-  expect(await surface(page)).toEqual(loaded);
-  for (const theme of ["parkland", "links", "desert"] as const) for (const quality of ["low", "medium", "high"] as const) {
-    if (theme === "parkland" && quality === "high") continue;
-    const themed = normalizedFixture(fixture("matrix", theme)); await publicLoad(page, themed);
-    await capture(page, info, themed, buildContinuousPathPlan(themed.course), `representative-${theme}-${quality}`, banks[0], 2.25, 0, quality); captures++;
-  }
-  await publicLoad(page, file);
-  await page.setViewportSize({ width: 2560, height: 1440 });
-  const elevated = normalizedFixture(fixture("elevation")); await publicLoad(page, elevated); const elevatedPlan = buildContinuousPathPlan(elevated.course);
-  for (const rotation of [0, 90] as const) { await capture(page, info, elevated, elevatedPlan, `elevation-chunk-entrance-r${rotation}`, union(banks[0], banks[1]), 1, rotation, "high"); captures++; }
-  expect(captures).toBe(process.env.ZK714_PILOT_CAPTURE_ACCEPTED === "1" ? 33 : 34);
+    await publicLoad(page, file);
+    const elevated = normalizedFixture(fixture("elevation")); await publicLoad(page, elevated); const elevatedPlan = buildContinuousPathPlan(elevated.course);
+    for (const rotation of [0, 90] as const) { await capture(page, info, elevated, elevatedPlan, `elevation-chunk-entrance-r${rotation}`, union(banks[0], banks[1]), 1, rotation, "high"); captures++; }
+    expect(captures).toBe(10);
+  });
 });
 
 test("P714 [low-underlay] three Low biome saved-S and cross affected views", async ({ page }, info) => {
