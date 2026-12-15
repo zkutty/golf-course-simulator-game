@@ -6,6 +6,7 @@ import path from "node:path";
 import { M22_DECOR_REGIONS, M22_SOURCE_SIZE } from "./m22-decor-regions.mjs";
 import { applyApprovedPlaceableCleanup } from "./apply-approved-placeable-cleanup.mjs";
 import { applyApprovedDecorCleanup } from "./apply-approved-decor-cleanup.mjs";
+import { applyApprovedFacilities } from "./apply-approved-facilities.mjs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -145,6 +146,7 @@ function resizeToFit(input, maxWidth, maxHeight, decor = false) {
   return out;
 }
 
+const sources = new Map();
 for (let i = 0; i < cells.length; i++) {
   const name = cells[i];
   const base = cell(i);
@@ -159,9 +161,13 @@ for (let i = 0; i < cells.length; i++) {
       const image = resizeToFit(grade(base, theme, tier), maxWidth, maxHeight, Boolean(M22_DECOR_REGIONS[name]));
       const cleaned = applyApprovedPlaceableCleanup(frame, image);
       const approved = applyApprovedDecorCleanup(frame, cleaned);
-      writeFileSync(path.join(OUT, `${frame}.png`), PNG.sync.write(approved));
+      sources.set(frame, approved);
     }
   }
+}
+
+for (const [frame, image] of applyApprovedFacilities(sources)) {
+  writeFileSync(path.join(OUT, `${frame}.png`), PNG.sync.write(image));
 }
 
 console.log(`processed ${cells.length} M22 source cells into theme/tier sprite frames`);

@@ -281,21 +281,28 @@ if (existsSync(reviewPath)) {
     }
   }
 }
-const approvedFrames = new Set<string>();
-for (const filename of ["approval-port.json", "approval-decor.json"]) {
+const approvedFrames = new Map<string, string>();
+for (const filename of ["approval-port.json", "approval-decor.json", "approval-facilities.json"]) {
   const file = join(root, "art/placeables", filename);
-  if (!existsSync(file)) continue;
   const approval = JSON.parse(readFileSync(file, "utf8")) as {
-    cleanups: Array<{ frame: string; approvedSha256: string }>;
+    cleanups: Array<{ frame: string; sourceSha256: string; approvedSha256: string }>;
   };
-  for (const approved of approval.cleanups) {
-    const entry = entries.find((item) => item.frame === approved.frame);
-    if (!entry) failures.push(`unknown approved frame ${approved.frame}`);
-    else if (approvedFrames.has(approved.frame)) failures.push(`duplicate approved frame ${approved.frame}`);
-    else if ((entry.sourceMetrics as { sha256: string } | null)?.sha256 !== approved.approvedSha256) {
-      failures.push(`approved source hash mismatch ${approved.frame}`);
+  const seen = new Set<string>();
+  for (const { frame, sourceSha256, approvedSha256 } of approval.cleanups) {
+    if (seen.has(frame)) failures.push(`duplicate approved frame ${frame}`);
+    seen.add(frame);
+    if (approvedFrames.has(frame) &&
+        (filename !== "approval-facilities.json" || approvedFrames.get(frame) !== sourceSha256)) {
+      failures.push(`broken approval chain ${frame}`);
     }
-    approvedFrames.add(approved.frame);
+    approvedFrames.set(frame, approvedSha256);
+  }
+}
+for (const [frame, digest] of approvedFrames) {
+  const entry = entries.find((item) => item.frame === frame);
+  if (!entry) failures.push(`unknown approved frame ${frame}`);
+  else if ((entry.sourceMetrics as { sha256: string } | null)?.sha256 !== digest) {
+    failures.push(`approved source hash mismatch ${frame}`);
   }
 }
 const serialized = `${JSON.stringify(inventory, null, 2)}\n`;
