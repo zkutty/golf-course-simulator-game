@@ -1,4 +1,4 @@
-import type { WoodlandSeason } from "./grovePresentation";
+import { sampleWoodlandStand, type WoodlandSeason } from "./grovePresentation";
 import { edgeTreeScale } from "./parklandSightlines";
 import { buildingFootprintSet } from "../models/buildings";
 import { decorationTiles } from "../models/decorations";
@@ -67,14 +67,13 @@ export function buildWoodlandFloor(
   };
   for (const obstacle of trees) {
     const { x, y } = obstacle;
-    let grouped = false;
-    for (let dy = -3; dy <= 3 && !grouped; dy++) for (let dx = -3; dx <= 3; dx++) {
-      if ((!dx && !dy) || dx * dx + dy * dy > 10 || !open(x + dx, y + dy)) continue;
-      if (roots.has((y + dy) * width + x + dx)) { grouped = true; break; }
-    }
-    if (!grouped) continue;
+    const { nearby, density } = sampleWoodlandStand(course, plan.semanticSeed, roots, obstacle);
+    if (!nearby) continue;
     const reach = edgeTreeScale(obstacle, 2, tiles, width);
-    const radius = (1.45 + (hash(x, y) & 255) / 650) * (.4 + .3 * reach);
+    // Let grass show between open crowns. In closed woods the wider
+    // footprints meet, without extending the texture's two-tile support.
+    const spreadRadius = obstacle.origin === "natural" ? 1.08 + density * .88 : 1.45 + (hash(x, y) & 255) / 650;
+    const radius = spreadRadius * (.4 + .3 * reach);
     const tree = { x: x + 0.5, y: y + 0.5, radius };
     spread(x, y, tree);
   }
@@ -127,7 +126,10 @@ export function buildWoodlandFloor(
       if (strongest <= 0 && gravel <= 0) continue;
       const grain = hash(x * resolution + col, y * resolution + row) / 0x100000000;
       const drift = Math.sin(wx * 3.8 + wy * 2.1) * Math.sin(wy * 5.2 - wx * 1.4);
-      const wood = strongest + 0.32 * second;
+      // Open irregular grassy bays at exposed margins. Shared coordinates
+      // carry them across tile boundaries while overlapping roots stay dark.
+      const opening = Math.max(0, Math.sin(wx * 2.7 - wy * 1.8) + .65 * Math.cos(wy * 3.4 + wx * 1.3) - .22);
+      const wood = Math.max(0, strongest + .32 * second - opening * Math.max(0, 1.16 - second));
       const stony = gravel > wood;
       const density = Math.min(1, Math.max(0, (Math.max(wood, gravel) + drift * .42 + grain * .37 - .25) * .72));
       const edge = Math.min(1, west ? 1 : 4 * u, east ? 1 : 4 * (1 - u),

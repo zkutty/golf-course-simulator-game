@@ -1,3 +1,4 @@
+import { isWaterHazard } from "../models/terrainRules";
 import type { Course, Obstacle, Point } from "../models/types";
 import type { SeasonalPlantClimate } from "./seasonalPlants";
 import type { CourseSceneCompositionPlanV1 } from "./courseSceneComposition";
@@ -57,6 +58,33 @@ export function parklandGroveProp(context: NaturalPropContext) {
 
 const RIM = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]] as const;
 
+/** Sample the same patch for the canopy and its litter. A three-tile
+ * neighbourhood includes loose pairs and the long arms of a wood. The
+ * seed shifts broad bands of growth, so adjacent trunks share a character
+ * even when they straddle a budget region or a distant wood is cleared. */
+export function sampleWoodlandStand(
+  course: Course, seed: number, roots: ReadonlySet<number>, { x, y }: Point,
+) {
+  const { width, height, tiles } = course;
+  let nearby = 0, neighbours = 0, deep = 0, shore = false;
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+    const distance = dx * dx + dy * dy;
+    if (!distance || distance > 10 || x + dx < 0 || x + dx >= width || y + dy < 0 || y + dy >= height) continue;
+    const id = (y + dy) * width + x + dx;
+    const tree = roots.has(id);
+    if (tree) nearby++;
+    if (distance > 2) continue;
+    if (tree) neighbours++;
+    if (tiles[id] === "deep_rough") deep++;
+    if (isWaterHazard(tiles[id])) shore = true;
+  }
+  const phase = Math.imul(seed, 0x9e3779b1) * (Math.PI / 0x80000000);
+  const growth = .5 + .3 * Math.sin(x * .21 + y * .16 + phase)
+    + .2 * Math.cos(y * .34 - x * .12 - phase);
+  const density = Math.min(1, .12 * Math.max(0, nearby - 1) + .035 * deep + .36 * growth);
+  return { nearby, neighbours, density, shore };
+}
+
 /** Keep a varied roof over dense stands. At the rim, a large shrub with
  * smaller neighbours follows a short arc, leaving most of the trunk open.
  * This is also useful at isolated trees with too little evidence to own a
@@ -75,25 +103,32 @@ export function dressParklandTrees(
   const occupied = new Set(reserved);
   const blocked = new Set([...plan.exclusions.routedCorridor.cells, ...plan.exclusions.authoredMarkers.cells]);
   const sources = course.obstacles.filter((o) => o.type === "tree" && o.origin !== "player");
-  const canopy = new Set(sources.map(key));
+  const canopy = new Set(sources.map(p => p.y * width + p.x));
   const stands = sources.map((source) => {
     const { x, y } = source;
-    const neighbours = RIM.filter(([dx, dy]) => canopy.has(`${x + dx},${y + dy}`)).length;
     const rank = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
-    return { source, neighbours, rank };
+    return { source, rank, ...sampleWoodlandStand(course, plan.semanticSeed, canopy, source) };
   });
   // Prefer open rims within each stand, with a stable world-space tie break.
   stands.sort((a, b) => a.neighbours - b.neighbours || a.rank - b.rank
     || a.source.y - b.source.y || a.source.x - b.source.x);
-  for (const { source, neighbours, rank } of stands) {
+  for (const { source, neighbours, nearby, density, shore, rank } of stands) {
     const { x, y } = source;
     const id = y * width + x;
     if (blocked.has(id) || (course.tiles[id] !== "rough" && course.tiles[id] !== "deep_rough")) continue;
     const sparse = neighbours < 2;
     const variation = ((rank >>> 8) & 255) / 255;
-    trees.set(key(source), sparse ? 2.02 + variation * 0.33 : 1.57 + variation * 0.86);
+    // Mature crowns sit over sheltered ground. Tips of a branch step down
+    // towards the meadow. Keep legacy trees around the club at their old size.
+    const native = source.origin === "natural";
+    const scale = native ? 1.32 + density * .93 + Math.min(neighbours, 3) * .06
+      : sparse ? 2.02 + variation * .33 : 1.57 + variation * .86;
+    trees.set(key(source), native && shore ? Math.min(1.55, scale) : scale);
     if (neighbours === RIM.length) continue;
-    const count = sparse ? ((rank & 8) ? 3 : 2) : neighbours < 5 && (rank & 16) ? 2 : 1;
+    const light = native && density < .42;
+    const pocket = native && nearby > 1 && density > .64 && neighbours < 4;
+    const count = light ? 1 : pocket ? 3
+      : sparse ? ((rank & 8) ? 3 : 2) : neighbours < 5 && (rank & 16) ? 2 : 1;
     const start = rank % RIM.length;
     let planted = 0;
     for (let step = 0; step < RIM.length && planted < count; step++) {
@@ -110,7 +145,7 @@ export function dressParklandTrees(
       const cell = tile.y * width + tile.x;
       if (occupied.has(cell) || blocked.has(cell) || (course.tiles[cell] !== "rough" && course.tiles[cell] !== "deep_rough")) continue;
       occupied.add(cell);
-      const flower = reach === 2 || planted === 2 || (planted === 1 && (rank & 64) !== 0)
+      const flower = light || reach === 2 || planted === 2 || (planted === 1 && (rank & 64) !== 0)
         || (planted === 0 && neighbours > 0 && (rank & 96) === 32);
       // Pull diagonals inward and break straight rows at the forest edge.
       const jitter = Math.imul(cell, 0x9e3779b1) >>> 0;

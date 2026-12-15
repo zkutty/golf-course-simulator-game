@@ -75,6 +75,24 @@ describe("Parkland woodland floor", () => {
     }
   });
 
+  it("leaves more visible grass under open native crowns, with unchanged atlas bounds", () => {
+    const course = stand();
+    for (const tree of course.obstacles) tree.origin = "natural";
+    const cover = (data: WoodlandFloor) => data.pixels.reduce((sum, v, i) => sum + (i % 4 === 3 ? v : 0), 0);
+    for (const quality of ["high", "medium"] as const) {
+      const surface = (ground: "rough" | "deep_rough", seed: number) => {
+        for (let y = 54; y <= 60; y++) for (let x = 85; x <= 92; x++) course.tiles[y * course.width + x] = ground;
+        return buildWoodlandFloor(course, deriveCourseSceneComposition({ course, seed }), quality)!;
+      };
+      const meadow = surface("rough", 7);
+      const sheltered = surface("deep_rough", 7);
+      expect(sheltered.cells).toEqual(meadow.cells);
+      expect(sheltered.pixels.length).toBe(meadow.pixels.length);
+      expect(cover(sheltered)).toBeGreaterThan(cover(meadow) * 1.25);
+      expect(cover(surface("rough", 42))).not.toBe(cover(meadow));
+    }
+  });
+
   it("grounds an outcrop once and removes the entire apron when its root is painted", () => {
     const course = stand();
     course.obstacles = [];

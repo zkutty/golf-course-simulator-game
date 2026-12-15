@@ -82,7 +82,7 @@ export function parklandOutcrops(
     }));
     if (!clear) continue;
     for (const turn of [0, 1, 2, 3]) {
-      const members = dressSite(site, turn);
+      const members = dressSite(site, turn, tiles[site.id] === "deep_rough");
       if (members.some(({ tile }) => taken.has(tile.y * width + tile.x))) continue;
       chosen.push(site);
       output.push(...members);
@@ -93,7 +93,7 @@ export function parklandOutcrops(
   return output;
 }
 
-function dressSite({ x, y, hash }: Site, turn: number): MeadowAccent[] {
+function dressSite({ x, y, hash, trees, routes }: Site, turn: number, deepRough: boolean): MeadowAccent[] {
   const source = { x, y };
   // Keep a broad side of the rock visible at every cardinal rotation.
   const angle = (turn + (hash & 3)) * Math.PI / 2 + ((hash >>> 2 & 63) - 31) * .008;
@@ -105,15 +105,53 @@ function dressSite({ x, y, hash }: Site, turn: number): MeadowAccent[] {
     return { source, tile, frame, scale: scale * size, meadowHeight, stone: frame.includes("_rock_"),
       offset: { x: cx - tile.x - .5, y: cy - tile.y - .5 } };
   };
-  // A leaning slab and a smaller shoulder, with a broken fan of foliage.
-  // The longer tail alternates between a granite chip and a flowering spray.
-  const slab = Boolean(hash & 0x400000);
-  return [
-    member(0, 0, slab ? "parkland_rock_angular" : "parkland_rock_granite", slab ? 1.02 : .96, slab ? .72 : .69),
-    member(.93, -.13, slab ? "parkland_rock_granite" : "parkland_rock_angular", .71, .57),
-    member(-.77, .13, "parkland_bush_wild_shrub", .91, .56),
-    member(.23, .82, "parkland_bush_wildflowers", .74, .65),
-    hash & 0x20000 ? member(1.24, .52, "parkland_rock_granite", .46, .62)
-      : member(-1.04, -.59, "parkland_bush_wildflowers", .53, .57),
-  ];
+  // Each footprint stays inside the dry 3×3 apron under every rotation.
+  // Woodland/deeper rough shifts the mix toward sheltered, shrub-rich forms;
+  // route shoulders retain the more open scree and flowering feature forms.
+  const variant = (hash >>> 17) % 5;
+  const composition = trees > 1 && !routes.size ? [0, 3, 2, 3, 4][variant]
+    : deepRough ? [0, 1, 3, 3, 4][variant] : variant;
+  switch (composition) {
+    case 0: // Low scree: a loose, shallow triangle with flowers in the cracks.
+      return [
+        member(-.51, -.17, "parkland_rock_granite", .58, .48),
+        member(.47, -.39, "parkland_rock_angular", .45, .45),
+        member(.19, .53, "parkland_rock_granite", .36, .42),
+        member(-.89, .54, "parkland_bush_wildflowers", .58, .53),
+        member(.99, .43, "parkland_bush_wildflowers", .45, .5),
+      ];
+    case 1: // Broken ridge: narrow, staggered stones with a planted lee side.
+      return [
+        member(-.91, -.14, "parkland_rock_angular", .66, .59),
+        member(-.04, .05, "parkland_rock_angular", 1.06, .76),
+        member(.99, .29, "parkland_rock_granite", .53, .52),
+        member(-.37, .85, "parkland_bush_wild_shrub", .73, .56),
+        member(.58, -.71, "parkland_bush_wildflowers", .49, .58),
+      ];
+    case 2: // One weathered feature, with a broad asymmetrical flowering apron.
+      return [
+        member(-.25, -.12, "parkland_rock_granite", 1.27, .81),
+        member(-1.04, .6, "parkland_bush_wildflowers", .69, .58),
+        member(.04, .98, "parkland_bush_wildflowers", .79, .61),
+        trees > 2 ? member(.87, .41, "parkland_rock_angular", .41, .47)
+          : member(1.04, .48, "parkland_bush_wildflowers", .52, .54),
+        member(.79, -.65, "parkland_bush_wild_shrub", .66, .58),
+      ];
+    case 3: // Sheltered cleft: an upright pair partly embraced by scrub.
+      return [
+        member(-.43, -.29, "parkland_rock_angular", 1.13, .83),
+        member(.43, .26, "parkland_rock_granite", .79, .65),
+        member(-.98, .47, "parkland_bush_wild_shrub", .93, .64),
+        member(.25, -1.02, "parkland_bush_wild_shrub", .69, .58),
+        member(.98, -.48, "parkland_bush_wildflowers", .48, .53),
+      ];
+    default: // Sunken boulders: a broad, low pair and a broken crescent of scrub.
+      return [
+        member(-.57, .28, "parkland_rock_granite", .88, .53),
+        member(.61, -.28, "parkland_rock_granite", .69, .48),
+        member(-.69, -.83, "parkland_bush_wild_shrub", .81, .56),
+        member(.32, .99, "parkland_bush_wildflowers", .63, .55),
+        member(.99, .6, "parkland_bush_wild_shrub", .5, .49),
+      ];
+  }
 }

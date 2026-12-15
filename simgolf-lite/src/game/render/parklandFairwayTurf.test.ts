@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_COURSE } from "../models/defaults";
-import type { Terrain } from "../models/types";
-import { buildLandscapeComponents, buildVisualHeightfield } from "./landscapeGeometry";
+import type { Point, Terrain } from "../models/types";
+import { buildLandscapeComponents, buildVisualHeightfield, pointInLandscapeRing } from "./landscapeGeometry";
 import { buildMacroLandformRaster } from "./macroLandform";
+import { buildFairwayCurve } from "./parklandFairwayCurve";
 import {
   parklandCollarPixel, parklandFairwayCollar, parklandMowingBandsPixel, parklandMowingFrame, parklandMowingUv,
 } from "./parklandFairwayTurf";
@@ -54,6 +55,10 @@ describe("Parkland fairway finish", () => {
     expect(outer.some((y) => y > 7)).toBe(true);
     expect(parklandCollarPixel(0, 0.5, true)[3]).toBe(0);
     expect(parklandCollarPixel(0.28, 0.5, true)[3]).toBeGreaterThan(100);
+    // The outer edge should blend into grass without a dark pinstripe.
+    const shoulder = [0.28, 0.48, 0.68, 0.88].map(x => parklandCollarPixel(x, 0.5, true)[1]);
+    expect(shoulder[0]).toBeGreaterThanOrEqual(125);
+    expect(shoulder).toEqual([...shoulder].sort((a, b) => a - b));
     expect(parklandCollarPixel(1, 0.5, true)[3]).toBe(0);
     expect(parklandCollarPixel(0.28, 0, true)[3]).toBe(0);
     expect(parklandCollarPixel(0.28, 1, true)[3]).toBe(0);
@@ -97,31 +102,111 @@ describe("Parkland fairway finish", () => {
 
   it("rounds both directions of a right-angle cut unless a protected cell touches it", () => {
     function cornerAt(tiles: Terrain[]) {
-      const parts = buildLandscapeComponents(tiles, 2, 2).filter(part => part.terrain === "fairway");
-      const { positions, uvs } = parklandFairwayCollar(parts, tiles, 2, 2, point => point);
-      const patch = [];
-      for (let i = 0; i < positions.length; i += 2) {
-        if (uvs[i + 1] <= 0.55) continue;
-        patch.push({ x: positions[i], y: positions[i + 1], cut: uvs[i], fade: uvs[i + 1] });
-      }
-      return patch;
+      const parts = buildLandscapeComponents(tiles, 2, 2);
+      const { surface } = buildFairwayCurve(parts, tiles, 2, 2);
+      return surface(1, 1) ?? { x: 1, y: 1 };
     }
     for (const odd of ["rough", "fairway"] as const) for (let quadrant = 0; quadrant < 4; quadrant++) {
       const tiles = Array<Terrain>(4).fill(odd === "rough" ? "fairway" : "rough");
       tiles[quadrant] = odd;
-      const patch = cornerAt(tiles);
-      const tip = patch.find(({ x, y }) => x === 1 && y === 1);
-      expect(tip?.cut).toBe(odd === "fairway" ? 0 : 1);
-      const arc = patch.find(({ x, y }) =>
-        x === (quadrant % 2 ? 1.25 : 0.75) && y === (quadrant >= 2 ? 1.25 : 0.75));
-      expect(arc?.cut).toBeGreaterThan(0);
-      expect(arc?.cut).toBeLessThan(1);
-      expect(patch.some(({ fade }) => fade === 1)).toBe(true);
-      const outside = patch.find(({ x, y }) =>
-        x === (quadrant % 2 ? 0.75 : 1.25) && y === (quadrant >= 2 ? 0.75 : 1.25));
-      expect(outside?.fade).toBe(1);
-      tiles[3 - quadrant] = "path";
-      expect(cornerAt(tiles)).toHaveLength(0);
+      // The actual material corner moves into the minority quadrant.
+      const { x, y } = cornerAt(tiles);
+      expect((x - 1) * (quadrant % 2 ? 1 : -1)).toBeGreaterThan(0.2);
+      expect((y - 1) * (quadrant >= 2 ? 1 : -1)).toBeGreaterThan(0.2);
+      for (const terrain of ["path", "tee", "green", "sand", "water", "wetland", "waste_area"] as const) {
+        tiles[3 - quadrant] = terrain;
+        expect(cornerAt(tiles)).toEqual({ x: 1, y: 1 });
+      }
+    }
+  });
+
+  it("sweeps across consecutive steps and keeps the painted tooth and all lie centers at every tier", () => {
+    // The dogleg and one-cell projection made by the curve brush.
+    for (const thin of [false, true]) {
+      const rows = [
+        "................", "................", "...#............", "#######.........",
+        thin ? "......###......." : "#########.......",
+        thin ? "........########" : "################",
+        thin ? "...........##..." : "......##########",
+        thin ? "................" : "........########",
+        "................",
+      ];
+      const width = rows[0].length, height = rows.length;
+      const tiles = Object.freeze([...rows.join("")].map((value, i): Terrain =>
+        value === "#" ? "fairway" : i % 3 ? "rough" : "deep_rough"));
+      const components = buildLandscapeComponents(tiles, width, height);
+      const { runs, surface } = buildFairwayCurve(components, tiles, width, height);
+      const at = (x: number, y: number) => surface(x, y) ?? { x, y };
+      const bend = runs.find(run => run[0].x === 0)!;
+      const section = bend.filter(({ x }) => x > 5.5 && x < 10.5);
+      expect(section.length).toBeGreaterThan(20);
+      for (let i = 1; i < section.length; i++) {
+        expect(section[i].x).toBeGreaterThan(section[i - 1].x);
+        expect(section[i].y).toBeGreaterThan(section[i - 1].y);
+      }
+      // The arc starts ahead of the turn and continues past the second riser.
+      expect(at(6, 3).y).toBeGreaterThan(3.05);
+      expect(at(7, 3).x).toBeLessThan(6.75);
+      expect(at(9, 5).x).toBeGreaterThan(9.25);
+      expect(at(10, 5).y).toBeLessThan(4.95);
+      expect(at(3.5, 2).y).toBeGreaterThan(2.2);
+      expect(buildFairwayCurve(components, tiles, width, height).runs).toEqual(runs);
+
+      const area = (a: Point, b: Point, c: Point) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+      for (const step of [1, 0.5, 0.25]) {
+        let minimum = Infinity;
+        for (let x = 0; x < width; x++) for (let y = 0; y < height; y++) {
+          const ring: Point[] = [];
+          for (let t = 0; t < 1; t += step) ring.push(at(x + t, y));
+          for (let t = 0; t < 1; t += step) ring.push(at(x + 1, y + t));
+          for (let t = 0; t < 1; t += step) ring.push(at(x + 1 - t, y + 1));
+          for (let t = 0; t < 1; t += step) ring.push(at(x, y + 1 - t));
+          expect(pointInLandscapeRing(ring, { x: x + 0.5, y: y + 0.5 })).toBe(true);
+          for (let u = x; u < x + 1; u += step) for (let v = y; v < y + 1; v += step) {
+            const a = at(u, v), b = at(u + step, v), c = at(u + step, v + step), d = at(u, v + step);
+            minimum = Math.min(minimum, area(a, b, c), area(a, c, d));
+          }
+        }
+        expect(minimum).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("keeps a rounded, broad cap on the end of a single brush pass", () => {
+    const width = 10, height = 5;
+    const tiles = Array<Terrain>(width * height).fill("rough");
+    tiles.fill("fairway", 22, 28);
+    const parts = buildLandscapeComponents(tiles, width, height);
+    const { surface } = buildFairwayCurve(parts, tiles, width, height);
+    for (const x of [2, 8]) {
+      const left = surface(x, 2)!, right = surface(x, 3)!;
+      expect(right.y - left.y).toBeGreaterThan(0.5);
+      expect(right.y - left.y).toBeLessThan(0.8);
+      expect(Math.abs(surface(x, 2.5)!.x - x)).toBeLessThan(Math.abs(left.x - x));
+    }
+  });
+
+  it("tapers at the sand, water and path corners of a mixed dogleg", () => {
+    const rows = [
+      "................", "...#sssss.......", "#######.s..www..", "#########.www...",
+      "################", "......#######p##", "..ppppp.#####p##", "......pp...##p..", ".......ppppppp..",
+    ];
+    const key: Record<string, Terrain> = { ".": "rough", "#": "fairway", s: "sand", w: "water", p: "path" };
+    const tiles = [...rows.join("")].map(value => key[value]);
+    const width = rows[0].length, height = rows.length;
+    const components = buildLandscapeComponents(tiles, width, height);
+    const { surface } = buildFairwayCurve(components, tiles, width, height);
+    const { positions } = parklandFairwayCollar(components, tiles, width, height, point => point);
+    for (let cell = 0; cell < tiles.length; cell++) {
+      if (tiles[cell] === "fairway" || tiles[cell] === "rough") continue;
+      const x = cell % width, y = Math.floor(cell / width);
+      for (let i = 0; i < positions.length; i += 2) {
+        const u = positions[i], v = positions[i + 1];
+        if (u > x && u < x + 1 && v > y && v < y + 1) throw new Error("Collar inside " + tiles[cell]);
+      }
+      for (let u = x; u <= x + 1; u += 0.25) for (let v = y; v <= y + 1; v += 0.25) {
+        expect(surface(u, v) ?? { x: u, y: v }).toEqual({ x: u, y: v });
+      }
     }
   });
 

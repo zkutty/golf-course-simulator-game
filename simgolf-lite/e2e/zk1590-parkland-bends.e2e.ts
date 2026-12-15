@@ -1,0 +1,80 @@
+import { expect, test } from "@playwright/test";
+
+test("a painted Parkland bend keeps its tile picks, price and undo history through rotation", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Quick Start", exact: true }).click();
+  await page.getByRole("button", { name: "Skip tutorial", exact: true }).click();
+  await page.waitForFunction(() => !!window.__coursecraftPixiTest?.viewport());
+  await page.evaluate(() => window.__coursecraftTest!.setGraphicsQualityFixture("high"));
+  await page.waitForFunction(() => window.__coursecraftPixiTest!.rendererAtlasState().rendered.quality === "high");
+  const toast = page.getByTestId("achievement-toast").first();
+  if (await toast.isVisible()) await toast.click();
+  const mini = page.locator(".cc-minimap-collapse");
+  if (await mini.isVisible()) await mini.click();
+  const dock = page.getByTestId("design-dock");
+  const expand = dock.getByRole("button", { name: "Expand design dock" });
+  if (await expand.isVisible()) await expand.click();
+  await page.locator("#design-tab-terrain").click();
+  await dock.getByTestId("design-card-terrain-fairway").click();
+  await dock.getByRole("button", { name: "Collapse design dock" }).click();
+  await page.evaluate(() => window.__coursecraftPixiTest!.focusTileForTest(88, 56, 0.89));
+  await page.waitForFunction(() => window.__coursecraftPixiTest!.cameraTransform()?.camera.zoom === 0.89);
+
+  const course = () => page.evaluate(() => {
+    const api = window.__coursecraftTest!;
+    const { tiles, elevations, obstacles, owned, holes } = api.terrainSurfaceState();
+    return JSON.stringify([api.state().cash, tiles, elevations, obstacles, owned, holes]);
+  });
+  const before = await course();
+  const points = await page.evaluate(() => {
+    const api = window.__coursecraftPixiTest!;
+    const view = api.viewport()!;
+    const rect = document.querySelector(".cc-pixi-stage canvas")!.getBoundingClientRect();
+    return [[80, 55], [85, 55], [89, 57], [95, 57]].map(([x, y]) => {
+      const p = api.tileToScreen(x, y)!;
+      return { x: rect.left + p.x * rect.width / view.width, y: rect.top + p.y * rect.height / view.height };
+    });
+  });
+  await page.mouse.move(points[0].x, points[0].y);
+  await page.mouse.down();
+  for (let i = 1; i < points.length; i++) {
+    const { x, y } = points[i];
+    const distance = Math.hypot(x - points[i - 1].x, y - points[i - 1].y);
+    await page.mouse.move(x, y, { steps: Math.ceil(distance / 12) });
+  }
+  await expect(page.getByTestId("terrain-stroke-preview")).toBeVisible();
+  expect(await course() === before).toBe(true);
+  await page.mouse.up();
+  await expect(page.getByTestId("terrain-stroke-preview")).toBeHidden();
+  const after = await course();
+  expect(JSON.parse(after)[0]).toBeLessThan(JSON.parse(before)[0]);
+
+  const rotation = () => page.evaluate(() => window.__coursecraftPixiTest!.rendererAtlasState().parklandComposable.camera.rotation);
+  const initial = await rotation();
+  const seen = new Set<number>();
+  for (let i = 0; i < 4; i++) {
+    const angle = await rotation();
+    seen.add(angle);
+    // Check adjacent centers on opposite sides of the smoothed shoulder.
+    const picks = await page.evaluate(() => {
+      const api = window.__coursecraftPixiTest!;
+      const { tiles, width } = window.__coursecraftTest!.terrainSurfaceState();
+      return [55, 56].map(y => {
+        const p = api.tileToScreen(87, y)!;
+        const cell = api.screenToTile(p.x, p.y)!;
+        return [cell.x, cell.y, tiles[cell.y * width + cell.x]];
+      });
+    });
+    expect(picks).toEqual([[87, 55, "rough"], [87, 56, "fairway"]]);
+    await page.keyboard.press("e");
+    await expect.poll(rotation).not.toBe(angle);
+  }
+  expect(seen.size).toBe(4);
+  expect(await rotation()).toBe(initial);
+  expect(await course() === after).toBe(true);
+  await dock.getByRole("button", { name: "Undo terrain edit" }).click();
+  await expect.poll(async () => await course() === before).toBe(true);
+  await dock.getByRole("button", { name: "Redo terrain edit" }).click();
+  await expect.poll(async () => await course() === after).toBe(true);
+});

@@ -6,8 +6,7 @@ import { composeArrivalGarden } from "./firstFairwayGarden";
 import { deriveGrovePresentation } from "./grovePresentation";
 import { parklandOutcrops } from "./parklandOutcrops";
 
-const seed = 424242;
-function threeHoles() {
+function threeHoles(seed = 424242) {
   const { course } = createNewGame({ mode: "sandbox", theme: "parkland", seed, courseName: "Three", starterWoodland: true });
   for (const [i, y] of [44, 52, 60].entries()) {
     const hole = course.holes[i];
@@ -18,11 +17,18 @@ function threeHoles() {
   return course;
 }
 
-function study(course: Course) {
+function study(course: Course, seed = 424242) {
   const plan = deriveCourseSceneComposition({ course, seed });
   const { accents } = composeArrivalGarden(course, plan, deriveGrovePresentation(course, plan), 42);
   const groups = parklandOutcrops(course, plan, accents, "high");
   return { plan, accents, groups };
+}
+
+function excludedCells(width: number, plan: ReturnType<typeof study>["plan"], accents: ReturnType<typeof study>["accents"]) {
+  const { maintainedTerrain, routedCorridor, authoredMarkers, obstacles, buildings } = plan.exclusions;
+  const cells = new Set([maintainedTerrain, routedCorridor, authoredMarkers, obstacles, buildings].flatMap(e => e.cells));
+  for (const { tile } of accents) cells.add(tile.x + tile.y * width);
+  return cells;
 }
 
 describe("Parkland meadow outcrops", () => {
@@ -46,19 +52,58 @@ describe("Parkland meadow outcrops", () => {
     expect(course).toEqual(before);
     before.obstacles.reverse();
     expect(study(before).groups).toEqual(groups);
-    const exclusions = plan.exclusions;
-    const taken = new Set([exclusions.maintainedTerrain, exclusions.routedCorridor, exclusions.authoredMarkers,
-      exclusions.obstacles, exclusions.buildings].flatMap(e => e.cells));
-    for (const { tile } of accents) taken.add(tile.x + tile.y * course.width);
+    const taken = excludedCells(course.width, plan, accents);
     for (const { tile, offset } of groups) {
       expect(taken.has(tile.x + tile.y * course.width)).toBe(false);
       expect(Math.max(Math.abs(offset.x), Math.abs(offset.y))).toBeLessThanOrEqual(.5);
     }
     for (let i = 0; i < groups.length; i += 5) {
       const members = groups.slice(i, i + 5);
-      expect(members.filter(a => a.stone).length).toBeGreaterThanOrEqual(2);
+      expect(members.filter(a => a.stone).length).toBeGreaterThanOrEqual(1);
       expect(members.filter(a => !a.stone).length).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it("varies silhouettes, planting and spread across seeds while preserving dry, spaced footprints", () => {
+    const signatures = new Set<string>();
+    const layouts = new Set<string>();
+    for (const seed of [7, 42, 1337, 8191, 8675309, 424242, 998877, 123456789]) {
+      const course = threeHoles(seed);
+      const { groups, plan, accents } = study(course, seed);
+      expect(parklandOutcrops(course, plan, accents, "high")).toEqual(groups);
+      expect(groups.length % 5).toBe(0);
+      expect(groups.length).toBeGreaterThan(0);
+      expect(groups.length).toBeLessThanOrEqual(40);
+      layouts.add(JSON.stringify(groups));
+      const blocked = excludedCells(course.width, plan, accents);
+      const centers = groups.filter((_, i) => i % 5 === 0).map(a => a.source);
+      for (const [i, center] of centers.entries()) {
+        expect(centers.slice(i + 1).every(p => Math.hypot(p.x - center.x, p.y - center.y) >= 8)).toBe(true);
+        const members = groups.slice(i * 5, i * 5 + 5);
+        signatures.add(members.map(a => `${a.frame}:${(a.scale / members[0].scale).toFixed(2)}`).join("|"));
+        for (const { tile, offset, source } of members) {
+          const dx = tile.x + offset.x - source.x, dy = tile.y + offset.y - source.y;
+          // Every cardinal turn of the composition remains within its checked apron.
+          for (const [rx, ry] of [[dx, dy], [-dy, dx], [-dx, -dy], [dy, -dx]]) {
+            expect(Math.max(Math.abs(rx), Math.abs(ry))).toBeLessThan(1.5);
+            expect(["rough", "deep_rough"]).toContain(course.tiles[(source.y + Math.floor(ry + .5)) * course.width + source.x + Math.floor(rx + .5)]);
+          }
+          expect(blocked.has(tile.y * course.width + tile.x)).toBe(false);
+        }
+      }
+    }
+    expect(layouts.size).toBe(8);
+    expect(signatures.size).toBe(5);
+  });
+
+  it("mixes solitary granite features with smaller companion stones in sheltered pockets", () => {
+    const seed = 99001;
+    const { course } = createNewGame({ mode: "sandbox", theme: "parkland", seed, courseName: "Grove", starterWoodland: true });
+    const { groups } = study(course, seed);
+    const features = groups.filter((_, i) => i % 5 === 0).map((_, i) => groups.slice(i * 5, i * 5 + 5))
+      .filter(group => group[0].frame === "parkland_rock_granite" && !group[1].stone);
+    expect(features.some(group => group[3].stone && group[3].scale < group[0].scale * .4)).toBe(true);
+    expect(features.some(group => group.filter(a => a.stone).length === 1)).toBe(true);
   });
 
   it("gives up an entire site to a preview, new water or placed decoration", () => {

@@ -142,3 +142,54 @@ it("graduates understory into occasional low fringe pockets while preserving pro
   }
   expect(course).toEqual(before);
 });
+
+describe("native stand character", () => {
+  it.each([7, 42, 424242, 99001])("steps down from sheltered woods into open groves on map %i", seed => {
+    const { course } = createNewGame({ seed, theme: "parkland", mode: "sandbox",
+      courseName: "Cover", starterWoodland: true });
+    const plan = deriveCourseSceneComposition({ course, seed });
+    const reserved = new Set(course.obstacles.map(p => p.y * course.width + p.x));
+    const dress = () => dressParklandTrees(course, plan, reserved, { trees: new Map(), accents: [] });
+    const result = dress();
+    const native = course.obstacles.filter(p => p.origin === "natural" && p.type === "tree");
+    const tips: number[] = [], interior: number[] = [];
+    for (const p of native) {
+      const neighbours = native.filter(q => p !== q && (p.x - q.x) ** 2 + (p.y - q.y) ** 2 <= 10);
+      const scale = result.trees.get(`${p.x},${p.y}`)!;
+      if (neighbours.length <= 1) tips.push(scale);
+      if (neighbours.length >= 5) interior.push(scale);
+    }
+    const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+    expect(tips.length).toBeGreaterThan(0);
+    expect(interior.length).toBeGreaterThan(0);
+    expect(mean(interior) - mean(tips)).toBeGreaterThan(.35);
+    const roots = new Set(native.map(p => p.y * course.width + p.x));
+    const rim = result.accents.filter(a => roots.has(a.source.y * course.width + a.source.x));
+    expect(rim.some(a => a.frame === "parkland_bush_wildflowers")).toBe(true);
+    expect(rim.some(a => a.frame === "parkland_bush_wild_shrub")).toBe(true);
+    course.obstacles.reverse();
+    expect(dress()).toEqual(result);
+  });
+
+  it("keeps a distant pocket intact when thinning a wood and leaves the bank low", () => {
+    const { course } = createNewGame({ seed: 7, theme: "parkland", mode: "sandbox", courseName: "Bank" });
+    course.obstacles = [65, 66, 67, 83, 84, 85, 86, 87].map(x => ({ type: "tree", origin: "natural", x, y: 57 }));
+    for (let y = 54; y <= 60; y++) for (let x = 62; x <= 90; x++) course.tiles[y * course.width + x] = "deep_rough";
+    const read = (seed: number) => {
+      const plan = deriveCourseSceneComposition({ course, seed });
+      const occupied = new Set(course.obstacles.map(p => p.y * course.width + p.x));
+      const result = dressParklandTrees(course, plan, occupied, { trees: new Map(), accents: [] });
+      return {
+        crowns: [65, 66, 67].map(x => result.trees.get(`${x},57`)),
+        rim: result.accents.filter(a => a.source.x < 70),
+        centre: result.trees.get("85,57"),
+      };
+    };
+    const original = read(7);
+    expect(read(42).crowns).not.toEqual(original.crowns);
+    course.tiles[56 * course.width + 85] = "wetland";
+    expect(read(7).centre).toBeLessThan(original.centre!);
+    course.obstacles = course.obstacles.filter(o => o.x < 70);
+    expect(read(7)).toEqual({ ...original, centre: undefined });
+  });
+});

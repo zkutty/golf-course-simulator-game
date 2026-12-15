@@ -10,6 +10,7 @@ import { createM27ReleaseReferenceCourse } from "../testing/referenceCourse";
 import { buildPathMaterialScenePlan, pathUnderlayForRenderer } from "../../ui/renderer/scenes/pathMaterialScene";
 import { buildLandscapeComponents, buildVisualHeightfield, sampleLandscapeSurfaceHeight } from "./landscapeGeometry";
 import { type IsoRotation, worldToIso } from "./iso";
+import { buildFairwayCurve } from "./parklandFairwayCurve";
 import type { ParklandOrderedMesh } from "./parklandOrderedSelection";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -400,6 +401,40 @@ describe("certified opaque base fields", () => {
           expect(peer.geometry.uvs).toEqual(mesh.geometry.uvs);
           expect(peer.geometry.indices).toEqual(mesh.geometry.indices);
           expect(peer.geometry.positions).not.toEqual(mesh.geometry.positions);
+        }
+      }
+    }
+  });
+
+  it("projects the curved cut and both adjacent fields at the same world elevation in every rotation", () => {
+    const width = 6, height = 4;
+    const tiles: Terrain[] = [..."......###...######......"].map(c => c === "#" ? "fairway" : "rough");
+    const components = buildLandscapeComponents(tiles, width, height);
+    const heightfield = { width, height, vertices: Float32Array.from(
+      { length: (width + 1) * (height + 1) }, (_, i) => (i % (width + 1)) * 0.4 + Math.floor(i / (width + 1)) * 0.6,
+    ) };
+    const { x, y } = buildFairwayCurve(components, tiles, width, height).surface(3, 1)!;
+    expect(x).toBeLessThan(3);
+    expect(y).toBeGreaterThan(1);
+    const z = sampleLandscapeSurfaceHeight(heightfield, null, x, y);
+    expect(z).not.toBeCloseTo(sampleLandscapeSurfaceHeight(heightfield, null, 3, 1));
+    for (const rotation of [0, 90, 180, 270] as const) {
+      const source = resolveParklandComposableSources("parkland", "high", () => Texture.WHITE)!;
+      const layer = appendParklandComposablePresentation(new Container(), source,
+        resolveParklandSemanticFieldSources("high", true, false, () => Texture.WHITE), components,
+        { width, height, elevations: tiles.map(() => 0), buildings: [] }, tiles, tiles, 4,
+        heightfield, rotation, true, TEST_COLORS, createParklandComposableTrace("parkland", "high"));
+      const expected = worldToIso(x, y, z, rotation);
+      for (const label of ["parkland-authoritative-material-field:fairway", "parkland-authoritative-material-field:rough",
+        "parkland-common-phase:semantic:fairway", "parkland-fairway-finish:mowing"]) {
+        const mesh = layer.children.find(child => child.label === label) as Mesh;
+        const { positions, uvs } = mesh.geometry;
+        const i = positions.findIndex((u, j) =>
+          j % 2 === 0 && u === Math.fround(expected.x) && positions[j + 1] === Math.fround(expected.y));
+        expect(i).toBeGreaterThanOrEqual(0);
+        if (!label.endsWith("mowing")) {
+          expect(uvs[i]).toBeCloseTo(x / 8);
+          expect(uvs[i + 1]).toBeCloseTo(y / 8);
         }
       }
     }
