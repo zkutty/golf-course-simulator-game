@@ -41,11 +41,32 @@ function supported(ground: OpeningGround, a: Point, b: Point, radius: number) {
   return true;
 }
 
+/** The last recorded lie can be the cup. End the route beside it and keep
+ * that same supported world position after the other player takes over.
+ * Cardinal offsets keep the flag clear through every camera rotation. */
+function finishedSpot(lie: Point, id: string, ground: OpeningGround, striker?: Point): Point {
+  const sign = id.charCodeAt(id.length - 1) & 1 ? 1 : -1;
+  let fallback: Point | undefined;
+  for (const radius of [1.12, .82, .58]) {
+    for (const direction of [{ x: sign, y: 0 }, { x: 0, y: sign }, { x: -sign, y: 0 }, { x: 0, y: -sign }]) {
+      const point = move(lie, direction, radius);
+      if (!supported(ground, lie, point, .15)) continue;
+      fallback ??= point;
+      if (!striker || Math.hypot(point.x - striker.x, point.y - striker.y) > 1.8 ||
+        Math.abs(Math.abs(point.x - striker.x) - Math.abs(point.y - striker.y)) > .57) return point;
+    }
+  }
+  return fallback ?? lie;
+}
+
 function stance(marker: OpeningPlaybackFrame, ground: OpeningGround, role: Role, target: Point): Point {
   const origin = marker.shot.from;
   const forward = turn(target);
   if (role === "partner" && marker.partner) {
     const waiting = marker.partner.position;
+    if (marker.partner.finished) {
+      return finishedSpot(waiting, marker.partner.golferId, ground, addressFoot(origin, target, ground));
+    }
     if (Math.hypot(waiting.x - origin.x, waiting.y - origin.y) > .85) return waiting;
     // Select one world-space waiting spot for all four views. A 90° camera
     // change exchanges x-y and x+y, so maximize the smaller separation.
@@ -96,7 +117,7 @@ export function openingWalkRoute(marker: OpeningPlaybackFrame, course: Course, g
   const target = bearing(shot.from, shot.club === "Putter" ? shot.rest : shot.landing);
   const nextTarget = walkAim ? bearing(walkTo, walkAim) : target;
   const from = addressFoot(shot.from, target, ground);
-  const to = walkAim ? addressFoot(walkTo, nextTarget, ground) : walkTo;
+  const to = walkAim ? addressFoot(walkTo, nextTarget, ground) : finishedSpot(walkTo, marker.golferId, ground);
   const cells = findWalkPathCells(course, from, to, 8_192);
   if (!cells || cells.length > 256) return null;
   const legs: WalkLeg[] = [];
@@ -112,7 +133,7 @@ export function openingWalkRoute(marker: OpeningPlaybackFrame, course: Course, g
     length += distance;
     cursor = end;
   }
-  return legs.length ? { legs, length, nextForward: turn(nextTarget) } : null;
+  return legs.length ? { legs, length, nextForward: walkAim ? turn(nextTarget) : bearing(to, walkTo) } : null;
 }
 
 function faceBetween(a: Point, b: Point, progress: number): Point {
@@ -161,7 +182,7 @@ export function openingGolferPose(
     ease((address - .29) / .43) * (1 - ease((address - .74) / .26));
   const follow = waiting || reduced ? 0 : ease(progress / (stroke === "putt" ? .12 : .095)) * (1 - (walk?.departure ?? 0));
   const watch = waiting ? 1 : reduced ? Number(progress > 0) :
-    ease((progress - (stroke === "putt" ? .26 : .2)) / .23) * (1 - (walk?.arrival ?? 0));
+    ease((progress - (stroke === "putt" ? .26 : .2)) / .23) * (marker.walkAim ? 1 - (walk?.arrival ?? 0) : 1);
   const reaction = waiting || !transfer || marker.complete ? null :
     shot.penaltyStrokes > 0 ? "disappointed" : marker.resultReaction ?? null;
   const reactionEnd = marker.walkTo ? .2 : .54;

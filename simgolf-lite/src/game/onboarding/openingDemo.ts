@@ -93,7 +93,7 @@ export interface OpeningPlaybackFrame extends OpeningShotMarker {
   walkAim?: Point;
   transferProgress?: number;
   resultReaction?: "pleased" | "disappointed";
-  partner?: { golferId: string; position: Point };
+  partner?: { golferId: string; position: Point; finished?: boolean };
   golfer: Point;
   ball: Point | null;
   landing: Point;
@@ -128,7 +128,8 @@ const clamp01 = (value: number) => Math.max(0, Math.min(1, Number.isFinite(value
 export function openingStrokeTiming(shots: OpeningShotMarker[], index: number) {
   const { shot, golferId } = shots[index];
   const next = shots[index + 1];
-  const walkTo = next?.golferId === golferId && shot.motion && !shot.penaltyStrokes ? next.shot.from : undefined;
+  const continuing = next?.golferId === golferId;
+  const walkTo = shot.motion && !shot.penaltyStrokes ? continuing ? next.shot.from : shot.rest : undefined;
   const distance = Math.hypot(shot.landing.x - shot.from.x, shot.landing.y - shot.from.y);
   const strokeMs = shot.club === "Putter" ? 2400 : 2850 + Math.min(1750, distance * 100);
   // Keep walking out of the swing/flight clock. Stepping the cursor still
@@ -159,9 +160,9 @@ export function openingPlaybackFrame(evidence: InvitedPreviewEvidence | null, cu
     ...marker, index, total: shots.length, progress, addressProgress: Math.min(1, strokeTime / .16),
     golfer: progress >= 1 ? { ...marker.shot.rest } : { ...marker.shot.from },
     ball: pose.ball, pose, walkTo,
-    walkAim: walkTo ? (shots[index + 1].shot.club === "Putter" ? shots[index + 1].shot.rest : shots[index + 1].shot.landing) : undefined,
+    walkAim: walkTo && !last ? (shots[index + 1].shot.club === "Putter" ? shots[index + 1].shot.rest : shots[index + 1].shot.landing) : undefined,
     transferProgress: clamp01((elapsed * totalMs - strokeMs * .86) / (totalMs - strokeMs * .86)),
-    ...(partner ? { partner: { golferId: partner.id, position: { ...(previous?.shot.rest ?? partner.shots[0].from) } } } : {}),
+    ...(partner ? { partner: { golferId: partner.id, finished: !!previous, position: { ...(previous?.shot.rest ?? partner.shots[0].from) } } } : {}),
     resultReaction: reaction === "neutral" ? undefined
       : reaction === "pleased" || reaction === "delighted" ? "pleased" : "disappointed",
     landing: { ...marker.shot.landing },

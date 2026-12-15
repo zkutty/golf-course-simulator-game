@@ -211,6 +211,24 @@ describe("Player shot styles and expected preview surface", () => {
     expect(markup).not.toContain('value="Driver"');
   });
 
+  it("names the recorded obstacle contact and only describes a drop when retained", () => {
+    const career = createDefaultPlayerPro({ seed: 332 });
+    career.skills.recovery = 80;
+    const round = hudRound();
+    round.course.obstacles = [{ type: "tree", x: 3, y: 5 }];
+    const selection: PlayerShotSelection = { club: "7 Iron", aim: { x: 15, y: 5 }, power: 1, technique: "punch" };
+    const pending = playerShots.commitPlayerShot(round, career.skills, selection);
+    const outcome = pending.pendingShot?.sharedOutcome;
+    expect(outcome?.collision).toMatchObject({ kind: "obstacle", obstacleType: "tree" });
+    expect(outcome?.motion?.postCollisionPath).toHaveLength(2);
+    const next = playerShots.finishPlayerShot(pending);
+    const markup = renderRoundHud(career, next, { x: 15, y: 6 });
+    expect(markup).toMatch(/Collision: tree contact at \d+ yd/);
+    expect(markup).toContain("Contact point:");
+    expect(markup).toContain("Ball dropped to the ground at the contact point.");
+    expect(markup).not.toContain("(through)");
+  });
+
   it("carries the committed club and shot identity from playback to legal water relief", () => {
     const career = createDefaultPlayerPro({ seed: 332 });
     const round = hudRound();

@@ -1,7 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Graphics } from "pixi.js";
+import { createOpeningGolfers } from "../../ui/renderer/scenes/openingGolferArt";
+import * as walkPath from "../live/walkPath";
+import { DEFAULT_COURSE } from "../models/defaults";
+import type { Course, Terrain } from "../models/types";
+import { walkPathAuthority } from "../live/walkPath";
 import type { OpeningPlaybackFrame } from "../onboarding/openingDemo";
 import { ISO_ROTATIONS, tileCenterIso } from "./iso";
-import { openingGolferPose, openingStroke, type OpeningGround } from "./openingGolfers";
+import { openingGolferPose, openingStroke, openingWalkRoute, type OpeningGround } from "./openingGolfers";
 
 const from = { x: 6, y: 7 };
 const landing = { x: 14, y: 9 };
@@ -96,5 +102,132 @@ describe("opening pair", () => {
     expect(pose(receipt, true)).toEqual(pose({ ...receipt, transferProgress: .9 }, true));
     expect(pose({}, true)).toEqual(pose({ addressProgress: .72 }, true));
     expect(pose(receipt)).toEqual(pose(receipt));
+  });
+});
+
+describe("opening transfers on the shared walk router", () => {
+  const walkTo = { x: 13.2, y: 7.1 };
+  const walkAim = { x: 15.5, y: 4.25 };
+  const transfer = { ...marker, progress: 1, addressProgress: 1, walkTo, walkAim };
+  function bank(gap: "deep_rough" | "water" | "bridge") {
+    const width = 19;
+    const height = 13;
+    const tiles = Array<Terrain>(width * height).fill("fairway");
+    for (let y = 0; y < height; y++) tiles[y * width + 10] = "water";
+    if (gap === "deep_rough") tiles[3 * width + 10] = gap;
+    const course: Course = {
+      ...DEFAULT_COURSE, tiles, width, height, buildings: [], obstacles: [],
+      decorations: gap === "bridge" ? [{ kind: "bridge", x: 9, y: 3, rotation: 0, span: 1 }] : [],
+    };
+    const surface = { ...ground, walkable: walkPathAuthority(course).isWalkable };
+    return { course, surface };
+  }
+
+  it.each(["deep_rough", "bridge"] as const)("travels via the only %s crossing and plants on the exact next stance", gap => {
+    const { course, surface } = bank(gap);
+    const saved = JSON.stringify(course);
+    const route = openingWalkRoute(transfer, course, surface)!;
+    expect(route.length).toBeGreaterThan(9);
+    expect(route.legs.length).toBeLessThan(256);
+    const sample = (transferProgress: number, reduced = false) =>
+      openingGolferPose({ ...transfer, transferProgress }, surface, "striker", reduced, 4, route);
+    expect(sample(.2).foot).toEqual(sample(0).foot);
+    expect(sample(.7, true).foot).toEqual(sample(0).foot);
+    expect(sample(.6).gait).toBe(1);
+    expect(sample(.6)).toEqual(sample(.6));
+    let crossing = false;
+    let previous = sample(0);
+    for (let i = 1; i <= 240; i++) {
+      const actor = sample(i / 240);
+      const { x, y } = actor.foot;
+      if (Math.round(x) === 10) {
+        expect(Math.round(y)).toBe(3);
+        crossing = true;
+      }
+      expect(surface.walkable(Math.round(x), Math.round(y))).toBe(true);
+      expect(Math.hypot(x - previous.foot.x, y - previous.foot.y)).toBeLessThan(.13);
+      previous = actor;
+    }
+    expect(crossing).toBe(true);
+    const arrived = sample(1);
+    const next = openingGolferPose({ ...marker, shot: { ...marker.shot, from: walkTo, landing: walkAim } }, surface, "striker", false, 4);
+    expect(arrived.center.x).toBeCloseTo(next.center.x, 7);
+    expect(arrived.center.y).toBeCloseTo(next.center.y, 7);
+    expect(arrived.club!.x).toBeCloseTo(next.club!.x, 7);
+    expect(arrived.club!.y).toBeCloseTo(next.club!.y, 7);
+    expect(arrived.gait).toBe(0);
+    expect(JSON.stringify(course)).toBe(saved);
+  });
+
+  it.each(ISO_ROTATIONS)("leaves the flag visible across the final walk and handoff at %i°", rotation => {
+    const { course, surface } = bank("deep_rough");
+    const view = { ...surface, rotation };
+    const finish = { ...transfer, walkAim: undefined, transferProgress: 1 };
+    const route = openingWalkRoute(finish, course, view)!;
+    const arrived = openingGolferPose(finish, view, "striker", false, 4, route);
+    const handoff = {
+      ...marker, golferId: "preview-golfer:2",
+      partner: { golferId: marker.golferId, position: walkTo, finished: true },
+    };
+    const waiting = openingGolferPose(handoff, view, "partner", false, 4);
+    const flag = tileCenterIso(walkTo.x, walkTo.y, view.surfaceHeightAt(walkTo.x + .5, walkTo.y + .5), rotation);
+    expect(Math.abs(waiting.center.x - flag.x)).toBeGreaterThan(24);
+    expect(arrived.center.x).toBeCloseTo(waiting.center.x, 7);
+    expect(arrived.center.y).toBeCloseTo(waiting.center.y, 7);
+    expect(arrived.watch).toBe(1);
+    const atGreen = { ...handoff, shot: { ...marker.shot, club: "Putter", from: waiting.foot, rest: walkTo } };
+    const putting = openingGolferPose(atGreen, view, "striker", false, 4);
+    const clear = openingGolferPose(atGreen, view, "partner", false, 4);
+    expect(Math.abs(putting.center.x - clear.center.x)).toBeGreaterThan(16);
+    expect(Math.abs(clear.center.x - flag.x)).toBeGreaterThan(16);
+    expect(clear.club).toBeNull();
+    const second = { ...finish, golferId: handoff.golferId };
+    const other = openingGolferPose(second, view, "striker", false, 4, openingWalkRoute(second, course, view));
+    expect(Math.abs(other.center.x - waiting.center.x)).toBeGreaterThan(30);
+  });
+
+  it("caches the current path or failure across frames, and retires it on replacement or disposal", () => {
+    const search = vi.spyOn(walkPath, "findWalkPathCells");
+    const art = createOpeningGolfers();
+    const graphics = new Graphics();
+    const { course } = bank("deep_rough");
+    const draw = (transferProgress: number, rotation: 0 | 90, current = course, reducedMotion = false) => {
+      graphics.clear();
+      art.draw(graphics, {
+        course: current, effectiveTiles: current.tiles, surfaceHeightAt: ground.surfaceHeightAt,
+        openingMarker: { ...transfer, transferProgress }, rotation, reducedMotion,
+      }, 4);
+    };
+    try {
+      draw(.19, 0);
+      draw(.72, 0, course, true);
+      expect(search).not.toHaveBeenCalled();
+      draw(.21, 0);
+      draw(.73, 90);
+      draw(.98, 90);
+      expect(search).toHaveBeenCalledTimes(1);
+      const blocked = bank("water").course;
+      draw(.24, 0, blocked);
+      draw(.66, 90, blocked);
+      expect(search).toHaveBeenCalledTimes(2);
+      art.clear();
+      draw(.99, 0, blocked);
+      expect(search).toHaveBeenCalledTimes(3);
+    } finally {
+      search.mockRestore();
+      art.clear();
+      graphics.destroy();
+    }
+  });
+
+  it("does not march to relief, shortcut a closed bank or walk without the next recorded lie", () => {
+    const { course, surface } = bank("water");
+    expect(openingWalkRoute(transfer, course, surface)).toBeNull();
+    expect(openingWalkRoute(marker, course, surface)).toBeNull();
+    const open = bank("deep_rough");
+    expect(openingWalkRoute({ ...transfer, shot: { ...transfer.shot, penaltyStrokes: 1 } }, open.course, open.surface)).toBeNull();
+    const blocked = openingGolferPose({ ...transfer, transferProgress: .9 }, surface, "striker", false, 4, null);
+    expect(blocked.foot).toEqual(openingGolferPose(marker, surface, "striker", false, 4).foot);
+    expect(blocked.gait).toBe(0);
   });
 });

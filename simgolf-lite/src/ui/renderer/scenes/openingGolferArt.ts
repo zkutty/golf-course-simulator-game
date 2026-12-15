@@ -89,7 +89,8 @@ export function createOpeningGolfers() {
   } | undefined;
   return {
     clear() { cache = undefined; },
-    draw(g: Graphics, snapshot: RenderSnapshot, ballOffset: number) {
+    draw(g: Graphics, snapshot: Pick<RenderSnapshot,
+      "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion">, ballOffset: number) {
       const { openingMarker: marker, course, rotation, surfaceHeightAt, reducedMotion } = snapshot;
       if (!marker) return;
       if (cache?.course !== course || cache.tiles !== snapshot.effectiveTiles) {

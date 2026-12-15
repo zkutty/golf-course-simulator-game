@@ -285,7 +285,9 @@ describe("recorded Watch motion", () => {
       }
       const end = openingPlaybackFrame(loaded, index, 1)!;
       expect(end.ball).toEqual(track.physicalRest.point);
-      if (end.walkTo) expect(end.walkTo).toEqual(shots[index + 1].shot.from);
+      if (end.walkAim) expect(end.walkTo).toEqual(shots[index + 1].shot.from);
+      else if (end.walkTo) expect(end.walkTo).toEqual(shot.rest);
+      if (index === loaded.group[0].shots.length) expect(end.partner?.finished).toBe(true);
     }
   });
 

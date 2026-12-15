@@ -683,7 +683,12 @@ function PlayerShotResult({ shot, nextLieYards }: { shot: PlayerShotTrace; nextL
   const outcome = shot.sharedOutcome;
   const relief = outcome?.relief ?? shot.relief;
   const ruling = rulingLabel(outcome?.ruling ?? shot.ruling, t, shot);
-  const collision = outcome?.collision;
+  const contact = outcome?.collision?.kind !== "none" ? outcome?.collision : undefined;
+  const postContact = outcome?.motion?.postCollisionPath;
+  const impact = postContact?.[0];
+  const ground = postContact?.at(-1);
+  const droppedAtContact = impact && ground && impact.heightYards > ground.heightYards
+    && impact.point.x === ground.point.x && impact.point.y === ground.point.y;
   const resolvedRelief = relief?.status === "resolved" ? t(`shotTruth.relief.${relief.type}`) : null;
   const reliefText = relief?.status === "unavailable" ? t("shotTruth.reliefUnavailable")
     : relief ? t(`shotTruth.relief.${relief.type}`) : t("playerPro.shot.legacyRelief");
@@ -695,7 +700,10 @@ function PlayerShotResult({ shot, nextLieYards }: { shot: PlayerShotTrace; nextL
     <div role="status">
       <strong>{t("playerPro.shot.committedClub", { shot: truth.shotNumber, club: truth.club })}</strong>
       <div>{t("playerPro.shot.ruling", { ruling })}</div>
-      {collision && collision.kind !== "none" && <div>{t("playerPro.shot.collision", { collision: collisionLabel(collision, t) })}</div>}
+      {contact && <div>{t("playerPro.shot.collision", { collision: t("playerPro.shot.resultContact", {
+        surface: contact.kind === "terrain" ? lieLabel(contact.terrain, t) : t(`playerPro.shot.obstacle.${contact.obstacleType}`),
+        yards: Math.round(contact.distanceFromStartYards),
+      }) })}</div>}
       {nextLie ? <div data-testid="player-shot-next-lie">{resolvedRelief
         ? t("playerPro.shot.reliefAndNextLie", { relief: resolvedRelief, ...nextLie })
         : t("playerPro.shot.nextLie", nextLie)}</div>
@@ -706,8 +714,11 @@ function PlayerShotResult({ shot, nextLieYards }: { shot: PlayerShotTrace; nextL
       <div>{truth.club === "Putter"
         ? t("playerPro.shot.resultRoll", { roll: shot.rollYards.toFixed(1) })
         : t("playerPro.shot.resultTravel", { carry: shot.carryYards.toFixed(1), roll: shot.rollYards.toFixed(1) })}</div>
-      {(!collision || collision.kind === "none") && <div>{t("playerPro.shot.collision", {
-        collision: collision ? t("shotTruth.collision.none") : t("playerPro.shot.collision.unknown"),
+      {contact ? <>
+        <div>{t("playerPro.shot.resultContactPoint", { point: pointLabel(contact.point) })}</div>
+        {droppedAtContact && <div>{t("playerPro.shot.resultContactDrop")}</div>}
+      </> : <div>{t("playerPro.shot.collision", {
+        collision: outcome ? t("shotTruth.collision.none") : t("playerPro.shot.collision.unknown"),
       })}</div>}
       <div>{t("playerPro.shot.relief", { relief: reliefText })}</div>
       {resolvedRelief && truth.physicalRest && <div>{t("playerPro.shot.physicalRest", { position: pointLabel(truth.physicalRest) })}</div>}
@@ -770,6 +781,9 @@ export function PlayerShotHud(props: {
   const aimLength = Math.hypot(aimDx, aimDy);
   const landingDx = (expectedFlight?.landing.x ?? props.round.ball.x) - props.round.ball.x;
   const landingDy = (expectedFlight?.landing.y ?? props.round.ball.y) - props.round.ball.y;
+  const offProperty = expectedFlight && (expectedFlight.landing.x < 0 || expectedFlight.landing.y < 0
+    || expectedFlight.landing.x >= props.round.course.width || expectedFlight.landing.y >= props.round.course.height);
+  const expectedLie = lieLabel(offProperty ? "out_of_bounds" : preview.landingTerrain, t);
   const expectedLandingYards = Math.round(Math.hypot(landingDx, landingDy) * yardsPerTile);
   const landingOffsetYards = aimLength > 0 ? Math.round((aimDx * landingDy - aimDy * landingDx) / aimLength * yardsPerTile) : 0;
   const isPutter = clubId === "putter";
@@ -860,15 +874,6 @@ export function PlayerShotHud(props: {
           <small id="player-shot-style-hint" role="status" style={{ display: "block", marginTop: 5 }}>{t(selectedStyle === "pitch" ? "playerPro.shot.style.pitchHint" : "playerPro.shot.style.hint")}</small>
           <details><summary>{t("playerPro.shot.style.availability")}</summary>{styleOptions.filter((style) => style.reason).map((style) => <div key={style.id}>{t(styleKey(style.id))}: {style.reason}</div>)}</details>
         </div> : <label>{t("playerPro.shot.technique")}<select value={technique} onChange={(event) => chooseTechnique(event.target.value as PlayerShotTechnique)} style={{ display: "block", width: "100%", padding: 8 }}>{techniques.map((item) => <option key={item.technique} value={item.technique} disabled={!item.unlocked}>{t(techniqueKey(item.technique))}{item.requirement ? ` · ${item.requirement}` : ""}</option>)}</select></label>}
-        <section data-testid="player-shot-caddie-guidance" role="status" aria-live="polite" aria-label={t("playerPro.shot.caddieGuidance.title")} style={{ display: "grid", gap: 3, padding: 8, borderRadius: 8, border: "1px solid rgba(66,97,67,.35)", background: "#e4efdb", fontSize: 12 }}>
-          <strong>{t("playerPro.shot.caddieGuidance.title")}</strong>
-          <div>{t("playerPro.shot.caddieGuidance.line", { club: caddie.selection.club, power: Math.round(caddie.selection.power * 100), risk: riskLabel(caddie.preview.risk, t) })}</div>
-          {caddie.shotSlope && <>
-            <div>{t("playerPro.shot.caddieGuidance.distance", { playsLike: Math.round(caddie.shotSlope.playsLikeDistanceYards), adjustment: Math.abs(Math.round(caddie.shotSlope.playsLikeDistanceYards - caddie.shotSlope.flatDistanceYards)), direction: slopeDirection(caddie.shotSlope.playsLikeDistanceYards - caddie.shotSlope.flatDistanceYards, t) })}</div>
-            <div>{t("playerPro.shot.caddieGuidance.sidehill", { sidehill: sidehillLabel(caddie.shotSlope.sidehill, t), curve: Math.abs(caddie.shotSlope.naturalCurveBiasTiles).toFixed(1), direction: curveDirection(caddie.shotSlope.naturalCurveBiasTiles, t) })}</div>
-          </>}
-          <small>{t("playerPro.shot.caddieGuidance.risk", { penalty: caddie.preview.expectedPenalty.toFixed(2) })}</small>
-        </section>
         <fieldset style={{ margin: 0, padding: 8, border: "1px solid rgba(73,55,23,.28)", borderRadius: 8 }}>
           <legend style={{ fontSize: 12, fontWeight: 800 }}>{t("playerPro.shot.flight")}</legend>
           <div role="group" aria-label={t("playerPro.shot.flightProfile")} style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 5 }}>
@@ -882,8 +887,8 @@ export function PlayerShotHud(props: {
         <div data-testid="player-shot-preview" style={{ padding: 8, borderRadius: 8, background: preview.risk === "high" ? "#f4d5c8" : preview.risk === "medium" ? "#f4e4b8" : "#dcebd5" }}>
           <strong>{t("playerPro.shot.aim", { x: Math.round(props.aim.x), y: Math.round(props.aim.y) })}</strong>
           {preview.available && (newModel ? <div>{isPutter
-            ? t("playerPro.shot.expectedPutt", { yards: expectedLandingYards, lie: lieLabel(preview.landingTerrain, t), risk: riskLabel(preview.risk, t) })
-            : t("playerPro.shot.expectedCarry", { carry: Math.round(preview.carryYards), risk: riskLabel(preview.risk, t) })}</div>
+            ? t("playerPro.shot.expectedPutt", { yards: expectedLandingYards, lie: expectedLie, risk: riskLabel(preview.risk, t) })
+            : t("playerPro.shot.expectedCarry", { club: selectedClub, carry: Math.round(preview.carryYards), risk: riskLabel(preview.risk, t) })}</div>
             : <div>{t("playerPro.shot.preview", { carry: Math.round(preview.carryYards), dispersion: preview.dispersionTiles.toFixed(1), risk: riskLabel(preview.risk, t) })}</div>)}
           {props.round.course.weather && <div data-testid="player-shot-weather">{t("season.shot.weather", {
             kind: props.round.course.weather.kind.replaceAll("_", " "),
@@ -899,7 +904,7 @@ export function PlayerShotHud(props: {
             <div>{t("playerPro.shot.style.expected")}</div>
             <div>{t("playerPro.shot.flightEvidence", { profile: selectedFlight, launch: preview.shotEffects.flight.launchAngleDegrees.toFixed(0), apex: preview.shotEffects.flight.apexHeightYards.toFixed(1) })}</div>
             {expectedFlight && centerline?.collision.kind === "none" && <>
-              <div>{t("playerPro.shot.expectedLanding", { lie: lieLabel(preview.landingTerrain, t), yards: expectedLandingYards })}</div>
+              <div>{t("playerPro.shot.expectedLanding", { lie: expectedLie, yards: expectedLandingYards })}</div>
               <div>{landingOffsetYards ? t("playerPro.shot.expectedOffset", {
                 yards: Math.abs(landingOffsetYards), direction: curveDirection(landingOffsetYards, t),
               }) : t("playerPro.shot.expectedOnLine")}</div>
@@ -921,6 +926,15 @@ export function PlayerShotHud(props: {
           {preview.blocker && <div role="alert">{t("playerPro.shot.blocked", { reason: newModel ? styleOptions.find((style) => style.id === selectedStyle)?.reason ?? preview.blocker : preview.blocker })}</div>}
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}><button onClick={useCaddie}>{t("playerPro.shot.caddie")}</button><button data-testid="commit-player-shot" disabled={!preview.available} onClick={() => props.onCommit(selection)} style={{ flex: 1, background: "#426143", color: "white", fontWeight: 900 }}>{t("playerPro.shot.confirm")}</button></div>
+        <section data-testid="player-shot-caddie-guidance" role="status" aria-live="polite" aria-label={t("playerPro.shot.caddieGuidance.title")} style={{ display: "grid", gap: 3, padding: 8, borderRadius: 8, border: "1px solid rgba(66,97,67,.35)", background: "#e4efdb", fontSize: 12 }}>
+          <strong>{t("playerPro.shot.caddieGuidance.title")}</strong>
+          <div>{t("playerPro.shot.caddieGuidance.line", { club: caddie.selection.club, power: Math.round(caddie.selection.power * 100), risk: riskLabel(caddie.preview.risk, t) })}</div>
+          {caddie.shotSlope && <>
+            <div>{t("playerPro.shot.caddieGuidance.distance", { playsLike: Math.round(caddie.shotSlope.playsLikeDistanceYards), adjustment: Math.abs(Math.round(caddie.shotSlope.playsLikeDistanceYards - caddie.shotSlope.flatDistanceYards)), direction: slopeDirection(caddie.shotSlope.playsLikeDistanceYards - caddie.shotSlope.flatDistanceYards, t) })}</div>
+            <div>{t("playerPro.shot.caddieGuidance.sidehill", { sidehill: sidehillLabel(caddie.shotSlope.sidehill, t), curve: Math.abs(caddie.shotSlope.naturalCurveBiasTiles).toFixed(1), direction: curveDirection(caddie.shotSlope.naturalCurveBiasTiles, t) })}</div>
+          </>}
+          <small>{t("playerPro.shot.caddieGuidance.risk", { penalty: caddie.preview.expectedPenalty.toFixed(2) })}</small>
+        </section>
       </div>}
       {props.round.phase === "flight" && <div role="status" data-testid="player-shot-playback" data-shot-id={pendingShot?.id} style={{ marginTop: 10, padding: 12, borderRadius: 8, background: "#dcebd5" }}>
         {pendingShot && <strong>{t("playerPro.shot.committedClub", { shot: pendingShot.shotNumber, club: pendingShot.club })}</strong>}
