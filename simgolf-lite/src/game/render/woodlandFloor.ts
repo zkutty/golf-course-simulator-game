@@ -1,3 +1,4 @@
+import { edgeTreeScale } from "./parklandSightlines";
 import { buildingFootprintSet } from "../models/buildings";
 import { decorationTiles } from "../models/decorations";
 import type { Course, Point } from "../models/types";
@@ -51,14 +52,17 @@ export function buildWoodlandFloor(
   const trees = course.obstacles.filter(o => o.type === "tree" && o.origin !== "player" && open(o.x, o.y));
   const roots = new Set(trees.map(t => t.y * width + t.x));
   const nearby = new Map<number, Crown[]>();
-  for (const { x, y } of trees) {
+  for (const obstacle of trees) {
+    const { x, y } = obstacle;
     let grouped = false;
     for (let dy = -3; dy <= 3 && !grouped; dy++) for (let dx = -3; dx <= 3; dx++) {
       if ((!dx && !dy) || dx * dx + dy * dy > 10 || !open(x + dx, y + dy)) continue;
       if (roots.has((y + dy) * width + x + dx)) { grouped = true; break; }
     }
     if (!grouped) continue;
-    const tree = { x: x + 0.5, y: y + 0.5, radius: 1.45 + (hash(x, y) & 255) / 650 };
+    const reach = edgeTreeScale(obstacle, 2, tiles, width);
+    const radius = (1.45 + (hash(x, y) & 255) / 650) * (.4 + .3 * reach);
+    const tree = { x: x + 0.5, y: y + 0.5, radius };
     for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
       if (!open(x + dx, y + dy)) continue;
       if (!open(x + Math.trunc(dx / 2), y + Math.trunc(dy / 2))) continue;

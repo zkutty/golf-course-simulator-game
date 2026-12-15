@@ -1,3 +1,4 @@
+import { edgeTreeScale } from "../../../game/render/parklandSightlines";
 import * as PIXI from "pixi.js";
 import { BIOME_KEYS, getBiomeDefinition } from "../../../game/models/biomes";
 import {
@@ -59,6 +60,7 @@ export interface NaturalPropsTickInput {
   readonly animationsEnabled: boolean;
   readonly treeSway: boolean;
   readonly focus: { readonly x: number; readonly y: number } | null;
+  readonly coversEdit?: (x: number, y: number, width: number, height: number) => boolean;
 }
 
 export interface NaturalPropsSceneSystem extends RenderSceneSystem {
@@ -893,7 +895,8 @@ export function createNaturalPropsSceneSystem(
       const scale = firstFairway && obstacle.origin === "player"
         ? firstFairwayPropScale(obstacle.type)
         : grove?.trees.get(key) ?? (firstFairway ? firstFairwayPropScale(obstacle.type) : 1);
-      const size = TILE_W * 0.72 * selected.scale * scale;
+      const visibleScale = firstFairway ? edgeTreeScale(obstacle, scale, snapshot.effectiveTiles, course.width) : scale;
+      const size = TILE_W * 0.72 * selected.scale * visibleScale;
       sprite.width = size * (seasonal?.scaleX ?? 1);
       sprite.height = (size * texture.height) / texture.width * (seasonal?.scaleY ?? 1);
       sprite.tint = firstFairway
@@ -915,7 +918,7 @@ export function createNaturalPropsSceneSystem(
       const shadow = createGraphics();
       // Ground the visible foot of the sprite. The previous dim, tile-centered
       // mark floats a half tile above a bottom-anchored trunk or shrub.
-      const habitatShadowScale = firstFairway ? scale : selectedHabitat ? 0.68 : 1;
+      const habitatShadowScale = firstFairway ? visibleScale : selectedHabitat ? 0.68 : 1;
       shadow.ellipse(
         selected.variant.shadow.offsetX,
         selected.variant.shadow.offsetY,
@@ -1058,12 +1061,14 @@ export function createNaturalPropsSceneSystem(
           focusX: input.focus.x,
           focusY: input.focus.y,
         }) : false;
-        entry.sprite.alpha = blocksSelection
-          ? Math.min(entry.baseAlpha, entry.fadeAlpha)
-          : entry.baseAlpha;
+        const { sprite } = entry;
+        const coversStroke = entry.tall && input.coversEdit?.(sprite.position.x, sprite.position.y, sprite.width, sprite.height);
+        sprite.alpha = coversStroke ? Math.min(.18, entry.baseAlpha)
+          : blocksSelection ? Math.min(entry.baseAlpha, entry.fadeAlpha) : entry.baseAlpha;
       }
       for (const [sprite, baseAlpha] of groveAccents) {
-        sprite.alpha = input.focus && shouldFadeTallProp({ tall: true,
+        const coversStroke = input.coversEdit?.(sprite.position.x, sprite.position.y, sprite.width, sprite.height);
+        sprite.alpha = coversStroke || input.focus && shouldFadeTallProp({ tall: true,
           propX: sprite.position.x, propY: sprite.position.y, propWidth: sprite.width, propHeight: sprite.height,
           focusX: input.focus.x, focusY: input.focus.y }) ? Math.min(baseAlpha, 0.25) : baseAlpha;
       }

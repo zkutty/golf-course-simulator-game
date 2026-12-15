@@ -1,3 +1,4 @@
+import { indexPaintPreview } from "../game/render/parklandSightlines";
 import type { PlacementContext, PlacementReceipt } from "../game/render/placementFeedback";
 import { createPathPreviewMeasurement, pathPreviewTelemetrySnapshot } from "../game/render/pathPreviewTelemetry";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -4104,6 +4105,16 @@ export function PixiStage(requestedProps: PixiStageProps) {
     const layers = layersRef.current;
     if (!app || !layers) return;
 
+    const projectEdit = (p: Point) => tileCenterIso(
+      p.x, p.y, surfaceHeightAt(p.x + .5, p.y + .5), rotation,
+    );
+    const strokeMask = props.firstFairway && editorMode === "PAINT" && terrainStrokePreview
+      ? indexPaintPreview(terrainStrokePreview.previewKind === "surface-edit"
+        ? terrainStrokePreview.tiles : terrainStrokePreview.acceptedTiles, projectEdit)
+      : undefined;
+    let lastHover: Point | undefined;
+    let hoverMask: ReturnType<typeof indexPaintPreview>;
+
     const tick = (ticker: PIXI.Ticker) => {
       const dtMs = ticker.deltaMS;
       const nowMs = performance.now();
@@ -4111,12 +4122,17 @@ export function PixiStage(requestedProps: PixiStageProps) {
 
       const overlaysDiagnostics = overlaysDiagnosticsSceneRef.current;
       overlaysDiagnostics?.beginFrame(nowMs);
+      const paintTarget = editorMode === "PAINT" && onCommitTerrainStroke && paintHover.current?.quote === onPreviewTerrainStroke
+        ? paintHover.current : null;
+      if (props.firstFairway && paintTarget?.tile !== lastHover) {
+        lastHover = paintTarget?.tile;
+        hoverMask = lastHover ? indexPaintPreview([lastHover], projectEdit) : undefined;
+      }
       overlaysDiagnostics?.tick({
         firstFairway: props.firstFairway,
         placement: props.placement,
         placed: props.placementReceipt?.current,
-        paintHover: editorMode === "PAINT" && onCommitTerrainStroke && paintHover.current?.quote === onPreviewTerrainStroke
-          ? paintHover.current : null,
+        paintHover: paintTarget,
         animationsEnabled: tickerAnimationsEnabled,
         wizardStep,
         holes,
@@ -4191,6 +4207,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         animationsEnabled: tickerAnimationsEnabled,
         treeSway: tickerTreeSway,
         focus: selectedIso,
+        coversEdit: strokeMask ?? hoverMask,
       });
 
       perfMark("water+sway");

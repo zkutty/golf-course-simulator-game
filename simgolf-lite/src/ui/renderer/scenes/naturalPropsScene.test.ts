@@ -693,6 +693,10 @@ describe("natural props scene ownership", () => {
     expect(sprite.skew.x).not.toBe(0);
     expect(sprite.alpha).toBeLessThan(1);
 
+    scene.tick({ nowMs: 1_500, animationsEnabled: false, treeSway: false,
+      focus: null, coversEdit: () => true });
+    expect(sprite.alpha).toBe(.18);
+
     scene.tick({
       nowMs: 2_000,
       animationsEnabled: false,
