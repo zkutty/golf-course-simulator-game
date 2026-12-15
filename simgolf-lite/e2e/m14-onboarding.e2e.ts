@@ -958,6 +958,8 @@ test("Classic completes three-hole public operations through weekly results and 
   await page.getByLabel(/Maintenance budget/).press("ArrowRight");
   await overlay(page).getByRole("button", { name: "Continue" }).click();
   await expectStep(page, "weekly-results");
+  // Clear awards earned while opening the public course before settling the week.
+  await dismissAchievementToasts(page);
   const currentWeek = await page.evaluate(() => window.__coursecraftTest!.state().week);
   await page.evaluate(() => {
     for (let index = 0; index < 1_120; index++) window.advanceTime?.(2_000);
