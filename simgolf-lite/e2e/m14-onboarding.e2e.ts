@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
+import type { OpeningComparison } from "../src/game/onboarding/openingDemo";
 
 const evidenceDir = path.join(process.cwd(), "artifacts", "zk-686", "playwright");
 mkdirSync(evidenceDir, { recursive: true });
@@ -404,7 +405,7 @@ test.describe("ZK-1106 private operator opening", () => {
               rest: shot.rest as PreviewShot["rest"],
               penalties: shot.penaltyStrokes as number,
             }));
-          if (typeof item.name !== "string" || !Number.isInteger(shots) || shots < 0 || !shotEvidence) throw new Error("Private-preview golfer receipt is malformed");
+          if (typeof item.name !== "string" || typeof shots !== "number" || !Number.isInteger(shots) || shots < 0 || !shotEvidence) throw new Error("Private-preview golfer receipt is malformed");
           return { name: item.name, shots, shotEvidence };
         }),
       };
@@ -689,7 +690,7 @@ test.describe("ZK-1106 private operator opening", () => {
     const compared = await state();
     await expect(page.getByTestId("opening-comparison-penalties")).toHaveText(`Recorded penalties: ${baselinePenalties} → ${retestPenalties}.`);
     const comparedReceipt = previewSummary(compared.onboarding.opening.candidate);
-    const comparisonMeasures = compared.onboarding.opening.comparison.measures;
+    const comparisonMeasures: OpeningComparison["measures"] = compared.onboarding.opening.comparison.measures;
     const countChanges = (measures: typeof comparisonMeasures) => measures.reduce((counts, row) => {
       const compare = (before: number | undefined, after: number | undefined, improvesWhen: "lower" | "higher") => {
         if (!Number.isFinite(before) || !Number.isFinite(after) || before === after) return;
