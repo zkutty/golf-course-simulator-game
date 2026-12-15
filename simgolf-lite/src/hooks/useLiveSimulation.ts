@@ -718,20 +718,23 @@ export function useLiveSimulation(args: {
     return true;
   }, [buildRenderData, publishRenderPopulation]);
 
-  const advanceTime = useCallback((ms: number) => {
-    if (!enabled || !Number.isFinite(ms) || ms <= 0) return;
+  const getOrCreateLiveState = useCallback(() => {
     const live = liveRef.current ?? createLiveState(courseRef.current, worldRef.current, 0, operationPolicyRef.current);
     const created = liveRef.current !== live;
+    if (created) weekLedgerRef.current = createWeekLedger(worldRef.current.week);
     liveRef.current = live;
-    if (created) {
-      weekLedgerRef.current = createWeekLedger(worldRef.current.week);
-      publishRenderPopulation(live, []);
-    }
+    if (created) publishRenderPopulation(live, []);
+    return live;
+  }, [publishRenderPopulation]);
+
+  const advanceTime = useCallback((ms: number) => {
+    if (!enabled || !Number.isFinite(ms) || ms <= 0) return;
+    const live = getOrCreateLiveState();
     advanceSimulation(live, Math.min(2_000, ms));
     flushCash();
     publishStatus(live);
     if (live.dayOver && !trainingTimeRef.current) finishDay(live);
-  }, [advanceSimulation, enabled, finishDay, flushCash, publishStatus, publishRenderPopulation]);
+  }, [advanceSimulation, enabled, finishDay, flushCash, getOrCreateLiveState, publishStatus]);
 
   const setSpeed = useCallback((next: SpeedName) => {
     if (trainingTimeRef.current) return;
@@ -749,11 +752,7 @@ export function useLiveSimulation(args: {
     let remainingSteps = steps;
     const stepsPerBatch = Math.round(LIVE.speed["1x"] * 2 / FIXED_GAME_STEP_MINUTES);
     while (remainingSteps > 0) {
-      const live = liveRef.current ?? createLiveState(courseRef.current, worldRef.current, 0, operationPolicyRef.current);
-      if (!liveRef.current) {
-        weekLedgerRef.current = createWeekLedger(worldRef.current.week);
-        liveRef.current = live;
-      }
+      const live = getOrCreateLiveState();
       remainingSteps -= advanceSteps(live, Math.min(remainingSteps, stepsPerBatch));
       flushCash();
       publishStatus(live);
@@ -766,7 +765,7 @@ export function useLiveSimulation(args: {
       if (closesWeek) return;
     }
     setSpeed(resumeSpeed);
-  }, [advanceSteps, finishDay, flushCash, publishStatus, setSpeed]);
+  }, [advanceSteps, finishDay, flushCash, getOrCreateLiveState, publishStatus, setSpeed]);
 
   const startTrainingTime = useCallback((minutes: number, settlementId: string): boolean => {
     const steps = Math.round(minutes / FIXED_GAME_STEP_MINUTES);
