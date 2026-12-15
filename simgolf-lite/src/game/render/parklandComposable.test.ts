@@ -323,6 +323,7 @@ const backingLabel = "parkland-common-phase:undercoat";
 function presentationMeshes({
   quality = "high", rotation = 0, proof, alpha = 1, tiny = false, standard = true, fieldsAvailable = true,
   assignedRenderLayer = false, failBacking = false, width = 8, teeCells = tiny ? 1 : width, registerOrdered,
+  pathOverRough = false,
 }: {
   quality?: "high" | "medium" | "low";
   rotation?: IsoRotation;
@@ -336,6 +337,7 @@ function presentationMeshes({
   registerOrdered?: (meshes: readonly ParklandOrderedMesh[], subdivisions: number) => void;
   width?: number;
   teeCells?: number;
+  pathOverRough?: boolean;
 } = {}) {
   const stage = new Container();
   const world = stage.addChild(new Container({ alpha }));
@@ -352,6 +354,7 @@ function presentationMeshes({
   const tiles: Terrain[] = PARKLAND_COMPOSABLE_SEMANTICS.flatMap((terrain) => (
     Array.from({ length: width }, (_, index) => terrain === "tee" && index >= teeCells ? "sand" : terrain)
   ));
+  const authority = pathOverRough ? tiles.map(terrain => terrain === "rough" ? "path" : terrain) : tiles;
   const elevations = tiles.map((_, index) => index % 3);
   const heightfield = { width, height, vertices: Float32Array.from(
     { length: (width + 1) * (height + 1) }, (_, index) => (index % 7) / 4,
@@ -361,7 +364,7 @@ function presentationMeshes({
   const trace = createParklandComposableTrace("parkland", quality);
   const presentation = appendParklandComposablePresentation(
     layer, sources, fields, buildLandscapeComponents(tiles, width, height),
-    { width, height, elevations, buildings: [] }, tiles, tiles, quality === "high" ? 4 : quality === "medium" ? 2 : 1,
+    { width, height, elevations, buildings: [] }, tiles, authority, quality === "high" ? 4 : quality === "medium" ? 2 : 1,
     heightfield, rotation, standard, TEST_COLORS, trace, proof, registerOrdered,
   );
   return { meshes: presentation.children.filter((child): child is Mesh => child instanceof Mesh), diagnostics: trace.diagnostics(0) };
@@ -390,11 +393,22 @@ describe("certified opaque base fields", () => {
       const finish = active.meshes.filter((mesh) => mesh.label?.startsWith("parkland-fairway-finish:"));
       expect(finish.map((mesh) => mesh.label)).toEqual(["parkland-fairway-finish:mowing", "parkland-fairway-finish:collar"]);
       expect(finish.every((mesh) => mesh.geometry.indices.length > 0 && mesh.eventMode === "none")).toBe(true);
-      const rotated = presentationMeshes({ quality, rotation: 90, proof: () => true });
-      const rotatedMowing = rotated.meshes.find((mesh) => mesh.label === "parkland-fairway-finish:mowing")!;
-      expect(rotatedMowing.geometry.uvs).toEqual(finish[0].geometry.uvs);
-      expect(rotatedMowing.geometry.positions).not.toEqual(finish[0].geometry.positions);
+      for (const rotation of [90, 180, 270] as const) {
+        const rotated = presentationMeshes({ quality, rotation, proof: () => true });
+        for (const mesh of finish) {
+          const peer = rotated.meshes.find(candidate => candidate.label === mesh.label)!;
+          expect(peer.geometry.uvs).toEqual(mesh.geometry.uvs);
+          expect(peer.geometry.indices).toEqual(mesh.geometry.indices);
+          expect(peer.geometry.positions).not.toEqual(mesh.geometry.positions);
+        }
+      }
     }
+  });
+
+  it("omits the shoulder where the only rough neighbor is a continuous path underlay", () => {
+    const { meshes } = presentationMeshes({ pathOverRough: true, proof: () => true });
+    expect(meshes.some(mesh => mesh.label === "parkland-fairway-finish:mowing")).toBe(true);
+    expect(meshes.some(mesh => mesh.label === "parkland-fairway-finish:collar")).toBe(false);
   });
 
   it("registers the actual attached compact field/cue peers and leaves fallback unregistered", () => {

@@ -774,7 +774,7 @@ function appendParklandFairwayFinish(
   layer: PIXI.Container,
   components: readonly LandscapeComponent[],
   course: { readonly width: number; readonly height: number; readonly holes?: readonly Hole[] },
-  presentationTiles: readonly Terrain[],
+  authoritativeTiles: readonly Terrain[],
   subdivisions: number,
   heightfield: VisualHeightfield,
   rotation: IsoRotation,
@@ -791,7 +791,9 @@ function appendParklandFairwayFinish(
   );
   const mowing = buildParklandComposableMeshGeometry(coordinates, course.width, subdivisions, ({ cell }) => cell,
     (_entry, x, y) => project(x, y), false, ({ frame }, x, y) => parklandMowingUv(frame, x, y));
-  const collar = parklandFairwayCollar(fairways, presentationTiles, course.width, course.height, ({ x, y }) => project(x, y));
+  // Continuous paths can have a grass underlay in the presentation map.
+  // Only extend the cut where the actual neighbor is natural turf.
+  const collar = parklandFairwayCollar(fairways, authoritativeTiles, course.width, course.height, ({ x, y }) => project(x, y));
   for (const [role, data] of [["mowing", mowing], ["collar", collar]] as const) {
     if (!data.indices.length) continue;
     const mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(data), texture: fairwayFinishTexture(role, standardColorVision) });
@@ -999,7 +1001,7 @@ export function appendParklandComposablePresentation(
     }
     appendParklandMeadowFinish(presentationLayer, components, course.width, subdivisions, heightfield, rotation);
   }
-  appendParklandFairwayFinish(presentationLayer, components, course, presentationTiles, subdivisions, heightfield, rotation, standardColorVision);
+  appendParklandFairwayFinish(presentationLayer, components, course, authoritativeTiles, subdivisions, heightfield, rotation, standardColorVision);
   if (orderedCues?.length === PARKLAND_COMPOSABLE_SEMANTICS.length) {
     const meshes: ParklandOrderedMesh[] = [];
     for (const [index, semantic] of PARKLAND_COMPOSABLE_SEMANTICS.entries()) {

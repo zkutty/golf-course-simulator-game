@@ -2,11 +2,8 @@ import type { Hole, Point, Terrain } from "../models/types";
 import { buildLandscapeBoundaryRuns } from "./landscapeEdges";
 import { ringSignedArea, type LandscapeComponent } from "./landscapeGeometry";
 
-const MOWING_PERIOD_TILES = 2.25;
-const COLLAR_WIDTH_TILES = 0.36;
-const COLLAR_FALLOFF_OUTSIDE_TILES = 0.13;
+const MOWING_PERIOD_TILES = 3.8;
 const COLLAR_SAMPLE_SPACING = 0.25;
-const NATURAL_EDGES: readonly Terrain[] = ["rough", "deep_rough", "waste_area"];
 
 export interface FairwayMowingFrame {
   acrossBands: Point;
@@ -53,6 +50,10 @@ export function parklandMowingFrame(
     nearestRoute = distance2;
     bearing = Math.atan2(dy, dx);
   }
+  // A shallow diagonal pass on narrow cuts avoids evenly spaced, tile-sized
+  // blocks. Ease back to the route bearing as the surface opens up.
+  const crossVariance = (xx + yy - Math.hypot(xx - yy, 2 * xy)) / (2 * component.cells.length);
+  bearing += 0.34 * (1 - smoothstep(0, 0.5, crossVariance));
   const phase = ((Math.imul(width, 31) ^ Math.imul(height, 113)) >>> 0) % 53 / 53;
   return { acrossBands: { x: Math.cos(bearing), y: Math.sin(bearing) }, phase };
 }
@@ -85,13 +86,19 @@ export function parklandFairwayCollar(
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
+  // Rough and deep rough share a cut. Splitting the ribbon at every change
+  // of grass would cause transparent notches along an otherwise clean edge.
+  const neighbors = tiles.includes("deep_rough")
+    ? tiles.map((terrain) => terrain === "deep_rough" ? "rough" : terrain)
+    : tiles;
+  const turns = new Set<number>();
   for (const component of components) {
     // Internal islands and maintained/hazard neighbors already have their
     // own fringe. The mowing turn is one band with a soft exterior edge.
     const exteriors = component.rings.filter((ring) => ringSignedArea(ring) > 0);
-    const runs = buildLandscapeBoundaryRuns(exteriors, "fairway", tiles, width, height);
+    const runs = buildLandscapeBoundaryRuns(exteriors, "fairway", neighbors, width, height);
     for (const run of runs) {
-      if (run.outsideTerrain === null || !NATURAL_EDGES.includes(run.outsideTerrain)) continue;
+      if (run.outsideTerrain !== "rough") continue;
       const points = densify(run.points);
       const last = points.length - 1;
       const closed = points[0].x === points[last].x && points[0].y === points[last].y;
@@ -102,23 +109,57 @@ export function parklandFairwayCollar(
         const dx = next.x - previous.x;
         const dy = next.y - previous.y;
         const length = Math.hypot(dx, dy) || 1;
-        // Sampling the shared grade every quarter tile keeps the collar on
-        // the rolled surface, including long edges that cross height steps.
+        // Both margins follow the same slow, world-space drift. The outer
+        // falloff never reaches halfway across the adjacent cell, and the
+        // inner falloff leaves a clear mown center even on one-cell strips.
+        const drift = 0.68 * Math.sin(point.x * 0.67 + point.y * 0.91)
+          + 0.32 * Math.sin(point.y * 1.49 - point.x * 1.28);
+        const outside = 0.225 + 0.135 * drift;
+        const inside = 0.155 - 0.06 * drift;
         const outer = project({
-          x: Math.max(0, Math.min(width, point.x + dy / length * COLLAR_FALLOFF_OUTSIDE_TILES)),
-          y: Math.max(0, Math.min(height, point.y - dx / length * COLLAR_FALLOFF_OUTSIDE_TILES)),
+          x: Math.max(0, Math.min(width, point.x + dy / length * outside)),
+          y: Math.max(0, Math.min(height, point.y - dx / length * outside)),
         });
         const inner = project({
-          x: Math.max(0, Math.min(width, point.x - dy / length * COLLAR_WIDTH_TILES)),
-          y: Math.max(0, Math.min(height, point.y + dx / length * COLLAR_WIDTH_TILES)),
+          x: Math.max(0, Math.min(width, point.x - dy / length * inside)),
+          y: Math.max(0, Math.min(height, point.y + dx / length * inside)),
         });
-        const fade = !closed && index === 0 ? 0 : !closed && index === last ? 1 : 0.5;
+        const fade = !closed && (index === 0 || index === last) ? 0 : 0.5;
+        // The same grid corner can be sampled on either side of the arc.
+        const cx = Math.round(point.x), cy = Math.round(point.y);
+        if (cx > 0 && cy > 0 && cx < width && cy < height) turns.add(cy * width + cx);
         positions.push(outer.x, outer.y, inner.x, inner.y);
         uvs.push(0, fade, 1, fade);
         if (index === 0) continue;
         const vertex = firstVertex + index * 2;
         indices.push(vertex - 2, vertex, vertex + 1, vertex - 2, vertex + 1, vertex - 1);
       }
+    }
+  }
+  // Cover the angular tip left by exact-cell material fields. Only a 1:3
+  // split between fairway and natural turf has a unique inside/outside arc.
+  // All samples lie in those four cells. No patch can reach a third surface.
+  for (const vertex of turns) {
+    const cells = [vertex - width - 1, vertex - width, vertex - 1, vertex].map(cell => neighbors[cell]);
+    if (cells.some(terrain => terrain !== "fairway" && terrain !== "rough")) continue;
+    const count = cells.filter(terrain => terrain === "fairway").length;
+    if (count !== 1 && count !== 3) continue;
+    const quadrant = cells.indexOf(count === 1 ? "fairway" : "rough");
+    const sx = quadrant % 2 ? 1 : -1, sy = quadrant >= 2 ? 1 : -1;
+    const cx = vertex % width, cy = Math.floor(vertex / width);
+    for (let row = -3; row <= 3; row++) for (let col = -3; col <= 3; col++) {
+      const x = col * 0.25, y = row * 0.25;
+      const point = project({ x: cx + x, y: cy + y });
+      const distance = 1 - Math.hypot(1 - sx * x, 1 - sy * y);
+      const cut = smoothstep(-0.13, 0.13, count === 1 ? distance : -distance);
+      // Keep the patch over the wedge that actually changes material.
+      // A radial fade alone stamps a dark spot onto the untouched meadow.
+      const fade = Math.max(smoothstep(.26, .75, Math.hypot(x, y)),
+        smoothstep(0, .24, Math.max(-sx * x, -sy * y)));
+      const i = positions.length / 2;
+      positions.push(point.x, point.y);
+      uvs.push(cut, 0.6 + 0.4 * fade);
+      if (row > -3 && col > -3) indices.push(i - 8, i - 7, i, i - 8, i, i - 1);
     }
   }
   return { positions: new Float32Array(positions), uvs: new Float32Array(uvs), indices: new Uint32Array(indices) };
@@ -130,20 +171,33 @@ function smoothstep(lo: number, hi: number, value: number): number {
 }
 
 export function parklandMowingBandsPixel(phase: number, standardColorVision: boolean): [number, number, number, number] {
-  const light = standardColorVision ? [170, 188, 106] : [245, 245, 245];
-  const dark = standardColorVision ? [49, 111, 58] : [46, 46, 46];
-  const mix = smoothstep(-0.19, 0.19, Math.cos(phase * Math.PI * 2));
+  const light = standardColorVision ? [170, 194, 109] : [245, 245, 245];
+  const dark = standardColorVision ? [54, 111, 58] : [46, 46, 46];
+  const mix = smoothstep(-0.21, 0.21, Math.cos(phase * Math.PI * 2));
   return [
     Math.round(dark[0] + (light[0] - dark[0]) * mix),
     Math.round(dark[1] + (light[1] - dark[1]) * mix),
     Math.round(dark[2] + (light[2] - dark[2]) * mix),
-    standardColorVision ? 80 : 66,
+    standardColorVision ? 65 : 48,
   ];
 }
 
 export function parklandCollarPixel(across: number, along: number, standardColorVision: boolean): [number, number, number, number] {
-  const strength = smoothstep(0, 0.25, across) * (1 - smoothstep(0.34, 1, across));
+  // Reserve the lower part of this same texture for the rounded turn.
+  // U describes rough-to-cut color and V feathers the local patch away.
+  if (along > 0.55) {
+    const alpha = Math.round((1 - smoothstep(0.6, 1, along)) * (standardColorVision ? 235 : 72));
+    return standardColorVision
+      ? [Math.round(54 + 41 * across), Math.round(117 + 39 * across), Math.round(56 + 19 * across), alpha]
+      : [Math.round(94 + 48 * across), Math.round(94 + 48 * across), Math.round(94 + 48 * across), alpha];
+  }
+  // Blend across the actual tile seam with a midtone, then taper both
+  // ways. A dark stroke here makes narrow holes look like parallel rails.
+  const strength = smoothstep(0, 0.4, across) * (1 - smoothstep(0.64, 1, across));
   const ends = smoothstep(0, 0.4, Math.min(along, 1 - along));
-  const alpha = Math.round(strength * ends * (standardColorVision ? 128 : 108));
-  return standardColorVision ? [40, 91, 48, alpha] : [34, 34, 34, alpha];
+  const alpha = Math.round(strength * ends * (standardColorVision ? 157 : 80));
+  const cut = smoothstep(0.52, 0.84, across);
+  return standardColorVision
+    ? [Math.round(53 + 32 * cut), Math.round(110 + 30 * cut), Math.round(51 + 15 * cut), alpha]
+    : [105, 105, 105, alpha];
 }
