@@ -950,17 +950,24 @@ test("Classic completes three-hole public operations through weekly results and 
   });
   await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.state().week), { timeout: 60_000 }).toBe(currentWeek + 1);
   const weekCloseReport = page.getByTestId("week-close-report");
-  await expect.poll(async () => await weekCloseReport.isVisible() || await overlay(page).getByRole("button", { name: "Continue" }).isEnabled()).toBe(true);
-  if (await weekCloseReport.isVisible()) await page.getByTestId("week-close-continue").click();
-  await expect(page.getByText("Last week", { exact: true })).toBeVisible();
+  await expect(weekCloseReport).toBeVisible();
+  await expect(weekCloseReport.getByText(`Week ${currentWeek} complete`, { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text!()).simulation.weekReport)).toMatchObject({ week: currentWeek });
+  const completedWeekProfit = (await weekCloseReport.locator(".cc-week-close-profit").innerText()).replace(/^Profit /, "");
+  await weekCloseReport.getByRole("button", { name: "Continue to Monday", exact: true }).click();
+  await expect(weekCloseReport).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text!()).simulation.weekReport)).toBeNull();
+
+  const lastWeek = page.locator('[data-tutorial-target="weekly-report"]').filter({ hasText: "Last week" });
+  await expect(lastWeek.getByText("Last week", { exact: true })).toBeVisible();
+  await expect(lastWeek.getByText("Profit:", { exact: true }).locator("..")).toHaveText(`Profit: ${completedWeekProfit}`);
   await expect(overlay(page).getByRole("button", { name: "Continue" })).toBeEnabled();
   await overlay(page).getByRole("button", { name: "Continue" }).click();
   await expectStep(page, "graduation");
-  const graduationWeekClose = page.getByTestId("week-close-report");
-  await expect(graduationWeekClose).toBeVisible();
-  await graduationWeekClose.getByTestId("week-close-continue").click();
-  await expect(graduationWeekClose).toHaveCount(0);
-  await overlay(page).getByTestId("tutorial-primary-action").click();
+  await expect(weekCloseReport).toHaveCount(0);
+  const finishGuide = overlay(page).getByRole("button", { name: "Finish guide", exact: true });
+  await expect(finishGuide).toBeVisible();
+  await finishGuide.click();
   await expect(overlay(page)).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text!()).onboarding)).toMatchObject({
     profile: "classic",
