@@ -649,7 +649,7 @@ export default function App() {
     setSelectedPlantId(null);
     setSelectedDesignItemId(`terrain:${terrain}`);
     setEditorMode("PAINT");
-    setPaintError(null);
+    setPaintFeedback(null);
   }, [selected, terrainTool]);
 
   const activateDecorationEditing = useCallback((
@@ -677,7 +677,7 @@ export default function App() {
     }
     setDecorationAction("place");
     setEditorMode("DECOR");
-    setPaintError(null);
+    setPaintFeedback(null);
   }, []);
 
   const publicWeekReviewRef = useRef<PublicWeekReview | null>(null);
@@ -697,7 +697,10 @@ export default function App() {
 
   // Hover state moved to refs in canvas component to avoid React re-renders
 
-  const [paintError, setPaintError] = useState<string | null>(null);
+  type PaintNotice = { notice: "terrainEdit.undone" | "terrainEdit.redone" | "save.loaded" };
+  const [paintFeedback, setPaintFeedback] = useState<string | PaintNotice | null>(null);
+  const paintError = typeof paintFeedback === "string" ? paintFeedback : null;
+  const paintNotice = paintFeedback && typeof paintFeedback === "object" ? t(paintFeedback.notice) : null;
   const activateObstacleEditing = useMemo(() => createObstacleEditingAction({
     theme: course.theme,
     obstacleType,
@@ -706,7 +709,7 @@ export default function App() {
     setSelectedPlantId,
     setSelectedDesignItemId,
     setEditorMode,
-    setPaintError,
+    setPaintError: setPaintFeedback,
   }), [course.theme, obstacleType, selectedPlantId]);
 
   const undoTerrainEdit = useCallback(() => {
@@ -726,9 +729,9 @@ export default function App() {
       economyVersion: state.economyVersion + 1,
     }));
     setCapital(result.snapshot.capital);
-    setPaintError(t("terrainEdit.undone"));
+    setPaintFeedback({ notice: "terrainEdit.undone" });
     markDirty();
-  }, [capital, gameSession, markDirty, t]);
+  }, [capital, gameSession, markDirty]);
 
   const redoTerrainEdit = useCallback(() => {
     setPathWidthDraft(null);
@@ -747,9 +750,9 @@ export default function App() {
       economyVersion: state.economyVersion + 1,
     }));
     setCapital(result.snapshot.capital);
-    setPaintError(t("terrainEdit.redone"));
+    setPaintFeedback({ notice: "terrainEdit.redone" });
     markDirty();
-  }, [capital, gameSession, markDirty, t]);
+  }, [capital, gameSession, markDirty]);
 
   useEffect(() => {
     if (screen !== "game" || (editorMode !== "PAINT" && editorMode !== "SCULPT")) return;
@@ -2964,7 +2967,7 @@ export default function App() {
     setDraftTee(null);
     setDraftGreen(null);
     setCapital({ spent: 0, refunded: 0, byTerrainSpent: {}, byTerrainTiles: {} });
-    setPaintError(null);
+    setPaintFeedback(null);
     setShowLandOffice(false);
     setSelectedParcelId(newCourse.estate?.starterParcelId ?? null);
     setObstacleType("tree");
@@ -3118,7 +3121,7 @@ export default function App() {
 
   function applyLoadedGame(loaded: SavePayload): boolean {
     if (!saveAvailableInEdition(loaded)) {
-      setPaintError(t("demo.saveRejected"));
+      setPaintFeedback(t("demo.saveRejected"));
       return false;
     }
     trainingCommandRef.current = null;
@@ -3707,7 +3710,7 @@ export default function App() {
     const configureZk470PlacementAction = (actionClass: Zk470ActionClass) => {
       setPendingTeePlacement(null);
       setSetupPlacement(null);
-      setPaintError(null);
+      setPaintFeedback(null);
       if (actionClass === "terrain-stroke") {
         setTerrainTool("curve");
         setTerrainBrushWidth(1);
@@ -4860,9 +4863,12 @@ export default function App() {
           const applied = applyLoadedGame(payload);
           setPendingLoadingContext(null);
           flowDispatch({ type: applied ? "ENTER_GAME" : "BACK_TO_TITLE" });
-          if (applied && announce) setPaintError(t("save.loaded"));
+          if (applied && announce) {
+            const loaded: PaintNotice = { notice: "save.loaded" };
+            setPaintFeedback(loaded);
+            window.setTimeout(() => setPaintFeedback(current => current === loaded ? null : current), 2000);
+          }
         });
-        if (announce) window.setTimeout(setPaintError, 2000, null);
       }, 0);
     });
   }
@@ -4902,19 +4908,19 @@ export default function App() {
     if (!parcel) return;
     dispatch({ type: "PURCHASE_PARCEL", parcelId });
     setA11yMessage(t("land.purchased", { name: parcel.name }));
-    setPaintError(null);
+    setPaintFeedback(null);
   }
 
   function applyTileChange(idx: number, next: Terrain, opts?: { silent?: boolean }): boolean {
     if (world.isBankrupt) return false;
     if (!isTerrainUnlocked(next, world.reputation)) {
-      setPaintError(t("progression.locked", { reputation: terrainMinReputation(next) }));
+      setPaintFeedback(t("progression.locked", { reputation: terrainMinReputation(next) }));
       return false;
     }
     const x = idx % course.width;
     const y = Math.floor(idx / course.width);
     if (!isOwnedTile(course, x, y)) {
-      if (!opts?.silent) setPaintError(t("land.buildBlocked"));
+      if (!opts?.silent) setPaintFeedback(t("land.buildBlocked"));
       return false;
     }
     const preview = previewTerrainStroke(
@@ -4933,7 +4939,7 @@ export default function App() {
       },
     );
     if (!preview.affordable) {
-      setPaintError(t("error.insufficientFunds", {
+      setPaintFeedback(t("error.insufficientFunds", {
         amount: formatCurrency(Math.ceil(preview.net)),
       }));
       return false;
@@ -4944,7 +4950,7 @@ export default function App() {
       && preview.removedObstacles.length === 0
     ) {
       if (preview.excluded.protected > 0 && !opts?.silent) {
-        setPaintError(t("terrainStroke.protectedIsland"));
+        setPaintFeedback(t("terrainStroke.protectedIsland"));
       }
       return preview.excludedCount === 0;
     }
@@ -4968,7 +4974,7 @@ export default function App() {
         [next]: (c.byTerrainTiles[next] ?? 0) + preview.changedCount,
       },
     }));
-    setPaintError(null);
+    setPaintFeedback(null);
     if (!opts?.silent) void audio.playSfx("brush");
     return true;
   }
@@ -5055,7 +5061,7 @@ export default function App() {
     if (world.isBankrupt) return;
     const preview = getTerrainStrokePreview(points);
     if (!preview.affordable) {
-      setPaintError(
+      setPaintFeedback(
         `Terrain stroke needs ${formatCurrency(Math.ceil(preview.net))}; ` +
         `${formatCurrency(Math.floor(preview.cash))} available (${formatCurrency(Math.ceil(preview.shortfall))} short).`
       );
@@ -5067,15 +5073,15 @@ export default function App() {
       && preview.removedObstacles.length === 0
     ) {
       if (preview.excluded.locked > 0) {
-        setPaintError(t("progression.locked", { reputation: terrainMinReputation(selected) }));
+        setPaintFeedback(t("progression.locked", { reputation: terrainMinReputation(selected) }));
       } else if (preview.excluded.protected > 0) {
-        setPaintError(t("terrainStroke.protectedIsland"));
+        setPaintFeedback(t("terrainStroke.protectedIsland"));
       } else if (preview.excluded.unowned > 0) {
-        setPaintError(t("land.buildBlocked"));
+        setPaintFeedback(t("land.buildBlocked"));
       } else if (openingPaintTargetIds) {
-        setPaintError(t("opening.paintRecovery"));
+        setPaintFeedback(t("opening.paintRecovery"));
       } else {
-        setPaintError(null);
+        setPaintFeedback(null);
       }
       return;
     }
@@ -5106,13 +5112,13 @@ export default function App() {
       },
     }));
     if (preview.excludedCount > 0) {
-      setPaintError(
+      setPaintFeedback(
         `Painted ${preview.changedCount} tiles; skipped ${preview.excludedCount} invalid ` +
         `(${preview.excluded.unowned} unowned, ${preview.excluded.outOfBounds} outside, ` +
         `${preview.excluded.locked} locked, ${preview.excluded.protected} protected-tree islands).`
       );
     } else {
-      setPaintError(null);
+      setPaintFeedback(null);
     }
     void audio.playSfx("brush");
   }, [world.isBankrupt, getTerrainStrokePreview, buildTerrainSurfaceFeature, openingPaintTargetIds, selected, course.width, course.height, dispatch, audio, t]);
@@ -5131,13 +5137,13 @@ export default function App() {
     if (world.isBankrupt) return;
     const preview = getFineGreenStrokePreview(points);
     if (preview.changedSamples === 0) {
-      setPaintError(preview.clippedPoints > 0
+      setPaintFeedback(preview.clippedPoints > 0
         ? "Fine contour brushes apply only to existing green terrain."
         : null);
       return;
     }
     if (preview.netCost > world.cash) {
-      setPaintError(t("error.earthworksFunds", {
+      setPaintFeedback(t("error.earthworksFunds", {
         amount: formatCurrency(Math.ceil(preview.netCost)),
       }));
       return;
@@ -5147,7 +5153,7 @@ export default function App() {
       ...capital,
       spent: capital.spent + preview.netCost,
     }));
-    setPaintError(preview.clippedPoints > 0
+    setPaintFeedback(preview.clippedPoints > 0
       ? `Shaped ${preview.changedSamples} fine samples; clipped ${preview.clippedPoints} off-green points.`
       : null);
     setA11yMessage(`Green contour ${fineGreenBrush} applied to ${preview.changedSamples} samples.`);
@@ -5198,11 +5204,11 @@ export default function App() {
       },
     );
     if (!prepared?.commitAllowed) {
-      setPaintError(t("progression.locked", { reputation: terrainMinReputation(feature.terrain) }));
+      setPaintFeedback(t("progression.locked", { reputation: terrainMinReputation(feature.terrain) }));
       return;
     }
     if (!prepared.preview.affordable) {
-      setPaintError(
+      setPaintFeedback(
         `Terrain edit needs ${formatCurrency(Math.ceil(prepared.preview.net))}; ` +
         `${formatCurrency(Math.floor(prepared.preview.cash))} available ` +
         `(${formatCurrency(Math.ceil(prepared.preview.shortfall))} short).`,
@@ -5222,7 +5228,7 @@ export default function App() {
         [feature.terrain]: (capital.byTerrainTiles[feature.terrain] ?? 0) + prepared.preview.changedCount,
       },
     }));
-    setPaintError(prepared.preview.excludedCount > 0
+    setPaintFeedback(prepared.preview.excludedCount > 0
       ? `Updated surface; skipped ${prepared.preview.excludedCount} unowned tiles.`
       : null);
     recordM35Metric("surfaceCommit", performance.now() - startedAt);
@@ -5314,7 +5320,7 @@ export default function App() {
 
     // Check affordability
     if (totalNet > 0 && world.cash < totalNet) {
-      setPaintError(t("error.insufficientFairway", { amount: formatCurrency(Math.ceil(totalNet)) }));
+      setPaintFeedback(t("error.insufficientFairway", { amount: formatCurrency(Math.ceil(totalNet)) }));
       return;
     }
 
@@ -5412,7 +5418,7 @@ export default function App() {
     const totalNet = placeCost.net + removeCost.net; // removeCost.net is negative (refund), so this is correct
     
     if (totalNet > 0 && world.cash < totalNet) {
-      setPaintError(t("error.insufficientMove", { marker: markerType, amount: formatCurrency(Math.ceil(totalNet)) }));
+      setPaintFeedback(t("error.insufficientMove", { marker: markerType, amount: formatCurrency(Math.ceil(totalNet)) }));
       return;
     }
     
@@ -5434,7 +5440,7 @@ export default function App() {
     const teeSlope = maxSlopeInRect(course, tee.x - 1, tee.y - 1, tee.x + 1, tee.y + 1);
     const greenSlope = maxSlopeInRect(course, green.x - 1, green.y - 1, green.x + 1, green.y + 1);
     if (teeSlope > 1 || greenSlope > 1) {
-      setPaintError(
+      setPaintFeedback(
         t("error.siteSteep", { marker: teeSlope > 1 ? t("terrain.tee") : t("terrain.green") })
       );
       return;
@@ -5449,7 +5455,7 @@ export default function App() {
     const greenCost = computeTerrainChangeCost(greenPrev, "green", costMult, course.theme);
     const totalNet = teeCost.net + greenCost.net;
     if (totalNet > 0 && world.cash < totalNet) {
-      setPaintError(t("error.insufficientConfirm", { amount: formatCurrency(Math.ceil(totalNet)) }));
+      setPaintFeedback(t("error.insufficientConfirm", { amount: formatCurrency(Math.ceil(totalNet)) }));
       return;
     }
 
@@ -5498,20 +5504,20 @@ export default function App() {
     if (!hole) return false;
     const prospective = withNormalizedHoleSetup({ ...hole, teeBoxes: { ...hole.teeBoxes, [teeSet]: point }, ...(teeSet === "member" ? { tee: point } : {}) });
     const issue = validateHoleCourseSetup(course, prospective).find((entry) => entry.code === "OUT_OF_BOUNDS" || entry.code === "DUPLICATE" || entry.code === "TEE_ORDER");
-    if (issue) { setPaintError(issue.message); return false; }
+    if (issue) { setPaintFeedback(issue.message); return false; }
     const netCost = teePlacementCost(activeHoleIndex, teeSet, point);
-    if (!Number.isFinite(netCost)) { setPaintError("Tee location is out of bounds."); return false; }
+    if (!Number.isFinite(netCost)) { setPaintFeedback("Tee location is out of bounds."); return false; }
     setPendingTeePlacement({ holeIndex: activeHoleIndex, teeSet, point, netCost });
-    setPaintError(null);
+    setPaintFeedback(null);
     return true;
   }
 
   function commitTeeBox(holeIndex: number, teeSet: TeeSet, point: Point, netCost: number) {
-    if (netCost > world.cash) { setPaintError(t("error.insufficientFunds", { amount: formatCurrency(Math.ceil(netCost)) })); return; }
+    if (netCost > world.cash) { setPaintFeedback(t("error.insufficientFunds", { amount: formatCurrency(Math.ceil(netCost)) })); return; }
     dispatch({ type: "SET_TEE_BOX", holeIndex, teeSet, position: point });
     setSelectedTeeSet(teeSet);
     setPendingTeePlacement(null);
-    setPaintError(null);
+    setPaintFeedback(null);
   }
 
   useEffect(() => {
@@ -5522,7 +5528,7 @@ export default function App() {
       event.stopImmediatePropagation();
       setSetupPlacement(null);
       setPendingTeePlacement(null);
-      setPaintError(null);
+      setPaintFeedback(null);
     };
     window.addEventListener("keydown", cancel, true);
     return () => window.removeEventListener("keydown", cancel, true);
@@ -5551,15 +5557,15 @@ export default function App() {
   }
 
   function setPinPosition(pinRotation: PinRotation, point: Point): boolean {
-    if (point.x < 0 || point.y < 0 || point.x >= course.width || point.y >= course.height) { setPaintError("Pin position is out of bounds."); return false; }
-    if (course.tiles[point.y * course.width + point.x] !== "green") { setPaintError(`Pin ${pinRotation} must sit on existing green terrain.`); return false; }
+    if (point.x < 0 || point.y < 0 || point.x >= course.width || point.y >= course.height) { setPaintFeedback("Pin position is out of bounds."); return false; }
+    if (course.tiles[point.y * course.width + point.x] !== "green") { setPaintFeedback(`Pin ${pinRotation} must sit on existing green terrain.`); return false; }
     const hole = course.holes[activeHoleIndex];
     if (!hole) return false;
     const prospective = withNormalizedHoleSetup({ ...hole, pinPositions: { ...hole.pinPositions, [pinRotation]: point }, ...(pinRotation === "A" ? { green: point } : {}) });
     const issue = validateHoleCourseSetup(course, prospective).find((entry) => entry.code === "DUPLICATE");
-    if (issue) { setPaintError(issue.message); return false; }
+    if (issue) { setPaintFeedback(issue.message); return false; }
     dispatch({ type: "SET_PIN_POSITION", holeIndex: activeHoleIndex, pinRotation, position: point });
-    setPaintError(null);
+    setPaintFeedback(null);
     return true;
   }
 
@@ -5569,13 +5575,13 @@ export default function App() {
     // Unlock audio on first canvas interaction
     void audio.unlock();
     if (x >= 0 && y >= 0 && x < course.width && y < course.height && !isOwnedTile(course, x, y)) {
-      setPaintError(t("land.buildBlocked"));
+      setPaintFeedback(t("land.buildBlocked"));
       return;
     }
     
     // Check bounds (only for marker placement, not for painting which supports infinite canvas)
     if (editorMode === "HOLE_WIZARD" && (x < 0 || y < 0 || x >= course.width || y >= course.height)) {
-      setPaintError(t("error.markersBounds"));
+      setPaintFeedback(t("error.markersBounds"));
       return;
     }
     if (setupPlacement) {
@@ -5629,10 +5635,10 @@ export default function App() {
         course.theme,
       ).net;
       if (cost > world.cash) {
-        setPaintError(t("error.earthworksFunds", { amount: formatCurrency(cost) }));
+        setPaintFeedback(t("error.earthworksFunds", { amount: formatCurrency(cost) }));
         return;
       }
-      setPaintError(null);
+      setPaintFeedback(null);
       dispatch({ type: "SCULPT_TILES", deltas });
       if (soundEnabled) void audio.playSfx(editorMode === "SCULPT" ? "sculpt" : "brush");
       return;
@@ -5652,18 +5658,18 @@ export default function App() {
           costMult,
         });
         if (removal.net > world.cash) {
-          setPaintError(t("error.insufficientFunds", { amount: formatCurrency(removal.net) }));
+          setPaintFeedback(t("error.insufficientFunds", { amount: formatCurrency(removal.net) }));
           return;
         }
         dispatch({ type: "REMOVE_OBSTACLE", x, y });
-        setPaintError(null);
+        setPaintFeedback(null);
       } else {
         if (!isObstacleUnlocked(obstacleType, world.reputation)) {
-          setPaintError(t("progression.locked", { reputation: obstacleMinReputation(obstacleType) }));
+          setPaintFeedback(t("progression.locked", { reputation: obstacleMinReputation(obstacleType) }));
           return;
         }
         if (isWaterHazard(course.tiles[y * course.width + x])) {
-          setPaintError(t("error.obstacleWater"));
+          setPaintFeedback(t("error.obstacleWater"));
           return;
         }
         const plantId = obstaclePlantId;
@@ -5674,10 +5680,10 @@ export default function App() {
           costMult,
         });
         if (!(plantId && globalThis.__ccRP?.eligible(playerPro, plantId, course.theme ?? "parkland")) && installation.net > world.cash) {
-          setPaintError(t("error.insufficientFunds", { amount: formatCurrency(installation.net) }));
+          setPaintFeedback(t("error.insufficientFunds", { amount: formatCurrency(installation.net) }));
           return;
         }
-        setPaintError(null);
+        setPaintFeedback(null);
         dispatch({ type: "PLACE_OBSTACLE", x, y, obstacleType, plantId });
         if (soundEnabled) void audio.playSfx("confirm");
       }
@@ -5687,58 +5693,58 @@ export default function App() {
       const existing = buildingAtTile(course, x, y);
       if (existing) {
         if (existing.type === "clubhouse") {
-          setPaintError(t("error.clubhouseRemove"));
+          setPaintFeedback(t("error.clubhouseRemove"));
           return;
         }
         if (appProfile.gameplay.confirmSalvage && !window.confirm(t("confirm.salvage", { building: BUILDING_SPECS[existing.type].name.toLowerCase() }))) return;
         dispatch({ type: "REMOVE_BUILDING", x, y });
-        setPaintError(null);
+        setPaintFeedback(null);
         return;
       }
       if (!isConcessionUnlocked(buildingType, world.reputation)) {
-        setPaintError(t("progression.locked", { reputation: concessionMinReputation(buildingType) }));
+        setPaintFeedback(t("progression.locked", { reputation: concessionMinReputation(buildingType) }));
         return;
       }
       const quote = quoteBuildingPlacement(course, buildingType, x, y, costMult);
       if (!quote.ok) {
-        setPaintError(t("error.buildingPlacement", { building: BUILDING_SPECS[buildingType].name.toLowerCase(), reason: quote.reason ?? "unknown restriction" }));
+        setPaintFeedback(t("error.buildingPlacement", { building: BUILDING_SPECS[buildingType].name.toLowerCase(), reason: quote.reason ?? "unknown restriction" }));
         return;
       }
       const cost = quote.totalCost;
       if (world.cash < cost) {
-        setPaintError(t("error.insufficientFunds", { amount: formatCurrency(cost) }));
+        setPaintFeedback(t("error.insufficientFunds", { amount: formatCurrency(cost) }));
         return;
       }
       dispatch({ type: "PLACE_BUILDING", buildingType, x, y, quotedTotal: quote.totalCost });
-      setPaintError(null);
+      setPaintFeedback(null);
       void audio.playSfx("confirm");
       return;
     }
     if (editorMode === "DECOR") {
       const existing = decorationAtTile(course, x, y);
       if (decorationAction === "remove") {
-        if (!existing) { setPaintError(t("decor.noneHere")); return; }
+        if (!existing) { setPaintFeedback(t("decor.noneHere")); return; }
         dispatch({ type: "REMOVE_DECORATION", x, y });
-        setPaintError(null);
+        setPaintFeedback(null);
         return;
       }
       if (decorationAction === "rotate") {
-        if (!existing) { setPaintError(t("decor.noneHere")); return; }
+        if (!existing) { setPaintFeedback(t("decor.noneHere")); return; }
         const next = { ...existing, rotation: ((existing.rotation + 1) % 4) as DecorationRotation };
         const withoutExisting = { ...course, decorations: (course.decorations ?? []).filter((entry) => entry !== existing) };
         const validation = canPlaceDecoration(withoutExisting, next);
-        if (!validation.ok) { setPaintError(t("decor.invalid", { reason: validation.reason ?? "invalid placement" })); return; }
+        if (!validation.ok) { setPaintFeedback(t("decor.invalid", { reason: validation.reason ?? "invalid placement" })); return; }
         dispatch({ type: "ROTATE_DECORATION", x, y });
-        setPaintError(null);
+        setPaintFeedback(null);
         return;
       }
       const decoration = decorationAt(x, y);
       const validation = canPlaceDecoration(course, decoration);
-      if (!validation.ok) { setPaintError(t("decor.invalid", { reason: validation.reason ?? "invalid placement" })); return; }
+      if (!validation.ok) { setPaintFeedback(t("decor.invalid", { reason: validation.reason ?? "invalid placement" })); return; }
       const cost = decorationCost(decoration, course.theme, costMult);
-      if (!(semanticPlantId && globalThis.__ccRP?.eligible(playerPro, semanticPlantId, course.theme ?? "parkland")) && world.cash < cost) { setPaintError(t("error.insufficientFunds", { amount: formatCurrency(cost) })); return; }
+      if (!(semanticPlantId && globalThis.__ccRP?.eligible(playerPro, semanticPlantId, course.theme ?? "parkland")) && world.cash < cost) { setPaintFeedback(t("error.insufficientFunds", { amount: formatCurrency(cost) })); return; }
       dispatch({ type: "PLACE_DECORATION", decoration });
-      setPaintError(null);
+      setPaintFeedback(null);
       void audio.playSfx("confirm");
       return;
     }
@@ -5747,12 +5753,12 @@ export default function App() {
     if (currentWizardStep === "TEE" || currentWizardStep === "MOVE_TEE") {
       // Validate: cannot place on water and must be in bounds
       if (x < 0 || y < 0 || x >= course.width || y >= course.height) {
-        setPaintError(t("error.teeBounds"));
+        setPaintFeedback(t("error.teeBounds"));
         return;
       }
       const terrain = course.tiles[y * course.width + x];
       if (terrain === "water" || terrain === "wetland") {
-        setPaintError(t("error.teeWater"));
+        setPaintFeedback(t("error.teeWater"));
         return;
       }
       
@@ -5784,12 +5790,12 @@ export default function App() {
     if (currentWizardStep === "GREEN" || currentWizardStep === "MOVE_GREEN") {
       // Validate: cannot place on water and must be in bounds
       if (x < 0 || y < 0 || x >= course.width || y >= course.height) {
-        setPaintError(t("error.greenBounds"));
+        setPaintFeedback(t("error.greenBounds"));
         return;
       }
       const terrain = course.tiles[y * course.width + x];
       if (terrain === "water" || terrain === "wetland") {
-        setPaintError(t("error.greenWater"));
+        setPaintFeedback(t("error.greenWater"));
         return;
       }
       
@@ -6201,7 +6207,7 @@ export default function App() {
     if (selectedItem?.obstacleType) setEditorMode("OBSTACLE");
     else if (selectedItem?.decorationKind) setEditorMode("DECOR");
     else setEditorMode("PAINT");
-    setPaintError(null);
+    setPaintFeedback(null);
   }
 
   if (screen === "setup") {
@@ -6839,7 +6845,7 @@ export default function App() {
                       enterHoleEditMode(teeSetupPrompt.holeIndex, teeSet);
                       setSetupPlacement({ kind: "tee", key: teeSet });
                       setEditorMode("HOLE_WIZARD");
-                      setPaintError(null);
+                      setPaintFeedback(null);
                       setTeeSetupPrompt(null);
                     }}>{t("courseSetup.offerBuild", { tee: teeSet[0].toUpperCase() + teeSet.slice(1), cost: formatCurrency(Math.max(0, estimate)) })}</button>;
                   })}
@@ -6861,7 +6867,7 @@ export default function App() {
                   <strong>{t("courseSetup.placementTitle", { action, marker })}</strong>
                   <p style={{ margin: "6px 0 10px", fontSize: 12 }}>{t("courseSetup.placementHelp")}</p>
                   {paintError && <div role="alert" style={{ color: "#8b2e1b", fontSize: 12, marginBottom: 8 }}>{paintError}</div>}
-                  <button onClick={() => { setSetupPlacement(null); setPaintError(null); }}>{t("courseSetup.cancelPlacement")}</button>
+                  <button onClick={() => { setSetupPlacement(null); setPaintFeedback(null); }}>{t("courseSetup.cancelPlacement")}</button>
                 </div>
               );
             })()}
@@ -6872,8 +6878,8 @@ export default function App() {
                 {pendingTeePlacement.netCost > world.cash && <div role="alert" style={{ color: "#8b2e1b", fontSize: 12, marginBottom: 7 }}>{t("courseSetup.shortfall", { amount: formatCurrency(pendingTeePlacement.netCost - world.cash) })}</div>}
                 <div style={{ display: "flex", gap: 6 }}>
                   <button disabled={pendingTeePlacement.netCost > world.cash} onClick={() => commitTeeBox(pendingTeePlacement.holeIndex, pendingTeePlacement.teeSet, pendingTeePlacement.point, pendingTeePlacement.netCost)}>{t("courseSetup.confirm")}</button>
-                  <button onClick={() => { setSetupPlacement({ kind: "tee", key: pendingTeePlacement.teeSet }); setPendingTeePlacement(null); setPaintError(null); }}>{t("courseSetup.chooseAnother")}</button>
-                  <button onClick={() => { setPendingTeePlacement(null); setPaintError(null); }}>{t("courseSetup.cancel")}</button>
+                  <button onClick={() => { setSetupPlacement({ kind: "tee", key: pendingTeePlacement.teeSet }); setPendingTeePlacement(null); setPaintFeedback(null); }}>{t("courseSetup.chooseAnother")}</button>
+                  <button onClick={() => { setPendingTeePlacement(null); setPaintFeedback(null); }}>{t("courseSetup.cancel")}</button>
                 </div>
               </div>
             )}
@@ -6987,8 +6993,8 @@ export default function App() {
                     });
                   }}
                   onSmartPaintFairway={smartPaintFairway}
-                  onBeginTeePlacement={(teeSet) => { setSetupPlacement({ kind: "tee", key: teeSet }); setEditorMode("HOLE_WIZARD"); setPaintError(null); }}
-                  onBeginPinPlacement={(pinRotation) => { setSetupPlacement({ kind: "pin", key: pinRotation }); setEditorMode("HOLE_WIZARD"); setPaintError(null); }}
+                  onBeginTeePlacement={(teeSet) => { setSetupPlacement({ kind: "tee", key: teeSet }); setEditorMode("HOLE_WIZARD"); setPaintFeedback(null); }}
+                  onBeginPinPlacement={(pinRotation) => { setSetupPlacement({ kind: "pin", key: pinRotation }); setEditorMode("HOLE_WIZARD"); setPaintFeedback(null); }}
                   selectedTeeSet={selectedTeeSet}
                   onSelectTeeSet={setSelectedTeeSet}
                   onSetTeePar={setTeePar}
@@ -7040,7 +7046,7 @@ export default function App() {
         onConfigureBuilding={(x: number, y: number, tier: BuildingTier, price: number) => {
           const cap = reputationTier(world.reputation).buildingTierCap;
           if (tier > cap) {
-            setPaintError(t("progression.locked", { reputation: tier === 2 ? 65 : 85 }));
+            setPaintFeedback(t("progression.locked", { reputation: tier === 2 ? 65 : 85 }));
             return;
           }
           dispatch({ type: "CONFIGURE_BUILDING", x, y, tier, price });
@@ -7070,6 +7076,7 @@ export default function App() {
         onLoad={onLoad}
         onResetSave={onResetSave}
         paintError={paintError}
+        paintNotice={paintNotice}
         sculptBrush={sculptBrush}
         setSculptBrush={setSculptBrush}
         sculptRadius={sculptRadius}

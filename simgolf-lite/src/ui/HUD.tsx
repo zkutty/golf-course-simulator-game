@@ -129,6 +129,7 @@ export function HUD(props: {
   onLoad: () => void;
   onResetSave: () => void;
   paintError?: string | null;
+  paintNotice?: string | null;
   viewMode: "COZY" | "ARCHITECT";
   setViewMode: (m: "COZY" | "ARCHITECT") => void;
   onFlyover: () => void;
@@ -189,6 +190,7 @@ export function HUD(props: {
     onLoad,
     onResetSave,
     paintError,
+    paintNotice,
     viewMode,
     setViewMode,
     onFlyover,
@@ -655,19 +657,21 @@ export function HUD(props: {
       >
         {activeTab === "Editor" && (
           <>
-            {paintError && (
+            {(paintError || paintNotice) && (
               <div
+                role={paintError ? "alert" : "status"}
+                data-testid="editor-feedback"
                 style={{
                   marginBottom: 10,
                   padding: 10,
                   borderRadius: 10,
-                  border: paintError.startsWith("Game") ? "1px solid #b4d4b4" : "1px solid #f0b4b4",
-                  background: paintError.startsWith("Game") ? "#f5fff5" : "#fff5f5",
-                  color: paintError.startsWith("Game") ? "#00a400" : "#a40000",
+                  border: !paintError ? "1px solid #b4d4b4" : "1px solid #f0b4b4",
+                  background: !paintError ? "#f5fff5" : "#fff5f5",
+                  color: !paintError ? "#22603c" : "#a40000",
                   fontSize: 12,
                 }}
               >
-                {paintError.startsWith("Game") ? null : <b><T id="auto.ui.hud.build.blocked" /></b>} {paintError}
+                {paintError ? <><b><T id="auto.ui.hud.build.blocked" /></b> {paintError}</> : paintNotice}
               </div>
             )}
 

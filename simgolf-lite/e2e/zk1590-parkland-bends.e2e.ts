@@ -27,15 +27,16 @@ test("a painted Parkland bend keeps its tile picks, price and undo history throu
     return JSON.stringify([api.state().cash, tiles, elevations, obstacles, owned, holes]);
   });
   const before = await course();
-  const points = await page.evaluate(() => {
+  const screenPoints = (tiles: number[][]) => page.evaluate(cells => {
     const api = window.__coursecraftPixiTest!;
     const view = api.viewport()!;
     const rect = document.querySelector(".cc-pixi-stage canvas")!.getBoundingClientRect();
-    return [[80, 55], [85, 55], [89, 57], [95, 57]].map(([x, y]) => {
+    return cells.map(([x, y]) => {
       const p = api.tileToScreen(x, y)!;
       return { x: rect.left + p.x * rect.width / view.width, y: rect.top + p.y * rect.height / view.height };
     });
-  });
+  }, tiles);
+  const points = await screenPoints([[80, 55], [85, 55], [89, 57], [95, 57]]);
   await page.mouse.move(points[0].x, points[0].y);
   await page.mouse.down();
   for (let i = 1; i < points.length; i++) {
@@ -73,8 +74,20 @@ test("a painted Parkland bend keeps its tile picks, price and undo history throu
   expect(seen.size).toBe(4);
   expect(await rotation()).toBe(initial);
   expect(await course() === after).toBe(true);
+  const feedback = page.getByTestId("editor-feedback");
   await dock.getByRole("button", { name: "Undo terrain edit" }).click();
   await expect.poll(async () => await course() === before).toBe(true);
+  await expect(feedback).toHaveAttribute("role", "status");
+  await expect(feedback).toHaveText("Terrain edit undone.");
   await dock.getByRole("button", { name: "Redo terrain edit" }).click();
   await expect.poll(async () => await course() === after).toBe(true);
+  await expect(feedback).toHaveAttribute("role", "status");
+  await expect(feedback).toHaveText("Terrain edit restored.");
+  await page.evaluate(() => window.__coursecraftTest!.setPaintCash(1));
+  const blocked = await course();
+  const [target] = await screenPoints([[87, 55]]);
+  await page.mouse.click(target.x, target.y);
+  await expect(feedback).toHaveAttribute("role", "alert");
+  await expect(feedback).toContainText("Build blocked");
+  expect(await course() === blocked).toBe(true);
 });
