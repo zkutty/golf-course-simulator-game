@@ -3077,6 +3077,7 @@ export default function App() {
       founderName: world.founderName,
       seed,
       theme: course.theme ?? "parkland",
+      starterWoodland: world.starterWoodland === true,
       experienceProfile: world.experienceProfile ?? "classic",
       economicPressure,
       playerPro: world.playerPro ? {
@@ -3094,6 +3095,7 @@ export default function App() {
       courseName: generateCourseName(),
       seed: import.meta.env.MODE === "e2e" ? 424242 : (Date.now() % 1_000_000) | 0,
       theme: "parkland",
+      starterWoodland: true,
       experienceProfile: "relaxed",
       economicPressure: "friendly",
     };

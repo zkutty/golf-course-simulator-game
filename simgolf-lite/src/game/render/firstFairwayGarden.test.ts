@@ -10,7 +10,7 @@ import { NATURAL_PROP_FRAMES } from "./naturalProps";
 
 const seed = 424242;
 const { course } = createNewGame({
-  mode: "sandbox", theme: "parkland", seed, courseName: "First Fairway",
+  mode: "sandbox", theme: "parkland", seed, courseName: "First Fairway", starterWoodland: true,
   experienceProfile: "classic", economicPressure: "balanced",
 });
 

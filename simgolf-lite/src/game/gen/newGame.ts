@@ -34,7 +34,8 @@ export function createNewGame(
     COURSE_HEIGHT,
     seed,
     [], // no reserved zones — holes aren't placed yet
-    setup.theme
+    setup.theme,
+    setup.starterWoodland === true,
   );
 
   const course: Course = {
@@ -115,6 +116,7 @@ export function createNewGame(
     ...DEFAULT_WORLD,
     cash: startingCash,
     runSeed: seed,
+    ...(setup.theme === "parkland" && setup.starterWoodland ? { starterWoodland: true } : {}),
     distressWeeks: 0,
     isBankrupt: false,
     loans: [],

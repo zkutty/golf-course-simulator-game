@@ -107,6 +107,7 @@ function previewPalette(theme: LandTheme): Record<Terrain, string> {
 }
 
 function LandPreview(props: {
+  starterWoodland: boolean;
   seed: number;
   theme: LandTheme;
   selected: boolean;
@@ -114,8 +115,8 @@ function LandPreview(props: {
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const generated = useMemo(
-    () => generateNewGameLandscape(COURSE_WIDTH, COURSE_HEIGHT, props.seed | 0, [], props.theme),
-    [props.seed, props.theme]
+    () => generateNewGameLandscape(COURSE_WIDTH, COURSE_HEIGHT, props.seed | 0, [], props.theme, props.starterWoodland),
+    [props.seed, props.theme, props.starterWoodland]
   );
 
   useEffect(() => {
@@ -233,6 +234,7 @@ export function NewGameWizard(props: {
   const { locale } = useI18n();
   const [step, setStep] = useState<Step>(IS_DEMO ? "SCENARIOS" : "MODE");
   const [mode, setMode] = useState<PlayMode>("challenge");
+  const [starterWoodland, setStarterWoodland] = useState(true);
   const [theme, setTheme] = useState<LandTheme>(BIOME_KEYS[0]);
   const [experienceProfile, setExperienceProfile] = useState<ExperienceProfile>("classic");
   const [economicPressure, setEconomicPressure] = useState<EconomicPressure>("balanced");
@@ -254,12 +256,14 @@ export function NewGameWizard(props: {
   const stepIdx = step === "SCENARIOS" ? 1 : STEPS.indexOf(step);
   const contextualUiTheme = biomeUiTheme(theme);
 
+  const supportsWoodland = Boolean(getBiomeDefinition(theme).generation.starterWoodland);
   const setup: GameSetup = {
     mode,
     courseName,
     founderName: founderName.trim() || undefined,
     seed,
     theme,
+    starterWoodland: supportsWoodland && starterWoodland,
     experienceProfile,
     economicPressure,
     playerPro: {
@@ -447,12 +451,19 @@ export function NewGameWizard(props: {
                   <LandPreview
                     key={`${s}-${i}`}
                     seed={s}
+                    starterWoodland={supportsWoodland && starterWoodland}
                     theme={theme}
                     selected={i === selectedSeedIdx}
                     onSelect={() => setSelectedSeedIdx(i)}
                   />
                 ))}
               </div>
+              {supportsWoodland && (
+                <label style={{ color: "#fff", fontWeight: 600, fontSize: 14, justifySelf: "center", cursor: "pointer" }}>
+                  <input type="checkbox" checked={starterWoodland} onChange={event => setStarterWoodland(event.target.checked)} />{" "}
+                  <T id="newGame.starterWoodland" />
+                </label>
+              )}
               <div style={{ display: "flex", gap: 10, justifyContent: "center", alignItems: "center" }}>
                 <button
                   onClick={() => {

@@ -44,8 +44,10 @@ export function buildParklandMeadowPixels(size = PARKLAND_MEADOW_TEXTURE_SIZE): 
     const field = parklandMeadowField(x * PARKLAND_MEADOW_PERIOD_TILES / size, y * PARKLAND_MEADOW_PERIOD_TILES / size);
     const light = field > 0.5;
     const strength = Math.min(1, Math.abs(field - 0.5) * 3.8);
-    const alpha = Math.round(strength * (light ? 65 : 48));
-    const color = light ? [155, 163, 86] : [30, 75, 39];
+    // Fine variation stays visible where the broad patch crosses neutral.
+    const grain = (random(x, y) - 0.5) * 13;
+    const alpha = Math.max(0, Math.round(strength * (light ? 88 : 56) + grain));
+    const color = light ? [160, 174, 84] : [37, 77, 40];
     const offset = (y * size + x) * 4;
     pixels[offset] = Math.round(color[0] * alpha / 255);
     pixels[offset + 1] = Math.round(color[1] * alpha / 255);
@@ -71,7 +73,7 @@ export function buildParklandMeadowPixels(size = PARKLAND_MEADOW_TEXTURE_SIZE): 
   };
   // Unevenly spaced clumps live preferentially in the meadow patches. Each
   // clump contains several leaning blades, never isolated stipple dots.
-  for (let seed = 0; seed < 1900; seed++) {
+  for (let seed = 0; seed < 2900; seed++) {
     const worldX = random(seed, 31) * PARKLAND_MEADOW_PERIOD_TILES;
     const worldY = random(seed, 67) * PARKLAND_MEADOW_PERIOD_TILES;
     if (parklandMeadowField(worldX, worldY) < 0.49 || random(seed, 17) < 0.24) continue;
@@ -88,5 +90,50 @@ export function buildParklandMeadowPixels(size = PARKLAND_MEADOW_TEXTURE_SIZE): 
       }
     }
   }
+  // Tiny flowering drifts break up broad areas of summer grass. Each
+  // blossom has a dark leaf below it. Staggered clusters and wrapped
+  // coordinates avoid isolated speckles and seams at the atlas boundary.
+  const dab = (x: number, y: number, r: number, g: number, b: number, a: number) => {
+    const offset = (((Math.round(y) % size + size) % size) * size + (Math.round(x) % size + size) % size) * 4;
+    pixels[offset] = Math.round(r * a / 255);
+    pixels[offset + 1] = Math.round(g * a / 255);
+    pixels[offset + 2] = Math.round(b * a / 255);
+    pixels[offset + 3] = a;
+  };
+  for (let seed = 0; seed < 110; seed++) {
+    const x = random(seed, 353) * size, y = random(seed, 367) * size;
+    if (parklandMeadowField(x / scale, y / scale) < .44) continue;
+    const angle = random(seed, 379) * Math.PI * 2;
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    const count = 7 + Math.floor(15 * random(seed, 383));
+    for (let i = 0; i < count; i++) {
+      const u = (random(seed, i + 397) - .5) * 2.9 * scale;
+      const v = (random(seed, i + 443) - .5) * 1.15 * scale;
+      const px = x + u * dx - v * dy, py = y + u * dy + v * dx;
+      dab(px, py + 1, 49, 75, 31, 118);
+      dab(px - 1, py, 157, 179, 68, 92);
+      if (i % 3 === 0) dab(px, py, 241, 223, 155, 143);
+      else dab(px, py, 194, 185, 74, 122);
+    }
+  }
   return pixels;
+}
+
+/** Shared vertex weights across the two kinds of rough. A clipped,
+ * player-authored surface always owns its whole cell. */
+export function meadowEdgeWeight(tiles: readonly string[], width: number, x: number, y: number): number {
+  const left = Math.floor(x - .5), top = Math.floor(y - .5);
+  const u = x - .5 - left, v = y - .5 - top;
+  const read = (a: number, b: number) =>
+    a >= 0 && a < width && tiles[b * width + a] === "deep_rough" ? 1 : 0;
+  return (1 - v) * (read(left, top) * (1 - u) + read(left + 1, top) * u)
+    + v * (read(left, top + 1) * (1 - u) + read(left + 1, top + 1) * u);
+}
+
+export function meadowEdgePixel(coverage: number): [number, number, number, number] {
+  // Both sides meet in the same middle value, and the base material
+  // shows through completely at cell centers. The meadow grain runs above.
+  const a = Math.min(1, Math.min(coverage, 1 - coverage) * 4);
+  return [Math.round(55 - 14 * coverage), Math.round(121 - 32 * coverage),
+    Math.round(60 - 18 * coverage), Math.round(226 * a * a * (3 - 2 * a))];
 }

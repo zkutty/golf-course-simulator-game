@@ -18,7 +18,7 @@ import {
   type ParklandPairFringeEdge,
 } from "./parklandPairFringes";
 import { PARKLAND_PAIR_FRINGE_SOURCE_HASHES } from "./parklandPairFringeHashes";
-import { buildParklandMeadowPixels, PARKLAND_MEADOW_TEXTURE_SIZE, parklandMeadowUv } from "./parklandMeadowTurf";
+import { meadowEdgePixel, meadowEdgeWeight, buildParklandMeadowPixels, PARKLAND_MEADOW_TEXTURE_SIZE, parklandMeadowUv } from "./parklandMeadowTurf";
 import { parklandCollarPixel, parklandFairwayCollar, parklandMowingBandsPixel, parklandMowingFrame, parklandMowingUv } from "./parklandFairwayTurf";
 import {
   pointInLandscapeRing,
@@ -694,11 +694,11 @@ export function parklandCueTint(
     : 0.48);
 }
 
-// Four tiny immutable, renderer-shared textures. Each is reused through all
+// Tiny immutable, renderer-shared textures. Each is reused through all
 // terrain invalidations and atlas changes, just like the static asset sources.
 const fairwayFinishTextures = new Map<string, PIXI.Texture>();
 
-function fairwayFinishTexture(role: "mowing" | "collar", standardColorVision: boolean): PIXI.Texture {
+function fairwayFinishTexture(role: "mowing" | "collar" | "meadow", standardColorVision: boolean): PIXI.Texture {
   const key = `${role}:${standardColorVision}`;
   const cached = fairwayFinishTextures.get(key);
   if (cached && !cached.destroyed) return cached;
@@ -708,7 +708,8 @@ function fairwayFinishTexture(role: "mowing" | "collar", standardColorVision: bo
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const [red, green, blue, alpha] = role === "mowing"
       ? parklandMowingBandsPixel((x + 0.5) / width, standardColorVision)
-      : parklandCollarPixel(x / (width - 1), y / (height - 1), standardColorVision);
+      : role === "meadow" ? meadowEdgePixel(x / (width - 1))
+        : parklandCollarPixel(x / (width - 1), y / (height - 1), standardColorVision);
     resource.set([Math.round(red * alpha / 255), Math.round(green * alpha / 255), Math.round(blue * alpha / 255), alpha], (y * width + x) * 4);
   }
   const source = new PIXI.BufferImageSource({ resource, width, height, format: "rgba8unorm", alphaMode: "premultiplied-alpha" });
@@ -957,6 +958,30 @@ export function appendParklandComposablePresentation(
     }
   }
   if (standardColorVision && sources.quality !== "low") {
+    // Bridge just the deep-rough boundary. Keep this below the shared grain
+    // and strictly off the fairway, hazards and playable route surfaces.
+    const fringe = new Set<number>();
+    for (const part of components) {
+      if (part.terrain !== "deep_rough") continue;
+      for (const i of part.cells) {
+        const col = i % course.width;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const neighbor = i + dy * course.width + dx;
+          if (col + dx < 0 || col + dx >= course.width || presentationTiles[neighbor] !== "rough") continue;
+          fringe.add(i);
+          fringe.add(neighbor);
+        }
+      }
+    }
+    if (fringe.size) {
+      const geometry = buildParklandComposableMeshGeometry([...fringe], course.width, subdivisions, i => i,
+        (_, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation),
+        true, (_, x, y) => [meadowEdgeWeight(presentationTiles, course.width, x, y), .5]);
+      const edge = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture: fairwayFinishTexture("meadow", true) });
+      edge.eventMode = "none";
+      edge.label = "parkland-rough-transition";
+      presentationLayer.addChild(edge);
+    }
     appendParklandMeadowFinish(presentationLayer, components, course.width, subdivisions, heightfield, rotation);
   }
   appendParklandFairwayFinish(presentationLayer, components, course, presentationTiles, subdivisions, heightfield, rotation, standardColorVision);

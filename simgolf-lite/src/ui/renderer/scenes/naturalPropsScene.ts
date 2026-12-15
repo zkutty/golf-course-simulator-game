@@ -31,7 +31,7 @@ import {
 import { deriveCourseSceneComposition } from "../../../game/render/courseSceneComposition";
 import { composeArrivalGarden } from "../../../game/render/firstFairwayGarden";
 import { firstFairwayPropScale } from "./firstFairwayProps";
-import { deriveGrovePresentation } from "../../../game/render/grovePresentation";
+import { deriveGrovePresentation, parklandGroveProp } from "../../../game/render/grovePresentation";
 import { isWaterHazard } from "../../../game/models/terrainRules";
 import { worldToIso } from "../../../game/render/iso";
 import { getPropFrame, getTerrainDetailFrame } from "../../../render/atlas";
@@ -680,7 +680,7 @@ export function createNaturalPropsSceneSystem(
         tiles: firstFairway && course.tiles !== snapshot.effectiveTiles ? [...snapshot.effectiveTiles] : course.tiles,
       };
       grove = deriveGrovePresentation(display, plan);
-      if (firstFairway) grove = composeArrivalGarden(display, plan, grove);
+      if (firstFairway) grove = composeArrivalGarden(display, plan, grove, WET_SHORE_CAPS[snapshot.graphicsQuality]);
     }
     const terrainNearWater = (x: number, y: number) => {
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
@@ -703,7 +703,7 @@ export function createNaturalPropsSceneSystem(
         nearWater: terrainNearWater(obstacle.x, obstacle.y),
         cultivated: isCultivatedNaturalProp(obstacle, course.buildings ?? []),
       };
-      const selected = pickNaturalProp(context);
+      const selected = firstFairway ? parklandGroveProp(context) : pickNaturalProp(context);
       const semanticPlantId = obstacle.origin === "player"
         ? resolvedObstaclePlantId(course.theme, obstacle)
         : undefined;
@@ -944,7 +944,11 @@ export function createNaturalPropsSceneSystem(
         }
         texture = fallback.texture;
       }
-      const footprint = { x: accent.tile.x, y: accent.tile.y, w: 1, d: 1 };
+      // A wild shrub's smaller footprint stays inside its reserved tile at
+      // every rotation, even where the rough borders water or a path.
+      const footprint = accent.offset ? {
+        x: accent.tile.x + 0.2 + accent.offset.x, y: accent.tile.y + 0.2 + accent.offset.y, w: 0.6, d: 0.6,
+      } : { x: accent.tile.x, y: accent.tile.y, w: 1, d: 1 };
       const anchor = frontCorner(footprint, snapshot.rotation);
       const placement = placeObject(footprint, snapshot.surfaceHeightAt(anchor.x, anchor.y), snapshot.rotation);
       const sprite = createSprite(texture);

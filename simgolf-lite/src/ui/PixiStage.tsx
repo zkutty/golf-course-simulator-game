@@ -1400,6 +1400,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     ],
     openingPreview: [props.openingMarker, props.openingTargets, rotation, surfaceHeightAt, atlasRevision],
     estateSurvey: [
+      props.firstFairway,
       course.elevations,
       course.estate,
       course.height,
@@ -3538,7 +3539,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
           sampleLandscapeSurfaceHeight(heightfield, component, point.x, point.y, true),
           rotation,
         );
-        const mask = composableRuntime!.createLandscapeRingMask(maskRings, projectFloor);
+        // The entrance contact fixture executes this exact production mask.
+        // The shallows sampler above must use the same physical floor.
+        const mask = composableRuntime!.createLandscapeRingMask(maskRings, (point) => worldToIso(
+          point.x, point.y,
+          sampleLandscapeSurfaceHeight(heightfield, component, point.x, point.y, true),
+          rotation,
+        ));
         const surface = isPond && bankRamp
           ? pondSurface(mesh, maskRings, projectFloor, component.cells.length, component.terrain === "wetland", bankRamp)
           : mesh;

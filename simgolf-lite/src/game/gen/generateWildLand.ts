@@ -759,6 +759,72 @@ export function generateWildLandWithObstacles(
 }
 
 /**
+ * The estate-wide generator can spend almost its entire tree budget on land
+ * outside the starter parcel. Fill its largest openings with small stands.
+ * These are real, removable trees, shared by the preview and the new game.
+ * Imported courses, saved games and historical scenario seeds never pass here.
+ */
+function plantStarterStands(
+  land: ReturnType<typeof generateWildLandWithObstacles>, seed: number, reserved: readonly Point[], tilesPerTree: number,
+) {
+  const left = (COURSE_WIDTH - STARTER_PARCEL_WIDTH) >> 1;
+  const top = (COURSE_HEIGHT - STARTER_PARCEL_HEIGHT) >> 1;
+  const inside = (x: number, y: number) => x >= left + 2 && y >= top + 2
+    && x < left + STARTER_PARCEL_WIDTH - 2 && y < top + STARTER_PARCEL_HEIGHT - 2;
+  const trees = land.obstacles.filter(o => o.type === "tree" && inside(o.x, o.y));
+  const occupied = new Set(land.obstacles.map(o => o.y * COURSE_WIDTH + o.x));
+  const random = new SeededRNG(seed ^ 0x3ee8417);
+  const planted: Obstacle[] = [];
+  const eligible = (x: number, y: number) => {
+    const i = y * COURSE_WIDTH + x;
+    return inside(x, y) && !occupied.has(i)
+      && (land.tiles[i] === "rough" || land.tiles[i] === "deep_rough")
+      && !reserved.some(p => (p.x - x) ** 2 + (p.y - y) ** 2 <= 4)
+      // Leave the clubhouse survey, entrance and road apron clear.
+      && Math.hypot(x - COURSE_WIDTH / 2, y - COURSE_HEIGHT / 2) > 10;
+  };
+  const target = Math.floor(STARTER_PARCEL_WIDTH * STARTER_PARCEL_HEIGHT / tilesPerTree);
+  for (let attempt = 0; attempt < 320 && trees.length + 3 <= target; attempt++) {
+    const x = left + random.nextInt(4, STARTER_PARCEL_WIDTH - 5);
+    const y = top + random.nextInt(4, STARTER_PARCEL_HEIGHT - 5);
+    if (!eligible(x, y) || trees.some(p => (p.x - x) ** 2 + (p.y - y) ** 2 < 11 ** 2)) continue;
+    const angle = random.next() * Math.PI * 2;
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    const size = Math.min(random.nextInt(3, 7), target - trees.length);
+    const stand: Obstacle[] = [];
+    for (let j = 0; j < 24 && stand.length < size; j++) {
+      const u = j ? random.nextFloat(-3.4, 3.4) : 0;
+      const v = j ? random.nextFloat(-1.7, 1.7) : 0;
+      const tx = x + Math.round(u * dx - v * dy), ty = y + Math.round(u * dy + v * dx);
+      if (!eligible(tx, ty)) continue;
+      if (stand.some(p => p.x === tx && p.y === ty)) continue;
+      if (j && !stand.some(p => (p.x - tx) ** 2 + (p.y - ty) ** 2 <= 5)) continue;
+      stand.push({ x: tx, y: ty, type: "tree", origin: "natural" });
+    }
+    if (stand.length < 3) continue;
+    for (const tree of stand) occupied.add(tree.y * COURSE_WIDTH + tree.x);
+    planted.push(...stand);
+    trees.push(...stand);
+  }
+  // A few longer-grass pockets follow the canopy, with broken outer edges.
+  // Choose cells independently of growth order and keep native shorelines,
+  // height, existing hazards, the arrival apron and reserved sites intact.
+  const tiles = land.tiles.slice();
+  for (const tree of planted) {
+    const trunk = tree.y * COURSE_WIDTH + tree.x;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const x = tree.x + dx, y = tree.y + dy, i = y * COURSE_WIDTH + x;
+      if (tiles[i] !== "rough" || !inside(x, y) || Math.hypot(x - COURSE_WIDTH / 2, y - COURSE_HEIGHT / 2) <= 10) continue;
+      if (reserved.some(p => (p.x - x) ** 2 + (p.y - y) ** 2 <= 4)) continue;
+      const distance = dx * dx + dy * dy;
+      if (distance > 4 || (distance > 0 && seededValue(seed ^ trunk, i) % 100 >= (distance === 1 ? 51 : distance === 2 ? 24 : 8))) continue;
+      tiles[i] = "deep_rough";
+    }
+  }
+  return { ...land, tiles, obstacles: [...land.obstacles, ...planted] };
+}
+
+/**
  * Shared new-game landscape authority for both the setup preview and the
  * committed course. Generic generation remains available for scenarios and
  * migrations that must preserve their historical output exactly.
@@ -769,9 +835,11 @@ export function generateNewGameLandscape(
   seed: number,
   reservedZones: Point[] = [],
   theme?: LandTheme,
+  starterWoodland = false,
 ): { tiles: Terrain[]; obstacles: Obstacle[]; elevations: number[] } {
   const generated = generateWildLandWithObstacles(width, height, seed, reservedZones, theme);
-  return theme === "parkland" && width === COURSE_WIDTH && height === COURSE_HEIGHT
-    ? ensureParklandStarterLandscape(generated.tiles, generated.elevations, generated.obstacles, seed)
-    : generated;
+  if (theme !== "parkland" || width !== COURSE_WIDTH || height !== COURSE_HEIGHT) return generated;
+  const land = ensureParklandStarterLandscape(generated.tiles, generated.elevations, generated.obstacles, seed);
+  const recipe = getBiomeDefinition(theme).generation.starterWoodland;
+  return starterWoodland && recipe ? plantStarterStands(land, seed, reservedZones, recipe.tilesPerTree) : land;
 }

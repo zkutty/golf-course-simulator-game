@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type * as PIXI from "pixi.js";
 import { DEFAULT_STATE } from "../../../game/gameState";
+import { createNewGame } from "../../../game/gen/newGame";
 import { BIOME_KEYS } from "../../../game/models/biomes";
 import type { Terrain } from "../../../game/models/types";
 import { deriveHabitatComposition } from "../../../game/render/habitatComposition";
 import { deriveCourseSceneComposition } from "../../../game/render/courseSceneComposition";
 import { deriveGrovePresentation } from "../../../game/render/grovePresentation";
-import { ISO_ROTATIONS } from "../../../game/render/iso";
+import { ISO_ROTATIONS, isoToWorld } from "../../../game/render/iso";
 import { createParklandVisualReferenceCourse } from "../../../game/testing/referenceCourse";
 import { PARKLAND_HABITAT_CATALOGS, PARKLAND_HABITAT_MANIFEST_HASH } from "../../../render/habitatFieldAtlas";
 import type { RenderSnapshot } from "../RenderSnapshot";
@@ -190,6 +191,34 @@ describe("natural props scene ownership", () => {
     expect(objects.children).toHaveLength(0);
     expect(decals.children).toHaveLength(0);
     scene.destroy?.();
+  });
+
+  it("keeps an isolated woodland edge in its rough cells at every rotation", () => {
+    const { course } = createNewGame({ mode: "sandbox", theme: "parkland", seed: 424242, courseName: "Woodland" });
+    course.obstacles = [{ type: "tree", x: 88, y: 57 }];
+    const objects = new FakeContainer();
+    const scene = createNaturalPropsSceneSystem(
+      objects as unknown as PIXI.Container, new FakeContainer() as unknown as PIXI.Container, undefined,
+      { getAtlasTexture: fakeTexture, createGraphics: fakeGraphics, createSprite: fakeSprite },
+    );
+    const input = snapshot({ course, obstacles: course.obstacles, effectiveTiles: course.tiles, holes: course.holes });
+    for (const rotation of ISO_ROTATIONS) {
+      scene.update?.({ ...input, firstFairway: true, rotation });
+      const sprites = objects.children as PIXI.Sprite[];
+      const rim = sprites.filter(s => s.label.startsWith("habitat-accent:88,57:"));
+      expect(rim).toHaveLength(3);
+      for (const sprite of rim) {
+        const at = isoToWorld(sprite.position.x, sprite.position.y, rotation);
+        expect(sprite.label).toBe(`habitat-accent:88,57:${Math.floor(at.x)},${Math.floor(at.y)}`);
+        expect(sprite.eventMode).toBe("none");
+      }
+      const tree = sprites.filter(s => s.label.startsWith("structure-prop:natural:"));
+      expect(tree.map(s => s.label)).toEqual(["structure-prop:natural:88,57"]);
+      scene.tick({ nowMs: 0, animationsEnabled: false, treeSway: false, focus: rim[0].position });
+      expect(rim[0].alpha).toBe(0.25);
+    }
+    scene.destroy?.();
+    expect(objects.children).toHaveLength(0);
   });
 
   it("shares the camera plan only while all scene composition inputs match", () => {

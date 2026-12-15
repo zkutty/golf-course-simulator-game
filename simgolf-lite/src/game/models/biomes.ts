@@ -122,6 +122,8 @@ export interface BiomeEconomyProfile {
 }
 
 export interface ThemeGenConfig {
+  /** Optional native woodland treatment for freshly surveyed starter parcels. */
+  starterWoodland?: { tilesPerTree: number };
   deepRough: { clustersMin: number; clustersMax: number; sizeMin: number; sizeMax: number };
   water: {
     bodiesMin: number;
@@ -287,6 +289,7 @@ export const BIOME_DEFINITIONS = defineBiomes({
     label: "Parkland",
     blurb: "Classic tree-lined golf: gentle hills, ponds, and generous turf.",
     generation: {
+      starterWoodland: { tilesPerTree: 62 },
       deepRough: { clustersMin: 4, clustersMax: 10, sizeMin: 8, sizeMax: 20 },
       water: { bodiesMin: 1, bodiesMax: 2, fracMin: 0.03, fracMax: 0.08, coastalEdge: false },
       sand: { pocketsMin: 3, pocketsMax: 8, sizeMin: 2, sizeMax: 6 },

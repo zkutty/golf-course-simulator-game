@@ -1,3 +1,4 @@
+import { parklandReeds } from "./parklandReeds";
 import { buildingEntrance, buildingFootprintSet, buildingSpec } from "../models/buildings";
 import { decorationTiles } from "../models/decorations";
 import type { Course, Point } from "../models/types";
@@ -14,6 +15,7 @@ export function composeArrivalGarden(
   course: Course,
   plan: CourseSceneCompositionPlanV1,
   grove: ReturnType<typeof deriveGrovePresentation>,
+  bankBudget = 0,
 ): ReturnType<typeof deriveGrovePresentation> {
   const club = course.buildings.find((building) => building.type === "clubhouse");
   const parking = course.property?.assets.find((asset) => asset.kind === "parking" && asset.enabled
@@ -103,10 +105,12 @@ export function composeArrivalGarden(
   }
   // New accents take the front of the existing quality budget. A grove
   // cannot reintroduce a plant on an occupied site, path or edited cell.
+  const reeds = parklandReeds(course, taken, bankBudget);
+  for (const reed of reeds) reserve(reed.tile);
   const woodland = dressParklandTrees(course, plan, taken, grove);
   if (tree && !plan.exclusions.routedCorridor.cells.includes(cell(tree))) {
     woodland.trees.set(`${tree.x},${tree.y}`, 2.36);
   }
-  const remaining = HABITAT_COMPOSITION_CAPS.high - accents.length;
-  return { trees: woodland.trees, accents: [...accents, ...woodland.accents.slice(0, remaining)] };
+  const remaining = HABITAT_COMPOSITION_CAPS.high - accents.length - reeds.length;
+  return { trees: woodland.trees, accents: [...accents, ...reeds, ...woodland.accents.slice(0, remaining)] };
 }

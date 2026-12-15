@@ -22,6 +22,8 @@ export interface GameSetup {
   /** Land generation seed — displayed and re-enterable so players can share land. */
   seed: number;
   theme: LandTheme;
+  /** New runs opt in explicitly so older seed recipes reproduce the original land. */
+  starterWoodland?: boolean;
   /** Independent player-facing complexity/presentation contract. */
   experienceProfile?: ExperienceProfile;
   /** Independent economy pressure contract. */

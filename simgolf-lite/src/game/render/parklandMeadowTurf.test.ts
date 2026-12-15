@@ -32,3 +32,14 @@ describe("Parkland meadow finish", () => {
     expect(maximum).toBeLessThan(210);
   });
 });
+
+it("fades through the shared rough boundary without wrapping adjacent map rows", async () => {
+  const { meadowEdgePixel, meadowEdgeWeight } = await import("./parklandMeadowTurf");
+  const tiles = ["rough", "deep_rough", "rough", "deep_rough"];
+  const sample = (x: number) => meadowEdgeWeight(tiles, 2, x, 1);
+  expect([0, .5, 1, 1.5, 2].map(sample)).toEqual([0, 0, .5, 1, .5]);
+  expect(sample(1 - .001)).toBeCloseTo(sample(1 + .001), 2);
+  expect(meadowEdgePixel(0)[3]).toBe(0);
+  expect(meadowEdgePixel(.5)[3]).toBeGreaterThan(200);
+  expect(meadowEdgePixel(1)[3]).toBe(0);
+});

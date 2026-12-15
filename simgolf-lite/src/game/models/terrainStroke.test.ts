@@ -375,3 +375,32 @@ describe("terrain paint strokes", () => {
     }
   });
 });
+
+it("quotes only the native stand under new construction and restores its tree and cost on undo", async () => {
+  const { emptyEditorEditHistory, recordEditorEdit, undoEditorEdit, redoEditorEdit } = await import("../editor/editorHistory");
+  const c = course();
+  c.theme = "parkland";
+  c.obstacles = [
+    { x: 0, y: 1, type: "tree", origin: "natural" },
+    { x: 1, y: 1, type: "tree", origin: "player", plantId: "parkland-oak" },
+    { x: 2, y: 1, type: "tree" },
+    { x: 3, y: 1, type: "tree", origin: "natural" },
+  ];
+  const points = [0,1,2].map(x => ({x,y:1}));
+  const before = state(c);
+  const quote = previewTerrainStroke(c, points, "fairway", before.world.cash, 1, 100);
+  expect(quote.removedObstacles).toEqual([c.obstacles[0]]);
+  expect(quote.naturalClearingCost).toBeGreaterThan(0);
+  expect(previewTerrainStroke(c, points, "fairway", 25_000, 1, 100, true).removedObstacles).toEqual([]);
+  expect(previewTerrainStroke(c, points, "deep_rough", 25_000, 1, 100).removedObstacles).toEqual([]);
+  const action = { type:"PAINT_TILES" as const, tiles:points.map(p=>({...p,terrain:"fairway" as const})) };
+  const after = applyAction(before, action);
+  expect(after.course.obstacles).toEqual(c.obstacles.slice(1));
+  expect(after.world.cash).toBeCloseTo(quote.projectedCash);
+  const capital = {spent:0,refunded:0,byTerrainSpent:{},byTerrainTiles:{}};
+  const history = recordEditorEdit(emptyEditorEditHistory(), before, after, capital, action);
+  const undone = undoEditorEdit(history, after, capital)!;
+  expect(undone.snapshot.course.obstacles).toEqual(c.obstacles);
+  expect(undone.snapshot.world.cash).toBe(before.world.cash);
+  expect(redoEditorEdit(undone.history, undone.snapshot, capital)!.snapshot.course.obstacles).toEqual(after.course.obstacles);
+});
