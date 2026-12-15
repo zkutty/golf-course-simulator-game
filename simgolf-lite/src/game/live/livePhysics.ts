@@ -107,6 +107,7 @@ export function liveCourseSnapshot(args: {
 }
 
 export function resolveLiveShot(args: {
+  individualPlayback?: boolean;
   snapshot: PlayerRoundCourseSnapshot;
   capabilities: GolferCapabilities;
   holeId: string;
@@ -149,6 +150,7 @@ export function resolveLiveShot(args: {
       technique: styled.value.effectiveSelection.technique, flightProfile: styled.value.effectiveSelection.flightProfile };
   }
   const trace = resolvePlayableShot({
+    individualPlayback: args.individualPlayback,
     snapshot: args.snapshot,
     holeId: args.holeId,
     shotNumber: args.shotNumber,

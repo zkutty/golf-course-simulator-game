@@ -53,7 +53,7 @@ describe("invited first-hole preview authority", () => {
 
   it("keeps the pre-breakdown receipt, RNG-derived outcomes and reward byte-compatible", () => {
     const { course, world } = oneHoleCourse();
-    const evidence = createInvitedPreviewEvidence(course, world)!;
+    const evidence = createInvitedPreviewEvidence(course, world, false)!;
     const legacy = { ...evidence, group: evidence.group.map(({ scoreEvidence: _scoreEvidence, ...golfer }) => golfer) };
 
     // Recorded on develop fe8d9436 before score evidence was added.
@@ -92,7 +92,7 @@ describe("invited first-hole preview authority", () => {
     }
     world.runSeed = fixture.seed;
 
-    const evidence = createInvitedPreviewEvidence(course, world)!;
+    const evidence = createInvitedPreviewEvidence(course, world, false)!;
     expect(evidence.id).toBe(fixture.id);
     expect(evidence.group.map(({ strokes }) => strokes)).toEqual(fixture.scores);
     expect(evidence.group.map(({ par }) => par)).toEqual([3, 3]);
@@ -285,9 +285,10 @@ describe("recorded Watch motion", () => {
       }
       const end = openingPlaybackFrame(loaded, index, 1)!;
       expect(end.ball).toEqual(track.physicalRest.point);
-      if (end.walkAim) expect(end.walkTo).toEqual(shots[index + 1].shot.from);
+      if (end.pair) expect(end.pair.end.map(player => player.golferId)).toEqual(loaded.group.map(g => g.id));
+      else if (end.walkAim) expect(end.walkTo).toEqual(shots[index + 1].shot.from);
       else if (end.walkTo) expect(end.walkTo).toEqual(shot.rest);
-      if (index === loaded.group[0].shots.length) expect(end.partner?.finished).toBe(true);
+      if (end.partner) expect(end.partner.finished).toBe(!shots.slice(index + 1).some((next) => next.golferId !== end.golferId));
     }
   });
 

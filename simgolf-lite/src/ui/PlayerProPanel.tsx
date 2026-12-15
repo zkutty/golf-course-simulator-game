@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { playerStrokeTimeline } from "../game/playerPro/shotPlayback";
 import { IconUi } from "../assets/icons";
 import "./PlayerProPanel.css";
 import "./PlayerShotHud.css";
@@ -725,6 +726,7 @@ function PlayerShotResult({ shot, nextLieYards }: { shot: PlayerShotTrace; nextL
       <div>{t("playerPro.shot.finalPosition", { position: pointLabel(truth.finalPosition) })}</div>
       {windCues.length > 0 && <div data-testid="player-shot-wind-result" style={{ display: "grid", gap: 2 }}>{windCues.map((cue) => <span key={cue}>{cue}</span>)}</div>}
       {shot.greenRollout && <div data-testid="player-shot-green-rollout-result">{t("playerPro.shot.greenRollout", { pace: shot.greenRollout.pace, speed: shot.greenRollout.evidence.realizedSpeedFeet.toFixed(1), roll: shot.greenRollout.rollYards.toFixed(1), break: shot.greenRollout.breakTiles.toFixed(2), lie: lieLabel(shot.greenRollout.lieAfter, t) })}</div>}
+      {shot.greenPutting?.fallback && <div>{t("playerPro.shot.pickup")}</div>}
       {shot.greenPutting && <div data-testid="player-shot-auto-putt-result">{t("playerPro.shot.autoPuttingResult", { putts: shot.greenPutting.putts, distance: shot.greenPutting.leaveDistanceYards.toFixed(1), break: shot.greenPutting.breakTiles.toFixed(2), speed: shot.greenPutting.realizedSpeedFeet.toFixed(1) })}</div>}
     </details>
   </section>;
@@ -802,6 +804,8 @@ export function PlayerShotHud(props: {
   const yards = Math.round(Math.hypot(hole.pin.x - props.round.ball.x, hole.pin.y - props.round.ball.y) * yardsPerTile);
   const latestShot = props.round.shots.at(-1);
   const pendingShot = props.round.pendingShot;
+  const timeline = pendingShot ? playerStrokeTimeline(pendingShot) : null;
+  const pendingStroke = timeline?.strokes[timeline.indexAt(props.round.shotPresentation?.progress ?? 0)]?.identity ?? pendingShot;
   const previewWindCues = appliedWindCues(newModel ? preview.expectedWind : preview.sharedOutcome?.appliedWind, locale);
 
   const useCaddie = () => {
@@ -936,9 +940,9 @@ export function PlayerShotHud(props: {
           <small>{t("playerPro.shot.caddieGuidance.risk", { penalty: caddie.preview.expectedPenalty.toFixed(2) })}</small>
         </section>
       </div>}
-      {props.round.phase === "flight" && <div role="status" data-testid="player-shot-playback" data-shot-id={pendingShot?.id} style={{ marginTop: 10, padding: 12, borderRadius: 8, background: "#dcebd5" }}>
-        {pendingShot && <strong>{t("playerPro.shot.committedClub", { shot: pendingShot.shotNumber, club: pendingShot.club })}</strong>}
-        <div>{t("playerPro.shot.animation")}</div>
+      {props.round.phase === "flight" && <div role="status" data-testid="player-shot-playback" data-shot-id={pendingStroke && "shotId" in pendingStroke ? pendingStroke.shotId : pendingShot?.id} style={{ marginTop: 10, padding: 12, borderRadius: 8, background: "#dcebd5" }}>
+        {pendingStroke && <strong>{t("playerPro.shot.committedClub", { shot: pendingStroke.shotNumber, club: pendingStroke.club })}</strong>}
+        <div>{t(pendingStroke?.club === "Putter" ? "playerPro.shot.putting" : "playerPro.shot.animation")}</div>
         {props.onSkipShot && <button type="button" data-testid="skip-player-shot" onClick={props.onSkipShot} style={{ display: "block", marginTop: 8 }}>{t("playerPro.shot.skipAnimation")}</button>}
       </div>}
       {props.round.phase === "hole_complete" && <button data-testid="next-player-hole" onClick={props.onAdvance} style={{ width: "100%", marginTop: 10 }}>{t("playerPro.shot.next")}</button>}

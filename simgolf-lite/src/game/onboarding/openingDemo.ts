@@ -1,4 +1,6 @@
+import { puttPresentationMs } from "../playerPro/shotPlayback";
 import type { RetainedShotMotionV1 } from "../rules/shotMotion";
+import { pairPlay, pairTravel, type OpeningPair } from "./openingPair";
 import type { ContactSurface } from "./invitedPreviewScore";
 import { retainedPreviewShotPose, type RetainedPreviewPose } from "../render/ballFlight";
 import type { Course, Point, World } from "../models/types";
@@ -32,6 +34,7 @@ export interface OpeningDemo {
 }
 
 export interface OpeningShotMarker {
+  pair?: OpeningPair;
   previewId: string;
   golferId: string;
   golferName: string;
@@ -93,7 +96,7 @@ export interface OpeningPlaybackFrame extends OpeningShotMarker {
   walkAim?: Point;
   transferProgress?: number;
   resultReaction?: "pleased" | "disappointed";
-  partner?: { golferId: string; position: Point; finished?: boolean };
+  partner?: { golferId: string; position: Point; ball?: Point; finished?: boolean };
   golfer: Point;
   ball: Point | null;
   landing: Point;
@@ -110,7 +113,7 @@ export interface OpeningTargetTile extends Point {
   id: number;
 }
 
-export function openingShots(evidence: InvitedPreviewEvidence | null): OpeningShotMarker[] {
+function receiptShots(evidence: InvitedPreviewEvidence | null): OpeningShotMarker[] {
   return evidence?.group.flatMap((golfer) => golfer.shots.map((shot, i) => {
     const swing = golfer.scoreEvidence?.swings[i];
     return {
@@ -123,15 +126,26 @@ export function openingShots(evidence: InvitedPreviewEvidence | null): OpeningSh
   })) ?? [];
 }
 
+export function openingShots(evidence: InvitedPreviewEvidence | null): OpeningShotMarker[] {
+  const receipts = receiptShots(evidence);
+  return evidence?.playback?.version === 1 ? pairPlay(evidence, receipts, evidence.playback.pin) : receipts;
+}
+
 const clamp01 = (value: number) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
 /** Nominal presentation time. Slow and fast playback scale the entire stroke. */
 export function openingStrokeTiming(shots: OpeningShotMarker[], index: number) {
-  const { shot, golferId } = shots[index];
+  const { shot, golferId, pair } = shots[index];
   const next = shots[index + 1];
   const continuing = next?.golferId === golferId;
   const walkTo = shot.motion && !shot.penaltyStrokes ? continuing ? next.shot.from : shot.rest : undefined;
   const distance = Math.hypot(shot.landing.x - shot.from.x, shot.landing.y - shot.from.y);
-  const strokeMs = shot.club === "Putter" ? 2400 : 2850 + Math.min(1750, distance * 100);
+  const strokeMs = shot.club === "Putter" ? pair ? puttPresentationMs(shot.motion?.groundTiming?.steps.at(-1)) : 2400 : 2850 + Math.min(1750, distance * 100);
+  if (pair) {
+    // The first handoff clears the tee. The second covers both drives, even
+    // when the second drive was short. Tiny putts still get a change of stance.
+    const walkMs = Math.min(5800, 1150 + pairTravel(pair) * 365);
+    return { strokeMs, totalMs: strokeMs + walkMs, walkTo: undefined };
+  }
   // Keep walking out of the swing/flight clock. Stepping the cursor still
   // traverses exactly one receipt, including on legacy and reduced motion.
   const travel = walkTo ? Math.hypot(walkTo.x - shot.from.x, walkTo.y - shot.from.y) : 0;
@@ -154,7 +168,8 @@ export function openingPlaybackFrame(evidence: InvitedPreviewEvidence | null, cu
   const golfer = evidence!.group.find((entry) => entry.id === marker.golferId)!;
   const partner = evidence!.group.find((entry) => entry.id !== marker.golferId && entry.shots.length);
   const previous = shots.slice(0, index).reverse().find((entry) => entry.golferId === partner?.id);
-  const last = shots[index + 1]?.golferId !== marker.golferId;
+  const waiting = marker.pair?.start.find(player => player.golferId !== marker.golferId);
+  const last = !shots.slice(index + 1).some(entry => entry.golferId === marker.golferId);
   const reaction = progress === 1 && last ? golfer.reaction : "neutral";
   return {
     ...marker, index, total: shots.length, progress, addressProgress: Math.min(1, strokeTime / .16),
@@ -162,7 +177,8 @@ export function openingPlaybackFrame(evidence: InvitedPreviewEvidence | null, cu
     ball: pose.ball, pose, walkTo,
     walkAim: walkTo && !last ? (shots[index + 1].shot.club === "Putter" ? shots[index + 1].shot.rest : shots[index + 1].shot.landing) : undefined,
     transferProgress: clamp01((elapsed * totalMs - strokeMs * .86) / (totalMs - strokeMs * .86)),
-    ...(partner ? { partner: { golferId: partner.id, finished: !!previous, position: { ...(previous?.shot.rest ?? partner.shots[0].from) } } } : {}),
+    ...(waiting ? { partner: { golferId: waiting.golferId, finished: waiting.finished, position: waiting.lie, ball: waiting.ball } }
+      : partner ? { partner: { golferId: partner.id, finished: !!previous, position: { ...(previous?.shot.rest ?? partner.shots[0].from) } } } : {}),
     resultReaction: reaction === "neutral" ? undefined
       : reaction === "pleased" || reaction === "delighted" ? "pleased" : "disappointed",
     landing: { ...marker.shot.landing },
@@ -173,7 +189,7 @@ export function openingPlaybackFrame(evidence: InvitedPreviewEvidence | null, cu
 
 /** Read-only display reconciliation for the authoritative resolved-shot receipt. */
 export function openingPenaltyTotal(evidence: InvitedPreviewEvidence | null): number {
-  return openingShots(evidence).reduce((total, { shot }) => total + shot.penaltyStrokes, 0);
+  return receiptShots(evidence).reduce((total, { shot }) => total + shot.penaltyStrokes, 0);
 }
 
 export function newOpeningDemo(): OpeningDemo {
@@ -202,7 +218,7 @@ export function openingTargetCells(course: Course, evidence: InvitedPreviewEvide
 
 /** Names only an observed shot and a bounded rough region beside its retained endpoint. */
 export function diagnoseOpening(course: Course, evidence: InvitedPreviewEvidence): OpeningDiagnosis {
-  const shots = openingShots(evidence);
+  const shots = receiptShots(evidence);
   const candidates = [
     ...shots.filter(({ shot }) => shot.lieAfter === "rough" || shot.lieAfter === "deep_rough").map((marker) => ({ marker, point: marker.shot.rest })),
     ...shots.map((marker) => ({ marker, point: marker.shot.landing })),
@@ -261,7 +277,7 @@ export function hasOpeningEdit(course: Course, opening: OpeningDemo): boolean {
  */
 export function retestOpening(course: Course, world: World, baseline: InvitedPreviewEvidence): InvitedPreviewEvidence | null {
   if ((world.runSeed >>> 0) !== baseline.runSeed) return null;
-  const result = createInvitedPreviewEvidence(course, { ...world, runSeed: baseline.runSeed });
+  const result = createInvitedPreviewEvidence(course, { ...world, runSeed: baseline.runSeed }, !!baseline.playback);
   if (!result || result.holeId !== baseline.holeId || result.holeIndex !== baseline.holeIndex) return null;
   const { id: _id, ...candidate } = result;
   candidate.group = candidate.group.map((golfer, index) => ({ ...golfer, name: baseline.group[index]?.name ?? golfer.name }));
@@ -360,7 +376,7 @@ export function normalizeOpeningDemo(value: unknown): OpeningDemo | undefined {
   return {
     version: 1,
     ...(candidate.returnTo === "public-three" ? { returnTo: candidate.returnTo } : {}),
-    cursor: typeof candidate.cursor === "number" && Number.isFinite(candidate.cursor) ? Math.max(0, Math.min(24, Math.floor(candidate.cursor))) : 0,
+    cursor: typeof candidate.cursor === "number" && Number.isFinite(candidate.cursor) ? Math.max(0, Math.min(2 * (12 + 6), Math.floor(candidate.cursor))) : 0,
     candidate: normalizeInvitedPreviewEvidence(candidate.candidate),
     targetCells: Array.isArray(candidate.targetCells) ? [...new Set(candidate.targetCells.filter((cell) => Number.isInteger(cell) && cell >= 0 && cell < 1_000_000))].slice(0, 4) : [],
     ...(context ? { context } : {}),

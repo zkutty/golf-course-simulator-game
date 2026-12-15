@@ -1,3 +1,4 @@
+import type { Point } from "../models/types";
 import { LIVE, type SpeedName } from "./liveConfig";
 import { MAX_TRAINING_STEPS, type TrainingTimeRemainder } from "./clock";
 import type { Arrival, Golfer, LiveState, Segment } from "./types";
@@ -9,7 +10,7 @@ import { isValidSharedShotOutcome } from "../rules/contracts";
 import { normalizeM51LiveMobilityState } from "../m51/mobility";
 import { normalizeShotSlopeContext } from "../models/shotSlope";
 import { isValidGreenRollout } from "../greens/greenRollout";
-import { isValidGreenPutting } from "../greens/greenPutting";
+import { isValidGreenPuttingForShot } from "../greens/greenPutting";
 import { normalizeExperienceAxes } from "../balance/experience";
 import { normalizeShotEnvironmentV1 } from "../rules/shotEnvironment";
 import { isValidRetainedShotMotionV1 } from "../rules/shotMotion";
@@ -99,7 +100,7 @@ function segment(value: unknown): value is Segment {
     (value.shot == null || value.shot === "swing" || value.shot === "putt") &&
     (value.motion === undefined && value.shotId === undefined && value.motionContactTerrain === undefined
       || (value.kind === "flight" && isValidRetainedShotMotionV1(value.motion)
-      && value.motion.identity.modelVersion === "club_styles_v1"
+      && (value.motion.identity.modelVersion === "club_styles_v1" || (value.shot === "putt" && value.motion.identity.modelVersion === "automatic_putt_v1"))
       && value.shotId === value.motion.identity.shotId && value.holeId === value.motion.identity.holeId
       && samePoint(value.from, value.motion.from.point) && samePoint(value.to, value.motion.physicalRest.point)
       && typeof value.motionContactTerrain === "string" && value.motionContactTerrain.length <= 40)) &&
@@ -156,7 +157,7 @@ function shotOutcome(value: unknown): boolean {
     (value.shotSlope == null || normalizeShotSlopeContext(value.shotSlope) != null) &&
     (value.slopeExplanation == null || typeof value.slopeExplanation === "string") &&
     (value.greenRollout == null || isValidGreenRollout(value.greenRollout)) &&
-    (value.greenPutting == null || isValidGreenPutting(value.greenPutting));
+    (value.greenPutting == null || isValidGreenPuttingForShot(value.greenPutting, { shotId: value.id, shotNumber: value.shotNumber as number, holeId: value.holeId, rest: value.rest as Point, seed: value.seed as number }));
 }
 
 function normalizeShotOutcome(value: LiveShotOutcome): LiveShotOutcome {
@@ -202,24 +203,43 @@ function golfer(value: unknown): value is Golfer {
   if (value.lastMotionSegmentIndex != null && (!Number.isInteger(value.lastMotionSegmentIndex)
     || (value.lastMotionSegmentIndex as number) < 0 || (value.lastMotionSegmentIndex as number) >= (value.segIndex as number)
     || !(value.segments[value.lastMotionSegmentIndex as number] as Segment | undefined)?.motion)) return false;
-  if (Array.isArray(value.shotOutcomes)) for (const owner of value.shotOutcomes) {
-    if (!isRecord(owner) || !hasModernShotAuthority(owner)) continue;
-    if (!motionMatchesOutcome(owner)) return false;
-    const associations = (value.segments as Segment[]).filter((entry) => entry.shotId === owner.id);
-    if (associations.length !== 1 || !associations[0]!.motion) return false;
+  if (value.shotOutcomes != null && (!Array.isArray(value.shotOutcomes) || value.shotOutcomes.length > M47_MAX_OUTCOMES
+    || !value.shotOutcomes.every(shotOutcome))) return false;
+  // Each retained putt must immediately follow its own approach or prior putt
+  // in flight order. Walks, pauses and already-scored archive segments coexist.
+  const outcomes = (value.shotOutcomes ?? []) as LiveShotOutcome[];
+  const flights = (value.segments as Segment[]).filter(s => s.motion);
+  const indices = new Map<string, number>();
+  for (const [i, flight] of flights.entries()) {
+    if (indices.has(flight.shotId!)) return false;
+    indices.set(flight.shotId!, i);
   }
-  for (const retained of value.segments as Segment[]) {
-    if (!retained.motion) continue;
-    const owners = Array.isArray(value.shotOutcomes) ? value.shotOutcomes.filter((shot) => isRecord(shot) && shot.id === retained.shotId) : [];
-    if (owners.length > 1) return false;
-    if (owners.length === 1) {
-      const owner = owners[0];
-      const identity = retained.motion.identity;
-      if (!motionMatchesOutcome(owner) || identity.holeId !== owner.holeId || identity.shotNumber !== owner.shotNumber
-        || identity.seed !== (owner.seed >>> 0) || identity.club !== owner.club || identity.style !== owner.shotStyle
-        || !samePoint(retained.motion.from.point, owner.from)
-        || (owner.sharedOutcome?.motion != null && JSON.stringify(owner.sharedOutcome.motion) !== JSON.stringify(retained.motion))) return false;
+  let firstRetained = flights.length;
+  const owned = new Set<Segment>();
+  for (const owner of outcomes) {
+    const motion = owner.sharedOutcome?.motion;
+    if (!motion) {
+      if (owner.greenPutting?.strokes || indices.has(owner.id)) return false;
+      continue;
     }
+    const index = indices.get(owner.id);
+    if (index === undefined || JSON.stringify(flights[index].motion) !== JSON.stringify(motion)) return false;
+    firstRetained = Math.min(firstRetained, index);
+    for (const [offset, stroke] of (owner.greenPutting?.strokes ?? []).entries()) {
+      const segment = flights[index + offset + 1];
+      if (!segment || segment.motionContactTerrain !== "green" || segment.holeIndex !== flights[index].holeIndex
+        || stroke.units.yardsPerTile !== motion.units.yardsPerTile
+        || JSON.stringify(segment.motion) !== JSON.stringify(stroke)) return false;
+      owned.add(segment);
+    }
+  }
+  for (const [i, flight] of flights.entries()) {
+    if (flight.motion?.identity.modelVersion !== "automatic_putt_v1" || owned.has(flight)) continue;
+    // A long round can evict the oldest outcomes, but never a newer fragment.
+    if (outcomes.length !== M47_MAX_OUTCOMES || i >= firstRetained || i === 0) return false;
+    const prior = flights[i - 1].motion!;
+    if (prior.identity.holeId !== flight.holeId || prior.identity.shotNumber + 1 !== flight.motion.identity.shotNumber
+      || !samePoint(prior.physicalRest.point, flight.from)) return false;
   }
   if (!point(value.pos) || !point(value.ball, true)) return false;
   if (!Array.isArray(value.holePar) || value.holePar.some((n) => !finite(n))) return false;
@@ -243,7 +263,6 @@ function golfer(value: unknown): value is Golfer {
     (value.capabilities == null || isRecord(value.capabilities)) &&
     (value.currentIntent == null || shotIntent(value.currentIntent)) &&
     (value.holePlans == null || (Array.isArray(value.holePlans) && value.holePlans.length <= M47_MAX_PLANS && value.holePlans.every(holePlan))) &&
-    (value.shotOutcomes == null || (Array.isArray(value.shotOutcomes) && value.shotOutcomes.length <= M47_MAX_OUTCOMES && value.shotOutcomes.every(shotOutcome))) &&
     (value.holeReactions == null || (Array.isArray(value.holeReactions) && value.holeReactions.length <= M47_MAX_REACTIONS && value.holeReactions.every(holeReaction)));
 }
 

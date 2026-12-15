@@ -1,5 +1,9 @@
 import type { ObstacleType, Point } from "../models/types";
-import { isValidGreenRolloutTiming, type GreenRolloutTimingV1 } from "../greens/greenRollout";
+import {
+  isValidGreenRolloutTiming, MAX_REBOUND_HOPS, REBOUND_GRAVITY, ROLLOUT_STEP_SECONDS,
+  MIN_HOP_SECONDS, MAX_HOP_SECONDS, MIN_REBOUND_SPEED, reboundAltitude, reboundLaunchSpeed, reboundRestitution,
+  type GreenRolloutTimingV1, type RolloutReboundV1,
+} from "../greens/greenRollout";
 import {
   FLIGHT_SAMPLE_STEP_TILES,
   MAX_RETAINED_FLIGHT_DIVISIONS,
@@ -14,7 +18,7 @@ export const MAX_SHOT_MOTION_EVENTS = 16;
 const MAX_NUMBER = 1_000_000;
 const EPSILON = 0.000002;
 const MOTION_REQUIRED_KEYS = ["version", "identity", "units", "from", "landing", "physicalRest", "reliefPosition", "facts", "flight", "postCollisionPath", "groundPath", "events"];
-const MOTION_KEYS = [...MOTION_REQUIRED_KEYS, "groundTiming", "groundRestTerrain"];
+const MOTION_KEYS = [...MOTION_REQUIRED_KEYS, "groundTiming", "groundRestTerrain", "rebound"];
 
 export interface ShotMotionPositionV1 {
   point: Point;
@@ -66,6 +70,8 @@ export interface RetainedShotMotionV1 {
   groundTiming?: GreenRolloutTimingV1;
   /** Terrain at physical rest, before any rules relocation. */
   groundRestTerrain?: string;
+  /** Absent on legacy motion, putts, plugs and incomplete rebounds. */
+  rebound?: RolloutReboundV1;
   events: readonly ShotMotionEventV1[];
 }
 
@@ -79,6 +85,8 @@ export interface CreateRetainedShotMotionInput {
   rollPath: readonly ShotMotionPositionV1[];
   rollTiming?: GreenRolloutTimingV1;
   groundRestTerrain?: string;
+  /** Absent on legacy motion, putts, plugs and incomplete rebounds. */
+  rebound?: RolloutReboundV1;
   postCollisionPath?: readonly ShotMotionPositionV1[];
   reliefPosition?: Point | null;
   holed: boolean;
@@ -278,10 +286,13 @@ export function createRetainedShotMotion(input: CreateRetainedShotMotionInput): 
     postCollisionPath: timedPath(contactPath, flightEnd, landingTime, input.yardsPerTile),
     groundPath,
     ...(sourceTiming ? { groundTiming: { version: 1, steps: [...sourceTiming.steps] } } : {}),
+    ...(input.rebound !== undefined ? { rebound: input.rebound } : {}),
     ...(input.groundRestTerrain !== undefined ? { groundRestTerrain: input.groundRestTerrain } : {}),
   };
   const motion: RetainedShotMotionV1 = { ...base, events: expectedEvents(base, input.holed) };
-  return isValidRetainedShotMotionV1(motion) ? motion : null;
+  if (!isValidRetainedShotMotionV1(motion)) return null;
+  if (motion.rebound) motion.rebound = structuredClone(motion.rebound);
+  return motion;
 }
 
 /** Strict, finite, bounded JSON carrier guard with origin/event/end coherence. */
@@ -336,6 +347,7 @@ export function isValidRetainedShotMotionV1(value: unknown): value is RetainedSh
   } else if (contact.length || ground[0]!.time !== 0 || !samePosition(value.from, value.landing)) return false;
   if (!Array.isArray(value.events) || value.events.length > MAX_SHOT_MOTION_EVENTS || value.events.length < 3) return false;
   const motion = value as unknown as RetainedShotMotionV1;
+  if (motion.rebound !== undefined && !validRebound(motion)) return false;
   const finalEvent = motion.events[motion.events.length - 1]!;
   if (!record(finalEvent) || (finalEvent.kind !== "rest" && finalEvent.kind !== "hole_out")) return false;
   const expected = expectedEvents(motion, finalEvent.kind === "hole_out");
@@ -349,6 +361,8 @@ export function isValidRetainedShotMotionV1(value: unknown): value is RetainedSh
 }
 
 export interface RetainedShotMotionPoseV1 extends ShotMotionSampleV1 {
+  /** Positive clearance over the frozen ground track, already included in heightYards. */
+  reboundYards?: number;
   phase: "launch" | "airborne" | "collision" | "post_collision" | "first_contact" | "rollout" | "rest" | "hole_out";
   reliefPosition: Point | null;
 }
@@ -381,5 +395,57 @@ export function sampleRetainedShotMotion(value: unknown, progress: number): Reta
   if (value.postCollisionPath.length && time < value.groundPath[0]!.time) {
     return { ...interpolate(value.postCollisionPath, time), time, phase: "post_collision", reliefPosition };
   }
-  return { ...interpolate(value.groundPath, time), time, phase: "rollout", reliefPosition };
+  const ground = interpolate(value.groundPath, time);
+  if (value.rebound && value.groundTiming) {
+    const contact = value.groundPath[0]!.time;
+    const seconds = (time - contact) / (1 - contact) * value.groundTiming.steps.at(-1)! * ROLLOUT_STEP_SECONDS;
+    for (const hop of value.rebound.hops) {
+      if (seconds <= hop.startSeconds || seconds >= hop.endSeconds) continue;
+      const heightYards = reboundAltitude(hop, seconds);
+      const reboundYards = heightYards - ground.heightYards;
+      if (reboundYards > 1e-9) return { point: ground.point, heightYards, reboundYards, time, phase: "rollout", reliefPosition };
+    }
+  }
+  return { ...ground, time, phase: "rollout", reliefPosition };
+}
+
+/** Check the retained impulse, continuity and contact equations against the
+ * frozen vertices. No new intersections, terrain reads or timing decisions. */
+function validRebound(motion: RetainedShotMotionV1): boolean {
+  const { flight, rebound, groundPath: ground, facts, identity } = motion;
+  const steps = motion.groundTiming?.steps;
+  if (!flight || flight.collision.kind !== "none" || identity.club === "Putter" || identity.style === "putt"
+    || !facts.landingAngleDegrees || !steps || steps.length < 2 || !record(rebound)
+    || !keys(rebound, ["version", "terrain", "firmness", "moisture", "stoppingPotential", "hops"])
+    || rebound.version !== 1 || !["green", "fairway", "tee", "path"].includes(rebound.terrain)
+    || !finite(rebound.firmness, 0, 1) || !finite(rebound.moisture, 0, 1) || !finite(rebound.stoppingPotential, 0, .95)
+    || !Array.isArray(rebound.hops) || !rebound.hops.length || rebound.hops.length > MAX_REBOUND_HOPS) return false;
+  const restitution = reboundRestitution(rebound);
+  let speed = reboundLaunchSpeed(flight.geometry, motion.units.yardsPerTile, facts.landingAngleDegrees, ground, restitution);
+  let seconds = 0, height = ground[0].heightYards, index = 1;
+  const slope = () => (ground[index].heightYards - ground[index - 1].heightYards)
+    / (steps[index] * ROLLOUT_STEP_SECONDS - steps[index - 1] * ROLLOUT_STEP_SECONDS);
+  const hops: RolloutReboundV1["hops"] = rebound.hops;
+  for (const hop of hops) {
+    if (!record(hop) || !keys(hop, ["startSeconds", "endSeconds", "startHeightYards", "launchYardsPerSecond"])
+      || hop.startSeconds !== seconds || !finite(hop.endSeconds, seconds + MIN_HOP_SECONDS - 1e-9, seconds + MAX_HOP_SECONDS)
+      || hop.endSeconds >= steps.at(-1)! * ROLLOUT_STEP_SECONDS || !finite(hop.startHeightYards)
+      || Math.abs(hop.startHeightYards - height) > EPSILON || !finite(hop.launchYardsPerSecond)
+      || speed < MIN_REBOUND_SPEED - EPSILON || Math.abs(hop.launchYardsPerSecond - slope() - speed) > EPSILON) return false;
+    // Ball minus each linear segment is concave, so positive vertex clearance
+    // and a descending endpoint prove there was no skipped earlier contact.
+    while (steps[index] * ROLLOUT_STEP_SECONDS < hop.endSeconds) {
+      if (reboundAltitude(hop, steps[index] * ROLLOUT_STEP_SECONDS) <= ground[index].heightYards) return false;
+      index++;
+    }
+    const rate = slope();
+    height = ground[index - 1].heightYards + rate * (hop.endSeconds - steps[index - 1] * ROLLOUT_STEP_SECONDS);
+    if (Math.abs(reboundAltitude(hop, hop.endSeconds) - height) > EPSILON) return false;
+    const closing = REBOUND_GRAVITY * (hop.endSeconds - seconds) - hop.launchYardsPerSecond + rate;
+    if (closing <= 0) return false;
+    speed = Math.min(speed, closing) * restitution;
+    seconds = hop.endSeconds;
+    if (steps[index] * ROLLOUT_STEP_SECONDS === seconds) index++;
+  }
+  return true;
 }

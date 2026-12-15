@@ -431,6 +431,7 @@ function recoveryCandidate(args: {
     }),
   };
   const samples = Array.from({ length: args.sampleCount ?? 3 }, (_, index) => resolveLiveShot({
+    individualPlayback: false,
     snapshot: args.snapshot,
     capabilities: args.capabilities,
     holeId: args.hole.id ?? args.snapshot.holes[0]?.id ?? "hole-1",
@@ -734,6 +735,7 @@ function withSelectedPreview(args: {
   }
   const previewSeed = stableHash(`${args.capabilities.seed}:${args.intent.id}:slope-preview`);
   const preview = resolveLiveShot({
+    individualPlayback: false,
     snapshot,
     capabilities: args.capabilities,
     holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1",

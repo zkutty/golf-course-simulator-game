@@ -4,7 +4,7 @@ import type { GolferRenderData, LiveBallMotionV1 } from "../../../game/live/type
 import type { Terrain } from "../../../game/models/types";
 import { ELEVATION_STEP_YARDS } from "../../../game/rules/obstacleCollision";
 import type { ShotMotionEventKind } from "../../../game/rules/shotMotion";
-import { ballFlightPose, landingBehavior } from "../../../game/render/ballFlight";
+import { ballFlightPose, landingBehavior, reboundHeightPx } from "../../../game/render/ballFlight";
 import { forgetGolfer, recordEmote } from "../../../game/render/emoteFeed";
 import {
   EMOTE_STALL_MS,
@@ -571,7 +571,7 @@ export function createLiveEntitiesSceneSystem(
         }
         // Count-only automatic finishes have no retained putt motion. Never
         // wind up for an inferred stroke or reuse the previous motion owner.
-        const retainedPutt = golfer.ballMotion?.active && golfer.ballMotion.identity.club === "Putter";
+        const retainedPutt = golfer.addressingPutt || golfer.ballMotion?.active && golfer.ballMotion.identity.club === "Putter";
         const shot = golfer.shot === "putt" && !retainedPutt ? null : golfer.shot;
         const pose = golferPose({
           segKind: riding || !animationsEnabled ? null : golfer.segKind,
@@ -629,6 +629,7 @@ export function createLiveEntitiesSceneSystem(
         while (entry.motionEventCursor < retainedMotion.events.length
           && retainedMotion.events[entry.motionEventCursor].time <= retainedMotion.pose.time) {
           const event = retainedMotion.events[entry.motionEventCursor++];
+          if (event.kind === "first_contact" && retainedMotion.identity.club === "Putter") continue;
           const terrain = retainedImpactTerrain(retainedMotion, event.kind);
           if (terrain === null) continue;
           const fx = landingBehavior(terrain as Terrain | null).fx;
@@ -690,7 +691,8 @@ export function createLiveEntitiesSceneSystem(
             const terrain = retainedImpactTerrain(retainedMotion, event.kind);
             return terrain === "water" || terrain === "wetland";
           });
-          hidden = sink != null && retainedMotion.pose.time >= sink.time;
+          hidden = (sink != null && retainedMotion.pose.time >= sink.time)
+            || (retainedMotion.pose.time >= 1 && retainedMotion.events.at(-1)?.kind === "hole_out");
         } else if (animationsEnabled && golfer.segKind === "flight") {
           const pose = ballFlightPose(golfer.segT, distanceTiles, shot, behavior);
           if (!golfer.ballUsesResolvedRollout) {
@@ -720,6 +722,7 @@ export function createLiveEntitiesSceneSystem(
           ? tileCenterIso(x, y, retainedMotion.pose.heightYards / ELEVATION_STEP_YARDS, rotation)
           : { x: ground.x, y: ground.y - heightPx };
         if (retainedMotion?.active) {
+          if (retainedMotion.pose.reboundYards) ballPosition.y = ground.y - reboundHeightPx(retainedMotion.pose.reboundYards);
           heightPx = ground.y - ballPosition.y;
           shadowScale = Math.max(.2, 1 - Math.max(0, heightPx) / 160);
         }

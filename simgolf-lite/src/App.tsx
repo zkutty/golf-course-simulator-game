@@ -1781,7 +1781,7 @@ export default function App() {
     onEvent: (round, shot, event) => {
       if (!soundEnabled) return;
       let sound: SfxName | null = null;
-      if (event.kind === "contact") sound = shot.club === "Putter" ? "putt" : shot.club === "Driver" ? "driver" : "iron";
+      if (event.kind === "contact") sound = (event.club ?? shot.club) === "Putter" ? "putt" : shot.club === "Driver" ? "driver" : "iron";
       else if (event.kind === "hole_out") sound = "cup";
       else if (event.kind === "collision" && shot.sharedOutcome?.collision.kind === "obstacle") sound = "tree";
       else if (event.kind === "first_contact") {
@@ -3267,6 +3267,10 @@ export default function App() {
         profile: tutorialProgress?.profile ?? null,
         completion: tutorialProgress?.completion ?? null,
         opening: tutorialProgress?.opening ?? null,
+        orderedShots: openingShots(openingEvidence).map(({ golferName, shotId, shot }) => ({
+          name: golferName, id: shotId, number: shot.shotNumber, club: shot.club,
+          from: shot.from, landing: shot.landing, rest: shot.rest, penalties: shot.penaltyStrokes,
+        })),
         openingPlayback: openingMarker ? {
           previewId: openingMarker.previewId,
           shotId: openingMarker.shotId,
@@ -3282,6 +3286,10 @@ export default function App() {
           contactSurface: openingMarker.shot.contact,
           groundSteps: openingMarker.shot.motion?.groundTiming?.steps.at(-1),
           heightPx: openingMarker.pose?.heightPx,
+          hops: openingMarker.shot.motion?.rebound?.hops.length ?? 0,
+          terminal: openingMarker.shot.motion?.events.at(-1)?.kind,
+          from: openingMarker.shot.from,
+          pair: openingMarker.pair,
           addressProgress: openingMarker.addressProgress,
           transferProgress: openingMarker.transferProgress,
           partner: openingMarker.partner,
@@ -3732,7 +3740,7 @@ export default function App() {
       if (window.render_game_to_text === renderText) delete window.render_game_to_text;
       if (window.advanceTime === live.advanceTime) delete window.advanceTime;
     };
-  }, [activeHoleAuthorityCourse.activePinRotation, activeHoleAuthorityCourse.holes, activeHoleIndex, activeHoleScore?.par, activeLayout.id, activeOperatingCourse, activePlayerRound, activeShotRoute, activeTutorial, architectureReport, getArchitectureReview, appProfile.accessibility.colorVision, appProfile.accessibility.reducedMotion, appProfile.achievements.earned.length, appProfile.gameplay.tickerVisible, appProfile.graphics.quality, appProfile.graphics.treeSway, appProfile.graphics.waterAnimation, appProfile.tutorialCompleted, audioCameraCenter, course, decorationAction, decorationKind, decorationRotation, decorationSpan, designDockVisible, economicPressure, editorMode, effectiveAnimations, fineGreenBrush, fineGreenRadius, fixtureGraphicsQuality, flow.base, flow.modal, flow.paused, followSelected, holeEditMode, live, m52ReferenceCamera, minimapViewport, openingMarker, openingPlaybackUi.following, openingPlaybackUi.running, openingPlaybackUi.speed, pendingTeePlacement, pendingWeekReport, photoMode, playerPro, playerProSocialText, playerRoundLocksEditing, playerShotAim, playerPlayback.frameRef, records, resolvedGraphicsQuality, screen, seasonalPresentation, selected, selectedDesignItemId, selectedParcelId, selectedPlantId, selectedTeeSet, setupPlacement, showArchitectureReview, showCampaign, showCourseManager, showLandOffice, showLivingClub, showLiveOverview, showPlayerPro, showProgression, showPropertyManagement, showRetention, showSeasonsLegacy, showTournaments, terrainTool, tutorialProgress, viewMode, workspace, world]);
+  }, [activeHoleAuthorityCourse.activePinRotation, activeHoleAuthorityCourse.holes, activeHoleIndex, activeHoleScore?.par, activeLayout.id, activeOperatingCourse, activePlayerRound, activeShotRoute, activeTutorial, architectureReport, getArchitectureReview, appProfile.accessibility.colorVision, appProfile.accessibility.reducedMotion, appProfile.achievements.earned.length, appProfile.gameplay.tickerVisible, appProfile.graphics.quality, appProfile.graphics.treeSway, appProfile.graphics.waterAnimation, appProfile.tutorialCompleted, audioCameraCenter, course, decorationAction, decorationKind, decorationRotation, decorationSpan, designDockVisible, economicPressure, editorMode, effectiveAnimations, fineGreenBrush, fineGreenRadius, fixtureGraphicsQuality, flow.base, flow.modal, flow.paused, followSelected, holeEditMode, live, m52ReferenceCamera, minimapViewport, openingEvidence, openingMarker, openingPlaybackUi.following, openingPlaybackUi.running, openingPlaybackUi.speed, pendingTeePlacement, pendingWeekReport, photoMode, playerPro, playerProSocialText, playerRoundLocksEditing, playerShotAim, playerPlayback.frameRef, records, resolvedGraphicsQuality, screen, seasonalPresentation, selected, selectedDesignItemId, selectedParcelId, selectedPlantId, selectedTeeSet, setupPlacement, showArchitectureReview, showCampaign, showCourseManager, showLandOffice, showLivingClub, showLiveOverview, showPlayerPro, showProgression, showPropertyManagement, showRetention, showSeasonsLegacy, showTournaments, terrainTool, tutorialProgress, viewMode, workspace, world]);
 
   useEffect(() => {
     if (import.meta.env.MODE !== "e2e") return;

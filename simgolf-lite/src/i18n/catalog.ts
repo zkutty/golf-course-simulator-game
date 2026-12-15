@@ -1878,6 +1878,8 @@ export const en = {
   "playerPro.shot.auto": "Auto-finish",
   "playerPro.shot.concede": "Concede",
   "playerPro.shot.returnDesign": "Return to Design",
+  "playerPro.shot.pickup": "Ball picked up after the last putt.",
+  "playerPro.shot.putting": "Playing the putt…",
   "playerPro.shot.animation": "Ball in flight…",
   "playerPro.shot.committedClub": "Shot {shot} · {club}",
   "playerPro.shot.roundScore": "{score} total strokes including penalties",

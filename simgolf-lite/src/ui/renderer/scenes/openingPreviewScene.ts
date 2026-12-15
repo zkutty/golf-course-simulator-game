@@ -89,7 +89,7 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
         impactCount = 0;
       }
       if (marker) {
-        const landed = pose?.landed && (marker.shot.club !== "Putter" || marker.progress === 1);
+        const landed = pose?.landed && marker.shot.club !== "Putter";
         // A near miss must never show a collision. The optional event is
         // owned by the committed flight, even if scenery has since changed.
         const hit = collision && marker.progress >= collision.time ? collision : null;
@@ -114,6 +114,11 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
       const rest = project(marker.shot.rest);
       const lift = snapshot.reducedMotion ? 0 : pose?.heightPx ?? 0;
       golfers.draw(graphics, snapshot, 4);
+      if (marker.partner?.ball) {
+        const waiting = project(marker.partner.ball);
+        graphics.ellipse(waiting.x + .5, waiting.y, 2.6, 1.35).fill({ color: 0x10241a, alpha: .58 });
+        graphics.circle(waiting.x, waiting.y - 3, 2.05).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
+      }
       const animated = !snapshot.reducedMotion && snapshot.graphicsQuality !== "low";
       if (animated && lift > 1 && !pose?.landed) {
         // A short, tapered streak follows the same curve as the ball.

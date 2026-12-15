@@ -2,7 +2,7 @@ import type { Graphics } from "pixi.js";
 import type { Point } from "../../../game/models/types";
 import { walkPathAuthority } from "../../../game/live/walkPath";
 import { isWalkableTerrain } from "../../../game/models/terrainRules";
-import { openingGolferPose, openingWalkRoute, type OpeningWalk, type OpeningGolferPose, type OpeningGround } from "../../../game/render/openingGolfers";
+import { openingGolferPose, openingPairRoutes, openingWalkRoute, type OpeningWalk, type OpeningGolferPose, type OpeningGround } from "../../../game/render/openingGolfers";
 import type { RenderSnapshot } from "../../../game/render/renderSnapshot";
 
 // Contrast comes from both shirt and trouser value. Cap and shoes stay the
@@ -15,9 +15,10 @@ const edge = 0x172e30;
 
 function drawBody(g: Graphics, actor: OpeningGolferPose) {
   const { feet, waist, chest, head, arms, look, club, grip, bag } = actor;
+  const alpha = actor.opacity;
   const colors = looks[actor.golferId.charCodeAt(actor.golferId.length - 1) & 1];
   const line = (a: Point, b: Point, width: number, color: number) => {
-    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width, color, cap: "round" });
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width, color, alpha, cap: "round" });
   };
   const limb = (a: Point, b: Point, width: number, color: number, outline = edge) => {
     line(a, b, width + .85, outline);
@@ -56,7 +57,7 @@ function drawBody(g: Graphics, actor: OpeningGolferPose) {
   const width = Math.max(3.3, Math.abs(arms[1].shoulder.x - arms[0].shoulder.x) / 2 + .65);
   g.poly([waist.x - 3.1, waist.y, chest.x - width, chest.y + .6, chest.x, chest.y - 1.3,
     chest.x + width, chest.y + .6, waist.x + 3.1, waist.y])
-    .fill(colors.shirt).stroke({ width: .85, color: colors.shade, join: "round" });
+    .fill({ color: colors.shirt, alpha }).stroke({ width: .85, alpha, color: colors.shade, join: "round" });
   line({ x: chest.x - width + 1.1, y: chest.y + .9 }, { x: waist.x - 2, y: waist.y - 1 }, 1.5, colors.light);
   line({ x: waist.x - 2.8, y: waist.y }, { x: waist.x + 2.8, y: waist.y }, 1.15, edge);
   line({ x: chest.x - 1.6, y: chest.y - .45 }, { x: chest.x + 1.6, y: chest.y - .45 }, 1.35, 0xfcecd2);
@@ -65,16 +66,16 @@ function drawBody(g: Graphics, actor: OpeningGolferPose) {
   if (club) {
     limb(grip, club, .78, 0xe8ede1);
     line(club, { x: club.x + (club.x < grip.x ? -1.85 : 1.85), y: club.y - .55 }, 1.85, edge);
-    g.circle(grip.x, grip.y, 1.15).fill(0xfffaea);
+    g.circle(grip.x, grip.y, 1.15).fill({ color: 0xfffaea, alpha });
   }
   const px = look.x / 44;
   const front = look.y > -5;
-  g.ellipse(head.x, head.y, 2.84, 3.38).fill(front ? colors.skin : 0x5e4032).stroke({ width: .74, color: edge });
+  g.ellipse(head.x, head.y, 2.84, 3.38).fill({ color: front ? colors.skin : 0x5e4032, alpha }).stroke({ width: .74, alpha, color: edge });
   if (front) {
-    g.ellipse(head.x + px * 2.15, head.y + .4, .87, .97).fill(colors.skin);
-    g.circle(head.x + px * 1.95, head.y - .26, .46).fill(edge);
+    g.ellipse(head.x + px * 2.15, head.y + .4, .87, .97).fill({ color: colors.skin, alpha });
+    g.circle(head.x + px * 1.95, head.y - .26, .46).fill({ color: edge, alpha });
   }
-  g.ellipse(head.x, head.y - 2, 3.28, 1.97).fill(colors.cap).stroke({ width: .76, color: edge });
+  g.ellipse(head.x, head.y - 2, 3.28, 1.97).fill({ color: colors.cap, alpha }).stroke({ width: .76, alpha, color: edge });
   line({ x: head.x, y: head.y - 1.14 }, { x: head.x + px * 4.65, y: head.y - 1.14 + look.y * .043 }, 1.37, colors.cap);
 }
 
@@ -86,6 +87,7 @@ export function createOpeningGolfers() {
     tiles: RenderSnapshot["effectiveTiles"];
     authority: ReturnType<typeof walkPathAuthority>;
     transfer?: { key: string; route: OpeningWalk | null };
+    pair?: { key: string; routes: ReturnType<typeof openingPairRoutes> };
   } | undefined;
   return {
     clear() { cache = undefined; },
@@ -101,6 +103,14 @@ export function createOpeningGolfers() {
         const id = y * course.width + x;
         return authority.isWalkable(x, y) && (authority.bridges.has(id) || isWalkableTerrain(snapshot.effectiveTiles[id]));
       } };
+      if (marker.pair) {
+        const key = [marker.previewId, marker.golferId, marker.shotId, marker.index].join("|");
+        if (cache.pair?.key !== key) {
+          const routingCourse = course.tiles === snapshot.effectiveTiles ? course : { ...course, tiles: [...snapshot.effectiveTiles] };
+          cache.pair = { key, routes: openingPairRoutes(marker, routingCourse, ground) };
+        }
+      }
+      const routes = marker.pair && cache.pair?.routes;
       let walk: OpeningWalk | null = null;
       if (marker.walkTo && marker.progress === 1 && !reducedMotion && (marker.transferProgress ?? 0) > .2) {
         // Only one route lives with the scene, including a negative result.
@@ -113,14 +123,14 @@ export function createOpeningGolfers() {
         }
         walk = cache.transfer.route;
       }
-      const group = [openingGolferPose(marker, ground, "striker", reducedMotion, ballOffset, walk)];
+      const group = [openingGolferPose(marker, ground, "striker", reducedMotion, ballOffset, walk, routes?.get(marker.golferId))];
       if (marker.partner && marker.partner.golferId !== marker.golferId) {
-        group.push(openingGolferPose(marker, ground, "partner", reducedMotion, ballOffset));
+        group.push(openingGolferPose(marker, ground, "partner", reducedMotion, ballOffset, null, routes?.get(marker.partner.golferId)));
       }
       group.sort((a, b) => a.center.y - b.center.y);
       for (const actor of group) {
-        g.ellipse(actor.center.x + 1.4, actor.center.y + .7, 7.5, 2.8).fill({ color: 0x10291f, alpha: .25 });
-        for (const { ankle } of actor.feet) g.ellipse(ankle.x, ankle.y, 2.4, .88).fill({ color: 0x10291f, alpha: .39 });
+        g.ellipse(actor.center.x + 1.4, actor.center.y + .7, 7.5, 2.8).fill({ color: 0x10291f, alpha: .25 * actor.opacity });
+        for (const { ankle } of actor.feet) g.ellipse(ankle.x, ankle.y, 2.4, .88).fill({ color: 0x10291f, alpha: .39 * actor.opacity });
       }
       for (const actor of group) drawBody(g, actor);
     },

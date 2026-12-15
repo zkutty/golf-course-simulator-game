@@ -89,6 +89,11 @@ export interface RetainedPreviewPose {
   readonly profile: "low" | "standard" | "high";
 }
 
+/** Magnify the small physical clearance at tile scale, preserving zero and decay. */
+export function reboundHeightPx(yards: number): number {
+  return Number.isFinite(yards) && yards > 0 ? 14 * Math.sqrt(yards / (1 + yards)) : 0;
+}
+
 const previewMix = (from: Readonly<Point>, to: Readonly<Point>, t: number): Point => ({
   x: from.x + (to.x - from.x) * t,
   y: from.y + (to.y - from.y) * t,
@@ -139,7 +144,7 @@ export function retainedPreviewShotPose(shot: RetainedPreviewShot, progress: num
     const relief = !!sample.reliefPosition || shot.penaltyStrokes > 0;
     const phase = sample.phase === "first_contact" ? "touchdown"
       : sample.phase === "hole_out" || sample.phase === "rest" ? relief ? "relief" : "rest" : sample.phase;
-    return { ball: sample.point, phase, heightPx: Math.min(60, lift * 1.65), landed, hasReliefMarker: relief,
+    return { ball: sample.point, phase, heightPx: landed ? reboundHeightPx(sample.reboundYards ?? 0) : Math.min(60, lift * 1.65), landed, hasReliefMarker: relief,
       profileSource: "retained", profile: shot.flight?.profile ?? "standard" };
   }
   const retainedProfile = shot.flight?.profile;

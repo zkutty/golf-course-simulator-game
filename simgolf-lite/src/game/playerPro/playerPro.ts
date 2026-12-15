@@ -1,3 +1,4 @@
+import { CUP_RADIUS_YARDS } from "../greens/cup";
 import { isPlayerShotPresentation } from "./shotPlayback";
 import { freezeProfileCalibration, isProfileCalibrationV1 } from "../rules/profileCalibration";
 import type {
@@ -71,12 +72,14 @@ import {
   createGreenRolloutHeightSampler,
   createGreenRolloutContext,
   resolveGreenRollout,
+  resolveRolloutRebound,
   type GreenRolloutV1,
   type GreenRolloutSpin,
 } from "../greens/greenRollout";
 import {
   estimateAutomaticPutts,
-  isValidGreenPutting,
+  isValidGreenPuttingForShot,
+  isShortFringePutt,
   resolveAutomaticPutts,
   type GreenPuttingEstimate,
 } from "../greens/greenPutting";
@@ -280,7 +283,8 @@ function validActiveShotTrace(value: unknown): value is PlayerShotTrace {
       || trace.sharedOutcome.impact.clubId !== dispersionClubIdForLabel(trace.club))))) return false;
   if (trace.shotSlope != null && !normalizeShotSlopeContext(trace.shotSlope)) return false;
   if (trace.greenRollout != null && !isValidGreenRollout(trace.greenRollout)) return false;
-  if (trace.greenPutting != null && !isValidGreenPutting(trace.greenPutting)) return false;
+  if (trace.greenPutting != null && !isValidGreenPuttingForShot(trace.greenPutting, { shotId: trace.id, shotNumber: trace.shotNumber, holeId: trace.holeId,
+    rest: trace.rest, seed: trace.seed, yardsPerTile: motion?.units.yardsPerTile })) return false;
   if (trace.ruling != null && !isValidShotRuling(trace.ruling)) return false;
   if (trace.relief != null && !isValidReliefResolution(trace.relief)) return false;
   if (trace.finalPosition != null && !point(trace.finalPosition)) return false;
@@ -380,8 +384,10 @@ function normalizeActiveRound(value: unknown): PlayerPlayableRound | null {
     ? null
     : decodeGreenRoundSnapshot(round.course.greenSnapshot, round.course);
   if (greenSnapshot && !greenSnapshot.ok) return null;
-  if (round.shots.some((trace) => !validActiveShotTrace(trace))) return null;
-  if (round.phase === "flight" && (!round.pendingShot || !validActiveShotTrace(round.pendingShot))) return null;
+  const validRoundTrace = (trace: PlayerShotTrace) => validActiveShotTrace(trace) && (!trace.greenPutting?.cup
+    || round.course.holes.some(hole => hole?.id === trace.holeId && hole.pin?.x === trace.greenPutting!.cup!.x && hole.pin?.y === trace.greenPutting!.cup!.y));
+  if (round.shots.some((trace) => !validRoundTrace(trace))) return null;
+  if (round.phase === "flight" && (!round.pendingShot || !validRoundTrace(round.pendingShot))) return null;
   if (round.shotPresentation !== undefined && (!round.pendingShot || round.phase !== "flight"
     || !round.pendingShot.sharedOutcome?.motion || !isPlayerShotPresentation(round.shotPresentation, round.pendingShot.id))) return null;
   const theme = normalizeBiomeKey(round.course.theme);
@@ -993,6 +999,7 @@ function roundedPoint(value: PlayerProPoint): PlayerProPoint {
 }
 
 export function resolvePlayableShot(args: {
+  individualPlayback?: boolean;
   snapshot: PlayerRoundCourseSnapshot;
   rulesSnapshot?: unknown;
   holeId: string;
@@ -1194,7 +1201,9 @@ export function resolvePlayableShot(args: {
       : args.selection.technique === "fade"
         ? "fade"
         : "neutral";
+  const individual = newModel && args.individualPlayback !== false;
   const greenRollout = resolveGreenRollout({
+    ...(individual && club.name === "Putter" ? { puttCup: hole.pin } : {}),
     course: {
       ...course,
       holes: course.holes.map((candidate) => ({ id: candidate.id, green: candidate.green })),
@@ -1217,7 +1226,8 @@ export function resolvePlayableShot(args: {
   });
   const rawRest = greenRollout.rest;
   const puttingSkill = clamp(args.skills.putting * performance.putting, 0, 100);
-  const cupRadius = club.name === "Putter" ? 0.42 + puttingSkill / 240 : 0.22;
+  const cupRadius = individual ? CUP_RADIUS_YARDS / args.snapshot.yardsPerTile
+    : club.name === "Putter" ? 0.42 + puttingSkill / 240 : 0.22;
   const physicalHoled = (hasFrozenRules || !legacyHazard) && rawRest.x >= 0 && rawRest.y >= 0
     && rawRest.x < args.snapshot.width && rawRest.y < args.snapshot.height
     && Math.hypot(rawRest.x - hole.pin.x, rawRest.y - hole.pin.y) <= cupRadius;
@@ -1289,10 +1299,14 @@ export function resolvePlayableShot(args: {
     relief: rules.relief,
     finalPosition: { ...finalPosition },
   };
-  if (!trace.holed && trace.lieAfter === "green") {
-    const leaveDistanceYards = Math.hypot(trace.rest.x - hole.pin.x, trace.rest.y - hole.pin.y) * args.snapshot.yardsPerTile;
+  const leaveDistanceYards = Math.hypot(trace.rest.x - hole.pin.x, trace.rest.y - hole.pin.y) * args.snapshot.yardsPerTile;
+  // The cup may lie on a tile seam. A short fairway fringe leave still needs a
+  // played putt, without changing the rules lie or gifting a hole-out.
+  const fringe = individual && isShortFringePutt(trace.lieAfter, leaveDistanceYards, lieAt(args.snapshot, hole.pin), trace.penaltyStrokes);
+  if (!trace.holed && (trace.lieAfter === "green" || fringe)) {
     const automaticPuttingPerformance = resolvePerformanceModifiers(args.performanceLoadout, { clubId: "putter", lie: "green", flightProfile: "standard", leaveDistanceYards });
     trace.greenPutting = resolveAutomaticPutts({
+      ...(individual ? { owner: { shotId: trace.id, shotNumber: trace.shotNumber } } : {}),
       snapshot: args.snapshot,
       holeId: args.holeId,
       rest: trace.rest,
@@ -1333,11 +1347,16 @@ export function resolvePlayableShot(args: {
       ? physicalFlight.samples[retainedFlight.endSampleIndex] : null;
     const contactPath = sourceImpact && retainedFlight?.collision.kind !== "none"
       ? [{ point: { ...sourceImpact.point }, heightYards: sourceImpact.pathHeightYards }, at(greenRollout.landing)] : [];
+    const rollPath = greenRollout.path.map(at);
+    const rebound = individual && retainedFlight && selected.impact && !stoppedAtContact
+      ? resolveRolloutRebound({ course, obstacles: obstacleInputFor(args.snapshot), rollout: greenRollout,
+          ground: rollPath, flight: retainedFlight, impact: selected.impact, yardsPerTile: args.snapshot.yardsPerTile })
+      : undefined;
     const motion = createRetainedShotMotion({
       identity: { shotId: trace.id, holeId: trace.holeId, shotNumber: trace.shotNumber, seed: trace.seed >>> 0,
         club: trace.club, style: trace.shotStyle!, modelVersion: "club_styles_v1" },
       yardsPerTile: args.snapshot.yardsPerTile, from: at(args.from), landing: at(greenRollout.landing),
-      physicalRest: at(rawRest), rollPath: greenRollout.path.map(at), flight: retainedFlight,
+      physicalRest: at(rawRest), rollPath, flight: retainedFlight, rebound,
       ...(greenRollout.timing ? { rollTiming: greenRollout.timing, groundRestTerrain: greenRollout.lieAfter } : {}),
       ...(contactPath.length ? { postCollisionPath: contactPath } : {}),
       reliefPosition: rules.relief.status === "resolved" ? finalPosition : null, holed: physicalHoled,
@@ -1382,6 +1401,7 @@ export function finishPlayerShot(round: PlayerPlayableRound): PlayerPlayableRoun
   if (round.phase !== "flight" || !round.pendingShot) return round;
   const trace = round.pendingShot;
   const automaticPutts = trace.greenPutting?.putts ?? 0;
+  const lastPutt = trace.greenPutting?.strokes?.at(-1);
   const scorecard = round.scorecard.map((hole, index) => index === round.currentHoleIndex ? {
     ...hole,
     strokes: hole.strokes + 1 + automaticPutts,
@@ -1391,8 +1411,8 @@ export function finishPlayerShot(round: PlayerPlayableRound): PlayerPlayableRoun
   return {
     ...round,
     phase: trace.holed || automaticPutts > 0 ? "hole_complete" : "awaiting_shot",
-    ball: trace.rest,
-    lie: trace.lieAfter,
+    ball: lastPutt?.physicalRest.point ?? trace.rest,
+    lie: lastPutt?.events.at(-1)?.kind === "hole_out" ? "cup" : lastPutt?.groundRestTerrain ?? trace.lieAfter,
     strokes: round.strokes + 1 + automaticPutts,
     penalties: round.penalties + trace.penaltyStrokes,
     scorecard,
@@ -1760,7 +1780,7 @@ export function settlePlayerRound(career: PlayerProCareer, round: PlayerPlayable
       rest: { ...shot.rest },
       evidence: shot.evidence.map((item) => ({ ...item })),
       greenRollout: shot.greenRollout ? structuredClone(shot.greenRollout) : undefined,
-      greenPutting: shot.greenPutting ? { ...shot.greenPutting } : undefined,
+      greenPutting: shot.greenPutting ? structuredClone(shot.greenPutting) : undefined,
     })),
     evidence,
     skillGains,

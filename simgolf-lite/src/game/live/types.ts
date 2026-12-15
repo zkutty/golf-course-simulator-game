@@ -304,6 +304,7 @@ export interface GolferRenderData {
   ballLandingX?: number | null;
   ballLandingY?: number | null;
   ballMotion?: LiveBallMotionV1 | null;
+  addressingPutt?: boolean;
   ballUsesResolvedRollout?: boolean;
   ballRolloutStartT?: number | null;
   color: string;
