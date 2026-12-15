@@ -32,6 +32,7 @@ export const setupEn = {
   "newGame.pressure.tight.label": "Tight",
   "newGame.pressure.tight.description": "Closer margins for costs, demand, credit, and wear.",
   "newGame.review": "{mode} · {theme} · {profile} · {pressure} · seed {seed}",
+  "newGame.starterWoodland": "Add woodland and gentle hills to the starting parcel",
   "newGame.seedTitle": "Seed {seed}",
   "auto.ui.newgamewizard.career": "Career",
   "auto.ui.newgamewizard.challenge": "Challenge",

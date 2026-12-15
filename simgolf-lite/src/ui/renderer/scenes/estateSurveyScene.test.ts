@@ -5,7 +5,7 @@ import { DEFAULT_COURSE } from "../../../game/models/defaults";
 import type { Terrain } from "../../../game/models/types";
 import { TILE_H, TILE_W, worldToIso } from "../../../game/render/iso";
 import type { RenderSnapshot } from "../RenderSnapshot";
-import { createEstateSurveySceneSystem } from "./estateSurveyScene";
+import { createEstateSurveySceneSystem, parcelShadeBands } from "./estateSurveyScene";
 
 it.each([false, true])("preserves the ordered translucent diamonds with survey mode %s", (surveyMode) => {
   const width = 4;
@@ -51,4 +51,15 @@ it.each([false, true])("preserves the ordered translucent diamonds with survey m
     scene.dispose!();
     layer.destroy();
   }
+});
+
+it("starts the fade outside owned cells without wrapping at a row break", () => {
+  const map = Array<number>(24).fill(1);
+  map[7] = 0;
+  const bands = parcelShadeBands(map, 8, new Set([0]));
+  expect([...bands.slice(0, 8)]).toEqual([6,6,5,4,3,2,1,0]);
+  expect(bands[8]).toBe(6);
+  expect(bands[15]).toBe(1);
+  expect(bands[23]).toBe(2);
+  expect(parcelShadeBands(map, 8, new Set([0,1])).every(n => n === 0)).toBe(true);
 });

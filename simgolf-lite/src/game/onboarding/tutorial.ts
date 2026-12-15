@@ -1,11 +1,12 @@
 import type { Course, ExperienceProfile, WeekResult, World } from "../models/types";
 import type { HoleScore } from "../sim/holes";
 import type { MessageKey } from "../../i18n/catalog";
-import { compareOpening, diagnoseOpening, freezeOpeningContext, hasOpeningEdit, normalizeOpeningDemo, openingShots, openingTargetCells, retestOpening, type OpeningDemo } from "./openingDemo";
+import { compareOpening, diagnoseOpening, freezeOpeningContext, hasOpeningEdit, newOpeningDemo, normalizeOpeningDemo, openingShots, openingTargetCells, retestOpening, type OpeningDemo } from "./openingDemo";
 import {
   advancedJitLessons,
   applyInvitedPreviewReward,
   createInvitedPreviewEvidence,
+  currentOpeningFingerprint,
   normalizeOnboardingReceipts,
   reconcilePublicMilestones,
   validHoleCount,
@@ -187,7 +188,7 @@ export function restartTutorialProgress(
   const fresh = createTutorialProgress(course, world, observedCompletedRounds);
   if (!previous) return fresh;
   // Restart the guide, not its immutable reward/baseline evidence.
-  return { ...fresh, receipts: previous.receipts, jitQueue: previous.jitQueue, ...(previous.opening ? { opening: { ...previous.opening, cursor: 0 } } : {}) };
+  return { ...fresh, receipts: previous.receipts, jitQueue: previous.jitQueue, ...(previous.opening && !previous.opening.returnTo ? { opening: { ...previous.opening, cursor: 0 } } : {}) };
 }
 
 export function resumeTutorialProgress(
@@ -205,7 +206,17 @@ export function resumeTutorialProgress(
 }
 
 export function tutorialStep(progress: TutorialProgress): TutorialStep {
-  if (progress.opening && progress.stage === "creative-reward") return { ...STEPS[progress.stage], actionLabelKey: progress.opening.targetCells.length ? "opening.improve.action" : "opening.finish", bodyKey: "opening.reward.body" };
+  if (progress.opening && progress.stage === "creative-reward") {
+    if (progress.opening.returnTo) return {
+      ...STEPS[progress.stage],
+      actionLabelKey: progress.opening.targetCells.length ? "opening.improve.action" : "opening.keepDesign",
+      bodyKey: progress.opening.targetCells.length ? "opening.classic.reward" : "opening.classic.noEdit",
+    };
+    return { ...STEPS[progress.stage], actionLabelKey: progress.opening.targetCells.length ? "opening.improve.action" : "opening.finish", bodyKey: "opening.reward.body" };
+  }
+  if (progress.opening?.returnTo && progress.stage === "compare-preview") {
+    return { ...STEPS[progress.stage], actionLabelKey: "opening.keepDesign" };
+  }
   return STEPS[progress.stage];
 }
 
@@ -241,6 +252,40 @@ function nextStage(stage: TutorialStage): TutorialStage | null {
   return index >= 0 ? sequence[index + 1] ?? null : null;
 }
 
+/** Reuse the invitation receipt. A stale or incomplete receipt still has its ordinary scorecard route. */
+export function canWatchClassicInvitation(progress: TutorialProgress, fingerprint: string | null): boolean {
+  const evidence = progress.receipts.preview.evidence;
+  return progress.active && progress.profile === "classic" && progress.stage === "observe-play" && !progress.opening
+    && !!evidence && evidence.holeFingerprint === fingerprint && evidence.group.length === 2
+    && evidence.group.every((golfer) => golfer.shots.length > 0);
+}
+
+export function watchClassicInvitation(progress: TutorialProgress, { course, world }: TutorialContext): TutorialProgress {
+  const evidence = progress.receipts.preview.evidence;
+  if (!evidence || evidence.runSeed !== (world.runSeed >>> 0)
+    || !canWatchClassicInvitation(progress, currentOpeningFingerprint(course, evidence))) return progress;
+  const diagnosis = diagnoseOpening(course, evidence);
+  return {
+    ...progress,
+    opening: {
+      ...newOpeningDemo(),
+      returnTo: "public-three",
+      context: freezeOpeningContext(evidence),
+      diagnosis,
+      targetCells: diagnosis.kind === "supported" && validHoleCount(course) === 1 ? diagnosis.cells : [],
+    },
+  };
+}
+
+/** The world receipt, never playback or its outcome, permits the public handoff. */
+export function keepClassicDesign(progress: TutorialProgress, world: World): TutorialProgress {
+  if (!progress.active || progress.profile !== "classic" || progress.opening?.returnTo !== "public-three"
+    || !["creative-reward", "improve-hole", "compare-preview"].includes(progress.stage)
+    || !progress.receipts.preview.rewardReceipt || !worldHasInvitedPreviewReward(world)) return progress;
+  const { opening: _opening, ...guide } = progress;
+  return { ...guide, stage: "public-three" };
+}
+
 export function advanceTutorialProgress(progress: TutorialProgress, context: TutorialContext): TutorialProgress {
   if (!progress.active || !tutorialCanAdvance(progress, context)) return progress;
   if (progress.stage === "invite-group") {
@@ -259,6 +304,10 @@ export function advanceTutorialProgress(progress: TutorialProgress, context: Tut
         diagnosis: progress.opening.diagnosis ?? diagnoseOpening(context.course, evidence),
       } } : {}),
     };
+  }
+  if (progress.opening?.returnTo && (progress.stage === "compare-preview"
+    || (progress.stage === "creative-reward" && !progress.opening.targetCells.length))) {
+    return keepClassicDesign(progress, context.world);
   }
   if (progress.opening && progress.stage === "creative-reward") return progress.opening.targetCells.length
     ? { ...progress, stage: "improve-hole", opening: { ...progress.opening, editBaselineCash: context.world.cash } }

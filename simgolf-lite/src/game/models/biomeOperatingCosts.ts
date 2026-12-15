@@ -13,6 +13,7 @@ import {
 import type {
   BiomeOperatingCostBreakdown,
   Course,
+  EstateBaseline,
   LandTheme,
   Terrain,
 } from "./types";
@@ -104,6 +105,19 @@ function isManagedTerrain(
     || terrain === "path";
 }
 
+// A drag quotes both the current and proposed map at every pointer sample.
+// Only the natural survey is immutable. Never cache live terrain or ownership.
+const surveys = new WeakMap<EstateBaseline, { encoded: string; tiles: readonly Terrain[] }>();
+
+function surveyedTerrain(baseline: EstateBaseline, expected: number): readonly Terrain[] | null {
+  const cached = surveys.get(baseline);
+  const encoded = baseline.terrainRle;
+  if (cached && cached.encoded === encoded && cached.tiles.length === expected) return cached.tiles;
+  const tiles = decodeTerrainBaseline(encoded, expected);
+  if (tiles) surveys.set(baseline, { encoded, tiles });
+  return tiles;
+}
+
 /**
  * Authored, owned land only. Untouched surveyed acreage is intentionally free.
  * Legacy courses without a natural baseline conservatively treat their map as
@@ -112,16 +126,14 @@ function isManagedTerrain(
 export function maintainedAreaDemandUnits(course: Course): number {
   const expected = course.width * course.height;
   const natural = course.estate
-    ? decodeTerrainBaseline(course.estate.naturalBaseline.terrainRle, expected)
+    ? surveyedTerrain(course.estate.naturalBaseline, expected)
     : null;
   const economy = getBiomeDefinition(course.theme).economy;
   let units = 0;
   for (let index = 0; index < expected; index++) {
-    const x = index % course.width;
-    const y = Math.floor(index / course.width);
     const terrain = course.tiles[index];
-    if (!terrain || !isOwnedTile(course, x, y)) continue;
-    if (!isManagedTerrain(terrain, natural?.[index])) continue;
+    if (!terrain || !isManagedTerrain(terrain, natural?.[index])) continue;
+    if (!isOwnedTile(course, index % course.width, Math.floor(index / course.width))) continue;
     units += economy.terrain[terrain].irrigationDemand;
   }
   return units;

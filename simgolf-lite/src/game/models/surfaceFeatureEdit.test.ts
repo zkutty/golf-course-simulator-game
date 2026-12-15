@@ -324,3 +324,17 @@ describe("path width editor contract", () => {
     expect(prepared.preview.excludedTiles.every((tile) => tile.reason === "unowned")).toBe(true);
   });
 });
+
+it("includes newly covered native stand clearing in a moved fairway quote", () => {
+  const { course, feature } = authoredCourse();
+  course.theme = "parkland";
+  course.obstacles = [{ x: 8, y: 8, type: "tree", origin: "natural" }, { x: 11, y: 8, type: "tree", origin: "player", plantId: "parkland-oak" }];
+  if (feature.geometry.kind !== "corridor") throw new Error("expected corridor");
+  const moved = { ...feature, geometry: { ...feature.geometry,
+    knots: feature.geometry.knots.map(point => ({x:point.x,y:point.y+4})) } };
+  const plan = prepareSurfaceFeatureEdit(course, moved, 100_000, 1, 100)!;
+  expect(plan.preview.removedObstacles).toEqual([course.obstacles[0]]);
+  expect(plan.obstacles).toEqual([course.obstacles[1]]);
+  expect(plan.preview.naturalClearingCost).toBeGreaterThan(0);
+  expect(prepareSurfaceFeatureEdit(course, moved, 100_000, 1, 100, true)?.obstacles).toEqual(course.obstacles);
+});

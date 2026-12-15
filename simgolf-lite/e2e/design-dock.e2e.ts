@@ -341,9 +341,14 @@ test("live terrain ghosts clear when the selected material changes", async ({ pa
   expect(box).not.toBeNull();
   const x = box!.x + box!.width * 0.48;
   const y = box!.y + box!.height * 0.34;
-  await page.mouse.move(x, y);
+  // Compare two idle frames. Hovering the course already draws a tile and
+  // price, both of which should disappear when switching tools mid-drag.
+  await page.getByTestId("design-card-terrain-green").hover();
   await page.waitForTimeout(100);
   const baseline = PNG.sync.read(await canvas.screenshot());
+  await page.mouse.move(x, y);
+  await page.waitForTimeout(100);
+  const hover = PNG.sync.read(await canvas.screenshot());
   await page.mouse.down();
   await page.mouse.move(x + 36, y + 14, { steps: 4 });
   await expect(page.getByTestId("terrain-stroke-preview")).toContainText("Green stroke");
@@ -364,6 +369,8 @@ test("live terrain ghosts clear when the selected material changes", async ({ pa
   const cleared = PNG.sync.read(await canvas.screenshot());
   const start = { x: x - box!.x, y: y - box!.y };
   const end = { x: x + 36 - box!.x, y: y + 14 - box!.y };
+  expect(changedPixelsInCorridor(baseline, hover, start, end, 90)).toBeGreaterThan(100);
+  expect(changedPixelsInCorridor(hover, active, start, end, 90)).toBeGreaterThan(200);
   const activeChanged = changedPixelsInCorridor(baseline, active, start, end, 90);
   const clearedResidual = changedPixelsInCorridor(baseline, cleared, start, end, 90);
   expect(activeChanged).toBeGreaterThan(200);

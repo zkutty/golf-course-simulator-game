@@ -1,8 +1,8 @@
 /**
  * Stable semantic plant identifiers persisted by player-authored features.
  *
- * Natural/generated obstacles intentionally omit a plant id and provenance so
- * historical saves retain their free-to-keep behavior. The registry must
+ * Natural obstacles omit a plant id. Legacy obstacles without provenance
+ * retain their free-to-keep behavior. The registry must
  * provide one definition for every id in this list.
  */
 export const PLANT_IDS = [

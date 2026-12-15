@@ -1,6 +1,6 @@
 import { isOwnedTile } from "../estate/estate";
 import { isTerrainUnlocked } from "../progression/progression";
-import { isWaterHazard } from "./terrainRules";
+import { clearsStarterTree, isWaterHazard } from "./terrainRules";
 import type { Course, LandTheme, Obstacle, Point, Terrain } from "./types";
 import {
   computeElevationChangeCost,
@@ -62,7 +62,7 @@ export interface TerrainStrokePreview {
     locked: number;
     protected: number;
   };
-  /** Dry-land gameplay props cleared by this water edit. */
+  /** Dry-land props cleared by a pond or new construction through native trees. */
   removedObstacles: Obstacle[];
   /** Automatic basin excavation committed atomically with the terrain. */
   elevationDeltas: WaterGradingDelta[];
@@ -209,6 +209,7 @@ export function computeTerrainBatch(input: TerrainBatchInput): TerrainStrokePrev
   );
   const removedObstacles = course.obstacles.filter((obstacle) => (
     touchedWaterCells.has(obstacle.y * course.width + obstacle.x)
+    || clearsStarterTree(course, obstacle, finalTiles, input.protectedTrees)
   ));
   for (const obstacle of removedObstacles) {
     const removal = naturalFeatureRemovalQuote({

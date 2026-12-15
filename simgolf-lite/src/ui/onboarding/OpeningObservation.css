@@ -1,0 +1,63 @@
+.cc-opening-summary {
+  display: grid;
+  gap: .55em;
+  min-width: 0;
+  font-size: .875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cc-opening-summary p,
+.cc-opening-summary ul {
+  margin: 0;
+}
+
+.cc-opening-summary ul {
+  padding-inline-start: 1.15em;
+}
+
+.cc-opening-summary li + li {
+  margin-top: .25em;
+}
+
+.cc-opening-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4em;
+}
+
+.cc-opening-actions button,
+.cc-opening-disclosure > summary {
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
+.cc-opening-disclosure > summary {
+  width: fit-content;
+  padding: .6em .3em;
+  cursor: pointer;
+  font-weight: 750;
+}
+
+.cc-opening-disclosure > div {
+  display: grid;
+  gap: .5em;
+}
+
+.cc-opening-disclosure table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.cc-opening-disclosure td,
+.cc-opening-disclosure th {
+  padding: .3em;
+  text-align: start;
+  vertical-align: top;
+}

@@ -1,0 +1,222 @@
+import { sampleWoodlandStand, type WoodlandSeason } from "./grovePresentation";
+import { edgeTreeScale } from "./parklandSightlines";
+import { buildingFootprintSet } from "../models/buildings";
+import { decorationTiles } from "../models/decorations";
+import type { Course, Point } from "../models/types";
+import type { CourseSceneCompositionPlanV1 } from "./courseSceneComposition";
+import { sampleMineralFleck, type MineralFleck } from "./parklandMineralTrail";
+
+export interface WoodlandFloor {
+  readonly cells: readonly number[];
+  readonly stride: number;
+  readonly width: number;
+  readonly height: number;
+  readonly pixels: Uint8Array;
+}
+
+function hash(x: number, y: number) {
+  let h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  return (h ^ (h >>> 15)) >>> 0;
+}
+
+interface Crown extends Point {
+  readonly radius: number;
+  readonly stone?: boolean;
+}
+
+/** Build a sparse, shared ground texture. Adjacent tiles sample the same
+ * world coordinates at their edges, including after a camera rotation. */
+export function buildWoodlandFloor(
+  course: Course, plan: CourseSceneCompositionPlanV1, quality: "high" | "medium", season?: WoodlandSeason,
+  meadow: readonly { readonly source: Point; readonly mineralTrail?: readonly MineralFleck[] }[] = [],
+): WoodlandFloor | null {
+  if (course.theme !== "parkland") return null;
+  const { width, height, tiles } = course;
+  const excluded = buildingFootprintSet(course);
+  const reserve = (p: Point) => excluded.add(p.y * width + p.x);
+  for (const item of course.obstacles) if (item.origin === "player" || item.type === "rock") reserve(item);
+  for (const decoration of course.decorations ?? []) decorationTiles(decoration).forEach(reserve);
+  for (const asset of course.property?.assets ?? []) {
+    for (let y = asset.y; y < asset.y + asset.height; y++) {
+      for (let x = asset.x; x < asset.x + asset.width; x++) excluded.add(y * width + x);
+    }
+    asset.route?.points.forEach(reserve);
+    asset.pedestrianRoute?.points.forEach(reserve);
+  }
+  // Unlike an upright plant, litter can reach the rough edge of a fairway.
+  // Preserve the actual shot line even when it crosses unmown ground.
+  for (const owner of plan.exclusions.routedCorridor.owners) owner.sourcePoints.forEach(reserve);
+  for (const id of plan.exclusions.authoredMarkers.cells) excluded.add(id);
+  const open = (x: number, y: number) => {
+    const id = y * width + x;
+    return x >= 0 && x < width && y >= 0 && y < height && !excluded.has(id)
+      && (tiles[id] === "rough" || tiles[id] === "deep_rough");
+  };
+  const trees = course.obstacles.filter(o => o.type === "tree" && o.origin !== "player" && open(o.x, o.y));
+  const roots = new Set(trees.map(t => t.y * width + t.x));
+  const nearby = new Map<number, Crown[]>();
+  const minerals = new Map<number, MineralFleck[]>();
+  const mineralBlocked = new Set([
+    ...plan.exclusions.routedCorridor.cells, ...plan.exclusions.obstacles.cells,
+    ...plan.exclusions.maintainedTerrain.cells, ...plan.exclusions.buildings.cells,
+  ]);
+  const spread = (x: number, y: number, tree: Crown) => {
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      if (!open(x + dx, y + dy)) continue;
+      if (!open(x + Math.trunc(dx / 2), y + Math.trunc(dy / 2))) continue;
+      const id = (y + dy) * width + x + dx;
+      const group = nearby.get(id);
+      if (group) group.push(tree);
+      else nearby.set(id, [tree]);
+    }
+  };
+  for (const obstacle of trees) {
+    const { x, y } = obstacle;
+    const { nearby, density } = sampleWoodlandStand(course, plan.semanticSeed, roots, obstacle);
+    if (!nearby) continue;
+    const reach = edgeTreeScale(obstacle, 2, tiles, width);
+    // Let grass show between open crowns. In closed woods the wider
+    // footprints meet, without extending the texture's two-tile support.
+    const spreadRadius = obstacle.origin === "natural" ? 1.08 + density * .88 : 1.45 + (hash(x, y) & 255) / 650;
+    const radius = spreadRadius * (.4 + .3 * reach);
+    const tree = { x: x + 0.5, y: y + 0.5, radius };
+    spread(x, y, tree);
+  }
+  // Each cluster shares one broken apron of moss, grit and chips, draped
+  // onto the same ground as the leaf litter. Only the root owns the apron.
+  const aprons = new Set<number>();
+  for (const { source: { x, y }, mineralTrail } of meadow) {
+    const root = y * width + x;
+    if (aprons.has(root) || !open(x, y)) continue;
+    aprons.add(root);
+    const patch = { x: x + .5, y: y + .5, radius: 1.22 + (hash(x, y) & 255) / 1220, stone: true };
+    spread(x, y, patch);
+    for (const fleck of mineralTrail ?? []) {
+      // Check the current surface again: an edit can invalidate a tail while
+      // leaving its distant outcrop root intact. No new mesh or sprite.
+      for (let ty = Math.floor(fleck.y - fleck.radius); ty <= Math.floor(fleck.y + fleck.radius); ty++) {
+        for (let tx = Math.floor(fleck.x - fleck.radius); tx <= Math.floor(fleck.x + fleck.radius); tx++) {
+          const id = ty * width + tx;
+          if (!open(tx, ty) || mineralBlocked.has(id)) continue;
+          const group = minerals.get(id);
+          if (group) group.push(fleck);
+          else minerals.set(id, [fleck]);
+        }
+      }
+    }
+  }
+  if (!nearby.size) return null;
+
+  // Summer moss, copper litter and cool dormant humus occupy the same
+  // ground. Only frost weather brings a pale dusting to the exposed edge.
+  const { full = 0, turning = 0, dormant = 0, frost = false } = season ?? {};
+  const red = 121 - 25 * full + 36 * turning - 19 * dormant;
+  const green = 79 + 13 * full + 3 * turning + 9 * dormant;
+  const blue = 40 - 6 * turning + 38 * dormant;
+  const cells = [...new Set([...nearby.keys(), ...minerals.keys()])].sort((a, b) => a - b);
+  const resolution = quality === "high" ? 12 : 8;
+  const stride = resolution + 1;
+  const columns = Math.ceil(Math.sqrt(cells.length));
+  const w = stride * columns, h = stride * Math.ceil(cells.length / columns);
+  const pixels = new Uint8Array(w * h * 4);
+  for (const [index, id] of cells.entries()) {
+    const x = id % width, y = Math.floor(id / width);
+    const ox = (index % columns) * stride, oy = Math.floor(index / columns) * stride;
+    const crowns = nearby.get(id) ?? [];
+    const flecks = minerals.get(id) ?? [];
+    const west = open(x - 1, y), east = open(x + 1, y);
+    const north = open(x, y - 1), south = open(x, y + 1);
+    for (let row = 0; row <= resolution; row++) for (let col = 0; col <= resolution; col++) {
+      const u = col / resolution, v = row / resolution;
+      const wx = x + u, wy = y + v;
+      // A shared, slow contour folds the crown footprints into shallow bays
+      // and tongues. World coordinates keep the fringe joined across tiles.
+      const groundX = wx + Math.sin(wx * 1.7 + wy * 0.8) * 0.23
+        + Math.sin(wy * 3.1 - wx * 0.6) * 0.1;
+      const groundY = wy + Math.sin(wy * 1.9 - wx * 0.9) * 0.22
+        + Math.sin(wx * 2.8 + wy * 0.7) * 0.1;
+      let strongest = 0, second = 0, gravel = 0;
+      for (const tree of crowns) {
+        const power = tree.radius * tree.radius - (groundX - tree.x) ** 2 - (groundY - tree.y) ** 2;
+        if (tree.stone) { gravel = Math.max(gravel, power); continue; }
+        if (power > strongest) { second = strongest; strongest = power; }
+        else if (power > second) second = power;
+      }
+      let mineral = 0, mineralShade = 0, mineralTop = 0, moss = 0;
+      for (const fleck of flecks) {
+        // Let rough grass and warm soil show at the base. A small part
+        // of the original footprint catches light, with larger, worn
+        // fragments beside darker chips almost buried in the meadow.
+        const relief = sampleMineralFleck(fleck, wx, wy);
+        const face = relief - (.13 + .27 * fleck.shade);
+        moss = Math.max(moss, Math.min(.42, relief * 1.5));
+        if (face > mineral) {
+          mineral = face;
+          mineralShade = fleck.shade;
+          // One world-space light direction gives each chip an upper face
+          // and a dark lower side, rather than a pale translucent stain.
+          mineralTop = Math.max(0, Math.min(1, .55 - ((wx - fleck.x) + (wy - fleck.y)) / fleck.radius * 1.8));
+        }
+      }
+      if (strongest <= 0 && gravel <= 0 && moss <= 0) continue;
+      const grain = hash(x * resolution + col, y * resolution + row) / 0x100000000;
+      const drift = Math.sin(wx * 3.8 + wy * 2.1) * Math.sin(wy * 5.2 - wx * 1.4);
+      // Open irregular grassy bays at exposed margins. Shared coordinates
+      // carry them across tile boundaries while overlapping roots stay dark.
+      const opening = Math.max(0, Math.sin(wx * 2.7 - wy * 1.8) + .65 * Math.cos(wy * 3.4 + wx * 1.3) - .22);
+      const wood = Math.max(0, strongest + .32 * second - opening * Math.max(0, 1.16 - second));
+      const stony = gravel > wood;
+      const density = Math.min(1, Math.max(0, (Math.max(wood, gravel) + drift * .42 + grain * .37 - .25) * .72));
+      const edge = Math.min(1, west ? 1 : 4 * u, east ? 1 : 4 * (1 - u),
+        north ? 1 : 4 * v, south ? 1 : 4 * (1 - v));
+      const alpha = Math.round(222 * edge * density * density * (3 - 2 * density));
+      const light = drift * 12 + (grain - 0.5) * 35 + (grain > .93 ? 34 : 0);
+      const at = ((oy + row) * w + ox + col) * 4;
+      if (mineral > 0) {
+        // A warm fractured top catches light above a much darker contact
+        // edge. Keep the silhouettes solid: extra translucency reads as
+        // fuzzy footprints at close camera scales.
+        const opacity = Math.round(255 * edge * Math.min(1, mineral * 22));
+        const contact = Math.min(1, mineral * 7);
+        const top = mineralTop > .56 ? 1 : .12;
+        const face = (49 + 14 * mineralShade + (97 - 49 * mineralShade) * top) * (.7 + .3 * contact);
+        const grainLight = (grain - .5) * 33;
+        pixels[at] = Math.round((face + 15 * top + grainLight) * opacity / 255);
+        pixels[at + 1] = Math.round((face + 7 + 8 * top + grainLight) * opacity / 255);
+        pixels[at + 2] = Math.round((face - 10 - 9 * top + grainLight) * opacity / 255);
+        pixels[at + 3] = opacity;
+        continue;
+      }
+      if (moss > 0 && !stony && !wood) {
+        const opacity = Math.round(245 * edge * moss);
+        pixels[at] = Math.round((51 + 27 * grain) * opacity / 255);
+        pixels[at + 1] = Math.round((61 + 24 * grain) * opacity / 255);
+        pixels[at + 2] = Math.round(32 * opacity / 255);
+        pixels[at + 3] = opacity;
+        continue;
+      }
+      if (stony) {
+        // Warmer grit next to the slab, cool green at the fringes. Scatter
+        // occasional pale mineral faces in little pockets of bare ground.
+        const grit = grain > .88 && drift > -.24 ? 1 : 0;
+        const opacity = Math.round(alpha * (.55 + .35 * density + grit * .1));
+        pixels[at] = Math.round((76 + 26 * density + light + 33 * grit) * opacity / 255);
+        pixels[at + 1] = Math.round((110 - 17 * density + light * .8 + 24 * grit) * opacity / 255);
+        pixels[at + 2] = Math.round((53 + light * .55 + 37 * grit) * opacity / 255);
+        pixels[at + 3] = opacity;
+        continue;
+      }
+      // Moss and fine meadow growth soften the last litter into green rather
+      // than outlining each group with a uniform copper capsule.
+      const fringe = Math.max(0, 1 - density * 2.2);
+      const leaves = grain > 0.76 && grain <= 0.94 ? turning * (0.72 + drift * 0.28) : 0;
+      const rime = frost ? Math.max(0, 1 - density * 0.72 + drift * 0.42) : 0;
+      pixels[at] = Math.round(Math.min(255, red - fringe * 26 + light + 53 * leaves + 74 * rime) * alpha / 255);
+      pixels[at + 1] = Math.round(Math.min(255, green + fringe * 24 + light * 0.8 + 39 * leaves + 92 * rime) * alpha / 255);
+      pixels[at + 2] = Math.round(Math.min(255, blue + light * 0.45 + 121 * rime) * alpha / 255);
+      pixels[at + 3] = alpha;
+    }
+  }
+  return { cells, width: w, height: h, stride, pixels };
+}

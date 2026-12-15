@@ -1,7 +1,7 @@
 import { destroySceneSubtree } from "./destroySceneSubtree";
 import * as PIXI from "pixi.js";
 import type { ParklandOrderedMesh } from "./parklandOrderedSelection";
-import type { Building, LandTheme, Point, Terrain } from "../models/types";
+import type { Building, Hole, LandTheme, Point, Terrain } from "../models/types";
 export {
   buildTerrainPresentationDiagnostics,
   buildTerrainPresentationMap,
@@ -18,6 +18,9 @@ import {
   type ParklandPairFringeEdge,
 } from "./parklandPairFringes";
 import { PARKLAND_PAIR_FRINGE_SOURCE_HASHES } from "./parklandPairFringeHashes";
+import { meadowEdgePixel, meadowEdgeWeight, buildParklandMeadowPixels, PARKLAND_MEADOW_TEXTURE_SIZE, parklandMeadowUv } from "./parklandMeadowTurf";
+import { buildFairwayCurve, type FairwaySurface } from "./parklandFairwayCurve";
+import { parklandCollarPixel, parklandFairwayCollar, parklandMowingBandsPixel, parklandMowingFrame, parklandMowingUv } from "./parklandFairwayTurf";
 import {
   pointInLandscapeRing,
   ringSignedArea,
@@ -403,59 +406,82 @@ export function buildParklandComposableMeshGeometry<T>(
   cellIndex: (entry: T) => number,
   project: (entry: T, x: number, y: number) => Readonly<{ x: number; y: number }>,
   reuseVertices: ParklandVertexReuse,
+  uvAt?: (entry: T, x: number, y: number) => readonly [number, number],
+  surface?: FairwaySurface,
 ): ParklandComposableMeshGeometry {
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  const vertexIndexes = reuseVertices === true ? new Map<number, number>() : null;
+  // A 220×140 High meadow has nearly half a million shared vertices.
+  // Write directly into the typed buffers Pixi consumes, keeping the original
+  // triangle order and first-owner rule for projected vertices at shared edges.
+  const stride = subdivisions + 1;
   const subWidth = courseWidth * subdivisions + 1;
+  const quads = entries.length * subdivisions * subdivisions;
+  const capacity = reuseVertices ? entries.length * stride * stride : 4 * quads;
+  const positions = new Float32Array(capacity * 2);
+  const uvs = new Float32Array(capacity * 2);
+  const indices = new Uint32Array(quads * 6);
+  // Dense fields use a direct lookup. Sparse or far-away pieces stay bounded
+  // by their own entry count instead of allocating a full course grid.
+  const dense = reuseVertices === true && entries.length >= 1024
+    ? new Uint32Array(capacity) : null;
+  const sparse = reuseVertices === true ? new Map<number, number>() : null;
+  let vertexCount = 0, next = 0;
+  let curved = false;
   const vertexAt = (entry: T, sx: number, sy: number) => {
     const key = sy * subWidth + sx;
-    const cached = vertexIndexes?.get(key);
-    if (cached != null) return cached;
-    const x = sx / subdivisions;
-    const y = sy / subdivisions;
+    const inGrid = dense && key >= 0 && key < dense.length;
+    const cached = inGrid ? dense[key] : sparse?.get(key);
+    if (cached) return cached - 1;
+    let x = sx / subdivisions, y = sy / subdivisions;
+    if (curved) {
+      const displaced = surface!(x, y);
+      if (displaced) { x = displaced.x; y = displaced.y; }
+    }
     const point = project(entry, x, y);
-    const index = positions.length / 2;
-    positions.push(point.x, point.y);
-    uvs.push(x / PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES, y / PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES);
-    vertexIndexes?.set(key, index);
+    const index = vertexCount++;
+    positions[index * 2] = point.x;
+    positions[index * 2 + 1] = point.y;
+    const uv = uvAt?.(entry, x, y);
+    uvs[index * 2] = uv ? uv[0] : x / PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES;
+    uvs[index * 2 + 1] = uv ? uv[1] : y / PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES;
+    if (inGrid) dense[key] = index + 1;
+    else sparse?.set(key, index + 1);
     return index;
+  };
+  const quad = (topLeft: number, topRight: number, bottomRight: number, bottomLeft: number) => {
+    indices[next++] = topLeft;
+    indices[next++] = topRight;
+    indices[next++] = bottomRight;
+    indices[next++] = topLeft;
+    indices[next++] = bottomRight;
+    indices[next++] = bottomLeft;
   };
   for (const entry of entries) {
     const cell = cellIndex(entry);
+    curved = surface?.cells[cell] === 1;
     const x = cell % courseWidth;
     const y = Math.floor(cell / courseWidth);
     if (reuseVertices === "within-cell") {
-      // Every projection within this lattice has the same entry/component.
-      const stride = subdivisions + 1;
-      const first = positions.length / 2;
+      const first = vertexCount;
       for (let dy = 0; dy < stride; dy++) for (let dx = 0; dx < stride; dx++) {
         vertexAt(entry, x * subdivisions + dx, y * subdivisions + dy);
       }
       for (let dy = 0; dy < subdivisions; dy++) for (let dx = 0; dx < subdivisions; dx++) {
-        const topLeft = first + dy * stride + dx;
-        const topRight = topLeft + 1;
-        const bottomLeft = topLeft + stride;
-        const bottomRight = bottomLeft + 1;
-        indices.push(topLeft, topRight, bottomRight, topLeft, bottomRight, bottomLeft);
+        const tl = first + dy * stride + dx;
+        quad(tl, tl + 1, tl + stride + 1, tl + stride);
       }
       continue;
     }
     for (let dy = 0; dy < subdivisions; dy++) for (let dx = 0; dx < subdivisions; dx++) {
       const sx = x * subdivisions + dx;
       const sy = y * subdivisions + dy;
-      const topLeft = vertexAt(entry, sx, sy);
-      const topRight = vertexAt(entry, sx + 1, sy);
-      const bottomRight = vertexAt(entry, sx + 1, sy + 1);
-      const bottomLeft = vertexAt(entry, sx, sy + 1);
-      indices.push(topLeft, topRight, bottomRight, topLeft, bottomRight, bottomLeft);
+      quad(vertexAt(entry, sx, sy), vertexAt(entry, sx + 1, sy),
+        vertexAt(entry, sx + 1, sy + 1), vertexAt(entry, sx, sy + 1));
     }
   }
   return {
-    positions: new Float32Array(positions),
-    uvs: new Float32Array(uvs),
-    indices: new Uint32Array(indices),
+    positions: positions.subarray(0, vertexCount * 2),
+    uvs: uvs.subarray(0, vertexCount * 2),
+    indices,
   };
 }
 
@@ -467,9 +493,10 @@ export function createParklandComposableMesh<T>(
   cellIndex: (entry: T) => number,
   project: (entry: T, x: number, y: number) => Readonly<{ x: number; y: number }>,
   reuseVertices: ParklandVertexReuse,
+  surface?: FairwaySurface,
 ): PIXI.Mesh | null {
   const data = buildParklandComposableMeshGeometry(
-    entries, courseWidth, subdivisions, cellIndex, project, reuseVertices,
+    entries, courseWidth, subdivisions, cellIndex, project, reuseVertices, undefined, surface,
   );
   return data.indices.length === 0 ? null : new PIXI.Mesh({
     geometry: new PIXI.MeshGeometry(data),
@@ -522,18 +549,17 @@ export function appendParklandComposableUndercoat(
   heightfield: VisualHeightfield,
   rotation: IsoRotation,
   tint: number,
+  surface?: FairwaySurface,
 ): boolean {
   const turfCells = components
     .filter((component) => isParklandComposableSemantic(component.terrain))
-    .flatMap((component) => component.cells.map((cell) => ({ cell, component })))
-    .sort((a, b) => {
-      const ax = a.cell % courseWidth;
-      const ay = Math.floor(a.cell / courseWidth);
-      const bx = b.cell % courseWidth;
-      const by = Math.floor(b.cell / courseWidth);
-      return isoDepth(ax + 0.5, ay + 0.5, sampleLandscapeSurfaceHeight(heightfield, a.component, ax + 0.5, ay + 0.5), rotation)
-        - isoDepth(bx + 0.5, by + 0.5, sampleLandscapeSurfaceHeight(heightfield, b.component, bx + 0.5, by + 0.5), rotation);
-    });
+    .flatMap((component) => component.cells.map((cell) => {
+      const x = cell % courseWidth + 0.5;
+      const y = Math.floor(cell / courseWidth) + 0.5;
+      const depth = isoDepth(x, y, sampleLandscapeSurfaceHeight(heightfield, component, x, y), rotation);
+      return { cell, component, depth };
+    }))
+    .sort((a, b) => a.depth - b.depth);
   const mesh = createParklandComposableMesh(
     texture,
     turfCells,
@@ -543,7 +569,7 @@ export function appendParklandComposableUndercoat(
     (entry, x, y) => worldToIso(
       x, y, sampleLandscapeSurfaceHeight(heightfield, entry.component, x, y), rotation,
     ),
-    false,
+    false, surface,
   );
   if (!mesh) return false;
   mesh.eventMode = "none";
@@ -564,7 +590,8 @@ export function appendParklandComposableCues(
   tintFor: (semantic: ParklandComposableSemantic) => number,
   reuseVertices: false | "within-cell" = false,
   registerCue?: (mesh: PIXI.Mesh) => void,
-  fieldGeometries?: readonly PIXI.MeshGeometry[],
+  fieldGeometries?: readonly (PIXI.MeshGeometry | undefined)[],
+  surface?: FairwaySurface,
 ): readonly ParklandComposableSemantic[] {
   const drawn: ParklandComposableSemantic[] = [];
   for (const [index, semantic] of PARKLAND_COMPOSABLE_SEMANTICS.entries()) {
@@ -588,7 +615,7 @@ export function appendParklandComposableCues(
         (entry, x, y) => worldToIso(
           x, y, sampleLandscapeSurfaceHeight(heightfield, entry.component, x, y), rotation,
         ),
-        reuseVertices,
+        reuseVertices, surface,
       );
     }
     if (!mesh) continue;
@@ -621,6 +648,7 @@ export function appendParklandSemanticFields(
   colors: Readonly<Record<ParklandComposableSemantic, number>>,
   stageMesh?: (mesh: PIXI.Mesh) => void,
   reuseVertices: false | "within-cell" = false,
+  surface?: FairwaySurface,
 ): readonly ParklandComposableSemantic[] {
   const drawn: ParklandComposableSemantic[] = [];
   for (const semantic of PARKLAND_COMPOSABLE_SEMANTICS) {
@@ -636,7 +664,7 @@ export function appendParklandSemanticFields(
       (entry, x, y) => worldToIso(
         x, y, sampleLandscapeSurfaceHeight(heightfield, entry.component, x, y), rotation,
       ),
-      reuseVertices,
+      reuseVertices, surface,
     );
     if (!mesh) continue;
     mesh.eventMode = "none";
@@ -690,6 +718,102 @@ export function parklandCueTint(
     : 0.48);
 }
 
+// Tiny immutable, renderer-shared textures. Each is reused through all
+// terrain invalidations and atlas changes, just like the static asset sources.
+const fairwayFinishTextures = new Map<string, PIXI.Texture>();
+
+function fairwayFinishTexture(role: "mowing" | "collar" | "meadow", standardColorVision: boolean): PIXI.Texture {
+  const key = `${role}:${standardColorVision}`;
+  const cached = fairwayFinishTextures.get(key);
+  if (cached && !cached.destroyed) return cached;
+  const width = 64;
+  const height = role === "mowing" ? 1 : 32;
+  const resource = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const [red, green, blue, alpha] = role === "mowing"
+      ? parklandMowingBandsPixel((x + 0.5) / width, standardColorVision)
+      : role === "meadow" ? meadowEdgePixel(x / (width - 1))
+        : parklandCollarPixel(x / (width - 1), y / (height - 1), standardColorVision);
+    resource.set([Math.round(red * alpha / 255), Math.round(green * alpha / 255), Math.round(blue * alpha / 255), alpha], (y * width + x) * 4);
+  }
+  const source = new PIXI.BufferImageSource({ resource, width, height, format: "rgba8unorm", alphaMode: "premultiplied-alpha" });
+  source.style.scaleMode = "linear";
+  if (role === "mowing") source.style.addressMode = "repeat";
+  const texture = new PIXI.Texture({ source });
+  fairwayFinishTextures.set(key, texture);
+  return texture;
+}
+
+let meadowFinishTexture: PIXI.Texture | null = null;
+
+function appendParklandMeadowFinish(
+  layer: PIXI.Container,
+  components: readonly LandscapeComponent[],
+  width: number,
+  subdivisions: number,
+  heightfield: VisualHeightfield,
+  rotation: IsoRotation,
+  surface?: FairwaySurface,
+) {
+  const cells = components.filter(({ terrain }) =>
+    terrain === "rough" || terrain === "deep_rough" || terrain === "water" || terrain === "wetland" || terrain === "sand" || terrain === "waste_area"
+  ).flatMap(({ cells }) => cells);
+  if (!cells.length) return;
+  if (!meadowFinishTexture || meadowFinishTexture.destroyed) {
+    const source = new PIXI.BufferImageSource({
+      resource: buildParklandMeadowPixels(),
+      width: PARKLAND_MEADOW_TEXTURE_SIZE,
+      height: PARKLAND_MEADOW_TEXTURE_SIZE,
+      format: "rgba8unorm",
+      alphaMode: "premultiplied-alpha",
+    });
+    source.style.addressMode = "repeat";
+    source.style.scaleMode = "linear";
+    meadowFinishTexture = new PIXI.Texture({ source });
+  }
+  const geometry = buildParklandComposableMeshGeometry(cells, width, subdivisions, (cell) => cell,
+    (_cell, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation),
+    true, (_cell, x, y) => parklandMeadowUv(x, y), surface);
+  const mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture: meadowFinishTexture });
+  mesh.label = "parkland-meadow-finish:patches-and-blades";
+  mesh.eventMode = "none";
+  layer.addChild(mesh);
+}
+
+function appendParklandFairwayFinish(
+  layer: PIXI.Container,
+  components: readonly LandscapeComponent[],
+  course: { readonly width: number; readonly height: number; readonly holes?: readonly Hole[] },
+  authoritativeTiles: readonly Terrain[],
+  subdivisions: number,
+  heightfield: VisualHeightfield,
+  rotation: IsoRotation,
+  standardColorVision: boolean,
+  curve: ReturnType<typeof buildFairwayCurve>,
+) {
+  const fairways = components.filter(({ terrain }) => terrain === "fairway");
+  if (!fairways.length) return;
+  const coordinates = fairways.flatMap((component) => {
+    const frame = parklandMowingFrame(component, course.width, course.height, course.holes ?? []);
+    return component.cells.map((cell) => ({ cell, frame }));
+  });
+  const project = (x: number, y: number) => worldToIso(
+    x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation,
+  );
+  const mowing = buildParklandComposableMeshGeometry(coordinates, course.width, subdivisions, ({ cell }) => cell,
+    (_entry, x, y) => project(x, y), false, ({ frame }, x, y) => parklandMowingUv(frame, x, y), curve.surface);
+  // Continuous paths can have a grass underlay in the presentation map.
+  // Only extend the cut where the actual neighbor is natural turf.
+  const collar = parklandFairwayCollar(fairways, authoritativeTiles, course.width, course.height, ({ x, y }) => project(x, y), curve.runs);
+  for (const [role, data] of [["mowing", mowing], ["collar", collar]] as const) {
+    if (!data.indices.length) continue;
+    const mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(data), texture: fairwayFinishTexture(role, standardColorVision) });
+    mesh.eventMode = "none";
+    mesh.label = `parkland-fairway-finish:${role}`;
+    layer.addChild(mesh);
+  }
+}
+
 export function appendParklandComposablePresentation(
   layer: PIXI.Container,
   sources: ReturnType<typeof resolveParklandComposableSources<PIXI.Texture>> & {},
@@ -700,6 +824,7 @@ export function appendParklandComposablePresentation(
     readonly height: number;
     readonly elevations: readonly number[];
     readonly buildings: readonly Building[];
+    readonly holes?: readonly Hole[];
   },
   presentationTiles: readonly Terrain[],
   authoritativeTiles: readonly Terrain[],
@@ -721,6 +846,10 @@ export function appendParklandComposablePresentation(
     presentationLayer.label = "parkland-common-phase:low";
     layer.addChild(presentationLayer);
   }
+  // Reuse the same world-space boundary across all material passes. Paths
+  // may have a grass backing, so consult the actual lie at every junction.
+  const curve = components.some(component => component.terrain === "fairway")
+    ? buildFairwayCurve(components, authoritativeTiles, course.width, course.height) : undefined;
   const appendUndercoat = () => {
     if (appendParklandComposableUndercoat(
       presentationLayer,
@@ -731,6 +860,7 @@ export function appendParklandComposablePresentation(
       heightfield,
       rotation,
       standardColorVision ? 0xffffff : mixRgb(0xffffff, colors.rough, 0.35),
+      curve?.surface,
     )) trace.recordUndercoat();
   };
   const canStageOpaqueFields = !!semanticFields && !!verifyOpaqueField && sources.quality !== "low"
@@ -741,17 +871,19 @@ export function appendParklandComposablePresentation(
     });
   if (!canStageOpaqueFields) appendUndercoat();
 
+  // A new parcel can have no tees or greens yet. Only occupied roles
+  // produce geometry. Still require all five verified atlas sources above.
+  const occupied = PARKLAND_COMPOSABLE_SEMANTICS.map(semantic => ({
+    semantic,
+    cells: components.reduce((count, component) => (
+      component.terrain === semantic ? count + component.cells.length : count
+    ), 0),
+  })).filter(role => role.cells > 0);
   const verticesPerCell = (subdivisions + 1) ** 2;
   // Pixi 8.14.3 Mesh.batched auto-selects the batch path at 100 vertices or
-  // fewer. Preserve the original field and cue streams unless every role
-  // stays on the nonbatched path.
+  // fewer. Preserve the original streams if any draw would cross that cutoff.
   let reuseWithinCell = canStageOpaqueFields && subdivisions === (sources.quality === "high" ? 4 : 2)
-    && PARKLAND_COMPOSABLE_SEMANTICS.every((semantic) => {
-      const cells = components.reduce((count, component) => (
-        component.terrain === semantic ? count + component.cells.length : count
-      ), 0);
-      return cells * verticesPerCell > 100;
-    });
+    && occupied.every(role => role.cells * verticesPerCell > 100);
 
   const stagedFields: PIXI.Mesh[] = [];
   const publishStagedFields = (includeUndercoat: boolean) => {
@@ -780,8 +912,12 @@ export function appendParklandComposablePresentation(
         heightfield,
         rotation,
         colors,
-        canStageOpaqueFields ? (mesh) => { stagedFields.push(mesh); } : undefined,
+        (mesh) => {
+          stagedFields.push(mesh);
+          if (!canStageOpaqueFields) presentationLayer.addChild(mesh);
+        },
         reuseWithinCell ? "within-cell" : false,
+        curve?.surface,
       );
     } catch (error) {
       if (reuseWithinCell) {
@@ -796,13 +932,12 @@ export function appendParklandComposablePresentation(
   };
   let semanticFieldDraws = buildFields();
   if (canStageOpaqueFields) {
-    const turfCells = components.reduce((count, component) => (
-      isParklandComposableSemantic(component.terrain) ? count + component.cells.length : count
-    ), 0);
     const needsUndercoat = () => (
-      stagedFields.length !== PARKLAND_COMPOSABLE_SEMANTICS.length
-      || stagedFields.some((mesh) => mesh.batched)
-      || stagedFields.reduce((count, mesh) => count + mesh.geometry.indices.length, 0) !== turfCells * subdivisions * subdivisions * 6
+      stagedFields.length !== occupied.length
+      || occupied.some(({ semantic, cells }, index) => (
+        semanticFieldDraws[index] !== semantic || stagedFields[index].batched
+        || stagedFields[index].geometry.indices.length !== cells * subdivisions * subdivisions * 6
+      ))
     );
     let includeUndercoat = needsUndercoat();
     if (reuseWithinCell && includeUndercoat) {
@@ -831,7 +966,10 @@ export function appendParklandComposablePresentation(
     (role) => parklandCueTint(role, colors[role], standardColorVision),
     reuseWithinCell ? "within-cell" : false,
     orderedCues ? (mesh) => { orderedCues.push(mesh); } : undefined,
-    reuseWithinCell ? stagedFields.map((mesh) => mesh.geometry) : undefined,
+    // Match by role even when the middle of the family is absent. Fallback
+    // fields and cues also have identical geometry and independent Pixi buffers.
+    PARKLAND_COMPOSABLE_SEMANTICS.map(role => stagedFields[semanticFieldDraws.indexOf(role)]?.geometry),
+    curve?.surface,
   )) trace.recordSemantic(semantic);
   trace.recordPairFringes(appendParklandPairFringes(
     presentationLayer,
@@ -841,7 +979,54 @@ export function appendParklandComposablePresentation(
     heightfield,
     rotation,
     standardColorVision,
+    curve?.surface,
   ));
+  // Draw the backing before the continuous meadow finish at grade.
+  // The recessed floor is narrower than the authoritative cell footprint.
+  // Leaving the legacy chunk exposed there reveals square backing corners.
+  if (semanticFields || sources.quality === "low") {
+    const backing = components.filter(c => c.terrain === "sand" || c.terrain === "water" || c.terrain === "wetland" || c.terrain === "waste_area")
+      .flatMap(c => c.cells);
+    if (backing.length) {
+      const turf = createParklandComposableMesh(
+        semanticFields?.rough ?? sources.undercoat, backing, course.width, subdivisions, cell => cell,
+        (_, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation), false,
+      );
+      if (turf) {
+        turf.eventMode = "none";
+        turf.label = "parkland-hazard-grass";
+        presentationLayer.addChild(turf);
+      }
+    }
+  }
+  if (standardColorVision && sources.quality !== "low") {
+    // Bridge just the deep-rough boundary. Keep this below the shared grain
+    // and strictly off the fairway, hazards and playable route surfaces.
+    const fringe = new Set<number>();
+    for (const part of components) {
+      if (part.terrain !== "deep_rough") continue;
+      for (const i of part.cells) {
+        const col = i % course.width;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const neighbor = i + dy * course.width + dx;
+          if (col + dx < 0 || col + dx >= course.width || presentationTiles[neighbor] !== "rough") continue;
+          fringe.add(i);
+          fringe.add(neighbor);
+        }
+      }
+    }
+    if (fringe.size) {
+      const geometry = buildParklandComposableMeshGeometry([...fringe], course.width, subdivisions, i => i,
+        (_, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation),
+        true, (_, x, y) => [meadowEdgeWeight(presentationTiles, course.width, x, y), .5], curve?.surface);
+      const edge = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture: fairwayFinishTexture("meadow", true) });
+      edge.eventMode = "none";
+      edge.label = "parkland-rough-transition";
+      presentationLayer.addChild(edge);
+    }
+    appendParklandMeadowFinish(presentationLayer, components, course.width, subdivisions, heightfield, rotation, curve?.surface);
+  }
+  if (curve) appendParklandFairwayFinish(presentationLayer, components, course, authoritativeTiles, subdivisions, heightfield, rotation, standardColorVision, curve);
   if (orderedCues?.length === PARKLAND_COMPOSABLE_SEMANTICS.length) {
     const meshes: ParklandOrderedMesh[] = [];
     for (const [index, semantic] of PARKLAND_COMPOSABLE_SEMANTICS.entries()) {
@@ -885,6 +1070,7 @@ function parklandPairTileMesh(
   item: ParklandPairFringeEdge | ParklandPairFringeCornerPatch,
   heightfield: VisualHeightfield,
   rotation: IsoRotation,
+  surface?: FairwaySurface,
 ): PIXI.Mesh {
   const { x, y } = item;
   const world = [
@@ -894,7 +1080,9 @@ function parklandPairTileMesh(
     [x + 1, y + 1],
     [x, y + 1],
   ] as const;
-  const positions = world.flatMap(([worldX, worldY]) => {
+  const positions = world.flatMap(([u, v]) => {
+    const moved = surface?.(u, v);
+    const worldX = moved?.x ?? u, worldY = moved?.y ?? v;
     const projected = worldToIso(
       worldX,
       worldY,
@@ -980,6 +1168,7 @@ export function appendParklandPairFringes(
   heightfield: VisualHeightfield,
   rotation: IsoRotation,
   standardColorVision = true,
+  surface?: FairwaySurface,
 ): ParklandPairFringeRenderDiagnostics {
   const authoritativeTiles = course.authoritativeTiles ?? course.tiles;
   const tileHashBefore = fnv1aAuthority(authoritativeTiles);
@@ -1025,7 +1214,7 @@ export function appendParklandPairFringes(
       missingAssetSourceIds.add(asset.id);
       return;
     }
-    const mesh = parklandPairTileMesh(texture, item, heightfield, rotation);
+    const mesh = parklandPairTileMesh(texture, item, heightfield, rotation, surface);
     mesh.eventMode = "none";
     mesh.alpha = opacity;
     mesh.label = `parkland-pair-fringe:${role}:${item.ownerKey}`;

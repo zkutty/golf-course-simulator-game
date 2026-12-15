@@ -1,0 +1,105 @@
+import { activeCourseLayout, layoutById } from "../models/courseLayouts";
+import type { Course } from "../models/types";
+import type { CompletedRound } from "../retention/types";
+
+type ReviewCourse = Pick<Course, "tiles" | "elevations" | "obstacles">;
+type HoleVisits = { visits: number; frustrated: number };
+
+interface ReviewScope {
+  readonly runSeed: number;
+  readonly week: number;
+  readonly courseId: string;
+  readonly route: string;
+  readonly geometry: ReviewCourse;
+}
+
+export interface PublicWeekReview {
+  readonly scope: ReviewScope;
+  readonly visits: Map<string, HoleVisits>;
+  readonly rounds: Set<string>;
+  stale: boolean;
+}
+
+export interface WeekCloseHoleReview {
+  readonly scope: ReviewScope;
+  readonly holeId: string;
+  readonly visits: number;
+  readonly frustrated: number;
+}
+
+function routeIdentity(course: Course, courseId: string): string | null {
+  const layout = layoutById(course, courseId);
+  if (!layout || !layout.publishedHoleIds.length) return null;
+  const holes = new Map(course.holes.map((hole) => [hole.id, hole]));
+  return JSON.stringify(layout.publishedHoleIds.map((id) => {
+    const hole = holes.get(id);
+    return [id, hole?.tee, hole?.green, hole?.parMode, hole?.parManual, hole?.teeBoxes, hole?.pinPositions];
+  }));
+}
+
+function matchesGeometry(scope: ReviewScope, course: Course): boolean {
+  return scope.geometry.tiles === course.tiles
+    && scope.geometry.elevations === course.elevations
+    && scope.geometry.obstacles === course.obstacles
+    && scope.route === routeIdentity(course, scope.courseId);
+}
+
+/** Read completed public play only. This transient tracker starts empty after load. */
+export function recordPublicWeekReview(
+  previous: PublicWeekReview | null,
+  course: Course,
+  runSeed: number,
+  week: number,
+  day: number,
+  round: CompletedRound,
+): PublicWeekReview | null {
+  const layout = activeCourseLayout(course);
+  const existing = previous?.scope.runSeed === runSeed && previous.scope.week === week ? previous : null;
+  if (existing && (existing.scope.courseId !== layout.id || !matchesGeometry(existing.scope, course))) {
+    existing.stale = true;
+    return existing;
+  }
+  if (existing?.stale || round.tournamentId || round.courseId !== layout.id || !round.holeReactions?.length
+    || round.holeIds?.length !== layout.publishedHoleIds.length
+    || !round.holeIds.every((id, index) => id === layout.publishedHoleIds[index])) return existing;
+
+  const route = existing?.scope.route ?? routeIdentity(course, layout.id);
+  if (!route) return existing;
+  const review = existing ?? {
+    scope: { runSeed, week, courseId: layout.id, route, geometry: { tiles: course.tiles, elevations: course.elevations, obstacles: course.obstacles } },
+    visits: new Map<string, HoleVisits>(),
+    rounds: new Set<string>(),
+    stale: false,
+  };
+  const roundId = `${day}:${round.golferId}`;
+  if (review.rounds.has(roundId)) return review;
+  review.rounds.add(roundId);
+  const known = new Set(round.holeIds);
+  for (const reaction of round.holeReactions) {
+    if (!known.delete(reaction.holeId)) continue;
+    const counts = review.visits.get(reaction.holeId) ?? { visits: 0, frustrated: 0 };
+    counts.visits++;
+    if (reaction.outcome === "frustrated" || reaction.outcome === "unfair") counts.frustrated++;
+    review.visits.set(reaction.holeId, counts);
+  }
+  return review;
+}
+
+/** Five rated visits, with at least three and one third frustrated or unfair. */
+export function selectWeekCloseHoleReview(review: PublicWeekReview | null, course: Course, runSeed: number, week: number): WeekCloseHoleReview | null {
+  if (!review || review.stale || review.scope.runSeed !== runSeed || review.scope.week !== week
+    || review.scope.courseId !== activeCourseLayout(course).id || !matchesGeometry(review.scope, course)) return null;
+  const eligible = [...review.visits.entries()]
+    .filter(([, { visits, frustrated }]) => visits >= 5 && frustrated >= 3 && frustrated * 3 >= visits)
+    .sort(([aId, a], [bId, b]) => b.frustrated / b.visits - a.frustrated / a.visits || b.frustrated - a.frustrated || aId.localeCompare(bId));
+  const first = eligible[0];
+  return first ? { scope: review.scope, holeId: first[0], ...first[1] } : null;
+}
+
+export function weekCloseReviewTarget(review: WeekCloseHoleReview, course: Course, runSeed: number, week: number) {
+  if (review.scope.runSeed !== runSeed || review.scope.week !== week || !matchesGeometry(review.scope, course)) return null;
+  const layout = layoutById(course, review.scope.courseId);
+  const holeNumber = (layout?.publishedHoleIds.indexOf(review.holeId) ?? -1) + 1;
+  const holeIndex = course.holes.findIndex((hole) => hole.id === review.holeId && hole.tee && hole.green);
+  return layout && holeNumber > 0 && holeIndex >= 0 ? { courseId: layout.id, holeIndex, holeNumber } : null;
+}

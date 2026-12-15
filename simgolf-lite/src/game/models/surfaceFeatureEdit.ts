@@ -1,6 +1,6 @@
 import { isOwnedTile } from "../estate/estate";
 import { isTerrainUnlocked } from "../progression/progression";
-import { isWaterHazard } from "./terrainRules";
+import { clearsStarterTree, isWaterHazard } from "./terrainRules";
 import type { Course, Obstacle, SurfaceFeature, SurfaceIntentV1, Terrain } from "./types";
 import {
   computeElevationChangeCost,
@@ -257,6 +257,7 @@ export function prepareSurfaceFeatureEdit(
   );
   const removedObstacles = course.obstacles.filter((obstacle) => (
     touchedWaterCells.has(obstacle.y * course.width + obstacle.x)
+    || clearsStarterTree(course, obstacle, finalTiles, protectedTrees)
   ));
   const removedObstacleKeys = new Set(
     removedObstacles.map((obstacle) => `${obstacle.x},${obstacle.y}`),

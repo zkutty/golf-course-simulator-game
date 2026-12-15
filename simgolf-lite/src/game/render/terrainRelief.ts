@@ -24,7 +24,7 @@ const SURFACE_INSET_PX: Record<Terrain, number> = {
 
 const BANK_COLORS: Record<LandTheme, Record<"sand" | "wetland" | "water", [number, number]>> = {
   parkland: {
-    sand: [0xb89b60, 0x3e823f],
+    sand: [0xc9ae73, 0x3e823f],
     wetland: [0x4e7053, 0x2d493a],
     water: [0x54756c, 0x2b493f],
   },

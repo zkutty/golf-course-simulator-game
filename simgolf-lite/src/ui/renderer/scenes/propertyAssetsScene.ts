@@ -2,6 +2,7 @@ import * as PIXI from "pixi.js";
 import { getBiomeDefinition } from "../../../game/models/biomes";
 import { worldToIso } from "../../../game/render/iso";
 import type { RenderSnapshot } from "../RenderSnapshot";
+import { drawFirstFairwayArrival } from "./firstFairwayArrival";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 
 export interface PropertyAssetsSceneSystem extends RenderSceneSystem {
@@ -51,13 +52,25 @@ export function createPropertyAssetsSceneSystem(
         asset.x + asset.width / 2,
         asset.y + asset.height / 2,
       );
+      const graphic = createGraphics();
+      if (snapshot.firstFairway && course.theme === "parkland" && asset.enabled && asset.surface === "gravel"
+        && !asset.constructionDaysRemaining && ((asset.kind === "parking" && asset.id === "property-parking-starter")
+          || (asset.kind === "road" && asset.id === "property-road-starter"))) {
+        drawFirstFairwayArrival(graphic, snapshot, asset, elevation);
+        // The long driveway is ground, even when the camera is reversed.
+        // It must never cover a tree, a player item or a walking golfer.
+        graphic.zIndex = -(course.width + course.height + 1);
+        graphic.eventMode = "none";
+        objects.addChild(graphic);
+        graphics.push(graphic);
+        continue;
+      }
       const corners = [
         worldToIso(asset.x, asset.y, elevation, rotation),
         worldToIso(asset.x + asset.width, asset.y, elevation, rotation),
         worldToIso(asset.x + asset.width, asset.y + asset.height, elevation, rotation),
         worldToIso(asset.x, asset.y + asset.height, elevation, rotation),
       ];
-      const graphic = createGraphics();
       graphic.poly(corners.flatMap((point) => [point.x, point.y]));
       graphic.fill({ color: asset.surface ? surfaceColors[asset.surface] : colors[asset.category], alpha: asset.enabled ? 0.88 : 0.38 });
       graphic.stroke({ width: asset.enabled ? 2 : 1, color: asset.enabled ? 0xfff6d7 : 0x5d625e, alpha: 0.9 });

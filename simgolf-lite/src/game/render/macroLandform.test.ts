@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Course, Terrain } from "../models/types";
 import { buildVisualHeightfield } from "./landscapeGeometry";
-import { buildMacroLandformRaster } from "./macroLandform";
+import { buildMacroLandformRaster, createLandformLightingCache } from "./macroLandform";
 import { createParklandVisualReferenceCourse } from "../testing/referenceCourse";
 
 function fixture(width = 14, height = 10): Course {
@@ -156,5 +156,48 @@ describe("continuous macro-landform shading", () => {
     expect(maximumAdjacentDelta).toBeLessThanOrEqual(48);
     expect(gradedTransitions).toBeGreaterThan(3 * density);
     expect(ridgeLevels).toEqual(new Set(["0-1", "1-2", "2-3"]));
+  });
+});
+
+describe("editor lighting reuse", () => {
+  it("keeps every RGBA byte and grade after local strokes, undo, new masks and quality changes", () => {
+    const course = fixture(22, 37);
+    const field = buildVisualHeightfield(course, "parkland");
+    const read = createLandformLightingCache();
+    const check = (theme: "parkland" | "desert" = "parkland", density = 6, style: "default" | "parkland-daylight" = "parkland-daylight") => {
+      const cached = read(field, course.tiles, theme, density, style);
+      const full = buildMacroLandformRaster(field, course.tiles, theme, density, style);
+      expect(cached.maximumGrade).toBe(full.maximumGrade);
+      expect(cached.shadedSamples).toBe(full.shadedSamples);
+      for (const plane of ["shadow", "highlight"] as const) {
+        expect(cached[plane].length).toBe(full[plane].length);
+        expect(cached[plane].every((value, i) => value === full[plane][i])).toBe(true);
+      }
+      return cached;
+    };
+    const initial = check();
+    const oldAlpha = initial.shadow.slice();
+    course.tiles[19 * course.width + 6] = "fairway";
+    expect(check()).toBe(initial);
+    for (const row of [0, 10, 18, 36, 37]) {
+      const id = row * (course.width + 1) + 7;
+      const value = field.vertices[id];
+      field.vertices[id] += 2;
+      check();
+      field.vertices[id] = value;
+      check();
+    }
+    expect(initial.shadow.every((v, i) => v === oldAlpha[i])).toBe(true);
+    course.tiles[19 * course.width + 6] = "path";
+    check();
+    course.tiles[19 * course.width + 6] = "rough";
+    check();
+    check("desert");
+    check("desert", 4);
+    check("desert", 4, "default");
+    const small = fixture();
+    const smaller = buildVisualHeightfield(small);
+    expect(read(smaller, small.tiles, "desert", 4, "default"))
+      .toEqual(buildMacroLandformRaster(smaller, small.tiles, "desert", 4));
   });
 });

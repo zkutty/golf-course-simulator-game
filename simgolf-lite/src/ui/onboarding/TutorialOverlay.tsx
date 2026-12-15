@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { TutorialProgress, TutorialStep } from "../../game/onboarding/tutorial";
 import { AdvisorPresenter } from "./AdvisorPresenter";
+import { InvitedPreviewScorecard } from "./InvitedPreviewScorecard";
 import { presenterButtonStyle } from "./presenterStyles";
 import { T } from "../../i18n/T";
 import { useI18n } from "../../i18n/useI18n";
@@ -10,7 +11,7 @@ import { useFocusTrap } from "../accessibility/useFocusTrap";
 const OpeningDemoDetails = lazy(() => import("./OpeningDemoDetails").then(({ OpeningDemoDetails }) => ({ default: OpeningDemoDetails })));
 
 type Rect = { top: number; left: number; right: number; bottom: number; width: number; height: number };
-const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex='-1'])";
+const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), details > summary:first-child, [href], [tabindex]:not([tabindex='-1'])";
 
 function focusableItems(node: HTMLElement): HTMLElement[] {
   return Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((item) => item.getClientRects().length > 0);
@@ -21,11 +22,16 @@ export function TutorialOverlay(props: {
   progress: TutorialProgress;
   canAdvance: boolean;
   onAdvance: () => void;
+  onClassicWatch?: () => void;
+  onClassicKeep?: () => void;
   onSkip: () => void;
   onSkipModule: () => void;
   onRestart: () => void;
   saveStatus?: "saving" | "saved";
   courseWidth: number;
+  openingFingerprint?: string | null;
+  openingComparisonAction?: ReactNode;
+  onOpeningWatchAgain?: () => void;
   onOpeningCursor: (cursor: number) => void;
   onOpeningRetry: () => void;
   onOpeningFocus: () => void;
@@ -51,7 +57,11 @@ export function TutorialOverlay(props: {
   const skipConfirmedRef = useRef(false);
   const skipDialogRef = useFocusTrap<HTMLDivElement>(skipConfirmationOpen, () => setSkipConfirmationOpen(false));
   const evidence = props.progress.receipts.preview.evidence;
-  const showEvidence = evidence && ["observe-play", "review-reaction", "creative-reward"].includes(props.step.id);
+  const inviting = !!props.onClassicWatch;
+  const showEvidence = evidence && (
+    (props.step.id === "observe-play" && !inviting && !props.progress.opening?.returnTo)
+    || props.step.id === "review-reaction" || props.step.id === "creative-reward"
+  );
 
   useEffect(() => {
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -75,7 +85,7 @@ export function TutorialOverlay(props: {
       target.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [props.step.id]);
+  }, [props.step.id, inviting]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -116,7 +126,7 @@ export function TutorialOverlay(props: {
         const index = items.indexOf(active as HTMLElement);
         const next = index < 0 ? (event.shiftKey ? items.length - 1 : 0)
           : (index + (event.shiftKey ? -1 : 1) + items.length) % items.length;
-        items[next].focus({ preventScroll: true });
+        items[next].focus({ preventScroll: !card.contains(items[next]) });
         return;
       }
       if (!items.includes(active as HTMLElement)) {
@@ -258,13 +268,18 @@ export function TutorialOverlay(props: {
         <AdvisorPresenter
           eyebrow={t(props.step.eyebrowKey)}
           title={t(props.step.titleKey)}
-          body={body}
+          body={inviting && evidence
+            ? t("opening.classic.invitation", { first: evidence.group[0].name, second: evidence.group[1].name })
+            : body}
           expression={props.step.expression}
           details={<>
             {props.progress.opening && <Suspense fallback={<span role="status" aria-live="polite">{t("deferredSurface.loading", { surface: t(props.step.titleKey) })}</span>}>
               <OpeningDemoDetails
                 progress={props.progress}
                 width={props.courseWidth}
+                currentFingerprint={props.openingFingerprint}
+                comparisonAction={props.openingComparisonAction}
+                onWatchAgain={props.onOpeningWatchAgain}
                 playback={props.openingPlayback}
                 playing={props.openingPlaying}
                 playbackSpeed={props.openingPlaybackSpeed}
@@ -284,15 +299,8 @@ export function TutorialOverlay(props: {
               </div>
             )}
             {showEvidence ? (
-            <div data-testid="invited-preview-evidence" style={{ display: "grid", gap: 7, maxHeight: 190, overflowY: "auto", fontSize: 11, lineHeight: 1.35 }}>
-              <b>{t("tutorial.preview.groupLabel")}</b>
-              {evidence.group.map((golfer) => (
-                <div key={golfer.id}>
-                  <div>{t("tutorial.preview.golferLine", { name: golfer.name, strokes: golfer.strokes, par: golfer.par, satisfaction: Math.round(golfer.satisfaction), reaction: golfer.reaction })}</div>
-                  {golfer.shots.slice(0, 2).map((shot) => <div key={shot.shotNumber} style={{ color: "#647067" }}>{t("tutorial.preview.shotLine", { shot: shot.shotNumber, intent: shot.intent, club: shot.club, lie: shot.lieAfter })}</div>)}
-                  <div style={{ fontStyle: "italic" }}>“{golfer.thought}”</div>
-                </div>
-              ))}
+            <div data-testid="invited-preview-evidence">
+              <InvitedPreviewScorecard key={`${evidence.id}:${props.step.id}`} evidence={evidence} showReactions={props.step.id === "review-reaction"} />
               {props.progress.receipts.preview.rewardReceipt && <b data-testid="invited-preview-reward-receipt">{t("tutorial.preview.rewardReceipt")}</b>}
             </div>
           ) : null}</>}
@@ -321,8 +329,18 @@ export function TutorialOverlay(props: {
                   {t("tutorial.preview.validate.showFix")}
                 </button>
               )}
-              <button data-testid="tutorial-primary-action" onClick={props.onAdvance} disabled={!props.canAdvance} style={{ ...presenterButtonStyle, opacity: props.canAdvance ? 1 : .45 }}>
-                {props.canAdvance ? t(props.step.actionLabelKey ?? "tutorial.continue") : t("tutorial.completeTask")}
+              {inviting && (
+                <button data-testid="classic-skip-preview" onClick={props.onAdvance} style={presenterButtonStyle}>
+                  {t("opening.classic.skip")}
+                </button>
+              )}
+              {props.onClassicKeep && (
+                <button data-testid="classic-keep-design" onClick={props.onClassicKeep} style={presenterButtonStyle}>
+                  {t("opening.keepDesign")}
+                </button>
+              )}
+              <button data-testid="tutorial-primary-action" onClick={props.onClassicWatch ?? props.onAdvance} disabled={!props.canAdvance} style={{ ...presenterButtonStyle, opacity: props.canAdvance ? 1 : .45 }}>
+                {inviting ? t("opening.classic.watch") : props.canAdvance ? t(props.step.actionLabelKey ?? "tutorial.continue") : t("tutorial.completeTask")}
               </button>
             </>
           }

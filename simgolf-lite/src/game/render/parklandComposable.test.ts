@@ -10,6 +10,7 @@ import { createM27ReleaseReferenceCourse } from "../testing/referenceCourse";
 import { buildPathMaterialScenePlan, pathUnderlayForRenderer } from "../../ui/renderer/scenes/pathMaterialScene";
 import { buildLandscapeComponents, buildVisualHeightfield, sampleLandscapeSurfaceHeight } from "./landscapeGeometry";
 import { type IsoRotation, worldToIso } from "./iso";
+import { buildFairwayCurve } from "./parklandFairwayCurve";
 import type { ParklandOrderedMesh } from "./parklandOrderedSelection";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -323,6 +324,7 @@ const backingLabel = "parkland-common-phase:undercoat";
 function presentationMeshes({
   quality = "high", rotation = 0, proof, alpha = 1, tiny = false, standard = true, fieldsAvailable = true,
   assignedRenderLayer = false, failBacking = false, width = 8, teeCells = tiny ? 1 : width, registerOrdered,
+  pathOverRough = false, absent = [],
 }: {
   quality?: "high" | "medium" | "low";
   rotation?: IsoRotation;
@@ -336,6 +338,8 @@ function presentationMeshes({
   registerOrdered?: (meshes: readonly ParklandOrderedMesh[], subdivisions: number) => void;
   width?: number;
   teeCells?: number;
+  pathOverRough?: boolean;
+  absent?: readonly Terrain[];
 } = {}) {
   const stage = new Container();
   const world = stage.addChild(new Container({ alpha }));
@@ -350,8 +354,10 @@ function presentationMeshes({
   }
   const height = 5;
   const tiles: Terrain[] = PARKLAND_COMPOSABLE_SEMANTICS.flatMap((terrain) => (
-    Array.from({ length: width }, (_, index) => terrain === "tee" && index >= teeCells ? "sand" : terrain)
+    Array.from({ length: width }, (_, index) => absent.includes(terrain) ? "rough"
+      : terrain === "tee" && index >= teeCells ? "sand" : terrain)
   ));
+  const authority = pathOverRough ? tiles.map(terrain => terrain === "rough" ? "path" : terrain) : tiles;
   const elevations = tiles.map((_, index) => index % 3);
   const heightfield = { width, height, vertices: Float32Array.from(
     { length: (width + 1) * (height + 1) }, (_, index) => (index % 7) / 4,
@@ -361,7 +367,7 @@ function presentationMeshes({
   const trace = createParklandComposableTrace("parkland", quality);
   const presentation = appendParklandComposablePresentation(
     layer, sources, fields, buildLandscapeComponents(tiles, width, height),
-    { width, height, elevations, buildings: [] }, tiles, tiles, quality === "high" ? 4 : quality === "medium" ? 2 : 1,
+    { width, height, elevations, buildings: [] }, tiles, authority, quality === "high" ? 4 : quality === "medium" ? 2 : 1,
     heightfield, rotation, standard, TEST_COLORS, trace, proof, registerOrdered,
   );
   return { meshes: presentation.children.filter((child): child is Mesh => child instanceof Mesh), diagnostics: trace.diagnostics(0) };
@@ -384,6 +390,64 @@ function triangleBytes(meshes: readonly Mesh[]): string[] {
 }
 
 describe("certified opaque base fields", () => {
+  it("attaches the mowing bands and one collar alongside the certified connected surface", () => {
+    for (const quality of ["low", "medium", "high"] as const) {
+      const active = presentationMeshes({ quality, proof: () => true });
+      const finish = active.meshes.filter((mesh) => mesh.label?.startsWith("parkland-fairway-finish:"));
+      expect(finish.map((mesh) => mesh.label)).toEqual(["parkland-fairway-finish:mowing", "parkland-fairway-finish:collar"]);
+      expect(finish.every((mesh) => mesh.geometry.indices.length > 0 && mesh.eventMode === "none")).toBe(true);
+      for (const rotation of [90, 180, 270] as const) {
+        const rotated = presentationMeshes({ quality, rotation, proof: () => true });
+        for (const mesh of finish) {
+          const peer = rotated.meshes.find(candidate => candidate.label === mesh.label)!;
+          expect(peer.geometry.uvs).toEqual(mesh.geometry.uvs);
+          expect(peer.geometry.indices).toEqual(mesh.geometry.indices);
+          expect(peer.geometry.positions).not.toEqual(mesh.geometry.positions);
+        }
+      }
+    }
+  });
+
+  it("projects the curved cut and both adjacent fields at the same world elevation in every rotation", () => {
+    const width = 6, height = 4;
+    const tiles: Terrain[] = [..."......###...######......"].map(c => c === "#" ? "fairway" : "rough");
+    const components = buildLandscapeComponents(tiles, width, height);
+    const heightfield = { width, height, vertices: Float32Array.from(
+      { length: (width + 1) * (height + 1) }, (_, i) => (i % (width + 1)) * 0.4 + Math.floor(i / (width + 1)) * 0.6,
+    ) };
+    const { x, y } = buildFairwayCurve(components, tiles, width, height).surface(3, 1)!;
+    expect(x).toBeLessThan(3);
+    expect(y).toBeGreaterThan(1);
+    const z = sampleLandscapeSurfaceHeight(heightfield, null, x, y);
+    expect(z).not.toBeCloseTo(sampleLandscapeSurfaceHeight(heightfield, null, 3, 1));
+    for (const rotation of [0, 90, 180, 270] as const) {
+      const source = resolveParklandComposableSources("parkland", "high", () => Texture.WHITE)!;
+      const layer = appendParklandComposablePresentation(new Container(), source,
+        resolveParklandSemanticFieldSources("high", true, false, () => Texture.WHITE), components,
+        { width, height, elevations: tiles.map(() => 0), buildings: [] }, tiles, tiles, 4,
+        heightfield, rotation, true, TEST_COLORS, createParklandComposableTrace("parkland", "high"));
+      const expected = worldToIso(x, y, z, rotation);
+      for (const label of ["parkland-authoritative-material-field:fairway", "parkland-authoritative-material-field:rough",
+        "parkland-common-phase:semantic:fairway", "parkland-fairway-finish:mowing"]) {
+        const mesh = layer.children.find(child => child.label === label) as Mesh;
+        const { positions, uvs } = mesh.geometry;
+        const i = positions.findIndex((u, j) =>
+          j % 2 === 0 && u === Math.fround(expected.x) && positions[j + 1] === Math.fround(expected.y));
+        expect(i).toBeGreaterThanOrEqual(0);
+        if (!label.endsWith("mowing")) {
+          expect(uvs[i]).toBeCloseTo(x / 8);
+          expect(uvs[i + 1]).toBeCloseTo(y / 8);
+        }
+      }
+    }
+  });
+
+  it("omits the shoulder where the only rough neighbor is a continuous path underlay", () => {
+    const { meshes } = presentationMeshes({ pathOverRough: true, proof: () => true });
+    expect(meshes.some(mesh => mesh.label === "parkland-fairway-finish:mowing")).toBe(true);
+    expect(meshes.some(mesh => mesh.label === "parkland-fairway-finish:collar")).toBe(false);
+  });
+
   it("registers the actual attached compact field/cue peers and leaves fallback unregistered", () => {
     const registerOrdered = vi.fn<(meshes: readonly ParklandOrderedMesh[], subdivisions: number) => void>();
     const active = presentationMeshes({ width: 13, teeCells: 9, proof: () => true, registerOrdered });
@@ -536,6 +600,54 @@ describe("cell-local Parkland mesh vertices", () => {
     }
   });
 
+  it("compacts only occupied roles on an unfinished course without shifting later cue geometry", () => {
+    for (const quality of ["high", "medium"] as const) {
+      for (const absent of [["green", "tee"], ["fairway", "deep_rough"], ["fairway", "green", "tee"]] as const) {
+        const options = { quality, width: 12, absent };
+        const fallback = presentationMeshes(options);
+        const registerOrdered = vi.fn();
+        const active = presentationMeshes({ ...options, proof: () => true, registerOrdered });
+        const roles = PARKLAND_COMPOSABLE_SEMANTICS.filter(role => !(absent as readonly Terrain[]).includes(role));
+        expect(active.diagnostics.undercoatDraws).toBe(0);
+        expect(active.diagnostics.semantics).toEqual(roles);
+        // The separate ordered selection contract still requires all ten meshes.
+        expect(registerOrdered).not.toHaveBeenCalled();
+        const peers = materialPeers(active.meshes);
+        const originals = materialPeers(fallback.meshes);
+        expect(peers.map(mesh => mesh.label)).toEqual(originals.map(mesh => mesh.label));
+        expect(triangleBytes(peers.slice(0, roles.length))).toEqual(triangleBytes([fallback.meshes[0]]));
+        for (const [i, role] of roles.entries()) {
+          const field = peers[i].geometry, cue = peers[i + roles.length].geometry;
+          const cells = options.width * (role === "rough" ? absent.length + 1 : 1);
+          expect(field.positions.length).toBe(2 * cells * (quality === "high" ? 25 : 9));
+          expectOrderedGeometry(originals[i].geometry, field);
+          expectOrderedGeometry(originals[i + roles.length].geometry, cue);
+          expect(cue.positions).toBe(field.positions);
+          expect(cue.uvs).toBe(field.uvs);
+          expect(cue.indices).toBe(field.indices);
+          expect(cue.indexBuffer).not.toBe(field.indexBuffer);
+        }
+      }
+    }
+  });
+
+  it("keeps the backing for missing atlas proof or a batched role even on a partial course", () => {
+    for (const options of [
+      { proof: (role: Terrain) => role !== "green", absent: ["green"] as const },
+      { proof: () => true, absent: ["green"] as const, teeCells: 1 },
+    ]) {
+      const result = presentationMeshes({ ...options, width: 12 });
+      expect(result.diagnostics.undercoatDraws).toBe(1);
+      const peers = materialPeers(result.meshes);
+      expect(peers).toHaveLength(8);
+      expect(peers[0].geometry.positions.length).toBe(12 * 64 * 2);
+      for (let i = 0; i < 4; i++) {
+        expect(peers[i + 4].geometry.positions).toBe(peers[i].geometry.positions);
+        expect(peers[i + 4].geometry.indexBuffer).not.toBe(peers[i].geometry.indexBuffer);
+      }
+    }
+  });
+
   it("retains every original peer at the SDK cutoff and across an unqualified presentation", () => {
     for (const [quality, limit, oldVertices, compactVertices] of [
       ["high", 4, 64, 25], ["medium", 11, 16, 9],
@@ -633,4 +745,22 @@ describe("cell-local Parkland mesh vertices", () => {
       expect(total).toBe(high ? 740_525 : 266_589);
     }
   }, 15_000);
+});
+
+describe("direct terrain buffers", () => {
+  it.each([1, 2, 4])("preserves ordered triangles and custom UVs on dense and distant cells at %sx", subdivisions => {
+    const entries = [...Array.from({ length: 1100 }, (_, i) => i), 30000, 30001, 30000, 0];
+    const build = (reuse: boolean | "within-cell") => buildParklandComposableMeshGeometry(
+      entries, 220, subdivisions, cell => cell,
+      (_, x, y) => ({ x: x === 0 ? -0 : x - y, y: y + x * .375 }),
+      reuse, (_, x, y) => [y / 64, x / 64],
+    );
+    const old = build(false);
+    const shared = build(true);
+    expectOrderedGeometry(old, shared);
+    expectOrderedGeometry(old, build("within-cell"));
+    expect(shared.positions.length).toBeLessThan(old.positions.length);
+    expect(shared.indices[0]).toBe(0);
+    expect(shared.indices[shared.indices.length - subdivisions ** 2 * 6]).toBe(0);
+  });
 });

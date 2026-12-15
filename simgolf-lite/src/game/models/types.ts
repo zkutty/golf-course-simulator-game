@@ -380,8 +380,8 @@ export interface Obstacle {
   y: number;
   type: ObstacleType;
   /**
-   * Present only for semantic player-authored vegetation. Legacy/generated
-   * obstacles omit both fields and therefore remain natural and upkeep-free.
+   * Only player-authored vegetation carries a plant id. Starter stands
+   * explicitly mark natural trees. Legacy obstacles may omit both fields.
    */
   plantId?: PlantId;
   origin?: FeatureOrigin;
@@ -511,6 +511,10 @@ export interface World {
   maintenanceBudget: number; // dollars per week
   // Run state
   runSeed: number;
+  /** Remember the starting land choice for same-seed retries. */
+  starterWoodland?: boolean;
+  /** Wooded saves predating this field retry with their original stand layout. */
+  woodlandVersion?: 1 | 2;
   distressWeeks: number; // 0..2 (bankrupt when reaches 2 and still negative)
   isBankrupt: boolean;
   lastWeekProfit: number;
