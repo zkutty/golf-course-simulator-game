@@ -93,17 +93,24 @@ export function dressParklandTrees(
     const variation = ((rank >>> 8) & 255) / 255;
     trees.set(key(source), sparse ? 2.02 + variation * 0.33 : 1.57 + variation * 0.86);
     if (neighbours === RIM.length) continue;
-    const count = sparse ? 3 : neighbours < 5 && (rank & 16) ? 2 : 1;
+    const count = sparse ? ((rank & 8) ? 3 : 2) : neighbours < 5 && (rank & 16) ? 2 : 1;
     const start = rank % RIM.length;
     let planted = 0;
     for (let step = 0; step < RIM.length && planted < count; step++) {
       const [dx, dy] = RIM[(start + step) % RIM.length];
-      const tile = { x: x + dx, y: y + dy };
+      // A few low fringe plants sit beyond the main shrub pocket, leaving
+      // open bays instead of putting an equally thick collar on every tree.
+      const reach = planted === count - 1 && count > 1 && (rank & 32) ? 2 : 1;
+      const tile = { x: x + dx * reach, y: y + dy * reach };
+      if (reach === 2) {
+        const between = (y + dy) * width + x + dx;
+        if (blocked.has(between) || occupied.has(between) || (course.tiles[between] !== "rough" && course.tiles[between] !== "deep_rough")) continue;
+      }
       if (tile.x < 0 || tile.x >= width || tile.y < 0 || tile.y >= height) continue;
       const cell = tile.y * width + tile.x;
-      if (occupied.has(cell) || (course.tiles[cell] !== "rough" && course.tiles[cell] !== "deep_rough")) continue;
+      if (occupied.has(cell) || blocked.has(cell) || (course.tiles[cell] !== "rough" && course.tiles[cell] !== "deep_rough")) continue;
       occupied.add(cell);
-      const flower = planted === 2 || (planted === 1 && (rank & 64) !== 0)
+      const flower = reach === 2 || planted === 2 || (planted === 1 && (rank & 64) !== 0)
         || (planted === 0 && neighbours > 0 && (rank & 96) === 32);
       // Pull diagonals inward and break straight rows at the forest edge.
       const jitter = Math.imul(cell, 0x9e3779b1) >>> 0;
@@ -119,7 +126,7 @@ export function dressParklandTrees(
       (layers[layer] ??= []).push({
         source, tile, offset,
         frame: flower ? "parkland_bush_wildflowers" : "parkland_bush_wild_shrub",
-        scale: flower ? (planted === 0 ? 0.65 : 0.48) + variation * 0.2 : (planted ? 0.74 : 1.05) + variation * 0.33,
+        scale: flower ? (reach === 2 ? 0.38 : planted === 0 ? 0.65 : 0.48) + variation * 0.2 : (planted ? 0.74 : 1.05) + variation * 0.33,
       });
       planted++;
     }

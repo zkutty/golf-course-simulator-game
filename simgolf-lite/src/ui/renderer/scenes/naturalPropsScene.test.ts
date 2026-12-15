@@ -8,7 +8,7 @@ import type { Terrain } from "../../../game/models/types";
 import { deriveHabitatComposition } from "../../../game/render/habitatComposition";
 import { deriveCourseSceneComposition } from "../../../game/render/courseSceneComposition";
 import { deriveGrovePresentation } from "../../../game/render/grovePresentation";
-import { ISO_ROTATIONS, isoToWorld } from "../../../game/render/iso";
+import { ISO_ROTATIONS, isoToWorld, worldToIso } from "../../../game/render/iso";
 import { createParklandVisualReferenceCourse } from "../../../game/testing/referenceCourse";
 import { PARKLAND_HABITAT_CATALOGS, PARKLAND_HABITAT_MANIFEST_HASH } from "../../../render/habitatFieldAtlas";
 import type { RenderSnapshot } from "../RenderSnapshot";
@@ -167,6 +167,62 @@ function snapshot(overrides: Partial<RenderSnapshot> = {}): RenderSnapshot {
 }
 
 describe("natural props scene ownership", () => {
+  it("roots the same native shoreline tree on dry ground at every rotation", () => {
+    const tree = { x: 8, y: 9, type: "tree" as const, origin: "natural" as const };
+    const course = { ...DEFAULT_STATE.course, theme: "parkland" as const, obstacles: [tree],
+      tiles: DEFAULT_STATE.course.tiles.map((): Terrain => "rough") };
+    course.tiles[9 * course.width + 9] = "water";
+    for (const rotation of ISO_ROTATIONS) {
+      const objects = new FakeContainer();
+      const scene = createNaturalPropsSceneSystem(
+        objects as unknown as PIXI.Container, new FakeContainer() as unknown as PIXI.Container, undefined,
+        { getAtlasTexture: fakeTexture, createGraphics: fakeGraphics, createSprite: fakeSprite },
+      );
+      scene.create?.(snapshot({ course, rotation, obstacles: [tree], effectiveTiles: course.tiles, firstFairway: true,
+        surfaceHeightAt: (x, y) => x + y }));
+      const trunk = (objects.children as PIXI.Sprite[]).find(s => s.label === "structure-prop:natural:8,9");
+      expect(trunk?.position).toMatchObject(worldToIso(8.5, 9.5, 18, rotation));
+      scene.destroy?.();
+    }
+  });
+
+  it("projects meadow groups from stable world anchors and releases them on edits and LOD changes", () => {
+    const { course } = createNewGame({ mode: "sandbox", theme: "parkland", seed: 424242, courseName: "Meadow", starterWoodland: true });
+    const objects = new FakeContainer();
+    const scene = createNaturalPropsSceneSystem(
+      objects as unknown as PIXI.Container, new FakeContainer() as unknown as PIXI.Container, undefined,
+      { getAtlasTexture: fakeTexture, createGraphics: fakeGraphics, createSprite: fakeSprite },
+    );
+    const frame = snapshot({ course, obstacles: course.obstacles, effectiveTiles: course.tiles, holes: course.holes, firstFairway: true });
+    const meadow = () => (objects.children as PIXI.Sprite[]).filter(s => s.label.startsWith("meadow:"));
+    let ids: string[] | undefined;
+    for (const rotation of ISO_ROTATIONS) {
+      scene.update?.({ ...frame, rotation });
+      const sprites = meadow();
+      expect(sprites.length).toBeGreaterThan(0);
+      expect(scene.contentCount()).toBeLessThanOrEqual(course.obstacles.length + 160);
+      ids ??= sprites.map(s => s.label);
+      expect(sprites.map(s => s.label)).toEqual(ids);
+      for (const sprite of sprites) {
+        const p = isoToWorld(sprite.position.x, sprite.position.y, rotation);
+        expect(sprite.label.split(":")[2]).toBe(`${Math.floor(p.x)},${Math.floor(p.y)}`);
+        expect(sprite.eventMode).toBe("none");
+      }
+      scene.tick({ nowMs: 0, animationsEnabled: false, treeSway: false, focus: null, coversEdit: () => true });
+      expect(sprites.every(s => s.alpha <= .25)).toBe(true);
+    }
+    const tiles = [...course.tiles];
+    const id = meadow()[0].label;
+    const [x, y] = id.split(":")[1].split(",").map(Number);
+    tiles[y * course.width + x] = "path";
+    scene.update?.({ ...frame, effectiveTiles: tiles });
+    expect(meadow().map(s => s.label)).not.toContain(id);
+    scene.update?.({ ...frame, graphicsQuality: "low" });
+    expect(meadow()).toHaveLength(0);
+    scene.destroy?.();
+    expect(objects.children).toHaveLength(0);
+  });
+
   it("keeps a planted oak at its preview size and releases the garden when visibility is disabled", () => {
     const objects = new FakeContainer();
     const decals = new FakeContainer();

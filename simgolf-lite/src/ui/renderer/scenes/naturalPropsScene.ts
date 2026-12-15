@@ -30,13 +30,14 @@ import {
   type HabitatCompositionPlacement,
 } from "../../../game/render/habitatComposition";
 import { deriveCourseSceneComposition } from "../../../game/render/courseSceneComposition";
+import { parklandOutcrops, type MeadowAccent } from "../../../game/render/parklandOutcrops";
 import { composeArrivalGarden } from "../../../game/render/firstFairwayGarden";
 import { buildWoodlandFloor } from "../../../game/render/woodlandFloor";
 import { woodlandFloorMesh } from "./woodlandFloorMesh";
 import { firstFairwayPropScale } from "./firstFairwayProps";
 import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp, woodlandSeason } from "../../../game/render/grovePresentation";
 import { isWaterHazard } from "../../../game/models/terrainRules";
-import { worldToIso } from "../../../game/render/iso";
+import { isoDepth, worldToIso } from "../../../game/render/iso";
 import { getPropFrame, getTerrainDetailFrame } from "../../../render/atlas";
 import type { ResolvedGraphicsQuality } from "../../../game/render/graphicsQuality";
 import type { TerrainDetailFrame, TerrainDetailKind } from "../../../game/render/terrainDetails";
@@ -689,6 +690,7 @@ export function createNaturalPropsSceneSystem(
     const firstFairway = snapshot.firstFairway && course.theme === "parkland";
     const seasonalClimate = seasonalPlantClimate(snapshot.seasonalVisualState);
     const season = firstFairway ? woodlandSeason(seasonalClimate) : undefined;
+    let meadow: MeadowAccent[] = [];
     let grove: ReturnType<typeof deriveGrovePresentation> | null = null;
     if (course.theme === "parkland" && snapshot.graphicsQuality !== "low") {
       const plan = readComposition(snapshot);
@@ -699,15 +701,16 @@ export function createNaturalPropsSceneSystem(
       grove = deriveGrovePresentation(display, plan);
       if (firstFairway) {
         grove = composeArrivalGarden(display, plan, grove, WET_SHORE_CAPS[snapshot.graphicsQuality]);
-        const floor = buildWoodlandFloor(display, plan, snapshot.graphicsQuality, season);
+        meadow = parklandOutcrops(display, plan, grove.accents, snapshot.graphicsQuality, [snapshot.draftTee, snapshot.draftGreen]);
+        const floor = buildWoodlandFloor(display, plan, snapshot.graphicsQuality, season, meadow);
         if (floor) {
           woodland = woodlandFloorMesh(floor, snapshot);
           terrainDecals.addChild(woodland);
         }
       }
     }
-    const terrainNearWater = (x: number, y: number) => {
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    const terrainNearWater = (x: number, y: number, radius = 2) => {
+      for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
         const tx = x + dx;
         const ty = y + dy;
         if (tx < 0 || ty < 0 || tx >= course.width || ty >= course.height) continue;
@@ -882,12 +885,14 @@ export function createNaturalPropsSceneSystem(
         texture = fallback.texture;
       }
       const footprint = { x: obstacle.x, y: obstacle.y, w: 1, d: 1 };
-      const anchor = frontCorner(footprint, snapshot.rotation);
-      const placement = placeObject(
-        footprint,
-        snapshot.surfaceHeightAt(anchor.x, anchor.y),
-        snapshot.rotation,
-      );
+      // Front corners can fall over the water from one side of the bank.
+      // Give the native trunk and its shadow one fixed dry root at all turns.
+      const shoreTree = firstFairway && obstacle.type === "tree" && obstacle.origin === "natural"
+        && terrainNearWater(obstacle.x, obstacle.y, 1);
+      const anchor = shoreTree ? { x: obstacle.x + .5, y: obstacle.y + .5 } : frontCorner(footprint, snapshot.rotation);
+      const z = snapshot.surfaceHeightAt(anchor.x, anchor.y);
+      const placement = placeObject(footprint, z, snapshot.rotation);
+      if (shoreTree) placement.position = worldToIso(anchor.x, anchor.y, z, snapshot.rotation);
       const sprite = createSprite(texture);
       if (firstFairway) sprite.eventMode = "none";
       sprite.label = `structure-prop:natural:${key}`;
@@ -958,19 +963,30 @@ export function createNaturalPropsSceneSystem(
       });
     }
     const beds = new Map<number, Point>();
-    for (const accent of grove?.accents.slice(0, HABITAT_COMPOSITION_CAPS[snapshot.graphicsQuality]) ?? []) {
-      const fallbackKey = `bush:${accent.frame}`;
+    // Give up distant, non-flowering undergrowth first, retaining the garden,
+    // shore and pockets of blossom within the same total sprite budget.
+    const cap = HABITAT_COMPOSITION_CAPS[snapshot.graphicsQuality];
+    const retained = grove?.accents.slice(0, cap) ?? [];
+    for (let i = retained.length - 1; i >= 0 && retained.length + meadow.length > cap; i--) {
+      const a = retained[i];
+      if (!a.cultivated && a.frame !== "parkland_bush_reeds" && !groveBlossomTint(a, season)) retained.splice(i, 1);
+    }
+    retained.length = Math.min(retained.length, cap - meadow.length);
+    for (const accent of [...retained, ...meadow]) {
+      const outcrop = "meadowHeight" in accent ? accent as MeadowAccent : null;
+      const kind = outcrop?.stone ? "rock" : "bush";
+      const fallbackKey = `${kind}:${accent.frame}`;
       const atlasTexture = getAtlasTexture(course.theme, snapshot.graphicsQuality, accent.frame);
       let texture = atlasTexture;
       if (!texture) {
         let fallback = fallbackTextures.get(fallbackKey);
         if (!fallback) {
-          fallback = createFallbackTexture("bush", accent.frame);
+          fallback = createFallbackTexture(kind, accent.frame);
           fallbackTextures.set(fallbackKey, fallback);
         }
         texture = fallback.texture;
       }
-      const bloom = firstFairway ? groveBlossomTint(accent, season) : null;
+      const bloom = firstFairway && !outcrop ? groveBlossomTint(accent, season) : null;
       if (bloom && !blossoms) {
         // Borrow just the flowering boughs. The trunk remains exclusive to
         // real obstacles. All shrubs share one view into the existing atlas.
@@ -989,15 +1005,21 @@ export function createNaturalPropsSceneSystem(
       } : { x: accent.tile.x, y: accent.tile.y, w: 1, d: 1 };
       const anchor = frontCorner(footprint, snapshot.rotation);
       const placement = placeObject(footprint, snapshot.surfaceHeightAt(anchor.x, anchor.y), snapshot.rotation);
+      if (outcrop) {
+        const x = outcrop.tile.x + .5 + outcrop.offset.x, y = outcrop.tile.y + .5 + outcrop.offset.y;
+        const z = snapshot.surfaceHeightAt(x, y);
+        placement.position = worldToIso(x, y, z, snapshot.rotation);
+        placement.zIndex = isoDepth(x, y, z, snapshot.rotation);
+      }
       const sprite = createSprite(texture);
-      sprite.label = `habitat-accent:${accent.source.x},${accent.source.y}:${accent.tile.x},${accent.tile.y}`;
+      sprite.label = `${outcrop ? "meadow" : "habitat-accent"}:${accent.source.x},${accent.source.y}:${accent.tile.x},${accent.tile.y}`;
       sprite.eventMode = "none";
       sprite.anchor.set(0.5, 1);
       sprite.position.set(placement.position.x, placement.position.y);
       sprite.width = TILE_W * 0.72 * accent.scale;
-      sprite.height = sprite.width * texture.height / texture.width;
+      sprite.height = sprite.width * texture.height / texture.width * (outcrop?.meadowHeight ?? 1);
       const flower = accent.frame === "parkland_bush_wildflowers" || Boolean(bloom);
-      const seasonal = seasonalPlantPresentation({
+      const seasonal = outcrop?.stone ? { scaleX: 1, scaleY: 1, tint: 0xffffff, alpha: 1 } : seasonalPlantPresentation({
         identity: accent.frame, profile: flower ? "flowering" : accent.frame === "parkland_bush_hedge" ? "evergreen" : "deciduous",
         form: flower ? "flower" : "shrub",
         x: accent.tile.x, y: accent.tile.y, cultivated: Boolean(accent.cultivated),

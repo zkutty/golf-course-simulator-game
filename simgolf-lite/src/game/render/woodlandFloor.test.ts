@@ -48,6 +48,59 @@ describe("Parkland woodland floor", () => {
     expect(course).toEqual(before);
   });
 
+  it("feathers a continuous moss fringe into meadow at both quality tiers", () => {
+    const course = stand();
+    const plan = deriveCourseSceneComposition({ course, seed });
+    for (const quality of ["high", "medium"] as const) {
+      const data = buildWoodlandFloor(course, plan, quality, {
+        emerging: 0, full: 1, turning: 0, dormant: 0, bloom: 0, frost: false,
+      })!;
+      const n = data.stride - 1;
+      let greenFringe = 0, warmInterior = 0;
+      for (const id of data.cells) {
+        for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) {
+          const [r, g, b, a] = pixel(data, id, x, y);
+          if (a > 12 && a < 100 && g > r && g > b) greenFringe++;
+          if (a > 200 && r > g && g > b) warmInterior++;
+        }
+        if (data.cells.includes(id + 1) && id % course.width < course.width - 1) {
+          for (let y = 0; y <= n; y++) expect(pixel(data, id, n, y)).toEqual(pixel(data, id + 1, 0, y));
+        }
+        if (data.cells.includes(id + course.width)) {
+          for (let x = 0; x <= n; x++) expect(pixel(data, id, x, n)).toEqual(pixel(data, id + course.width, x, 0));
+        }
+      }
+      expect(greenFringe).toBeGreaterThan(20);
+      expect(warmInterior).toBeGreaterThan(20);
+    }
+  });
+
+  it("grounds an outcrop once and removes the entire apron when its root is painted", () => {
+    const course = stand();
+    course.obstacles = [];
+    const source = { x: 88, y: 57 };
+    const id = source.y * course.width + source.x;
+    course.tiles[id - 1] = "path";
+    const plan = deriveCourseSceneComposition({ course, seed });
+    for (const tier of ["high", "medium"] as const) {
+      const read = (count: number) =>
+        buildWoodlandFloor(course, plan, tier, undefined, Array(count).fill({ source }));
+      const data = read(1)!;
+      expect(read(5)).toEqual(data);
+      expect(data.cells).not.toContain(id - 1);
+      const n = data.stride - 1;
+      expect(pixel(data, id, n / 2, n / 2)[3]).toBeGreaterThan(80);
+      for (let y = 0; y <= n; y++) {
+        expect(pixel(data, id, 0, y)[3]).toBe(0);
+        expect(pixel(data, id, n, y)).toEqual(pixel(data, id + 1, 0, y));
+      }
+      expect(data.pixels.every((v, i, bytes) => v <= bytes[i - i % 4 + 3])).toBe(true);
+      course.tiles[id] = "fairway";
+      expect(read(5)).toBeNull();
+      course.tiles[id] = "rough";
+    }
+  });
+
   it("keeps property, play, hazards, player objects and painting out of the floor", () => {
     const course = stand();
     const id = 57 * course.width + 88;

@@ -4,7 +4,7 @@ import { seasonalVisualState } from "../presentation/seasonalVisualState";
 import { seasonalPlantClimate } from "./seasonalPlants";
 import { createParklandVisualReferenceCourse } from "../testing/referenceCourse";
 import { deriveCourseSceneComposition } from "./courseSceneComposition";
-import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp, woodlandSeason } from "./grovePresentation";
+import { deriveGrovePresentation, dressParklandTrees, groveBlossomTint, groveCrownTint, parklandGroveProp, woodlandSeason } from "./grovePresentation";
 import { NATURAL_PROP_FRAMES, pickNaturalProp } from "./naturalProps";
 import { m19SourceGeometrySignature } from "./m19AuthoredHabitatSource";
 
@@ -106,4 +106,39 @@ it("limits flowering pockets to spring and preserves authored plants and seasona
   expect(crowns.size).toBe(3);
   expect(autumnCrowns.size).toBeGreaterThanOrEqual(5);
   expect(winterCrowns.size).toBe(3);
+});
+
+
+it("graduates understory into occasional low fringe pockets while preserving protected ground", () => {
+  const { course } = createNewGame({ seed: 424242, theme: "parkland", mode: "sandbox", courseName: "Fringe" });
+  course.obstacles = [{ type: "tree", x: 89, y: 57 }];
+  for (let y = 54; y <= 60; y++) for (let x = 86; x <= 92; x++) course.tiles[y * course.width + x] = "rough";
+  const plan = deriveCourseSceneComposition({ course, seed: 1202 });
+  const grove = { trees: new Map<string, number>(), accents: [] };
+  const plain = dressParklandTrees(course, { ...plan, exclusions: {
+    ...plan.exclusions, routedCorridor: { ...plan.exclusions.routedCorridor, cells: [] },
+    authoredMarkers: { ...plan.exclusions.authoredMarkers, cells: [] },
+  } }, new Set(), grove);
+  const fringe = plain.accents.find(a => Math.max(Math.abs(a.tile.x - 89), Math.abs(a.tile.y - 57)) === 2)!;
+  expect(fringe).toBeDefined();
+  expect(fringe.frame).toBe("parkland_bush_wildflowers");
+  expect(fringe.scale).toBeLessThan(0.6);
+  expect(plain.accents.length).toBeLessThanOrEqual(3);
+  const blocked = fringe.tile.y * course.width + fringe.tile.x;
+  const protectedPlan = { ...plan, exclusions: { ...plan.exclusions,
+    routedCorridor: { ...plan.exclusions.routedCorridor, cells: [blocked] },
+  } };
+  const reserved = new Set([57 * course.width + 88]);
+  course.tiles[56 * course.width + 89] = "path";
+  course.tiles[58 * course.width + 89] = "fairway";
+  const before = structuredClone(course);
+  const dressed = dressParklandTrees(course, protectedPlan, reserved, grove);
+  expect(dressParklandTrees(course, protectedPlan, reserved, grove)).toEqual(dressed);
+  for (const accent of dressed.accents) {
+    const cell = accent.tile.y * course.width + accent.tile.x;
+    expect(cell).not.toBe(blocked);
+    expect(reserved.has(cell)).toBe(false);
+    expect(["rough", "deep_rough"]).toContain(course.tiles[cell]);
+  }
+  expect(course).toEqual(before);
 });

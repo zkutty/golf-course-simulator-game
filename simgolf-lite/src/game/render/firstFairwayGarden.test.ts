@@ -94,10 +94,20 @@ describe("Parkland woodland in the ordinary starter estate", () => {
     expect(rim.some(a => a.scale < 0.65)).toBe(true);
     const blocked = new Set([...plan.exclusions.routedCorridor.cells, ...plan.exclusions.authoredMarkers.cells,
       ...plan.exclusions.maintainedTerrain.cells, ...course.obstacles.map(cell)]);
-    for (const { source, tile, offset } of rim) {
+    for (const { source, tile, offset, frame, scale } of rim) {
       expect(Math.max(Math.abs(offset!.x), Math.abs(offset!.y))).toBeLessThan(0.2);
       expect(trees.has(cell(source))).toBe(true);
-      expect(Math.max(Math.abs(source.x - tile.x), Math.abs(source.y - tile.y))).toBe(1);
+      const reach = Math.max(Math.abs(source.x - tile.x), Math.abs(source.y - tile.y));
+      if (reach === 2) {
+        // Only the small, outer flowering sprays can cross a second tile.
+        // The full stretch from trunk to spray must be open meadow.
+        expect(frame).toBe("parkland_bush_wildflowers");
+        expect(scale).toBeLessThanOrEqual(.58 + Number.EPSILON);
+        const between = { x: (source.x + tile.x) / 2, y: (source.y + tile.y) / 2 };
+        expect(Number.isInteger(between.x) && Number.isInteger(between.y)).toBe(true);
+        expect(blocked.has(cell(between))).toBe(false);
+        expect(["rough", "deep_rough"]).toContain(course.tiles[cell(between)]);
+      } else expect(reach).toBe(1);
       expect(blocked.has(cell(tile))).toBe(false);
       expect(["rough", "deep_rough"]).toContain(course.tiles[cell(tile)]);
     }
