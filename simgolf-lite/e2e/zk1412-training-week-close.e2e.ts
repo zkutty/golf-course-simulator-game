@@ -69,9 +69,28 @@ test("ZK-1412 resumes a paid Sunday training session only after the restored wee
   await panel.getByText("Learning Range · Power", { exact: true }).locator("../..").getByRole("button", { name: "Train" }).click();
 
   const report = page.getByTestId("week-close-report");
-  await expect(report.getByText("Week 1 complete", { exact: true })).toBeVisible();
-  await expect(report).toHaveAttribute("data-resume-speed", "paused");
-  await expect.poll(readState).toMatchObject({ week: 2, dayMinute: 0, speed: "paused", weekReportOpen: true });
+  const continueButton = report.getByRole("button", { name: "Continue to Monday", exact: true });
+  async function expectPausedReport(phase: "training" | "restore") {
+    // The week can be paused while the lazy report still shows a loading status.
+    // Share the original three five-second checks across mounting and verification.
+    const deadline = performance.now() + 15_000;
+    const remaining = () => {
+      const ms = Math.floor(deadline - performance.now());
+      if (ms <= 0) throw new Error(`Week report verification exceeded 15 seconds during ${phase}`);
+      return ms;
+    };
+    const check = () => ({ timeout: Math.min(5_000, remaining()) });
+    await expect(report).toBeVisible({ timeout: remaining() });
+    await expect(report.getByText("Week 1 complete", { exact: true })).toBeVisible(check());
+    await expect(report).toHaveAttribute("data-resume-speed", "paused", check());
+    if (phase === "restore") {
+      await expect(continueButton).toBeFocused(check());
+    } else {
+      await expect.poll(readState, check()).toMatchObject({ week: 2, dayMinute: 0, speed: "paused", weekReportOpen: true });
+    }
+  }
+
+  await expectPausedReport("training");
   await expect.poll(() => trainingAutosave(page)).toMatchObject({
     receipt: { completedWeek: 1, remainingSteps: 800, resumeSpeed: "paused", settlementId: "training-1-6-1" },
     report: { visitors: 24, revenueBreakdown: { greenFees: 2400 } },
@@ -85,10 +104,7 @@ test("ZK-1412 resumes a paid Sunday training session only after the restored wee
 
   await page.reload();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(report.getByText("Week 1 complete", { exact: true })).toBeVisible();
-  await expect(report).toHaveAttribute("data-resume-speed", "paused");
-  const continueButton = report.getByRole("button", { name: "Continue to Monday", exact: true });
-  await expect(continueButton).toBeFocused();
+  await expectPausedReport("restore");
   expect(await readState()).toMatchObject({ dayMinute: 0, cash: saved?.cash });
   await testInfo.attach("restored Sunday report", { body: await page.screenshot(), contentType: "image/png" });
   await page.keyboard.press("Enter");
