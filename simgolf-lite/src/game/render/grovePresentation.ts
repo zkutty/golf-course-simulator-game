@@ -1,4 +1,5 @@
-import type { Course, Point } from "../models/types";
+import type { Course, Obstacle, Point } from "../models/types";
+import type { SeasonalPlantClimate } from "./seasonalPlants";
 import type { CourseSceneCompositionPlanV1 } from "./courseSceneComposition";
 import { pickNaturalProp, type NaturalPropContext, type NaturalPropFrame } from "./naturalProps";
 
@@ -102,7 +103,8 @@ export function dressParklandTrees(
       const cell = tile.y * width + tile.x;
       if (occupied.has(cell) || (course.tiles[cell] !== "rough" && course.tiles[cell] !== "deep_rough")) continue;
       occupied.add(cell);
-      const flower = planted === 2 || (planted === 1 && (rank & 64) !== 0);
+      const flower = planted === 2 || (planted === 1 && (rank & 64) !== 0)
+        || (planted === 0 && neighbours > 0 && (rank & 96) === 32);
       // Pull diagonals inward and break straight rows at the forest edge.
       const jitter = Math.imul(cell, 0x9e3779b1) >>> 0;
       const offset = {
@@ -117,10 +119,39 @@ export function dressParklandTrees(
       (layers[layer] ??= []).push({
         source, tile, offset,
         frame: flower ? "parkland_bush_wildflowers" : "parkland_bush_wild_shrub",
-        scale: flower ? 0.48 + variation * 0.2 : (planted ? 0.74 : 1.05) + variation * 0.33,
+        scale: flower ? (planted === 0 ? 0.65 : 0.48) + variation * 0.2 : (planted ? 0.74 : 1.05) + variation * 0.33,
       });
       planted++;
     }
   }
   return { trees, accents: layers.flat() };
+}
+
+type BloomClimate = Pick<SeasonalPlantClimate, "season" | "flowering">;
+
+/** A few broadleaf trees have bronze tips or blue-green leaves. Keep the
+ * climate's tint underneath, including the stronger autumn and winter look. */
+export function groveCrownTint(tree: Obstacle, frame: NaturalPropFrame, tint: number, climate?: BloomClimate) {
+  if (tree.type !== "tree" || tree.origin === "player" || !climate
+    || (climate.season !== "spring" && climate.season !== "summer")) return tint;
+  const rank = (Math.imul(tree.x, 73856093) ^ Math.imul(tree.y, 19349663)) >>> 0;
+  const red = tint >> 16, green = (tint >> 8) & 255, blue = tint & 255;
+  if (frame === "parkland_tree_dogwood" && climate.season === "spring" && rank % 3 !== 0) {
+    return (255 << 16) | (Math.round(green * (1 - climate.flowering * 0.32)) << 8) | Math.max(blue, 202);
+  }
+  if (frame !== "parkland_tree_oak" && frame !== "parkland_tree_birch") return tint;
+  if (rank % 5 === 0) return (Math.min(255, red + 32) << 16) | (Math.round(green * 0.68) << 8) | blue;
+  if (rank % 5 === 1) return (Math.round(red * 0.73) << 16) | (Math.round(green * 0.86) << 8) | blue;
+  return tint;
+}
+
+/** Blossom pockets share a colour locally. They open at staggered spring
+ * flowering thresholds and leave clipped beds, reeds and player plants alone. */
+export function groveBlossomTint(accent: GroveAccent, climate?: BloomClimate) {
+  if (climate?.season !== "spring" || !accent.offset || accent.cultivated
+    || (accent.frame !== "parkland_bush_wild_shrub" && accent.frame !== "parkland_bush_wildflowers")) return null;
+  const { x, y } = accent.source;
+  const rank = (Math.imul(x, 374761393) ^ Math.imul(y, 668265263)) >>> 0;
+  if (rank % 5 >= 2 || climate.flowering < 0.24 + ((rank >>> 16) & 255) / 510) return null;
+  return ((Math.floor(x / 5) + Math.floor(y / 5)) & 1) ? 0xffa9cd : 0xffedbf;
 }

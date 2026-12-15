@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createParklandVisualReferenceCourse } from "../testing/referenceCourse";
 import { deriveCourseSceneComposition } from "./courseSceneComposition";
-import { deriveGrovePresentation, parklandGroveProp } from "./grovePresentation";
+import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp } from "./grovePresentation";
 import { NATURAL_PROP_FRAMES, pickNaturalProp } from "./naturalProps";
 import { m19SourceGeometrySignature } from "./m19AuthoredHabitatSource";
 
@@ -62,4 +62,28 @@ it("uses the native palette by the club without reinterpreting player species or
   expect(parklandGroveProp(planted)).toEqual(pickNaturalProp(planted));
   const links = { ...context, theme: "links" as const };
   expect(parklandGroveProp(links)).toEqual(pickNaturalProp(links));
+});
+
+it("limits flowering pockets to spring and preserves authored plants and seasonal colour", () => {
+  const spring = { season: "spring" as const, flowering: 0.85 };
+  const autumn = { season: "autumn" as const, flowering: 0.1 };
+  const pinks = new Set<number | null>();
+  const crowns = new Set<number>();
+  const leaf = 0xe5f3de;
+  for (let x = 0; x < 50; x++) {
+    const tree = { type: "tree" as const, x, y: 9 };
+    const shrub = { source: tree, tile: { x, y: 10 }, scale: 1, offset: { x: 0.1, y: 0.1 },
+      frame: "parkland_bush_wild_shrub" as const };
+    pinks.add(groveBlossomTint(shrub, spring));
+    crowns.add(groveCrownTint(tree, "parkland_tree_oak", leaf, spring));
+    expect(groveBlossomTint(shrub, autumn)).toBeNull();
+    expect(groveBlossomTint({ ...shrub, cultivated: true }, spring)).toBeNull();
+    expect(groveBlossomTint({ ...shrub, frame: "parkland_bush_reeds" }, spring)).toBeNull();
+    expect(groveCrownTint(tree, "parkland_tree_oak", leaf, autumn)).toBe(leaf);
+    expect(groveCrownTint(tree, "parkland_tree_fir", leaf, spring)).toBe(leaf);
+    expect(groveCrownTint({ ...tree, origin: "player" }, "parkland_tree_oak", leaf, spring)).toBe(leaf);
+  }
+  expect(pinks.size).toBe(3);
+  expect(pinks.has(null)).toBe(true);
+  expect(crowns.size).toBe(3);
 });

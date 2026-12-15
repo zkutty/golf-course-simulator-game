@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { createNewGame } from "../gen/newGame";
+import type { Course } from "../models/types";
+import { deriveCourseSceneComposition } from "./courseSceneComposition";
+import { buildWoodlandFloor, type WoodlandFloor } from "./woodlandFloor";
+
+const seed = 424242;
+const starter = createNewGame({
+  seed, mode: "sandbox", theme: "parkland", courseName: "Woodland", starterWoodland: true,
+}).course;
+
+function stand() {
+  const course = structuredClone(starter);
+  course.obstacles = [{ type: "tree", x: 88, y: 57 }, { type: "tree", x: 89, y: 57 }];
+  return course;
+}
+
+function floor(course: Course, quality: "high" | "medium" = "high") {
+  return buildWoodlandFloor(course, deriveCourseSceneComposition({ course, seed }), quality);
+}
+
+function pixel(data: WoodlandFloor, id: number, x: number, y: number) {
+  const index = data.cells.indexOf(id);
+  expect(index).toBeGreaterThanOrEqual(0);
+  const col = index * data.stride % data.width;
+  const row = Math.floor(index * data.stride / data.width) * data.stride;
+  const offset = ((row + y) * data.width + col + x) * 4;
+  return [...data.pixels.subarray(offset, offset + 4)];
+}
+
+describe("Parkland woodland floor", () => {
+  it("joins crowns in world space with warm, feathered litter and identical sample edges", () => {
+    const course = stand();
+    const before = structuredClone(course);
+    const id = 57 * course.width + 88;
+    for (const quality of ["high", "medium"] as const) {
+      const data = floor(course, quality)!;
+      const n = data.stride - 1;
+      for (let y = 0; y <= n; y++) expect(pixel(data, id, n, y)).toEqual(pixel(data, id + 1, 0, y));
+      const [r, g, b, alpha] = pixel(data, id, n / 2, n / 2);
+      expect(r).toBeGreaterThan(g);
+      expect(g).toBeGreaterThan(b);
+      expect(alpha).toBeGreaterThan(195);
+      expect(data.pixels.some((v, i) => i % 4 === 3 && v > 0 && v < 120)).toBe(true);
+      expect(data.pixels.length).toBe(data.width * data.height * 4);
+      expect(floor({ ...course, obstacles: [...course.obstacles].reverse() }, quality)).toEqual(data);
+    }
+    expect(course).toEqual(before);
+  });
+
+  it("keeps property, play, hazards, player objects and painting out of the floor", () => {
+    const course = stand();
+    const id = 57 * course.width + 88;
+    course.tiles[id - 1] = "path";
+    course.tiles[id + 2] = "water";
+    course.tiles[id + course.width - 1] = "sand";
+    course.tiles[id - course.width - 1] = "fairway";
+    course.holes[0].tee = { x: 82, y: 58 };
+    course.holes[0].green = { x: 94, y: 58 };
+    course.decorations = [{ kind: "bench", x: 88, y: 56, rotation: 0, origin: "player" }];
+    course.obstacles.push({ x: 89, y: 56, type: "bush", origin: "player" });
+    const data = floor(course)!;
+    for (const cell of [id - 1, id + 2, id + course.width - 1, id - course.width - 1,
+      id + course.width, id - course.width, id - course.width + 1]) {
+      expect(data.cells).not.toContain(cell);
+    }
+    expect(pixel(data, id, 0, 4)[3]).toBe(0);
+    const estate = floor(starter)!;
+    for (const asset of starter.property!.assets) {
+      for (let y = asset.y; y < asset.y + asset.height; y++) {
+        for (let x = asset.x; x < asset.x + asset.width; x++) expect(estate.cells).not.toContain(y * starter.width + x);
+      }
+    }
+  });
+
+  it("releases the floor on clearing, never creating a pad for a lone or player tree", () => {
+    const course = stand();
+    expect(floor({ ...course, theme: "links" })).toBeNull();
+    course.obstacles[0].origin = "player";
+    expect(floor(course)).toBeNull();
+    course.obstacles.shift();
+    expect(floor(course)).toBeNull();
+    course.obstacles = [];
+    expect(floor(course)).toBeNull();
+  });
+});

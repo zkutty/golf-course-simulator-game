@@ -30,8 +30,10 @@ import {
 } from "../../../game/render/habitatComposition";
 import { deriveCourseSceneComposition } from "../../../game/render/courseSceneComposition";
 import { composeArrivalGarden } from "../../../game/render/firstFairwayGarden";
+import { buildWoodlandFloor } from "../../../game/render/woodlandFloor";
+import { woodlandFloorMesh } from "./woodlandFloorMesh";
 import { firstFairwayPropScale } from "./firstFairwayProps";
-import { deriveGrovePresentation, parklandGroveProp } from "../../../game/render/grovePresentation";
+import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp } from "../../../game/render/grovePresentation";
 import { isWaterHazard } from "../../../game/models/terrainRules";
 import { worldToIso } from "../../../game/render/iso";
 import { getPropFrame, getTerrainDetailFrame } from "../../../render/atlas";
@@ -623,6 +625,8 @@ export function createNaturalPropsSceneSystem(
   const habitatDetails: PIXI.Sprite[] = [];
   const groveAccents = new Map<PIXI.Sprite, number>();
   let gardenShadows: PIXI.Graphics | null = null;
+  let woodland: PIXI.Mesh | null = null;
+  let blossoms: PIXI.Texture | null = null;
   const habitatMasses: HabitatMassRuntime[] = [];
   let habitatMassDiagnostics: readonly HabitatMassDiagnostics[] = [];
   const fallbackTextures = new Map<string, { texture: PIXI.Texture; owned: boolean }>();
@@ -643,9 +647,18 @@ export function createNaturalPropsSceneSystem(
       sprite.destroy();
     }
     groveAccents.clear();
+    blossoms?.destroy(false);
+    blossoms = null;
     gardenShadows?.parent?.removeChild(gardenShadows);
     gardenShadows?.destroy();
     gardenShadows = null;
+    if (woodland) {
+      woodland.parent?.removeChild(woodland);
+      const geometry = woodland.geometry;
+      woodland.destroy({ texture: true, textureSource: true });
+      geometry.destroy();
+      woodland = null;
+    }
     for (const sprite of habitatDetails) {
       sprite.parent?.removeChild(sprite);
       sprite.destroy();
@@ -680,7 +693,14 @@ export function createNaturalPropsSceneSystem(
         tiles: firstFairway && course.tiles !== snapshot.effectiveTiles ? [...snapshot.effectiveTiles] : course.tiles,
       };
       grove = deriveGrovePresentation(display, plan);
-      if (firstFairway) grove = composeArrivalGarden(display, plan, grove, WET_SHORE_CAPS[snapshot.graphicsQuality]);
+      if (firstFairway) {
+        grove = composeArrivalGarden(display, plan, grove, WET_SHORE_CAPS[snapshot.graphicsQuality]);
+        const floor = buildWoodlandFloor(display, plan, snapshot.graphicsQuality);
+        if (floor) {
+          woodland = woodlandFloorMesh(floor, snapshot);
+          terrainDecals.addChild(woodland);
+        }
+      }
     }
     const terrainNearWater = (x: number, y: number) => {
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
@@ -876,7 +896,9 @@ export function createNaturalPropsSceneSystem(
       const size = TILE_W * 0.72 * selected.scale * scale;
       sprite.width = size * (seasonal?.scaleX ?? 1);
       sprite.height = (size * texture.height) / texture.width * (seasonal?.scaleY ?? 1);
-      sprite.tint = seasonal?.tint ?? 0xffffff;
+      sprite.tint = firstFairway
+        ? groveCrownTint(obstacle, selected.variant.frame, seasonal?.tint ?? 0xffffff, seasonalClimate)
+        : seasonal?.tint ?? 0xffffff;
       sprite.alpha = seasonal?.alpha ?? 1;
       sprite.zIndex = placement.zIndex;
       objects.addChild(sprite);
@@ -944,6 +966,18 @@ export function createNaturalPropsSceneSystem(
         }
         texture = fallback.texture;
       }
+      const bloom = firstFairway ? groveBlossomTint(accent, seasonalClimate) : null;
+      if (bloom && !blossoms) {
+        // Borrow just the flowering boughs. The trunk remains exclusive to
+        // real obstacles. All shrubs share one view into the existing atlas.
+        const dogwood = getAtlasTexture(course.theme, snapshot.graphicsQuality, "parkland_tree_dogwood");
+        if (dogwood) {
+          const { x, y, width, height } = dogwood.frame;
+          blossoms = new PIXI.Texture({ source: dogwood.source,
+            frame: new PIXI.Rectangle(x, y + height * 0.24, width, height * 0.58) });
+        }
+      }
+      if (bloom && blossoms) texture = blossoms;
       // A wild shrub's smaller footprint stays inside its reserved tile at
       // every rotation, even where the rough borders water or a path.
       const footprint = accent.offset ? {
@@ -958,7 +992,7 @@ export function createNaturalPropsSceneSystem(
       sprite.position.set(placement.position.x, placement.position.y);
       sprite.width = TILE_W * 0.72 * accent.scale;
       sprite.height = sprite.width * texture.height / texture.width;
-      const flower = accent.frame === "parkland_bush_wildflowers";
+      const flower = accent.frame === "parkland_bush_wildflowers" || Boolean(bloom);
       const seasonal = seasonalPlantPresentation({
         identity: accent.frame, profile: flower ? "flowering" : accent.frame === "parkland_bush_hedge" ? "evergreen" : "deciduous",
         form: flower ? "flower" : "shrub",
@@ -968,7 +1002,7 @@ export function createNaturalPropsSceneSystem(
       });
       sprite.width *= seasonal.scaleX;
       sprite.height *= seasonal.scaleY;
-      sprite.tint = seasonal.tint;
+      sprite.tint = bloom && blossoms ? bloom : seasonal.tint;
       sprite.alpha = seasonal.alpha;
       sprite.zIndex = placement.zIndex;
       objects.addChild(sprite);

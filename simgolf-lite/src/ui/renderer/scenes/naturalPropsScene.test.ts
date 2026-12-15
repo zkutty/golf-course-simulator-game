@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type * as PIXI from "pixi.js";
+import * as PIXI from "pixi.js";
+import { seasonalVisualState } from "../../../game/presentation/seasonalVisualState";
 import { DEFAULT_STATE } from "../../../game/gameState";
 import { createNewGame } from "../../../game/gen/newGame";
 import { BIOME_KEYS } from "../../../game/models/biomes";
@@ -219,6 +220,67 @@ describe("natural props scene ownership", () => {
     }
     scene.destroy?.();
     expect(objects.children).toHaveLength(0);
+  });
+
+  it("owns and releases the single ground mesh on terrain, visibility and quality changes", () => {
+    const { course } = createNewGame({ mode: "sandbox", theme: "parkland", seed: 424242, courseName: "Trees" });
+    course.obstacles = [{ type: "tree", x: 88, y: 57 }, { type: "tree", x: 89, y: 57 }];
+    const decals = new FakeContainer();
+    const scene = createNaturalPropsSceneSystem(
+      new FakeContainer() as unknown as PIXI.Container, decals as unknown as PIXI.Container, undefined,
+      { getAtlasTexture: fakeTexture, createGraphics: fakeGraphics, createSprite: fakeSprite },
+    );
+    const frame = snapshot({ course, obstacles: course.obstacles, effectiveTiles: course.tiles, holes: course.holes,
+      firstFairway: true });
+    const floors = () => (decals.children as PIXI.Mesh[]).filter(item => item.label === "parkland-woodland-floor");
+    for (const rotation of ISO_ROTATIONS) {
+      scene.update?.({ ...frame, rotation });
+      expect(floors()).toHaveLength(1);
+      const mesh = floors()[0];
+      expect(mesh.eventMode).toBe("none");
+      const texture = mesh.texture;
+      const destroy = vi.spyOn(mesh.geometry, "destroy");
+      const tiles = [...course.tiles];
+      tiles[57 * course.width + 88] = "fairway";
+      scene.update?.({ ...frame, effectiveTiles: tiles });
+      expect(floors()).toHaveLength(0);
+      expect(texture.destroyed).toBe(true);
+      expect(destroy).toHaveBeenCalledTimes(1);
+    }
+    for (const change of [{ firstFairway: false }, { showObstacles: false }, { graphicsQuality: "low" as const }]) {
+      scene.update?.({ ...frame, ...change });
+      expect(floors()).toHaveLength(0);
+    }
+    scene.destroy?.();
+    expect(decals.children).toHaveLength(0);
+  });
+
+  it("borrows one shared crop for spring blossom pockets and leaves the original atlas alive", () => {
+    const { course, world } = createNewGame({
+      mode: "sandbox", theme: "parkland", seed: 424242, courseName: "Bloom", starterWoodland: true,
+    });
+    const objects = new FakeContainer();
+    const atlas = new PIXI.Texture({ source: new PIXI.BufferImageSource({
+      resource: new Uint8Array(128 * 165 * 4), width: 128, height: 165,
+    }) });
+    const scene = createNaturalPropsSceneSystem(
+      objects as unknown as PIXI.Container, new FakeContainer() as unknown as PIXI.Container, undefined,
+      { getAtlasTexture: () => atlas, createGraphics: fakeGraphics, createSprite: fakeSprite },
+    );
+    const frame = snapshot({ course, obstacles: course.obstacles, effectiveTiles: course.tiles, holes: course.holes,
+      firstFairway: true, seasonalVisualState: seasonalVisualState({ course, world, day: 0 }) });
+    scene.create?.(frame);
+    const crops = (objects.children as PIXI.Sprite[]).filter(s => s.texture !== atlas);
+    expect(crops.length).toBeGreaterThan(1);
+    expect(new Set(crops.map(s => s.texture)).size).toBe(1);
+    const crop = crops[0].texture;
+    expect(crop.source).toBe(atlas.source);
+    expect(crop.height).toBeLessThan(atlas.height * 0.7);
+    scene.destroy?.();
+    expect(crop.destroyed).toBe(true);
+    expect(atlas.destroyed).toBe(false);
+    expect(atlas.source.destroyed).toBe(false);
+    atlas.destroy(true);
   });
 
   it("shares the camera plan only while all scene composition inputs match", () => {
