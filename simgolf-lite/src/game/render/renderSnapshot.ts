@@ -193,6 +193,7 @@ export interface PlayerProCollectionRevisionInput {
 }
 
 export interface HoleMarkersRevisionInput {
+  readonly openingFrom?: Point;
   readonly holes: readonly Hole[];
   readonly activePinRotation: Course["activePinRotation"];
   readonly draftTee: Point | null;
@@ -483,6 +484,8 @@ export function holeMarkersRevisionDependencies(
     input.rotation,
     input.surfaceHeightAt,
     input.flagColor ?? "#d9534f",
+    input.openingFrom?.x,
+    input.openingFrom?.y,
     input.animationsEnabled,
     input.reducedMotion,
   ];

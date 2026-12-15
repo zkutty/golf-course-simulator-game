@@ -166,6 +166,26 @@ describe("hole marker scene ownership", () => {
     }
   });
 
+  it("tends the active flag through the close stroke, then restores it without touching the cup", () => {
+    const decals = container(), objects = container();
+    const scene = createHoleMarkersSceneSystem(decals as unknown as PIXI.Container, objects as unknown as PIXI.Container,
+      { createGraphics: () => graphics() as unknown as PIXI.Graphics });
+    const from = { x: 9.8, y: 9 }, rest = { x: 9, y: 9 };
+    scene.create?.(snapshot({ openingMarker: {
+      previewId: "preview", golferId: "first", golferName: "Lee", shotId: "chip",
+      shot: { shotNumber: 2, club: "Chip", intent: "approach", from, landing: rest, rest, lieAfter: "cup", penaltyStrokes: 0 },
+      index: 1, total: 2, progress: .2, golfer: from, ball: from, landing: rest, rest, complete: false,
+    } }));
+    const flag = objects.children[0] as ReturnType<typeof graphics>;
+    scene.tick(120);
+    expect(flag.circle).toHaveBeenCalledTimes(2);
+    expect(flag.poly).not.toHaveBeenCalled();
+    scene.update?.(snapshot());
+    expect(flag.poly).toHaveBeenCalled();
+    expect(scene.flagCount()).toBe(1);
+    scene.destroy?.();
+  });
+
   it("pools marker graphics, retains flags, and removes stale holes", () => {
     const decals = container();
     const objects = container();

@@ -1364,6 +1364,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       surfaceHeightAt,
     }),
     holeMarkers: holeMarkersRevisionDependencies({
+      openingFrom: props.openingMarker?.shot.from,
       holes,
       activePinRotation: course.activePinRotation,
       draftTee,

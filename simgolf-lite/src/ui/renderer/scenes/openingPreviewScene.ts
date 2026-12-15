@@ -130,16 +130,24 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
       }
       const showContact = snapshot.reducedMotion || (pose?.landed && marker.shot.club !== "Putter");
       const atRest = marker.progress >= 1 || snapshot.reducedMotion;
+      // A score with automatic putts still has a real on-green leave.
+      // Only the physical swing that went in can remove its own ball.
+      const holed = atRest && !marker.shot.penaltyStrokes && (motion
+        ? motion.events.at(-1)?.kind === "hole_out" : marker.shot.lieAfter === "cup");
       const sunk = rolledIn || (pose?.landed && (marker.shot.contact === "water" || impact?.type === "water"));
       if (showContact && (Math.hypot(landing.x - ball.x, landing.y - ball.y) > 6 || sunk || snapshot.reducedMotion)) {
         graphics.ellipse(landing.x, landing.y, 5, 2.7).stroke({ color: 0x193330, width: 2, alpha: .8 });
         graphics.ellipse(landing.x, landing.y, 5, 2.7).stroke({ color: 0xfffdf1, width: .9 });
       }
-      if (atRest) {
+      if (holed && animated && (marker.transferProgress ?? 1) < .24) {
+        const t = (marker.transferProgress ?? 0) / .24;
+        graphics.ellipse(rest.x, rest.y, 5 + t * 6, 2.5 + t * 3).stroke({ color: 0xffe6a3, width: 1.5, alpha: 1 - t });
+      }
+      if (atRest && !holed) {
         graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0x172e30, width: 2.6 });
         graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0xffe6a3, width: 1.3 });
       }
-      if (!sunk) {
+      if (!sunk && !holed) {
         graphics.ellipse(ball.x + .6, ball.y, 3, 1.55).fill({ color: 0x10241a, alpha: .68 - lift * .005 });
         graphics.circle(ball.x, ball.y - 4 - lift, 2.45).fill(0xffffff).stroke({ color: 0x142721, width: 1.05 });
       }
@@ -158,7 +166,13 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
             const dy = (water || obstacle ? 13 : 6) * 4 * age * (1 - age);
             graphics.circle(cue.x + dx, cue.y - dy, 1.65 - age).fill({ color, alpha: 1 - age });
           }
-        } else if (water || obstacle) {
+          if (obstacle) {
+            for (const side of [-1, 1]) {
+              graphics.moveTo(cue.x - 4, cue.y - side * 4).lineTo(cue.x + 4, cue.y + side * 4)
+                .stroke({ color, width: 1.9, alpha: 1 - age * .8 });
+            }
+          }
+        } else if (water) {
           graphics.ellipse(cue.x, cue.y, 5, 2.5).stroke({ color, width: 1.2 });
         }
       }
