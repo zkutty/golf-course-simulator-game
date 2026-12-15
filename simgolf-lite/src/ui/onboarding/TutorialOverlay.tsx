@@ -11,7 +11,7 @@ import { useFocusTrap } from "../accessibility/useFocusTrap";
 const OpeningDemoDetails = lazy(() => import("./OpeningDemoDetails").then(({ OpeningDemoDetails }) => ({ default: OpeningDemoDetails })));
 
 type Rect = { top: number; left: number; right: number; bottom: number; width: number; height: number };
-const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex='-1'])";
+const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), details > summary:first-child, [href], [tabindex]:not([tabindex='-1'])";
 
 function focusableItems(node: HTMLElement): HTMLElement[] {
   return Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((item) => item.getClientRects().length > 0);
@@ -117,7 +117,7 @@ export function TutorialOverlay(props: {
         const index = items.indexOf(active as HTMLElement);
         const next = index < 0 ? (event.shiftKey ? items.length - 1 : 0)
           : (index + (event.shiftKey ? -1 : 1) + items.length) % items.length;
-        items[next].focus({ preventScroll: true });
+        items[next].focus({ preventScroll: !card.contains(items[next]) });
         return;
       }
       if (!items.includes(active as HTMLElement)) {
