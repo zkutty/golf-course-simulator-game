@@ -2,7 +2,8 @@ import { buildingEntrance, buildingFootprintSet, buildingSpec } from "../models/
 import { decorationTiles } from "../models/decorations";
 import type { Course, Point } from "../models/types";
 import type { CourseSceneCompositionPlanV1 } from "./courseSceneComposition";
-import type { GroveAccent, deriveGrovePresentation } from "./grovePresentation";
+import { dressParklandTrees, type GroveAccent, type deriveGrovePresentation } from "./grovePresentation";
+import { HABITAT_COMPOSITION_CAPS } from "./habitatComposition";
 
 /**
  * Use the installed door, real tree ring and actual parking rectangle as
@@ -38,13 +39,9 @@ export function composeArrivalGarden(
   const { w, d } = buildingSpec(club);
   const door = buildingEntrance(course, club);
   reserve(door);
-  const trees = new Map(grove.trees);
   const distance = (p: Point) => Math.hypot(p.x + 0.5 - club.x - w / 2, p.y + 0.5 - club.y - d / 2);
   const tree = course.obstacles.filter((o) => o.type === "tree" && o.origin !== "player" && distance(o) <= 8)
     .sort((a, b) => distance(a) - distance(b) || cell(a) - cell(b))[0];
-  if (tree && !plan.exclusions.routedCorridor.cells.includes(cell(tree))) {
-    trees.set(`${tree.x},${tree.y}`, 2.36);
-  }
 
   const accents: GroveAccent[] = [];
   const plant = (source: Point, x: number, y: number, kind: "hedge" | "wildflowers" | "wild_shrub", scale: number) => {
@@ -73,11 +70,6 @@ export function composeArrivalGarden(
     }
     plant(parking, edge - side, end - side, "hedge", 0.84);
     plant(parking, edge - side * 2, end - side, "wildflowers", 0.54);
-  }
-  if (tree) {
-    for (const [dx, dy, scale] of [[-1, 0, 0.94], [-1, 1, 0.66], [0, 1, 0.73], [1, 0, 0.57]]) {
-      plant(tree, tree.x + dx, tree.y + dy, scale > 0.7 ? "wild_shrub" : "wildflowers", scale);
-    }
   }
   // The rough beside a green or bend can carry a few low flowering drifts.
   // Anchor each drift in world space so repainting elsewhere never rolls a
@@ -111,5 +103,10 @@ export function composeArrivalGarden(
   }
   // New accents take the front of the existing quality budget. A grove
   // cannot reintroduce a plant on an occupied site, path or edited cell.
-  return { trees, accents: [...accents, ...grove.accents.filter((accent) => !taken.has(cell(accent.tile)))] };
+  const woodland = dressParklandTrees(course, plan, taken, grove);
+  if (tree && !plan.exclusions.routedCorridor.cells.includes(cell(tree))) {
+    woodland.trees.set(`${tree.x},${tree.y}`, 2.36);
+  }
+  const remaining = HABITAT_COMPOSITION_CAPS.high - accents.length;
+  return { trees: woodland.trees, accents: [...accents, ...woodland.accents.slice(0, remaining)] };
 }

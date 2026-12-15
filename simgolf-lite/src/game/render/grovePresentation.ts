@@ -1,6 +1,6 @@
 import type { Course, Point } from "../models/types";
 import type { CourseSceneCompositionPlanV1 } from "./courseSceneComposition";
-import type { NaturalPropFrame } from "./naturalProps";
+import { pickNaturalProp, type NaturalPropContext, type NaturalPropFrame } from "./naturalProps";
 
 export interface GroveAccent {
   readonly source: Point;
@@ -8,6 +8,8 @@ export interface GroveAccent {
   readonly frame: NaturalPropFrame;
   readonly scale: number;
   readonly cultivated?: boolean;
+  /** Offset of the shrub centre inside its accepted rough tile. */
+  readonly offset?: Point;
 }
 
 /** Presentation only: real trees retain their one-to-one identity and anchor.
@@ -42,4 +44,83 @@ export function deriveGrovePresentation(course: Course, plan: CourseSceneComposi
     }
   }
   return { trees, accents };
+}
+
+/** A generated stand stays wild even beside a new clubhouse. The garden
+ * provides its own clipped hedges, and planted species keep their preview. */
+export function parklandGroveProp(context: NaturalPropContext) {
+  if (context.theme !== "parkland" || context.obstacle.origin === "player"
+    || context.obstacle.type === "rock") return pickNaturalProp(context);
+  return pickNaturalProp({ ...context, cultivated: false });
+}
+
+const RIM = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]] as const;
+
+/** Keep a varied roof over dense stands. At the rim, a large shrub with
+ * smaller neighbours follows a short arc, leaving most of the trunk open.
+ * This is also useful at isolated trees with too little evidence to own a
+ * woodland floor. No new tree, obstacle or terrain is created. */
+export function dressParklandTrees(
+  course: Course,
+  plan: CourseSceneCompositionPlanV1,
+  reserved: ReadonlySet<number>,
+  grove: ReturnType<typeof deriveGrovePresentation>,
+) {
+  const { width, height } = course;
+  const key = (p: Point) => `${p.x},${p.y}`;
+  const trees = new Map(grove.trees);
+  const layers: GroveAccent[][] = [];
+  const regionCounts = new Map<number, number>();
+  const occupied = new Set(reserved);
+  const blocked = new Set([...plan.exclusions.routedCorridor.cells, ...plan.exclusions.authoredMarkers.cells]);
+  const sources = course.obstacles.filter((o) => o.type === "tree" && o.origin !== "player");
+  const canopy = new Set(sources.map(key));
+  const stands = sources.map((source) => {
+    const { x, y } = source;
+    const neighbours = RIM.filter(([dx, dy]) => canopy.has(`${x + dx},${y + dy}`)).length;
+    const rank = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
+    return { source, neighbours, rank };
+  });
+  // Prefer open rims within each stand, with a stable world-space tie break.
+  stands.sort((a, b) => a.neighbours - b.neighbours || a.rank - b.rank
+    || a.source.y - b.source.y || a.source.x - b.source.x);
+  for (const { source, neighbours, rank } of stands) {
+    const { x, y } = source;
+    const id = y * width + x;
+    if (blocked.has(id) || (course.tiles[id] !== "rough" && course.tiles[id] !== "deep_rough")) continue;
+    const sparse = neighbours < 2;
+    const variation = ((rank >>> 8) & 255) / 255;
+    trees.set(key(source), sparse ? 2.02 + variation * 0.33 : 1.57 + variation * 0.86);
+    if (neighbours === RIM.length) continue;
+    const count = sparse ? 3 : neighbours < 5 && (rank & 16) ? 2 : 1;
+    const start = rank % RIM.length;
+    let planted = 0;
+    for (let step = 0; step < RIM.length && planted < count; step++) {
+      const [dx, dy] = RIM[(start + step) % RIM.length];
+      const tile = { x: x + dx, y: y + dy };
+      if (tile.x < 0 || tile.x >= width || tile.y < 0 || tile.y >= height) continue;
+      const cell = tile.y * width + tile.x;
+      if (occupied.has(cell) || (course.tiles[cell] !== "rough" && course.tiles[cell] !== "deep_rough")) continue;
+      occupied.add(cell);
+      const flower = planted === 2 || (planted === 1 && (rank & 64) !== 0);
+      // Pull diagonals inward and break straight rows at the forest edge.
+      const jitter = Math.imul(cell, 0x9e3779b1) >>> 0;
+      const offset = {
+        x: -dx * 0.08 + ((jitter & 255) / 255 - 0.5) * 0.2,
+        y: -dy * 0.08 + (((jitter >>> 16) & 255) / 255 - 0.5) * 0.2,
+      };
+      // Give each occupied region one plant before drawing a second there.
+      // This keeps both graphics tiers from spending the budget in one wood.
+      const region = Math.floor(y / 10) * Math.ceil(width / 10) + Math.floor(x / 10);
+      const layer = regionCounts.get(region) ?? 0;
+      regionCounts.set(region, layer + 1);
+      (layers[layer] ??= []).push({
+        source, tile, offset,
+        frame: flower ? "parkland_bush_wildflowers" : "parkland_bush_wild_shrub",
+        scale: flower ? 0.48 + variation * 0.2 : (planted ? 0.74 : 1.05) + variation * 0.33,
+      });
+      planted++;
+    }
+  }
+  return { trees, accents: layers.flat() };
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createParklandVisualReferenceCourse } from "../testing/referenceCourse";
 import { deriveCourseSceneComposition } from "./courseSceneComposition";
-import { deriveGrovePresentation } from "./grovePresentation";
-import { NATURAL_PROP_FRAMES } from "./naturalProps";
+import { deriveGrovePresentation, parklandGroveProp } from "./grovePresentation";
+import { NATURAL_PROP_FRAMES, pickNaturalProp } from "./naturalProps";
 import { m19SourceGeometrySignature } from "./m19AuthoredHabitatSource";
 
 describe("source-preserving grove hierarchy", () => {
@@ -47,4 +47,19 @@ describe("source-preserving grove hierarchy", () => {
     expect(deriveGrovePresentation(structuredClone(course), structuredClone(plan))).toEqual(result);
     expect(deriveGrovePresentation(course, { ...plan, habitatZones: [] })).toEqual({ trees: new Map(), accents: [] });
   });
+});
+
+it("uses the native palette by the club without reinterpreting player species or other themes", () => {
+  const context = {
+    theme: "parkland" as const, runSeed: 424242, obstacle: { x: 105, y: 68, type: "tree" as const },
+    terrain: "rough" as const, elevation: 0, nearWater: false, cultivated: true,
+  };
+  expect(parklandGroveProp(context)).toEqual(pickNaturalProp({ ...context, cultivated: false }));
+  expect(parklandGroveProp(context).variant.frame).toBe("parkland_tree_oak");
+  const planted = { ...context, obstacle: {
+    ...context.obstacle, x: 106, y: 73, origin: "player" as const, plantId: "parkland-oak" as const,
+  } };
+  expect(parklandGroveProp(planted)).toEqual(pickNaturalProp(planted));
+  const links = { ...context, theme: "links" as const };
+  expect(parklandGroveProp(links)).toEqual(pickNaturalProp(links));
 });
