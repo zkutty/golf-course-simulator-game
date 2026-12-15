@@ -308,7 +308,7 @@ for (const [frame, digest] of approvedFrames) {
 const serialized = `${JSON.stringify(inventory, null, 2)}\n`;
 if (check) {
   if (!existsSync(output) || readFileSync(output, "utf8") !== serialized) {
-    console.error("placeable art inventory is stale; run npm run art:placeables:inventory");
+    console.error("placeable art inventory is stale; run node scripts/placeable-art-inventory.mjs");
     process.exitCode = 1;
   }
 } else {

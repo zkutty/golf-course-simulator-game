@@ -64,8 +64,6 @@
     "audit:biome-consumers": "node scripts/biome-consumer-audit.mjs",
     "audit:wildlife-candidate": "node scripts/wildlife-candidate-byte-audit.mjs",
     "audit:biome-authoring": "vite build --config vite.biome-audit.config.ts --ssr src/game/testing/biomeAuthoringAuditCli.ts --outDir biome-audit-dist --emptyOutDir --minify false && node biome-audit-dist/biomeAuthoringAuditCli.js",
-    "art:placeables:inventory": "vite build --config vite.biome-audit.config.ts --ssr src/game/testing/placeableArtInventoryCli.ts --outDir biome-audit-dist --emptyOutDir --minify false && node biome-audit-dist/placeableArtInventoryCli.js",
-    "art:placeables:check": "vite build --config vite.biome-audit.config.ts --ssr src/game/testing/placeableArtInventoryCli.ts --outDir biome-audit-dist --emptyOutDir --minify false && node biome-audit-dist/placeableArtInventoryCli.js --check",
     "audit:terrain:parkland-4x": "node scripts/parkland-4x-asset-audit.mjs",
     "test:terrain:parkland-4x": "node --test scripts/parkland-4x-asset-audit.test.mjs",
     "audit:terrain:parkland-composable": "node scripts/parkland-composable-asset-audit.mjs",
