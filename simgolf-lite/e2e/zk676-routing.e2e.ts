@@ -110,32 +110,71 @@ for (const fixture of ["four", "compact", "overlapping", "crossing", "spread", "
     expect(errors).toEqual([]);
   });
 }
-for (const biome of ["parkland", "links", "desert"] as const) {
+const responsiveBiomes = ["parkland", "links", "desert"] as const;
+const responsiveRotations = [0, 1, 2, 3] as const;
+const responsiveZooms = [.18, .25, .45] as const;
+
+async function openResponsiveRouting(page: Page, biome: typeof responsiveBiomes[number]) {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => localStorage.setItem("coursecraft_locale", "pseudo"));
+  await page.goto(`${base}?fixture=crossing&biome=${biome}`);
+  await readyDuring(page);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "130%"; });
+  return errors;
+}
+
+async function verifyResponsiveCamera(page: Page, rotation: 0 | 1 | 2 | 3, zoom: number) {
+  const snapshot = await observeDuring(
+    page.evaluate(({ zoom, rotation }) => window.__routingFixture.camera(zoom, rotation), { zoom, rotation }),
+    responsiveSnapshot(page, rotation, zoom),
+  );
+  expect(snapshot.rotation).toBe(rotation * 90);
+  expect(snapshot.zoom).toBeCloseTo(zoom, 2);
+  expect(snapshot.numberCount).toBe(4);
+  expect(snapshot.boxes.length).toBeGreaterThan(0);
+  verifyBoxes(snapshot.boxes);
+  expect(snapshot.fontSize).toBe("20.8px");
+}
+
+for (const biome of responsiveBiomes) {
   test(`ZK-676 ${biome} zoom/rotation, pseudo, 130 percent and reduced motion`, async ({ page }, info) => {
-    const errors: string[] = []; page.on("pageerror", e => errors.push(e.message)); page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
-    test.setTimeout(120_000); await page.setViewportSize({ width: 1440, height: 900 });
-    await page.addInitScript(() => localStorage.setItem("coursecraft_locale", "pseudo"));
-    await page.goto(`${base}?fixture=crossing&biome=${biome}`); await readyDuring(page);
-    await page.evaluate(() => { document.documentElement.style.fontSize = "130%"; });
-    for (const rotation of [0, 1, 2, 3] as const) for (const zoom of [.18, .25, .45]) {
-      const snapshot = await observeDuring(
-        page.evaluate(({ zoom, rotation }) => window.__routingFixture.camera(zoom, rotation), { zoom, rotation }),
-        responsiveSnapshot(page, rotation, zoom),
-      );
-      expect(snapshot.rotation).toBe(rotation * 90);
-      expect(snapshot.zoom).toBeCloseTo(zoom, 2);
-      expect(snapshot.numberCount).toBe(4);
-      verifyBoxes(snapshot.boxes);
-      expect(snapshot.fontSize).toBe("20.8px");
-      await page.screenshot({ path: info.outputPath(`${biome}-${rotation}-${zoom}.png`) });
+    test.setTimeout(120_000);
+    const errors = await openResponsiveRouting(page, biome);
+    for (const rotation of responsiveRotations) for (const zoom of responsiveZooms) {
+      await test.step(`Verify routing at ${rotation * 90} degrees and zoom ${zoom}`, async () => {
+        await verifyResponsiveCamera(page, rotation, zoom);
+        await page.screenshot({ path: info.outputPath(`${biome}-${rotation}-${zoom}.png`) });
+      });
+    }
+    await expect(page.getByTestId("architecture-routing-summary")).toContainText("⟦");
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const biome of responsiveBiomes) {
+  test(`ZK-676 ${biome} routing labels survive six toggles and remount at 130 percent`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = await openResponsiveRouting(page, biome);
+    // Replay the camera transitions before exercising the routing lifecycle.
+    for (const rotation of responsiveRotations) for (const zoom of responsiveZooms) {
+      await test.step(`Prepare routing at ${rotation * 90} degrees and zoom ${zoom}`, async () => {
+        await verifyResponsiveCamera(page, rotation, zoom);
+      });
     }
     await expect(page.getByTestId("architecture-routing-summary")).toContainText("⟦");
     for (let i = 0; i < 6; i++) {
-      await observeDuring(page.evaluate(() => window.__routingFixture.toggle()), expect(page.getByTestId("architecture-routing-map")).toHaveCount(0));
-      await readyDuring(page, page.evaluate(() => window.__routingFixture.toggle()));
+      await test.step(`Close and reopen routing labels ${i + 1}`, async () => {
+        await observeDuring(page.evaluate(() => window.__routingFixture.toggle()), expect(page.getByTestId("architecture-routing-map")).toHaveCount(0));
+        await readyDuring(page, page.evaluate(() => window.__routingFixture.toggle()));
+      });
     }
-    await observeDuring(page.evaluate(() => window.__routingFixture.unmount()), expect(page.getByTestId("architecture-routing-map")).toHaveCount(0));
-    await readyDuring(page, page.evaluate(() => window.__routingFixture.remount()));
+    await test.step("Unmount and remount the routing scene", async () => {
+      await observeDuring(page.evaluate(() => window.__routingFixture.unmount()), expect(page.getByTestId("architecture-routing-map")).toHaveCount(0));
+      await readyDuring(page, page.evaluate(() => window.__routingFixture.remount()));
+    });
     expect(errors).toEqual([]);
   });
 }
