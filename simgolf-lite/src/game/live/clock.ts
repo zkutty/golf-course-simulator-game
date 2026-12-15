@@ -1,6 +1,15 @@
 import { LIVE, type SpeedName } from "./liveConfig";
 
 export const FIXED_GAME_STEP_MINUTES = 0.05;
+// Training lasts 45 minutes plus five minutes per facility tier (maximum five).
+export const MAX_TRAINING_STEPS = 70 / FIXED_GAME_STEP_MINUTES;
+
+export interface TrainingTimeRemainder {
+  completedWeek: number;
+  remainingSteps: number;
+  resumeSpeed: SpeedName;
+  settlementId: string;
+}
 
 export interface ClockAdvance {
   steps: number;

@@ -1,4 +1,5 @@
-import type { SpeedName } from "./liveConfig";
+import { LIVE, type SpeedName } from "./liveConfig";
+import { MAX_TRAINING_STEPS, type TrainingTimeRemainder } from "./clock";
 import type { Arrival, Golfer, LiveState, Segment } from "./types";
 import { createWeekLedger, normalizeWeekLedger, type LiveWeekLedger } from "./weeklyLedger";
 import { emptyPaceDayMetrics } from "./pace";
@@ -27,6 +28,7 @@ export interface LiveSimulationSnapshotV1 {
   selectedGolferId: number | null;
   clockRemainderMinutes?: number;
   weekLedger?: LiveWeekLedger;
+  trainingTime?: TrainingTimeRemainder;
 }
 
 export interface RestoredLiveSimulation {
@@ -36,6 +38,7 @@ export interface RestoredLiveSimulation {
   selectedGolferId: number | null;
   clockRemainderMinutes: number;
   weekLedger: LiveWeekLedger;
+  trainingTime?: TrainingTimeRemainder;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -285,6 +288,7 @@ export function snapshotLiveSimulation(args: {
   selectedGolferId: number | null;
   clockRemainderMinutes?: number;
   weekLedger?: LiveWeekLedger;
+  trainingTime?: TrainingTimeRemainder;
 }): LiveSimulationSnapshotV1 {
   const { walkCache: _walkCache, ...serializable } = args.state;
   void _walkCache;
@@ -296,6 +300,7 @@ export function snapshotLiveSimulation(args: {
     selectedGolferId: args.selectedGolferId,
     clockRemainderMinutes: Math.max(0, args.clockRemainderMinutes ?? 0),
     weekLedger: args.weekLedger ?? createWeekLedger(1),
+    ...(args.trainingTime && { trainingTime: { ...args.trainingTime } }),
   };
 }
 
@@ -322,6 +327,20 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
   if (!finite(input.pendingCash) || input.pendingCash < 0 || !speed) return null;
   if (input.clockRemainderMinutes != null && (!finite(input.clockRemainderMinutes) || input.clockRemainderMinutes < 0)) return null;
   if (input.selectedGolferId !== null && !Number.isInteger(input.selectedGolferId)) return null;
+  const weekLedger = normalizeWeekLedger(input.weekLedger, 1);
+  const training = input.trainingTime;
+  let trainingTime: TrainingTimeRemainder | undefined;
+  if (training !== undefined) {
+    if (!isRecord(training) || speed !== "paused" || state.dayOver || state.dayIndex !== 0 || state.dayMinute !== LIVE.day.openMinute
+      || !finite(training.completedWeek) || !Number.isSafeInteger(training.completedWeek) || training.completedWeek < 1 || weekLedger.week !== training.completedWeek + 1
+      || !finite(training.remainingSteps) || !Number.isInteger(training.remainingSteps)
+      || training.remainingSteps < 0 || training.remainingSteps > MAX_TRAINING_STEPS
+      || (training.settlementId !== `training-${training.completedWeek}-6-1`
+        && training.settlementId !== `training-${training.completedWeek}-6-2`)) return null;
+    const resumeSpeed = normalizedSpeed(training.resumeSpeed);
+    if (!resumeSpeed) return null;
+    trainingTime = { completedWeek: training.completedWeek, remainingSteps: training.remainingSteps, resumeSpeed, settlementId: training.settlementId };
+  }
 
   const serializable = cloneSerializableState(state as unknown as Omit<LiveState, "walkCache">);
   const liveExperience = normalizeExperienceAxes(serializable);
@@ -406,6 +425,7 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
     speed,
     selectedGolferId: input.selectedGolferId as number | null,
     clockRemainderMinutes: finite(input.clockRemainderMinutes) ? input.clockRemainderMinutes : 0,
-    weekLedger: normalizeWeekLedger(input.weekLedger, 1),
+    weekLedger,
+    ...(trainingTime && { trainingTime }),
   };
 }

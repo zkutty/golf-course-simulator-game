@@ -25,7 +25,7 @@ import { completeTournament, prepareTournamentDay, sortedStandings } from "../ga
 import type { TournamentStanding, TournamentTier } from "../game/tournaments/types";
 import { activeCourseLayout, updateLayout } from "../game/models/courseLayouts";
 import { courseOperations, PACE_PRESETS } from "../game/live/pace";
-import { consumeClock, FIXED_GAME_STEP_MINUTES } from "../game/live/clock";
+import { consumeClock, FIXED_GAME_STEP_MINUTES, MAX_TRAINING_STEPS, type TrainingTimeRemainder } from "../game/live/clock";
 import { appendDayToLedger, createWeekLedger, weekResultFromLedger } from "../game/live/weeklyLedger";
 import { recordLivingClubRound } from "../game/livingClub/livingClub";
 import {
@@ -240,7 +240,7 @@ export function useLiveSimulation(args: {
   onDayCommitted?: (result: DayResult, live: LiveSimulationSnapshotV1, completedWeek?: {
     week: number;
     result: WeekResult;
-    resumeSpeed: Exclude<SpeedName, "paused">;
+    resumeSpeed: SpeedName;
     cash: number;
     reputation: number;
   }) => void;
@@ -308,6 +308,7 @@ export function useLiveSimulation(args: {
   const lastTsRef = useRef<number | null>(null);
   const pendingCashRef = useRef(0);
   const clockRemainderRef = useRef(0);
+  const trainingTimeRef = useRef<TrainingTimeRemainder | undefined>(undefined);
   const weekLedgerRef = useRef(createWeekLedger(world.week));
   const lastStatusAtRef = useRef(0);
   const statusDirtyRef = useRef(true);
@@ -468,7 +469,7 @@ export function useLiveSimulation(args: {
     const closesWeek = live.dayIndex + 1 >= DAYS_PER_WEEK;
     const completedWeek = closesWeek ? weekResultFromLedger(weekLedgerRef.current) : undefined;
     const completedWeekNumber = weekLedgerRef.current.week;
-    const resumeSpeed: Exclude<SpeedName, "paused"> = speedRef.current === "paused" ? "1x" : speedRef.current;
+    const resumeSpeed = speedRef.current === "paused" ? "1x" : speedRef.current;
     if (closesWeek) {
       speedRef.current = "paused";
       setSpeedState("paused");
@@ -486,6 +487,9 @@ export function useLiveSimulation(args: {
       tournaments: tournament.world.tournaments,
     };
     const preparedNext = prepareTournamentDay(nextCourse, nextCalendarWorld, nextDayIndex);
+    if (closesWeek && preparedNext.world.isBankrupt && trainingTimeRef.current) {
+      trainingTimeRef.current = { ...trainingTimeRef.current, resumeSpeed: "paused" };
+    }
     worldRef.current = preparedNext.world;
     setWorld(() => preparedNext.world);
     if (closesWeek) weekLedgerRef.current = createWeekLedger(preparedNext.world.week);
@@ -501,11 +505,12 @@ export function useLiveSimulation(args: {
       selectedGolferId: null,
       clockRemainderMinutes: clockRemainderRef.current,
       weekLedger: weekLedgerRef.current,
+      trainingTime: trainingTimeRef.current,
     });
     onDayRef.current?.(result, snapshot, completedWeek ? {
       week: completedWeekNumber,
       result: completedWeek,
-      resumeSpeed,
+      resumeSpeed: trainingTimeRef.current?.resumeSpeed ?? resumeSpeed,
       cash: preparedNext.world.cash,
       reputation: preparedNext.world.reputation,
     } : undefined);
@@ -533,21 +538,12 @@ export function useLiveSimulation(args: {
     }));
   }, [flushCash, setCourse, setWorld, publishRenderPopulation]);
 
-  const advanceSimulation = useCallback((live: LiveState, realMs: number) => {
-    // A fresh course has no operating day to consume yet. Keep the opening
-    // clock at the clubhouse while the player authors a valid layout, even if
-    // their preferred default speed is 1x. Once any round has started, course
-    // edits never freeze or rewind that real day.
-    if (shouldHoldUnopenedLiveDay(live, canReceiveArrivals)) {
-      clockRemainderRef.current = 0;
-      return;
-    }
-    const clock = consumeClock(realMs, speedRef.current, clockRemainderRef.current);
-    clockRemainderRef.current = clock.remainderMinutes;
-    if (clock.steps === 0) return;
+  const advanceSteps = useCallback((live: LiveState, steps: number): number => {
+    if (steps === 0) return 0;
     statusDirtyRef.current = true;
     const previousRender = golfersRef.current;
-    for (let step = 0; step < clock.steps && !live.dayOver; step++) {
+    let consumed = 0;
+    for (; consumed < steps && !live.dayOver; consumed++) {
       const ev = stepLive(live, courseRef.current, FIXED_GAME_STEP_MINUTES, worldRef.current);
       for (const round of ev.completedRounds) {
         const recordedWorld = recordLivingClubRound(worldRef.current, courseRef.current, round, live.dayIndex);
@@ -566,7 +562,23 @@ export function useLiveSimulation(args: {
     for (const audioEvent of deriveLiveAudioEvents(previousRender, nextRender, courseRef.current).slice(0, eventCap)) {
       onAudioRef.current?.(audioEvent);
     }
-  }, [buildRenderData, canReceiveArrivals, setWorld, publishRenderPopulation]);
+    return consumed;
+  }, [buildRenderData, setWorld, publishRenderPopulation]);
+
+  const advanceSimulation = useCallback((live: LiveState, realMs: number) => {
+    if (trainingTimeRef.current) return;
+    // A fresh course has no operating day to consume yet. Keep the opening
+    // clock at the clubhouse while the player authors a valid layout, even if
+    // their preferred default speed is 1x. Once any round has started, course
+    // edits never freeze or rewind that real day.
+    if (shouldHoldUnopenedLiveDay(live, canReceiveArrivals)) {
+      clockRemainderRef.current = 0;
+      return;
+    }
+    const clock = consumeClock(realMs, speedRef.current, clockRemainderRef.current);
+    clockRemainderRef.current = clock.remainderMinutes;
+    advanceSteps(live, clock.steps);
+  }, [advanceSteps, canReceiveArrivals]);
 
   // Main clock loop.
   useEffect(() => {
@@ -579,6 +591,7 @@ export function useLiveSimulation(args: {
         setWorld(() => prepared.world);
       }
       const initial = createLiveState(courseRef.current, prepared.world, 0, operationPolicyRef.current);
+      weekLedgerRef.current = createWeekLedger(prepared.world.week);
       liveRef.current = initial;
       publishRenderPopulation(initial, []);
     }
@@ -601,7 +614,7 @@ export function useLiveSimulation(args: {
           publishStatus(live);
         }
       }
-      if (live.dayOver) finishDay(live);
+      if (live.dayOver && !trainingTimeRef.current) finishDay(live);
 
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -612,7 +625,7 @@ export function useLiveSimulation(args: {
       rafRef.current = null;
       lastTsRef.current = null;
     };
-  }, [advanceSimulation, enabled, flushCash, publishStatus, finishDay, publishRenderPopulation]);
+  }, [advanceSimulation, enabled, flushCash, publishStatus, finishDay, publishRenderPopulation, setWorld]);
 
   const liveActive = speed !== "paused" || status.onCourse > 0;
 
@@ -629,17 +642,22 @@ export function useLiveSimulation(args: {
       selectedGolferId: selectedIdRef.current,
       clockRemainderMinutes: clockRemainderRef.current,
       weekLedger: weekLedgerRef.current,
+      trainingTime: trainingTimeRef.current,
     });
   }, []);
 
-  const restoreSnapshot = useCallback((snapshot: LiveSimulationSnapshotV1 | undefined): boolean => {
+  const restoreSnapshot = useCallback((
+    snapshot: LiveSimulationSnapshotV1 | undefined,
+    worldWeek = worldRef.current.week,
+  ): boolean => {
     if (!snapshot) {
       statusDirtyRef.current = true;
       liveRef.current = null;
       publishRenderPopulation(null, []);
       pendingCashRef.current = 0;
       clockRemainderRef.current = 0;
-      weekLedgerRef.current = createWeekLedger(worldRef.current.week);
+      trainingTimeRef.current = undefined;
+      weekLedgerRef.current = createWeekLedger(worldWeek);
       selectedIdRef.current = null;
       setSelectedId(null);
       speedRef.current = "paused";
@@ -653,8 +671,9 @@ export function useLiveSimulation(args: {
     publishRenderPopulation(restored.state, buildRenderData(restored.state));
     pendingCashRef.current = restored.pendingCash;
     clockRemainderRef.current = restored.clockRemainderMinutes;
-    weekLedgerRef.current = restored.weekLedger.days.length === 0 && restored.weekLedger.week === 1 && worldRef.current.week !== 1
-      ? createWeekLedger(worldRef.current.week)
+    trainingTimeRef.current = restored.trainingTime;
+    weekLedgerRef.current = restored.weekLedger.days.length === 0 && restored.weekLedger.week === 1 && worldWeek !== 1
+      ? createWeekLedger(worldWeek)
       : restored.weekLedger;
     speedRef.current = restored.speed;
     setSpeedState(restored.speed);
@@ -704,14 +723,18 @@ export function useLiveSimulation(args: {
     const live = liveRef.current ?? createLiveState(courseRef.current, worldRef.current, 0, operationPolicyRef.current);
     const created = liveRef.current !== live;
     liveRef.current = live;
-    if (created) publishRenderPopulation(live, []);
+    if (created) {
+      weekLedgerRef.current = createWeekLedger(worldRef.current.week);
+      publishRenderPopulation(live, []);
+    }
     advanceSimulation(live, Math.min(2_000, ms));
     flushCash();
     publishStatus(live);
-    if (live.dayOver) finishDay(live);
+    if (live.dayOver && !trainingTimeRef.current) finishDay(live);
   }, [advanceSimulation, enabled, finishDay, flushCash, publishStatus, publishRenderPopulation]);
 
   const setSpeed = useCallback((next: SpeedName) => {
+    if (trainingTimeRef.current) return;
     // Update the loop's ref synchronously. App-shell pause must freeze the
     // mutable live store before React gets a chance to paint the overlay.
     if (speedRef.current !== next) statusDirtyRef.current = true;
@@ -719,6 +742,47 @@ export function useLiveSimulation(args: {
     setSpeedState(next);
     setStatus((current) => ({ ...current, speed: next }));
   }, []);
+
+  const spendTrainingTime = useCallback((steps: number, resumeSpeed: SpeedName, settlementId: string) => {
+    // Explicit practice spends time even when an unopened course holds walk-up operations.
+    setSpeed("1x");
+    let remainingSteps = steps;
+    const stepsPerBatch = Math.round(LIVE.speed["1x"] * 2 / FIXED_GAME_STEP_MINUTES);
+    while (remainingSteps > 0) {
+      const live = liveRef.current ?? createLiveState(courseRef.current, worldRef.current, 0, operationPolicyRef.current);
+      if (!liveRef.current) {
+        weekLedgerRef.current = createWeekLedger(worldRef.current.week);
+        liveRef.current = live;
+      }
+      remainingSteps -= advanceSteps(live, Math.min(remainingSteps, stepsPerBatch));
+      flushCash();
+      publishStatus(live);
+      if (!live.dayOver) continue;
+      const closesWeek = live.dayIndex + 1 >= DAYS_PER_WEEK;
+      if (closesWeek) {
+        trainingTimeRef.current = { completedWeek: weekLedgerRef.current.week, remainingSteps, resumeSpeed, settlementId };
+      }
+      finishDay(live);
+      if (closesWeek) return;
+    }
+    setSpeed(resumeSpeed);
+  }, [advanceSteps, finishDay, flushCash, publishStatus, setSpeed]);
+
+  const startTrainingTime = useCallback((minutes: number, settlementId: string): boolean => {
+    const steps = Math.round(minutes / FIXED_GAME_STEP_MINUTES);
+    if (!enabled || trainingTimeRef.current || !Number.isFinite(steps) || steps <= 0 || steps > MAX_TRAINING_STEPS) return false;
+    spendTrainingTime(steps, speedRef.current, settlementId);
+    return true;
+  }, [enabled, spendTrainingTime]);
+
+  const acknowledgeTrainingWeek = useCallback((week: number): boolean => {
+    const trainingTime = trainingTimeRef.current;
+    if (trainingTime?.completedWeek !== week) return false;
+    trainingTimeRef.current = undefined;
+    // Sunday can end the run. Acknowledgement still dismisses its report.
+    if (enabled) spendTrainingTime(trainingTime.remainingSteps, trainingTime.resumeSpeed, trainingTime.settlementId);
+    return true;
+  }, [enabled, spendTrainingTime]);
 
   const setPacePreset = useCallback((preset: PacePreset) => {
     const courseId = activeCourseLayout(courseRef.current).id;
@@ -744,6 +808,8 @@ export function useLiveSimulation(args: {
     captureShotEvidenceInputs,
     restoreSnapshot,
     advanceTime,
+    startTrainingTime,
+    acknowledgeTrainingWeek,
     setPacePreset,
     updatePaceOperations,
   };

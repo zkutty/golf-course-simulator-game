@@ -664,11 +664,17 @@ export default function App() {
     setPaintError(null);
   }, []);
 
-  const [pendingWeekReport, setPendingWeekReport] = useState<{
+  const [pendingWeekReport, setPendingWeekReportState] = useState<{
     week: number;
     result: WeekResult;
-    resumeSpeed: Exclude<SpeedName, "paused">;
+    resumeSpeed: SpeedName;
   } | null>(null);
+  const pendingWeekReportRef = useRef<typeof pendingWeekReport>(null);
+  const setPendingWeekReport = useCallback((report: typeof pendingWeekReport) => {
+    pendingWeekReportRef.current = report;
+    setPendingWeekReportState(report);
+  }, []);
+  const trainingCommandRef = useRef<{ advancing: boolean; autosaveDue: boolean } | null>(null);
 
   // Hover state moved to refs in canvas component to avoid React re-renders
 
@@ -1245,6 +1251,12 @@ export default function App() {
       // setState reader snapshots post-commit state without extra renders.
       if (appProfile.gameplay.autosaveCadence === "off") return;
       if (appProfile.gameplay.autosaveCadence === "weekly" && result.dayIndex !== 6) return;
+      const trainingCommand = trainingCommandRef.current;
+      if (trainingCommand?.advancing) {
+        // The day closed inside training; persist the clock and its paid receipt together.
+        trainingCommand.autosaveDue = true;
+        return;
+      }
       const sequence = changeSequenceRef.current;
       void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: liveSnapshot, tutorial: tutorialProgress })
         .then(() => markClean(sequence));
@@ -1488,28 +1500,37 @@ export default function App() {
   }, [enterPlayerRoundView, gameSession, live.status.dayIndex, markDirty, t]);
 
   const trainPlayerPro = useCallback(async (option: PlayerTrainingOption): Promise<string | null> => {
-    const { completePlayerTraining } = await import("./game/playerPro/playerProPanelAuthority");
-    const current = gameSession.getState().world;
-    const career = normalizePlayerPro(current.playerPro, { seed: current.runSeed, founderName: current.founderName });
-    const trained = completePlayerTraining(career, current, option, live.status.dayIndex);
-    if (trained.cost <= 0) return option.blocker ?? (current.cash < option.cost ? "cash" : "unavailable");
-    const previousSpeed = live.speed;
-    live.setSpeed("1x");
-    let remainingMinutes = option.minutes;
-    while (remainingMinutes > 0) {
-      const realMs = Math.min(2_000, remainingMinutes / LIVE.speed["1x"] * 1_000);
-      live.advanceTime(realMs);
-      remainingMinutes -= realMs / 1_000 * LIVE.speed["1x"];
+    if (trainingCommandRef.current || pendingWeekReportRef.current) return "unavailable";
+    const command = { advancing: false, autosaveDue: false };
+    trainingCommandRef.current = command;
+    try {
+      const { completePlayerTraining, playerTrainingOptions } = await import("./game/playerPro/playerProPanelAuthority");
+      if (trainingCommandRef.current !== command || pendingWeekReportRef.current) return "unavailable";
+      const { course, world: current } = gameSession.getState();
+      const day = live.getSnapshot()?.state.dayIndex ?? live.status.dayIndex;
+      const available = playerTrainingOptions(course, current, day).find(({ id }) => id === option.id);
+      if (!available) return "unavailable";
+      const career = normalizePlayerPro(current.playerPro, { seed: current.runSeed, founderName: current.founderName });
+      const trained = completePlayerTraining(career, current, available, day);
+      if (trained.cost <= 0) return available.blocker ?? (current.cash < available.cost ? "cash" : "unavailable");
+      const record = trained.career.training.at(-1);
+      if (!record) return "unavailable";
+      command.advancing = true;
+      const accepted = live.startTrainingTime(available.minutes, record.id);
+      command.advancing = false;
+      if (!accepted) return "unavailable";
+      setWorld((worldNow) => ({ ...worldNow, cash: worldNow.cash - trained.cost, playerPro: trained.career }));
+      if (command.autosaveDue) {
+        const sequence = changeSequenceRef.current;
+        void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress })
+          .then(() => markClean(sequence));
+      }
+      if (soundEnabled) void audio.playSfx("cash");
+      return null;
+    } finally {
+      if (trainingCommandRef.current === command) trainingCommandRef.current = null;
     }
-    live.setSpeed(previousSpeed);
-    setWorld((worldNow) => ({
-      ...worldNow,
-      cash: worldNow.cash - trained.cost,
-      playerPro: trained.career,
-    }));
-    if (soundEnabled) void audio.playSfx("cash");
-    return null;
-  }, [audio, gameSession, live, setWorld, soundEnabled]);
+  }, [audio, gameSession, live, markClean, setWorld, soundEnabled, tutorialProgress]);
 
   const autosaveState = useCallback((state: GameState) => autosave({
     course: state.course,
@@ -2282,6 +2303,7 @@ export default function App() {
 
   const quitToTitle = useCallback(() => {
     if (dirty && !window.confirm(t("quit.confirm"))) return;
+    trainingCommandRef.current = null;
     live.setSpeed("paused");
     setPendingLoadingContext(null);
     flowDispatch({ type: "BACK_TO_TITLE" });
@@ -2828,6 +2850,7 @@ export default function App() {
   }
 
   function startRun(newCourse: typeof course, newWorld: typeof world) {
+    trainingCommandRef.current = null;
     const worldWithPlayerPro = newWorld.playerPro ? newWorld : {
       ...newWorld,
       playerPro: createDefaultPlayerPro({ seed: newWorld.runSeed, name: newWorld.founderName }),
@@ -3010,16 +3033,23 @@ export default function App() {
       setPaintError(t("demo.saveRejected"));
       return false;
     }
+    trainingCommandRef.current = null;
     recordBugAction({ type: "LOAD_GAME", course: loaded.course, world: loaded.world });
     setPathWidthDraft(null);
     setSelectedSurfaceFeatureId(null);
     setTerrainTool("curve");
     editorHistoryRef.current = emptyEditorEditHistory();
-    gameSession.restore(loaded);
-    live.restoreSnapshot(loaded.live);
-    setHistory(loaded.history ?? []);
-    setLast(loaded.history?.[loaded.history.length - 1]);
-    setPendingWeekReport(null);
+    const restored = gameSession.restore(loaded);
+    live.restoreSnapshot(loaded.live, restored.world.week);
+    const loadedHistory = loaded.history ?? [];
+    historyRef.current = loadedHistory;
+    setHistory(loadedHistory);
+    const lastReport = loadedHistory.at(-1);
+    setLast(lastReport);
+    const trainingTime = loaded.live?.trainingTime;
+    setPendingWeekReport(trainingTime && lastReport
+      ? { week: trainingTime.completedWeek, result: lastReport, resumeSpeed: loaded.world.isBankrupt ? "paused" : trainingTime.resumeSpeed }
+      : null);
     const loadedRecords = loaded.records ?? emptyCourseRecords(loaded.course.holes.length);
     recordsRef.current = loadedRecords;
     setRecords(loadedRecords);
@@ -6932,9 +6962,11 @@ export default function App() {
         </div>
         <NewsTicker visible={!activeTutorial && !photoMode && appProfile.gameplay.tickerVisible} onJump={jumpToEvent} onHide={() => handleProfileChange({ ...appProfile, gameplay: { ...appProfile.gameplay, tickerVisible: false } })} />
         {pendingWeekReport && <DeferredSurface label={t("weekClose.title")}><WeekCloseReport week={pendingWeekReport.week} result={pendingWeekReport.result} course={course} world={world} biomeContext={contextualUiTheme} resumeSpeed={pendingWeekReport.resumeSpeed} onContinue={() => {
-          const resumeSpeed = pendingWeekReport.resumeSpeed;
-          setPendingWeekReport(null);
-          live.setSpeed(resumeSpeed);
+          if (pendingWeekReportRef.current !== pendingWeekReport) return;
+          const trainingAcknowledged = live.acknowledgeTrainingWeek(pendingWeekReport.week);
+          if (pendingWeekReportRef.current === pendingWeekReport) setPendingWeekReport(null);
+          if (trainingAcknowledged) markDirty();
+          else live.setSpeed(pendingWeekReport.resumeSpeed);
         }} /></DeferredSurface>}
         {flow.paused && (
           <PauseOverlay

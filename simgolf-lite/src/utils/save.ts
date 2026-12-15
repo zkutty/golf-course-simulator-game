@@ -13,6 +13,7 @@ import type {
   PinRotation,
 } from "../game/models/types";
 import type { ObjectiveState } from "../game/models/objectives";
+import { FIXED_GAME_STEP_MINUTES } from "../game/live/clock";
 import {
   restoreLiveSimulation,
   type LiveSimulationSnapshotV1,
@@ -1318,12 +1319,24 @@ export function normalizeLoadedSaveResult(input: unknown): SaveLoadResult {
       if (!restored) {
         return fail("INVALID_LIVE_STATE", "The saved live simulation state is malformed.");
       }
+      const trainingTime = restored.trainingTime;
+      if (trainingTime) {
+        const lastReport = history?.at(-1);
+        const paidTraining = world.playerPro?.training.find(({ id }) => id === trainingTime.settlementId);
+        if (world.week !== trainingTime.completedWeek + 1 || !lastReport || lastReport.profit !== world.lastWeekProfit
+          || !paidTraining || paidTraining.week !== trainingTime.completedWeek || paidTraining.day !== 6
+          || !Number.isFinite(paidTraining.minutes) || trainingTime.remainingSteps * FIXED_GAME_STEP_MINUTES > paidTraining.minutes
+          || !world.playerPro?.settlementLedger.includes(trainingTime.settlementId)) {
+          return fail("INVALID_LIVE_STATE", "The saved training time does not match its paid session and completed week.");
+        }
+      }
       const snapshot = translatedLive as LiveSimulationSnapshotV1;
       const liveExperience = normalizeExperienceAxes(snapshot.state);
       const { difficulty: _legacyLiveDifficulty, ...liveState } = snapshot.state;
       void _legacyLiveDifficulty;
       live = {
         ...snapshot,
+        ...(trainingTime && { trainingTime }),
         state: {
           ...liveState,
           economicPressure: campaignAxesMigration.migrated
