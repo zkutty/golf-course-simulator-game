@@ -994,8 +994,8 @@ test("Classic completes three-hole public operations through weekly results and 
   // operation to a real nine-hole course. This preserves one browser trace
   // across design -> observe -> manage -> improve -> expand instead of using
   // a fixture whose round length merely says nine.
-  await dismissAchievementToasts(page);
   await dismissPostOperationOverlays(page, true);
+  await dismissAchievementToasts(page);
   for (let expectedHoles = 4; expectedHoles <= 9; expectedHoles++) {
     await buildAdditionalHole(page, true);
     await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState().holes.filter((hole) => hole.valid).length)).toBe(expectedHoles);
