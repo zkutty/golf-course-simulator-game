@@ -357,6 +357,22 @@ describe("ViewportInputController", () => {
     expect(commit).toHaveBeenCalledTimes(1);
   });
 
+  it("cancels a captured stroke without a debit when the material changes", () => {
+    const { config, controller, element } = harness();
+    const commit = vi.fn();
+    config.editor.onPreviewTerrainStroke = (points) => ({ affordable: true, acceptedTiles: points } as never);
+    config.editor.onCommitTerrainStroke = commit;
+    controller.update(config);
+    controller.initializeDefault();
+    element.dispatchEvent(pointerEvent("pointerdown"));
+    element.dispatchEvent(pointerEvent("pointermove", { clientX: 420 }));
+    controller.update({ ...config, editor: { ...config.editor, selectedTerrain: "green" } });
+    expect(element.hasPointerCapture(7)).toBe(false);
+    element.dispatchEvent(pointerEvent("pointerup", { clientX: 440 }));
+    expect(commit).not.toHaveBeenCalled();
+    controller.destroy();
+  });
+
   it("gives flyover skip priority over editor Escape", () => {
     const { controller } = harness();
     controller.initializeDefault();

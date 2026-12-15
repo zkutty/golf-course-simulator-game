@@ -1030,6 +1030,7 @@ test("ZK-1584 Classic watches the first pair and returns to the three-hole guide
   await expect.poll(() => state().then((s) => s.onboarding.opening.cursor), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
   await page.getByTestId("opening-play-pause").click();
   const paused = await state();
+  expect(paused.onboarding.opening.cursor, "One click on Watch plays the second retained shot immediately after the first").toBe(1);
   expect(paused.onboarding.openingPlayback.running).toBe(false);
   expect(paused.onboarding.authorityHashes).toEqual(invitation.authorityHashes);
   await page.getByTestId("opening-follow").click();

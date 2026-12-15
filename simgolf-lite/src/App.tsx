@@ -877,19 +877,23 @@ export default function App() {
       setOpeningPlaybackUi((current) => ({ ...current, running: false, phase: 1 }));
       return;
     }
-    const timer = window.setInterval(() => {
-      setOpeningPlaybackUi((current) => {
-        if (!current.running) return current;
-        const phase = current.phase + (50 * current.speed) / 2350;
-        if (phase < 1) return { ...current, phase };
-        setTutorialProgress((progress) => progress?.active && progress.opening && progress.stage === activeTutorial.stage
-          ? { ...progress, opening: { ...progress.opening, cursor: Math.min(total, progress.opening.cursor + 1) } }
+    // Never advance the receipt inside another state updater. React may
+    // evaluate an updater more than once, which used to skip every other shot.
+    const cursor = activeTutorial.opening.cursor;
+    const phase = openingPlaybackUi.phase + 50 * openingPlaybackUi.speed / 2350;
+    const timer = window.setTimeout(() => {
+      const finished = phase >= 1;
+      if (finished) {
+        setTutorialProgress((progress) => progress?.active && progress.opening
+          && progress.opening.cursor === cursor && progress.stage === activeTutorial.stage
+          ? { ...progress, opening: { ...progress.opening, cursor: Math.min(total, cursor + 1) } }
           : progress);
-        return { ...current, phase: 0 };
-      });
+      }
+      const nextPhase = finished ? 0 : phase;
+      setOpeningPlaybackUi((current) => current.running ? { ...current, phase: nextPhase } : current);
     }, 50);
-    return () => window.clearInterval(timer);
-  }, [activeTutorial?.opening, activeTutorial?.stage, appProfile.accessibility.reducedMotion, openingEvidence, openingPlaybackUi.running]);
+    return () => window.clearTimeout(timer);
+  }, [activeTutorial?.opening, activeTutorial?.stage, appProfile.accessibility.reducedMotion, openingEvidence, openingPlaybackUi.running, openingPlaybackUi.speed, openingPlaybackUi.phase]);
   // The same persisted row-major ids drive the gold outlines and the terrain
   // transaction. A gesture may pass over other tiles, but private-preview
   // widening can only alter this bounded, evidence-backed set.

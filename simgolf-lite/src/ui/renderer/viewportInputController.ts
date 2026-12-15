@@ -394,6 +394,8 @@ export class ViewportInputController {
     const previousToolRotation = this.config.rotation;
     const previouslyFollowing = Boolean(this.config.openingFollow && this.config.openingFocus);
     const previousTerrainTool = this.config.editor.terrainTool;
+    const changedMaterial = this.config.editor.selectedTerrain !== config.editor.selectedTerrain
+      || this.config.editor.mode !== config.editor.mode;
     this.config = config;
     if (!this.rotationTween && previousToolRotation !== config.rotation && this.rotation !== config.rotation) {
       this.rotation = config.rotation;
@@ -409,12 +411,19 @@ export class ViewportInputController {
       this.openingSaved = null;
       this.invalidateOverlay();
     }
-    if (previousTerrainTool !== config.editor.terrainTool) {
+    if (changedMaterial || previousTerrainTool !== config.editor.terrainTool) {
+      const capture = this.terrainStroke?.pointerId ?? this.fineGreenStroke?.pointerId ?? this.surfaceDrag?.pointerId;
+      if (capture !== undefined && this.ports.element.hasPointerCapture?.(capture)) {
+        this.ports.element.releasePointerCapture(capture);
+      }
+      this.hover = null;
+      this.ports.overlay()?.setHover(null);
+      this.config.updateCursor?.(null);
       this.terrainStroke = null;
       this.fineGreenStroke = null;
       this.terrainPreview = null;
       this.fineGreenPreview = null;
-      if (config.editor.terrainTool !== "spline") {
+      if (changedMaterial || config.editor.terrainTool !== "spline") {
         this.splineDraft = [];
         this.splineHover = null;
       }
