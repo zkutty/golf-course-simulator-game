@@ -84,10 +84,27 @@ async function expectTutorialInViewport(page: Page) {
   expect(card.y + card.height).toBeLessThanOrEqual(viewport.height + 1);
 }
 
+function openingDetails(page: Page) {
+  return page.getByTestId("opening-demo-details").getByTestId("opening-technical-details");
+}
+
+async function showOpeningDetails(page: Page) {
+  const details = openingDetails(page);
+  const toggle = details.locator("summary");
+  await expect(toggle).toBeVisible();
+  if (await details.getAttribute("open") === null) await toggle.click();
+  await expect(details).toHaveAttribute("open", "");
+}
+
 async function expectComparisonReadable(page: Page) {
   const summary = page.getByTestId("opening-comparison-summary");
   const comparison = page.getByTestId("opening-comparison");
   await expect(page.getByTestId("opening-comparison-state")).toBeVisible();
+  await expect(comparison).toBeHidden();
+  const toggle = openingDetails(page).locator("summary");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(openingDetails(page)).toHaveAttribute("open", "");
   await expect(summary).toBeVisible();
   await expect(comparison).toBeVisible();
   await page.getByTestId("opening-comparison-risk").first().scrollIntoViewIfNeeded();
@@ -103,6 +120,8 @@ async function expectComparisonReadable(page: Page) {
     };
   });
   expect(widths).toEqual({ documentFits: true, detailsFit: true, tableFit: true });
+  await toggle.tap();
+  await expect(comparison).toBeHidden();
 }
 
 async function dismissAchievementToasts(page: Page) {
@@ -413,6 +432,7 @@ test.describe("ZK-1106 private operator opening", () => {
       return Number(penaltyMatch[1]);
     };
     const playEveryRecordedShot = async (evidence: PreviewSummary, intermediateCapture: string) => {
+      await showOpeningDetails(page);
       const shots = recordedMarkers(evidence);
       expect(shots.length, "private preview must retain more than one resolved shot to prove manual playback").toBeGreaterThan(1);
       let penaltyTotal = 0;
@@ -516,6 +536,7 @@ test.describe("ZK-1106 private operator opening", () => {
     const observed = await state();
     const baselineStateReceipt = structuredClone(observed.onboarding.preview);
     const baselineReceipt = previewSummary(baselineStateReceipt);
+    await showOpeningDetails(page);
     const baselineContext = await page.getByTestId("opening-evidence-context").textContent();
     expect(observed.onboarding.opening.cursor).toBe(1);
     expect(observed.economy).toEqual(before.economy);
@@ -529,9 +550,14 @@ test.describe("ZK-1106 private operator opening", () => {
     expect((await state()).onboarding.preview).toEqual(baselineStateReceipt);
     await page.getByRole("button", { name: "Review reactions", exact: true }).click();
     await expectStep(page, "review-reaction");
+    await expect(page.getByTestId("opening-observation")).toBeVisible();
+    await expect(page.getByTestId("opening-diagnosis")).toBeHidden();
+    for (const golfer of baselineReceipt.group) await expect(page.getByTestId("opening-observation")).toContainText(golfer.name);
+    await showOpeningDetails(page);
     await expect(page.getByTestId("opening-diagnosis")).toContainText("Observed:");
     await expect(page.getByTestId("opening-diagnosis")).toContainText("shot");
     await expect(page.getByTestId("opening-diagnosis")).toContainText("landing-region");
+    await openingDetails(page).locator("summary").click();
     await capture("04-evidence-backed-opportunity");
     await page.getByRole("button", { name: "Receive preview pennant", exact: true }).click();
     await page.getByRole("button", { name: "Improve this hole", exact: true }).click();
@@ -679,10 +705,12 @@ test.describe("ZK-1106 private operator opening", () => {
     expect((await state()).onboarding.preview).toEqual(baselineStateReceipt);
     await page.getByRole("button", { name: "Compare visits", exact: true }).click();
     await expectStep(page, "compare-preview");
-    await expect(page.getByTestId("opening-comparison")).toBeVisible();
+    await expect(page.getByTestId("opening-comparison")).toBeHidden();
     await expect(page.getByTestId("opening-comparison-state")).toHaveAttribute("data-state", /positive|neutral|negative/);
     await expect(page.getByTestId("opening-comparison-cost")).toContainText(`$${editDebit}`);
     const compared = await state();
+    await capture("06-honest-comparison-with-penalties");
+    await showOpeningDetails(page);
     await expect(page.getByTestId("opening-comparison-penalties")).toHaveText(`Recorded penalties: ${baselinePenalties} → ${retestPenalties}.`);
     const comparedReceipt = previewSummary(compared.onboarding.opening.candidate);
     const comparisonMeasures = compared.onboarding.opening.comparison.measures;
@@ -719,7 +747,6 @@ test.describe("ZK-1106 private operator opening", () => {
     expect(compared.onboarding.reward).toEqual(rewarded.onboarding.reward);
     expect(comparedReceipt.holeId).toBe(baselineReceipt.holeId);
     await expectTutorialInViewport(page);
-    await capture("06-honest-comparison-with-penalties");
     await expect(overlay(page).getByText("Progress saved", { exact: true })).toBeVisible();
     await page.reload();
     await page.getByRole("button", { name: /Continue/ }).click();

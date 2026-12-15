@@ -126,6 +126,14 @@ function invitedHoleFingerprint(course: Course, holeIndex: number): string {
   });
 }
 
+/** Current geometry identity for a saved preview, without simulating another visit. */
+export function currentOpeningFingerprint(course: Course, evidence: InvitedPreviewEvidence): string | null {
+  const hole = course.holes[evidence.holeIndex];
+  if (!hole?.tee || !hole.green || (hole.id ?? `hole-${evidence.holeIndex + 1}`) !== evidence.holeId
+    || course.name !== evidence.courseName) return null;
+  return invitedHoleFingerprint(course, evidence.holeIndex);
+}
+
 function buildPreviewGolfer(
   course: Course,
   world: World,
