@@ -22,7 +22,10 @@ function gridRing(ring: readonly Point[]) {
   return knots;
 }
 
-export type FairwaySurface = (x: number, y: number) => Point | undefined;
+export interface FairwaySurface {
+  (x: number, y: number): Point | undefined;
+  cells: Uint8Array;
+}
 
 export function buildFairwayCurve(
   components: readonly LandscapeComponent[], tiles: readonly Terrain[], width: number, height: number,
@@ -31,7 +34,7 @@ export function buildFairwayCurve(
   const key = (x: number, y: number) => RESOLUTION * (y * stride + x);
   const vertices = new Map<number, Point>();
   let left = width, right = 0, top = height, bottom = 0;
-  const surface: FairwaySurface = (x, y) => x < left || x > right || y < top || y > bottom
+  const surface = (x: number, y: number) => x < left || x > right || y < top || y > bottom
     ? undefined : vertices.get(key(x, y));
   const runs: Point[][] = [];
   const turf = tiles.includes("deep_rough") ? tiles.map(t => natural(t) ? "rough" : t) : tiles;
@@ -118,5 +121,14 @@ export function buildFairwayCurve(
       }
     }
   }
-  return { surface, runs };
+  // Mark both owners of every shared edge. Most of a parcel has no
+  // fairway, so the mesh can skip displaced-vertex lookups there.
+  const cells = new Uint8Array(width * height);
+  for (const id of vertices.keys()) {
+    const x = (id % stride) / RESOLUTION, y = Math.floor(id / stride) / RESOLUTION;
+    for (let j = Math.max(0, Math.ceil(y) - 1); j <= Math.min(y, height - 1); j++) {
+      for (let i = Math.max(0, Math.ceil(x) - 1); i <= Math.min(x, width - 1); i++) cells[j * width + i] = 1;
+    }
+  }
+  return { surface: Object.assign(surface, { cells }), runs };
 }

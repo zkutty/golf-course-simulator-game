@@ -425,14 +425,17 @@ export function buildParklandComposableMeshGeometry<T>(
     ? new Uint32Array(capacity) : null;
   const sparse = reuseVertices === true ? new Map<number, number>() : null;
   let vertexCount = 0, next = 0;
+  let curved = false;
   const vertexAt = (entry: T, sx: number, sy: number) => {
     const key = sy * subWidth + sx;
     const inGrid = dense && key >= 0 && key < dense.length;
     const cached = inGrid ? dense[key] : sparse?.get(key);
     if (cached) return cached - 1;
-    const displaced = surface?.(sx / subdivisions, sy / subdivisions);
-    const x = displaced?.x ?? sx / subdivisions;
-    const y = displaced?.y ?? sy / subdivisions;
+    let x = sx / subdivisions, y = sy / subdivisions;
+    if (curved) {
+      const displaced = surface!(x, y);
+      if (displaced) { x = displaced.x; y = displaced.y; }
+    }
     const point = project(entry, x, y);
     const index = vertexCount++;
     positions[index * 2] = point.x;
@@ -454,6 +457,7 @@ export function buildParklandComposableMeshGeometry<T>(
   };
   for (const entry of entries) {
     const cell = cellIndex(entry);
+    curved = surface?.cells[cell] === 1;
     const x = cell % courseWidth;
     const y = Math.floor(cell / courseWidth);
     if (reuseVertices === "within-cell") {

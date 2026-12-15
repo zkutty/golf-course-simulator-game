@@ -172,6 +172,24 @@ describe("Parkland fairway finish", () => {
     }
   });
 
+  it("marks every owner of a displaced mesh vertex and skips open meadow", () => {
+    const width = 18, height = 12;
+    const tiles = Array<Terrain>(width * height).fill("rough");
+    tiles.fill("fairway", 58, 66);
+    tiles.fill("fairway", 82, 86);
+    const { surface } = buildFairwayCurve(buildLandscapeComponents(tiles, width, height), tiles, width, height);
+    expect(surface.cells[0]).toBe(0);
+    expect(surface.cells.filter(Boolean).length).toBeLessThan(tiles.length / 2);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      if (surface.cells[y * width + x]) continue;
+      for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
+        const u = x + i / 4, v = y + j / 4;
+        const moved = surface(u, v);
+        if (moved) expect(moved).toEqual({ x: u, y: v });
+      }
+    }
+  });
+
   it("keeps a rounded, broad cap on the end of a single brush pass", () => {
     const width = 10, height = 5;
     const tiles = Array<Terrain>(width * height).fill("rough");
