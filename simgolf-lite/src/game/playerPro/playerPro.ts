@@ -47,7 +47,7 @@ import {
   withNormalizedGreenContract,
 } from "../greens/greenSurface";
 import { createSharedShotOutcome, resolveSharedRules } from "../rules/sharedOutcome";
-import { prepareObstacleInput, resolveObstacleCollision, type FlightObstacle, type ObstacleCollisionResolution } from "../rules/obstacleCollision";
+import { ELEVATION_STEP_YARDS, prepareObstacleInput, resolveObstacleCollision, type FlightObstacle, type ObstacleCollisionResolution } from "../rules/obstacleCollision";
 import {
   calculateShotEffects,
   type CalculatedShotEffects,
@@ -953,6 +953,35 @@ export function previewPlayableShot(round: PlayerPlayableRound, skills: PlayerPr
   };
 }
 
+/** Inspect the displayed centerline without sampling a stroke or resolving relief. */
+export function checkPlayerShotCenterline(
+  snapshot: PlayerRoundCourseSnapshot,
+  preview: PlayerShotPreview,
+): Pick<ObstacleCollisionResolution, "collision" | "clearance"> | null {
+  const path = preview.expectedFlight;
+  if (!preview.available || !path || preview.impact?.clubId === "putter") return null;
+  const course = courseFromSnapshot(snapshot);
+  const frozenHeight = createGreenRolloutHeightSampler(course, course.greenSurface);
+  const heightAt = (point: PlayerProPoint) => frozenHeight(point) * ELEVATION_STEP_YARDS;
+  // Include the entire curved path, the widest volume and nearby sideways clearance.
+  const margin = Math.abs(path.curveOffsetTiles) + 2;
+  const left = Math.min(path.from.x, path.landing.x) - margin;
+  const right = Math.max(path.from.x, path.landing.x) + margin;
+  const top = Math.min(path.from.y, path.landing.y) - margin;
+  const bottom = Math.max(path.from.y, path.landing.y) + margin;
+  const obstacles = obstacleInputFor(snapshot).filter(({ x, y }) => x >= left && x <= right && y >= top && y <= bottom);
+  const { collision, clearance } = resolveObstacleCollision({
+    from: path.from, to: path.landing,
+    flight: { profile: preview.flightProfile, apexHeightYards: path.apexHeightYards,
+      curve: { kind: "lateral_quadratic_v1", lateralOffsetTiles: path.curveOffsetTiles } },
+    endpointHeightsYards: { from: heightAt(path.from), to: heightAt(path.landing) },
+    terrainHeightAtYards: heightAt, width: snapshot.width, height: snapshot.height,
+    yardsPerTile: snapshot.yardsPerTile, tiles: snapshot.tiles as Terrain[],
+    obstacles, obstaclesAreStable: true, retainGeometry: true,
+  });
+  return { collision, clearance };
+}
+
 function gaussian(rng: () => number): number {
   const u = Math.max(1e-9, rng());
   const v = Math.max(1e-9, rng());
@@ -1309,6 +1338,7 @@ export function resolvePlayableShot(args: {
         club: trace.club, style: trace.shotStyle!, modelVersion: "club_styles_v1" },
       yardsPerTile: args.snapshot.yardsPerTile, from: at(args.from), landing: at(greenRollout.landing),
       physicalRest: at(rawRest), rollPath: greenRollout.path.map(at), flight: retainedFlight,
+      ...(greenRollout.timing ? { rollTiming: greenRollout.timing, groundRestTerrain: greenRollout.lieAfter } : {}),
       ...(contactPath.length ? { postCollisionPath: contactPath } : {}),
       reliefPosition: rules.relief.status === "resolved" ? finalPosition : null, holed: physicalHoled,
       facts: { launchAngleDegrees: calculated.effects.flight.launchAngleDegrees,

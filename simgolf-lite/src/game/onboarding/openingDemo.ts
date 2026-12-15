@@ -1,4 +1,6 @@
-import { retainedPreviewShotPose } from "../render/ballFlight";
+import type { RetainedShotMotionV1 } from "../rules/shotMotion";
+import type { ContactSurface } from "./invitedPreviewScore";
+import { retainedPreviewShotPose, type RetainedPreviewPose } from "../render/ballFlight";
 import type { Course, Point, World } from "../models/types";
 import { isOwnedTile } from "../estate/estate";
 import { hashCanonicalValue } from "../../utils/canonical";
@@ -34,7 +36,7 @@ export interface OpeningShotMarker {
   golferId: string;
   golferName: string;
   shotId: string;
-  shot: InvitedPreviewShotEvidence;
+  shot: InvitedPreviewShotEvidence & { motion?: RetainedShotMotionV1; contact?: ContactSurface };
 }
 
 export interface OpeningFrozenContext {
@@ -86,6 +88,12 @@ export interface OpeningPlaybackFrame extends OpeningShotMarker {
   total: number;
   progress: number;
   addressProgress?: number;
+  pose?: RetainedPreviewPose;
+  walkTo?: Point;
+  walkAim?: Point;
+  transferProgress?: number;
+  resultReaction?: "pleased" | "disappointed";
+  partner?: { golferId: string; position: Point };
   golfer: Point;
   ball: Point | null;
   landing: Point;
@@ -103,17 +111,34 @@ export interface OpeningTargetTile extends Point {
 }
 
 export function openingShots(evidence: InvitedPreviewEvidence | null): OpeningShotMarker[] {
-  return evidence?.group.flatMap((golfer) => golfer.shots.map((shot) => ({
-    previewId: evidence.id,
-    golferId: golfer.id,
-    golferName: golfer.name,
-    shotId: openingShotId(evidence.id, golfer.id, shot),
-    shot,
-  }))) ?? [];
+  return evidence?.group.flatMap((golfer) => golfer.shots.map((shot, i) => {
+    const swing = golfer.scoreEvidence?.swings[i];
+    return {
+      previewId: evidence.id,
+      golferId: golfer.id,
+      golferName: golfer.name,
+      shotId: openingShotId(evidence.id, golfer.id, shot),
+      shot: swing?.motion ? { ...shot, motion: swing.motion, contact: swing.contact } : shot,
+    };
+  })) ?? [];
 }
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
-/** Pure presentation projection. It interpolates retained endpoints; it never resolves a shot. */
+/** Nominal presentation time. Slow and fast playback scale the entire stroke. */
+export function openingStrokeTiming(shots: OpeningShotMarker[], index: number) {
+  const { shot, golferId } = shots[index];
+  const next = shots[index + 1];
+  const walkTo = next?.golferId === golferId && shot.motion && !shot.penaltyStrokes ? next.shot.from : undefined;
+  const distance = Math.hypot(shot.landing.x - shot.from.x, shot.landing.y - shot.from.y);
+  const strokeMs = shot.club === "Putter" ? 2400 : 2850 + Math.min(1750, distance * 100);
+  // Keep walking out of the swing/flight clock. Stepping the cursor still
+  // traverses exactly one receipt, including on legacy and reduced motion.
+  const travel = walkTo ? Math.hypot(walkTo.x - shot.from.x, walkTo.y - shot.from.y) : 0;
+  const walkMs = travel > .55 ? Math.min(3900, 560 + travel * 255) : 0;
+  return { strokeMs, totalMs: strokeMs + walkMs, walkTo: walkMs ? walkTo : undefined };
+}
+
+/** Pure presentation projection. No additional shot solve or RNG. */
 export function openingPlaybackFrame(evidence: InvitedPreviewEvidence | null, cursor: number, phase: number): OpeningPlaybackFrame | null {
   const shots = openingShots(evidence);
   if (!shots.length) return null;
@@ -121,12 +146,24 @@ export function openingPlaybackFrame(evidence: InvitedPreviewEvidence | null, cu
   const index = Math.max(0, Math.min(shots.length - 1, Math.floor(cursor)));
   const marker = shots[index];
   const elapsed = complete ? 1 : clamp01(phase);
-  const progress = clamp01((elapsed - .16) / .70);
-  const ball = retainedPreviewShotPose(marker.shot, progress).ball;
+  const { strokeMs, totalMs, walkTo } = openingStrokeTiming(shots, index);
+  const strokeTime = elapsed * totalMs / strokeMs;
+  const progress = clamp01((strokeTime - .16) / .70);
+  const pose = retainedPreviewShotPose(marker.shot, progress);
+  const golfer = evidence!.group.find((entry) => entry.id === marker.golferId)!;
+  const partner = evidence!.group.find((entry) => entry.id !== marker.golferId && entry.shots.length);
+  const previous = shots.slice(0, index).reverse().find((entry) => entry.golferId === partner?.id);
+  const last = shots[index + 1]?.golferId !== marker.golferId;
+  const reaction = progress === 1 && last ? golfer.reaction : "neutral";
   return {
-    ...marker, index, total: shots.length, progress, addressProgress: Math.min(1, elapsed / .16),
+    ...marker, index, total: shots.length, progress, addressProgress: Math.min(1, strokeTime / .16),
     golfer: progress >= 1 ? { ...marker.shot.rest } : { ...marker.shot.from },
-    ball,
+    ball: pose.ball, pose, walkTo,
+    walkAim: walkTo ? (shots[index + 1].shot.club === "Putter" ? shots[index + 1].shot.rest : shots[index + 1].shot.landing) : undefined,
+    transferProgress: clamp01((elapsed * totalMs - strokeMs * .86) / (totalMs - strokeMs * .86)),
+    ...(partner ? { partner: { golferId: partner.id, position: { ...(previous?.shot.rest ?? partner.shots[0].from) } } } : {}),
+    resultReaction: reaction === "neutral" ? undefined
+      : reaction === "pleased" || reaction === "delighted" ? "pleased" : "disappointed",
     landing: { ...marker.shot.landing },
     rest: { ...marker.shot.rest },
     complete,

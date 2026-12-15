@@ -940,6 +940,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = []): 
       ballMotion: motion && motionPose ? { identity: motion.identity, pose: motionPose, events: motion.events,
         contactTerrain: motionSegment!.motionContactTerrain ?? "unknown",
         collisionTerrain: motion.flight?.collision.kind === "terrain" ? motion.flight.collision.terrain : null,
+        groundRestTerrain: motion.groundRestTerrain,
         active: activeMotion } : null,
       ballToX: g.ball && seg?.kind === "flight" ? seg.to.x : null,
       ballToY: g.ball && seg?.kind === "flight" ? seg.to.y : null,

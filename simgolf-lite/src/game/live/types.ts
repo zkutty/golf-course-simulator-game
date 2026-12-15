@@ -17,6 +17,7 @@ export interface LiveBallMotionV1 {
   events: readonly ShotMotionEventV1[];
   contactTerrain: string;
   collisionTerrain: string | null;
+  groundRestTerrain?: string;
   active: boolean;
 }
 

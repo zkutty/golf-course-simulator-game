@@ -1,11 +1,24 @@
 import type { LiveShotOutcome } from "../live/m47Types";
-import type { Point } from "../models/types";
+import { isValidRetainedShotMotionV1, type RetainedShotMotionV1 } from "../rules/shotMotion";
+import { terrainAt } from "../live/livePhysics";
+import type { Course, Point, Terrain } from "../models/types";
 import { projectCommittedShot } from "../rules/shotTruth";
 import type { InvitedPreviewGolferEvidence, InvitedPreviewShotEvidence } from "./invitedPreview";
 
 export type InvitedPreviewFinish = "holed" | "automatic-putts" | "attempt-limit";
 
+export type ContactSurface = "sand" | "water" | "green" | "other";
+
+export function contactSurface(terrain: Terrain | null): ContactSurface {
+  if (terrain === "water" || terrain === "wetland") return "water";
+  if (terrain === "sand" || terrain === "waste_area") return "sand";
+  return terrain === "green" ? "green" : "other";
+}
+
 interface InvitedPreviewSwingEvidence {
+  /** Optional display data, excluded from the v1 reward identity. */
+  readonly motion?: RetainedShotMotionV1;
+  readonly contact?: ContactSurface;
   readonly physicalRest: Readonly<Point> | null;
   readonly penaltyStrokes: number;
   readonly automaticPutts: number;
@@ -23,6 +36,7 @@ export interface InvitedPreviewScoreEvidence {
 export function captureInvitedPreviewScore(
   outcomes: readonly LiveShotOutcome[],
   retainedAll: boolean,
+  course: Course,
 ): InvitedPreviewScoreEvidence {
   const last = retainedAll ? outcomes.at(-1) : undefined;
   // M47 exits its one-hole loop on a holed swing, greenPutting, or its attempt cap.
@@ -32,7 +46,9 @@ export function captureInvitedPreviewScore(
     finish,
     swings: outcomes.map((shot) => {
       const { physicalRest, penaltyStrokes, automaticPutts, strokeCost } = projectCommittedShot(shot);
-      return { physicalRest, penaltyStrokes, automaticPutts, strokeCost };
+      const motion = shot.sharedOutcome?.motion;
+      return { physicalRest, penaltyStrokes, automaticPutts, strokeCost,
+        ...(motion ? { motion, contact: contactSurface(terrainAt(course, motion.landing.point)) } : {}) };
     }),
   };
 }
@@ -48,7 +64,8 @@ function isPoint(value: unknown): value is Point {
 }
 
 /** Unknown or malformed score evidence can be dropped while keeping the original receipt. */
-export function normalizeInvitedPreviewScore(value: unknown, swingCount: number): InvitedPreviewScoreEvidence | undefined {
+export function normalizeInvitedPreviewScore(value: unknown, shots: InvitedPreviewShotEvidence[], holeId: string): InvitedPreviewScoreEvidence | undefined {
+  const swingCount = shots.length;
   if (!value || typeof value !== "object") return;
   const { version, finish, swings } = value as Partial<InvitedPreviewScoreEvidence>;
   if (version !== 1 || !Array.isArray(swings) || swings.length !== swingCount) return;
@@ -61,7 +78,18 @@ export function normalizeInvitedPreviewScore(value: unknown, swingCount: number)
     if (physicalRest !== null && !isPoint(physicalRest)) return;
     if (!isCount(penaltyStrokes) || !isCount(automaticPutts) || !isCount(strokeCost)
       || strokeCost !== 1 + penaltyStrokes + automaticPutts) return;
-    normalizedSwings.push({ physicalRest: physicalRest && { x: physicalRest.x, y: physicalRest.y }, penaltyStrokes, automaticPutts, strokeCost });
+    const shot = shots[normalizedSwings.length];
+    const { motion, contact } = swing;
+    const same = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < .000002;
+    // Discard a corrupt or transplanted animation independently of the score.
+    const matched = isValidRetainedShotMotionV1(motion) && motion.identity.shotId === shot.id
+      && motion.identity.holeId === holeId && motion.identity.shotNumber === shot.shotNumber
+      && motion.identity.club === shot.club && same(motion.from.point, shot.from)
+      && same(motion.landing.point, shot.landing) && physicalRest && same(motion.physicalRest.point, physicalRest)
+      && same(motion.reliefPosition ?? motion.physicalRest.point, shot.rest);
+    normalizedSwings.push({
+      ...(matched ? { motion, ...(["sand", "water", "green", "other"].includes(contact) ? { contact } : {}) } : {}),
+      physicalRest: physicalRest && { x: physicalRest.x, y: physicalRest.y }, penaltyStrokes, automaticPutts, strokeCost });
   }
   if ((finish === "automatic-putts") !== ((normalizedSwings.at(-1)?.automaticPutts ?? 0) > 0)
     || normalizedSwings.slice(0, -1).some((swing) => swing.automaticPutts > 0)) return;

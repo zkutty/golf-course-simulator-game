@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_COURSE } from "../models/defaults";
+import { createRetainedShotMotion, sampleRetainedShotMotion } from "../rules/shotMotion";
 import type { Course, Terrain } from "../models/types";
 import {
   GREEN_SURFACE_FIXED_POINT_SCALE,
@@ -15,6 +16,7 @@ import {
   createGreenRolloutSurfaceSampler,
   isValidGreenRollout,
   resolveGreenRollout,
+  sampleGreenRolloutPath,
   sampleGreenRolloutSurface,
 } from "./greenRollout";
 
@@ -270,5 +272,92 @@ describe("ZK-639 authoritative green rollout", () => {
     expect(low.rollYards).toBeGreaterThan(high.rollYards);
     expect(high.rollYards).toBeGreaterThan(checked.rollYards);
     expect(checked.evidence.spin).toBe("backspin");
+  });
+});
+
+
+describe("retained solver step times", () => {
+  function retain(rollout: ReturnType<typeof resolve>, legacy = false) {
+    const path = rollout.path.map((point) => ({ point, heightYards: 0 }));
+    const motion = createRetainedShotMotion({
+      identity: { shotId: "roll", holeId: "roll-hole", shotNumber: 1, seed: 639, club: "Putter", style: "putt", modelVersion: "physical_shot_v1" },
+      yardsPerTile: 10,
+      from: path[0]!, landing: path[0]!, physicalRest: path.at(-1)!, flight: null,
+      rollPath: path, rollTiming: legacy ? undefined : rollout.timing, holed: false,
+    });
+    expect(motion).not.toBeNull();
+    return motion!;
+  }
+
+  it("reproduces the flat-gameplay fixture instead of spreading the path over time by distance", () => {
+    const result = resolve(course());
+    const expectedSteps = [...Array.from({ length: 27 }, (_, index) => 2 * index), 53];
+    expect(result.timing).toEqual({ version: 1, steps: expectedSteps });
+
+    const motion = retain(result);
+    const legacy = retain(result, true);
+    const yardsAt = (point: { x: number }) => (point.x - result.landing.x) * 10;
+    const target = [0, 15.02, 25.83, 32.44, 34.83];
+    target.forEach((yards, index) => {
+      const progress = index / 4;
+      const played = sampleRetainedShotMotion(motion, progress)!;
+      expect(Math.abs(yardsAt(played.point) - yards)).toBeLessThan(.05);
+      expect(sampleGreenRolloutPath(result.path, result.timing!, progress)).toEqual(played.point);
+    });
+    expect(yardsAt(sampleRetainedShotMotion(legacy, .5)!.point)).toBeCloseTo(17.42, 2);
+    expect(sampleRetainedShotMotion(motion, 1)!.point).toEqual(result.rest);
+    expectedSteps.forEach((step, index) => {
+      expect(sampleRetainedShotMotion(motion, step / 53)!.point).toEqual(result.path[index]);
+    });
+    const beforeRest = sampleRetainedShotMotion(motion, 52.5 / 53)!.point;
+    expect(beforeRest.x).toBeCloseTo((result.path.at(-2)!.x + result.rest.x) / 2, 10);
+  });
+
+  it("retains downhill acceleration and lateral changes at original times", () => {
+    const result = resolve(sloped(course(), -.95, .2));
+    const motion = retain(result);
+    const terminalStep = result.evidence.steps;
+    const points = result.timing!.steps.map((step) => sampleRetainedShotMotion(motion, step / terminalStep)!.point);
+    expect(points).toEqual(result.path);
+    const firstDistance = Math.hypot(points[1]!.x - points[0]!.x, points[1]!.y - points[0]!.y);
+    const secondDistance = Math.hypot(points[2]!.x - points[1]!.x, points[2]!.y - points[1]!.y);
+    expect(secondDistance).toBeGreaterThan(firstDistance);
+    expect(points[2]!.y).not.toBe(result.landing.y);
+  });
+
+  it("keeps sand entry evidence and records a first-step water stop at the terminal sample", () => {
+    const sand = resolve(course(Array.from({ length: 3 }, () => ["green", "green", "sand", "sand", "sand"])), {
+      landing: { x: 1.75, y: 1.5 },
+    });
+    const entry = sand.transitions[0]!;
+    expect(entry).toMatchObject({ step: 2, from: "green", to: "sand" });
+    expect(sampleRetainedShotMotion(retain(sand), entry.step / sand.evidence.steps)!.point).toEqual(entry.at);
+    expect(sand.lieAfter).toBe("sand");
+
+    const wet = resolve(course(Array.from({ length: 3 }, () => ["green", "green", "water", "water"])), {
+      landing: { x: 1.99, y: 1.5 },
+    });
+    expect(wet.timing?.steps).toEqual([0, 1]);
+    expect(wet.transitions).toEqual([{ step: 1, from: "green", to: "water", at: wet.rest }]);
+    expect(wet.evidence.steps).toBe(1);
+    expect(wet.lieAfter).toBe("water");
+    expect(sampleRetainedShotMotion(retain(wet), 1)).toMatchObject({ point: wet.rest, phase: "rest" });
+    expect(isValidGreenRollout(wet)).toBe(true);
+  });
+
+  it("keeps untimed saves readable and rejects invalid present timing", () => {
+    const rollout = resolve(course());
+    const historical = JSON.parse(JSON.stringify(rollout));
+    delete historical.timing;
+    expect(isValidGreenRollout(historical)).toBe(true);
+    for (const timing of [null, { version: 2, steps: rollout.timing!.steps },
+      { version: 1, steps: [0, ...rollout.timing!.steps.slice(0, -1)] },
+      { version: 1, steps: [...rollout.timing!.steps.slice(0, -1), 192] },
+      { version: 1, steps: [0, 1] }]) {
+      expect(isValidGreenRollout({ ...historical, timing })).toBe(false);
+    }
+    const endpointOnly = resolve(course(Array.from({ length: 3 }, () => new Array<Terrain>(8).fill("fairway"))));
+    expect(endpointOnly.path).toHaveLength(2);
+    expect(endpointOnly).not.toHaveProperty("timing");
   });
 });

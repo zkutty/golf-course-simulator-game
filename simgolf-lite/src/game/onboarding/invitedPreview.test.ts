@@ -13,6 +13,8 @@ import {
   reconcilePublicMilestones,
   type OnboardingReceipts,
 } from "./invitedPreview";
+import { openingPlaybackFrame, openingShots, openingStrokeTiming } from "./openingDemo";
+import { sampleRetainedShotMotion } from "../rules/shotMotion";
 import { invitedPreviewScoreBreakdown } from "./invitedPreviewScore";
 
 function oneHoleCourse(): ReturnType<typeof createNewGame> {
@@ -257,5 +259,50 @@ describe("invited first-hole preview authority", () => {
     const game = oneHoleCourse();
     const invalid: Course = { ...game.course, tiles: game.course.tiles.map(() => "water" as Terrain) };
     expect(createInvitedPreviewEvidence(invalid, game.world)).toBeNull();
+  });
+});
+
+describe("recorded Watch motion", () => {
+  it("retains the committed track on reload, including the last fractional step, without changing the receipt", () => {
+    const { course, world } = oneHoleCourse();
+    const evidence = createInvitedPreviewEvidence(course, world)!;
+    const loaded = normalizeInvitedPreviewEvidence(JSON.parse(JSON.stringify(evidence)))!;
+    expect(loaded).toEqual(evidence);
+    const shots = openingShots(loaded);
+    expect(shots.length).toBeGreaterThan(1);
+    for (const [index, { shot }] of shots.entries()) {
+      const track = shot.motion!;
+      expect(track.identity.shotId).toBe(shot.id);
+      const { strokeMs, totalMs } = openingStrokeTiming(shots, index);
+      for (const t of [0, .3, .75, .85, 1]) {
+        const frame = openingPlaybackFrame(loaded, index, (.16 + .70 * t) * strokeMs / totalMs)!;
+        const actual = sampleRetainedShotMotion(track, t)!;
+        expect(frame.pose?.profileSource).toBe("retained");
+        expect(frame.ball?.x).toBeCloseTo(actual.point.x, 5);
+        expect(frame.ball?.y).toBeCloseTo(actual.point.y, 5);
+        expect(frame.partner?.golferId).not.toBe(frame.golferId);
+        if (t < 1) expect(frame.resultReaction).toBeUndefined();
+      }
+      const end = openingPlaybackFrame(loaded, index, 1)!;
+      expect(end.ball).toEqual(track.physicalRest.point);
+      if (end.walkTo) expect(end.walkTo).toEqual(shots[index + 1].shot.from);
+    }
+  });
+
+  it("drops bad or mismatched optional motion without losing a single score row or rerolling", () => {
+    const { course, world } = oneHoleCourse();
+    const evidence = createInvitedPreviewEvidence(course, world)!;
+    const golfer = evidence.group[0];
+    for (const mismatch of ["ground", "id", "hole"]) {
+      const altered = copy(evidence);
+      const track = altered.group[0].scoreEvidence!.swings[0].motion!;
+      if (mismatch === "ground") track.groundPath[0].time = -1;
+      else if (mismatch === "hole") track.identity.holeId = "elsewhere";
+      else track.identity.shotId = "other";
+      const loaded = normalizeInvitedPreviewEvidence(altered)!;
+      expect(loaded.id).toBe(evidence.id);
+      expect(invitedPreviewScoreBreakdown(loaded.group[0])).toEqual(invitedPreviewScoreBreakdown(golfer));
+      expect(openingPlaybackFrame(loaded, 0, .35)!.pose?.profileSource).toBe("legacy-standard");
+    }
   });
 });

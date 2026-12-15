@@ -174,7 +174,7 @@ function buildPreviewGolfer(
     reaction: reaction.outcome,
     thought: reaction.thought,
     shots: retainedOutcomes.map(invitedPreviewShot),
-    scoreEvidence: captureInvitedPreviewScore(retainedOutcomes, retainedOutcomes.length === outcomes.length),
+    scoreEvidence: captureInvitedPreviewScore(retainedOutcomes, retainedOutcomes.length === outcomes.length, course),
   };
 }
 
@@ -308,7 +308,7 @@ export function normalizeInvitedPreviewEvidence(value: unknown): InvitedPreviewE
       if ((shot.id != null && (typeof shot.id !== "string" || !shot.id)) || !Number.isInteger(shot.shotNumber) || !["safe", "hero", "positional", "recovery", "approach"].includes(String(shot.intent)) || typeof shot.club !== "string" || !from || !landing || !rest || typeof shot.lieAfter !== "string" || !finite(shot.penaltyStrokes)) return null;
       shots.push({ ...(shot.id ? { id: shot.id } : {}), shotNumber: shot.shotNumber as number, intent: shot.intent as InvitedPreviewShotEvidence["intent"], club: shot.club, from, landing, rest, lieAfter: shot.lieAfter, penaltyStrokes: shot.penaltyStrokes });
     }
-    const scoreEvidence = normalizeInvitedPreviewScore(golfer.scoreEvidence, shots.length);
+    const scoreEvidence = normalizeInvitedPreviewScore(golfer.scoreEvidence, shots, candidate.holeId);
     group.push({ ...(scoreEvidence ? { scoreEvidence } : {}), id: golfer.id, name: golfer.name, archetype: golfer.archetype as GolferArchetypeName, par: golfer.par, strokes: golfer.strokes, expectedScore: golfer.expectedScore, satisfaction: Math.max(0, Math.min(100, golfer.satisfaction)), reaction: golfer.reaction as InvitedPreviewGolferEvidence["reaction"], thought: golfer.thought, shots });
   }
   const evidence: Omit<InvitedPreviewEvidence, "id"> = { version: INVITED_PREVIEW_VERSION, runSeed: (candidate.runSeed as number) >>> 0, holeFingerprint: candidate.holeFingerprint, holeId: candidate.holeId, holeIndex: Math.max(0, candidate.holeIndex as number), courseName: candidate.courseName, group };

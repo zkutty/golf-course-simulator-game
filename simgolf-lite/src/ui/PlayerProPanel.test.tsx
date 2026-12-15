@@ -10,6 +10,7 @@ import { dispersionClubIdForLabel } from "../game/rules/dispersionRegistry";
 import { defaultShotStyle, calculateShotStyleEffects } from "../game/rules/shotStyles";
 import { createShotModelSnapshotV1 } from "../game/rules/shotModelSnapshot";
 import { freezeProfileCalibration } from "../game/rules/profileCalibration";
+import { createControlledRoundSnapshotV2 } from "../game/rules/roundSnapshot";
 import { PlayerShotHud } from "./PlayerProPanel";
 import { DEFAULT_WORLD } from "../game/models/defaults";
 import { createDefaultPlayerPro } from "../game/playerPro/playerPro";
@@ -42,10 +43,18 @@ function hudRound(newModel = true): PlayerPlayableRound {
   return { version: 1, id: "hud", kind: "casual", phase: "awaiting_shot",
     course: { courseId: "hud", courseName: "HUD fixture", theme: "parkland", width: 32, height: 12, yardsPerTile: 10,
       tiles: Array(384).fill("fairway"), elevations: Array(384).fill(0), obstacles: [], holes,
-      ...(newModel ? { shotModel: createShotModelSnapshotV1() } : {}) },
+      ...(newModel ? { shotModel: createShotModelSnapshotV1(), distanceProfile: freezeProfileCalibration(createDefaultPlayerPro({ seed: 332 }).skills) } : {}) },
     teeSet: "member", pinRotation: "A", currentHoleIndex: 0, ball: holes[0].tee, lie: "fairway",
     strokes: 0, penalties: 0, scorecard: [{ holeId: "one", name: "First", par: 4, strokes: 0, penalties: 0, complete: false }],
     shots: [], pendingShot: null, rngSeed: 45, rngCursor: 0, autoPlay: false, rewardsApplied: false, startedWeek: 1, startedDay: 0 };
+}
+
+function renderRoundHud(career: PlayerProCareer, round: PlayerPlayableRound, aim: PlayerShotSelection["aim"], locale: Locale = "en", skip = false) {
+  return renderToStaticMarkup(<I18nContext.Provider value={{ locale, setLocale: () => undefined, t: (key, params) => translate(locale, key, params) }}>
+    <PlayerShotHud career={career} round={round} aim={aim} onAim={() => undefined} onCommit={() => undefined}
+      onAdvance={() => undefined} onAutoFinish={() => undefined} onConcede={() => undefined} onReturnToDesign={() => undefined}
+      {...(skip ? { onSkipShot: () => undefined } : {})} />
+  </I18nContext.Provider>);
 }
 
 function renderHud(options: { newModel?: boolean; club?: string; style?: PlayerShotSelection["style"]; locale?: Locale; locked?: boolean; phase?: PlayerPlayableRound["phase"]; skip?: boolean; blocked?: boolean; frozenPower?: number } = {}) {
@@ -70,12 +79,7 @@ function renderHud(options: { newModel?: boolean; club?: string; style?: PlayerS
     shotSlope: null };
   vi.spyOn(playerShots, "caddieShotGuidance").mockReturnValue({ selection, preview, shotSlope: null });
   const previewSpy = vi.spyOn(playerShots, "previewPlayableShot").mockReturnValue(preview);
-  const locale = options.locale ?? "en";
-  const markup = renderToStaticMarkup(<I18nContext.Provider value={{ locale, setLocale: () => undefined, t: (key, params) => translate(locale, key, params) }}>
-    <PlayerShotHud career={career} round={round} aim={selection.aim} onAim={() => undefined} onCommit={() => undefined}
-      onAdvance={() => undefined} onAutoFinish={() => undefined} onConcede={() => undefined} onReturnToDesign={() => undefined}
-      {...(options.skip ? { onSkipShot: () => undefined } : {})} />
-  </I18nContext.Provider>);
+  const markup = renderRoundHud(career, round, selection.aim, options.locale, options.skip);
   return { markup, previewSpy, round };
 }
 
@@ -155,5 +159,87 @@ describe("Player shot styles and expected preview surface", () => {
     expect(renderHud({ phase: "flight", skip: true }).markup).toContain('data-testid="skip-player-shot"');
     vi.restoreAllMocks();
     expect(renderHud({ phase: "flight" }).markup).not.toContain('data-testid="skip-player-shot"');
+  });
+
+  it("shows interchangeable low and high centerlines at the same target without inspecting the shot seed", () => {
+    const career = createDefaultPlayerPro({ seed: 332 });
+    career.skills = { power: 80, driving: 80, irons: 80, shortGame: 80, putting: 80, recovery: 80 };
+    const round = hudRound();
+    round.course.obstacles = [{ type: "tree", x: 7, y: 5 }];
+    const aim = { x: 15, y: 5 };
+    const low: PlayerShotSelection = { club: "7 Iron", aim, power: 1, technique: "punch", style: "punch" };
+    const high: PlayerShotSelection = { ...low, technique: "backspin", style: "high_spin" };
+    const lowPreview = playerShots.previewPlayableShot(round, career.skills, low);
+    const highPreview = playerShots.previewPlayableShot(round, career.skills, high);
+    expect(lowPreview.flightProfile).toBe("low");
+    expect(highPreview.flightProfile).toBe("high");
+    expect(lowPreview.targetYards).toBe(highPreview.targetYards);
+    expect(lowPreview.carryYards).not.toBeCloseTo(highPreview.carryYards, 1);
+    expect(lowPreview.impact!.forwardRollPotentialYards).toBeGreaterThan(highPreview.impact!.forwardRollPotentialYards);
+    expect(lowPreview.sharedOutcome).toBeNull();
+    expect(playerShots.checkPlayerShotCenterline(round.course, lowPreview)?.collision).toMatchObject({ kind: "obstacle", obstacleType: "tree" });
+    expect(playerShots.checkPlayerShotCenterline(round.course, highPreview)).toMatchObject({
+      collision: { kind: "none" }, clearance: [{ obstacleType: "tree", relationship: "over" }],
+    });
+    const caddie = vi.spyOn(playerShots, "caddieShotGuidance").mockReturnValue({ selection: low, preview: lowPreview, shotSlope: null });
+    const contact = renderRoundHud(career, round, aim);
+    expect(contact).toContain("Centerline meets a tree");
+    expect(contact).not.toContain("Expected landing:");
+    expect(contact).toEqual(renderRoundHud(career, { ...round, rngSeed: 123456, rngCursor: 19 }, aim));
+    caddie.mockReturnValue({ selection: high, preview: highPreview, shotSlope: null });
+    const clear = renderRoundHud(career, round, aim);
+    expect(clear).toContain("Centerline passes over the tree");
+    expect(clear).toContain("Expected landing: Fairway");
+    expect(clear).not.toContain("Centerline meets");
+  });
+
+  it("keeps a bunker lie and its club restrictions distinct from a penalty", () => {
+    const career = createDefaultPlayerPro({ seed: 332 });
+    const round = hudRound();
+    round.course.tiles.fill("sand");
+    round.lie = "sand";
+    const selection: PlayerShotSelection = { club: "Sand Wedge", aim: { x: 7, y: 5 }, power: 1, technique: "normal", style: "pitch" };
+    const pending = playerShots.commitPlayerShot(round, career.skills, selection);
+    expect(pending.pendingShot?.lieAfter).toBe("sand");
+    const next = playerShots.finishPlayerShot(pending);
+    const markup = renderRoundHud(career, next, { x: 18, y: 5 });
+    expect(next.strokes + next.penalties).toBe(1);
+    expect(markup).toContain("Shot 1 · Sand Wedge");
+    expect(markup).toContain("In play · no penalty");
+    expect(markup).toContain("Next lie: Bunker sand");
+    expect(markup).toContain("Clubs unavailable from Bunker sand: Driver");
+    expect(markup).not.toContain('value="Driver"');
+  });
+
+  it("carries the committed club and shot identity from playback to legal water relief", () => {
+    const career = createDefaultPlayerPro({ seed: 332 });
+    const round = hudRound();
+    const { width, height } = round.course;
+    const penaltyMask = round.course.tiles.map((_, index) => index % width >= 10 && index % width <= 20);
+    round.course.tiles = round.course.tiles.map((tile, index) => penaltyMask[index] ? "water" : tile);
+    const snapshot = createControlledRoundSnapshotV2({ width, height, inBounds: penaltyMask.map(() => true),
+      penaltyMask, holeClassifications: [{ holeId: "one", red: [], yellow: [1] }] });
+    if (!snapshot.ok) throw new Error(snapshot.error.message);
+    round.rulesSnapshot = snapshot.value;
+    const selection: PlayerShotSelection = { club: "7 Iron", aim: { x: 15, y: 5 }, power: 1, technique: "normal" };
+    const pending = playerShots.commitPlayerShot(round, career.skills, selection);
+    const shot = pending.pendingShot!;
+    expect(shot.sharedOutcome?.ruling).toMatchObject({ status: "penalty", penaltyKind: "penalty_area", penaltyStrokes: 1 });
+    expect(shot.sharedOutcome?.relief.status).toBe("resolved");
+    const flying = renderRoundHud(career, pending, selection.aim);
+    expect(flying).toContain(`data-testid="player-shot-playback" data-shot-id="${shot.id}"`);
+    expect(flying).toContain("Shot 1 · 7 Iron");
+    expect(flying).not.toContain("Penalty area · +1 penalty stroke");
+    const next = playerShots.finishPlayerShot(pending);
+    expect(next.strokes + next.penalties).toBe(2);
+    expect(next.lie).toBe("fairway");
+    expect(next.ball).toEqual(shot.sharedOutcome?.finalPosition);
+    expect(next.ball).not.toEqual(shot.sharedOutcome?.physicalRest);
+    const marked = renderRoundHud(career, next, { x: 21, y: 5 });
+    expect(marked).toContain(`data-testid="player-shot-ruling" data-shot-id="${shot.id}"`);
+    expect(marked).toContain("Shot 1 · 7 Iron");
+    expect(marked).toContain("Penalty area · +1 penalty stroke");
+    expect(marked).toContain("relief · next lie Fairway");
+    expect(marked).toContain("Physical rest before relief:");
   });
 });

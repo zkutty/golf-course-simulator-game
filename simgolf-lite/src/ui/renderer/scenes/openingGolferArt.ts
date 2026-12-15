@@ -1,0 +1,127 @@
+import type { Graphics } from "pixi.js";
+import type { Point } from "../../../game/models/types";
+import { walkPathAuthority } from "../../../game/live/walkPath";
+import { isWalkableTerrain } from "../../../game/models/terrainRules";
+import { openingGolferPose, openingWalkRoute, type OpeningWalk, type OpeningGolferPose, type OpeningGround } from "../../../game/render/openingGolfers";
+import type { RenderSnapshot } from "../../../game/render/renderSnapshot";
+
+// Contrast comes from both shirt and trouser value. Cap and shoes stay the
+// same size as the two players exchange roles, with no active-player halo.
+const looks = [
+  { shirt: 0x226b81, light: 0x69c3d8, shade: 0x123f55, pants: 0xe6d2a7, crease: 0x917d63, skin: 0xf6c397, cap: 0xfff4dc },
+  { shirt: 0xd75b28, light: 0xffb35c, shade: 0x88351c, pants: 0x425569, crease: 0x243441, skin: 0xc9865c, cap: 0xfee199 },
+];
+const edge = 0x172e30;
+
+function drawBody(g: Graphics, actor: OpeningGolferPose) {
+  const { feet, waist, chest, head, arms, look, club, grip, bag } = actor;
+  const colors = looks[actor.golferId.charCodeAt(actor.golferId.length - 1) & 1];
+  const line = (a: Point, b: Point, width: number, color: number) => {
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width, color, cap: "round" });
+  };
+  const limb = (a: Point, b: Point, width: number, color: number, outline = edge) => {
+    line(a, b, width + .85, outline);
+    line(a, b, width, color);
+  };
+  const drawBag = () => {
+    if (!bag) return;
+    const { rim, base, strap } = bag;
+    for (const sign of [-1, 1]) {
+      const iron = { x: rim.x + sign * 1.6, y: rim.y - 4.8 + sign * .8 };
+      line(rim, iron, .88, 0xc2d5ce);
+      line(iron, { x: iron.x + sign * 1.32, y: iron.y - .6 }, 1.41, edge);
+    }
+    line(strap, rim, 1.48, 0x694c35);
+    limb(base, rim, 4.1, 0x273f56);
+    line({ x: base.x - .82, y: base.y }, { x: rim.x - .82, y: rim.y }, .8, 0x769bb1);
+    line({ x: rim.x - 1.8, y: rim.y + .52 }, { x: rim.x + 1.8, y: rim.y + .52 }, 1.3, 0xfad395);
+  };
+  if (bag && bag.rim.depth <= 0) drawBag();
+  const farLegFirst = feet[0].ankle.depth < feet[1].ankle.depth ? feet : [feet[1], feet[0]];
+  for (const { ankle, toe, knee, hip } of farLegFirst) {
+    limb(hip, knee, 3.1, colors.pants, colors.crease);
+    limb(knee, ankle, 2.35, colors.pants, colors.crease);
+    line({ x: ankle.x, y: ankle.y - .85 }, { x: toe.x, y: ankle.y - .57 }, 2.35, edge);
+    line({ x: ankle.x, y: ankle.y - 1.26 }, { x: toe.x, y: ankle.y - .98 }, .78, 0xf6f5e5);
+  }
+  const drawArm = ({ shoulder, elbow, hand }: typeof arms[number]) => {
+    limb(shoulder, elbow, 2.05, colors.skin);
+    limb(elbow, hand, 1.75, colors.skin);
+    const sleeve = { x: (shoulder.x + elbow.x) / 2, y: (shoulder.y + elbow.y) / 2 };
+    limb(shoulder, sleeve, 3.25, colors.shirt, colors.shade);
+    line(shoulder, sleeve, .85, colors.light);
+  };
+  for (const arm of arms) if (arm.shoulder.depth < chest.depth) drawArm(arm);
+  // Broad shoulders, tucked-in polo, contrasting belt and folded collar.
+  const width = Math.max(3.3, Math.abs(arms[1].shoulder.x - arms[0].shoulder.x) / 2 + .65);
+  g.poly([waist.x - 3.1, waist.y, chest.x - width, chest.y + .6, chest.x, chest.y - 1.3,
+    chest.x + width, chest.y + .6, waist.x + 3.1, waist.y])
+    .fill(colors.shirt).stroke({ width: .85, color: colors.shade, join: "round" });
+  line({ x: chest.x - width + 1.1, y: chest.y + .9 }, { x: waist.x - 2, y: waist.y - 1 }, 1.5, colors.light);
+  line({ x: waist.x - 2.8, y: waist.y }, { x: waist.x + 2.8, y: waist.y }, 1.15, edge);
+  line({ x: chest.x - 1.6, y: chest.y - .45 }, { x: chest.x + 1.6, y: chest.y - .45 }, 1.35, 0xfcecd2);
+  for (const arm of arms) if (arm.shoulder.depth >= chest.depth) drawArm(arm);
+  if (bag && bag.rim.depth > 0) drawBag();
+  if (club) {
+    limb(grip, club, .78, 0xe8ede1);
+    line(club, { x: club.x + (club.x < grip.x ? -1.85 : 1.85), y: club.y - .55 }, 1.85, edge);
+    g.circle(grip.x, grip.y, 1.15).fill(0xfffaea);
+  }
+  const px = look.x / 44;
+  const front = look.y > -5;
+  g.ellipse(head.x, head.y, 2.84, 3.38).fill(front ? colors.skin : 0x5e4032).stroke({ width: .74, color: edge });
+  if (front) {
+    g.ellipse(head.x + px * 2.15, head.y + .4, .87, .97).fill(colors.skin);
+    g.circle(head.x + px * 1.95, head.y - .26, .46).fill(edge);
+  }
+  g.ellipse(head.x, head.y - 2, 3.28, 1.97).fill(colors.cap).stroke({ width: .76, color: edge });
+  line({ x: head.x, y: head.y - 1.14 }, { x: head.x + px * 4.65, y: head.y - 1.14 + look.y * .043 }, 1.37, colors.cap);
+}
+
+/** One two-person draw in the existing retained graphics, below the ball.
+ * Course-only walkability indices are reused for the lifetime of the scene. */
+export function createOpeningGolfers() {
+  let cache: {
+    course: RenderSnapshot["course"];
+    tiles: RenderSnapshot["effectiveTiles"];
+    authority: ReturnType<typeof walkPathAuthority>;
+    transfer?: { key: string; route: OpeningWalk | null };
+  } | undefined;
+  return {
+    clear() { cache = undefined; },
+    draw(g: Graphics, snapshot: RenderSnapshot, ballOffset: number) {
+      const { openingMarker: marker, course, rotation, surfaceHeightAt, reducedMotion } = snapshot;
+      if (!marker) return;
+      if (cache?.course !== course || cache.tiles !== snapshot.effectiveTiles) {
+        cache = { course, tiles: snapshot.effectiveTiles, authority: walkPathAuthority(course) };
+      }
+      const { authority } = cache;
+      const ground: OpeningGround = { rotation, surfaceHeightAt, walkable: (x, y) => {
+        const id = y * course.width + x;
+        return authority.isWalkable(x, y) && (authority.bridges.has(id) || isWalkableTerrain(snapshot.effectiveTiles[id]));
+      } };
+      let walk: OpeningWalk | null = null;
+      if (marker.walkTo && marker.progress === 1 && !reducedMotion && (marker.transferProgress ?? 0) > .2) {
+        // Only one route lives with the scene, including a negative result.
+        // Camera and cadence changes reproject it without another path search.
+        const { walkTo, walkAim } = marker;
+        const key = [marker.previewId, marker.golferId, marker.shotId, walkTo.x, walkTo.y, walkAim?.x, walkAim?.y].join("|");
+        if (cache.transfer?.key !== key) {
+          const routingCourse = course.tiles === snapshot.effectiveTiles ? course : { ...course, tiles: [...snapshot.effectiveTiles] };
+          cache.transfer = { key, route: openingWalkRoute(marker, routingCourse, ground) };
+        }
+        walk = cache.transfer.route;
+      }
+      const group = [openingGolferPose(marker, ground, "striker", reducedMotion, ballOffset, walk)];
+      if (marker.partner && marker.partner.golferId !== marker.golferId) {
+        group.push(openingGolferPose(marker, ground, "partner", reducedMotion, ballOffset));
+      }
+      group.sort((a, b) => a.center.y - b.center.y);
+      for (const actor of group) {
+        g.ellipse(actor.center.x + 1.4, actor.center.y + .7, 7.5, 2.8).fill({ color: 0x10291f, alpha: .25 });
+        for (const { ankle } of actor.feet) g.ellipse(ankle.x, ankle.y, 2.4, .88).fill({ color: 0x10291f, alpha: .39 });
+      }
+      for (const actor of group) drawBody(g, actor);
+    },
+  };
+}

@@ -1,4 +1,5 @@
 import type { ObstacleType, Point } from "../models/types";
+import { isValidGreenRolloutTiming, type GreenRolloutTimingV1 } from "../greens/greenRollout";
 import {
   FLIGHT_SAMPLE_STEP_TILES,
   MAX_RETAINED_FLIGHT_DIVISIONS,
@@ -12,6 +13,8 @@ export const MAX_SHOT_MOTION_PATH_POINTS = 2048;
 export const MAX_SHOT_MOTION_EVENTS = 16;
 const MAX_NUMBER = 1_000_000;
 const EPSILON = 0.000002;
+const MOTION_REQUIRED_KEYS = ["version", "identity", "units", "from", "landing", "physicalRest", "reliefPosition", "facts", "flight", "postCollisionPath", "groundPath", "events"];
+const MOTION_KEYS = [...MOTION_REQUIRED_KEYS, "groundTiming", "groundRestTerrain"];
 
 export interface ShotMotionPositionV1 {
   point: Point;
@@ -59,6 +62,10 @@ export interface RetainedShotMotionV1 {
   postCollisionPath: readonly ShotMotionSampleV1[];
   /** Original resolved rollout vertices with frozen heights and timing. */
   groundPath: readonly ShotMotionSampleV1[];
+  /** Versioned source timing, absent on older distance-scheduled motion. */
+  groundTiming?: GreenRolloutTimingV1;
+  /** Terrain at physical rest, before any rules relocation. */
+  groundRestTerrain?: string;
   events: readonly ShotMotionEventV1[];
 }
 
@@ -70,6 +77,8 @@ export interface CreateRetainedShotMotionInput {
   physicalRest: ShotMotionPositionV1;
   flight: RetainedFlightResolutionV1 | null;
   rollPath: readonly ShotMotionPositionV1[];
+  rollTiming?: GreenRolloutTimingV1;
+  groundRestTerrain?: string;
   postCollisionPath?: readonly ShotMotionPositionV1[];
   reliefPosition?: Point | null;
   holed: boolean;
@@ -190,6 +199,12 @@ function timedPath(path: readonly ShotMotionPositionV1[], start: number, end: nu
   });
 }
 
+function groundSampleTime(step: number, terminalStep: number, landingTime: number): number {
+  if (terminalStep === 0) return landingTime;
+  if (step === terminalStep) return 1;
+  return landingTime + (1 - landingTime) * (step / terminalStep);
+}
+
 function validPath(value: unknown, minimum: number): value is readonly ShotMotionSampleV1[] {
   if (!Array.isArray(value) || value.length < minimum || value.length > MAX_SHOT_MOTION_PATH_POINTS) return false;
   return Array.from(value).every((entry, index) => sample(entry) && (index === 0 || entry.time > value[index - 1].time));
@@ -225,10 +240,18 @@ export function createRetainedShotMotion(input: CreateRetainedShotMotionInput): 
   const contactPath = input.postCollisionPath ?? [];
   if (!Array.isArray(contactPath) || contactPath.length > MAX_SHOT_MOTION_PATH_POINTS || !Array.from(contactPath).every(position)) return null;
   if (input.flight !== null && !isValidRetainedFlightResolutionV1(input.flight)) return null;
-  const flightEnd = input.flight ? input.timing?.flightEnd ?? (contactPath.length ? .6 : .72) : 0;
-  const landingTime = input.flight ? input.timing?.landing ?? .72 : 0;
-  if (!finite(flightEnd, 0, 1) || !finite(landingTime, 0, 1) || landingTime >= 1 || flightEnd > landingTime
-    || (input.flight !== null && flightEnd <= 0)) return null;
+  const sourceTiming = input.rollTiming;
+  if (sourceTiming !== undefined && !isValidGreenRolloutTiming(sourceTiming, input.rollPath.length)) return null;
+  const immediateRest = sourceTiming?.steps.length === 1;
+  let flightEnd = input.flight ? input.timing?.flightEnd ?? (contactPath.length ? .6 : .72) : 0;
+  let landingTime = input.flight ? input.timing?.landing ?? .72 : 0;
+  if (!finite(flightEnd, 0, 1) || !finite(landingTime, 0, 1) || (!immediateRest && landingTime >= 1)
+    || flightEnd > landingTime || (input.flight !== null && flightEnd <= 0)) return null;
+  if (input.flight && immediateRest) {
+    // Keep the relative flight/drop schedule; there is no ground interval.
+    flightEnd /= landingTime;
+    landingTime = 1;
+  }
   if (input.flight) {
     if (!samePosition(input.from, flightPosition(input.flight, 0))) return null;
     const impact = flightPosition(input.flight, input.flight.endSampleIndex);
@@ -238,6 +261,12 @@ export function createRetainedShotMotion(input: CreateRetainedShotMotionInput): 
     } else if (flightEnd !== landingTime || !samePosition(impact, input.landing)) return null;
   } else if (contactPath.length || !samePosition(input.from, input.landing)) return null;
   const identity = { ...input.identity };
+  const groundPath = sourceTiming
+    ? input.rollPath.map((entry, index) => ({
+      ...copyPosition(entry),
+      time: groundSampleTime(sourceTiming.steps[index]!, sourceTiming.steps.at(-1)!, landingTime),
+    }))
+    : timedPath(input.rollPath.length === 1 ? [input.rollPath[0]!, input.rollPath[0]!] : input.rollPath, landingTime, 1, input.yardsPerTile);
   const base: Omit<RetainedShotMotionV1, "events"> = {
     version: SHOT_MOTION_CONTRACT_VERSION,
     identity,
@@ -247,7 +276,9 @@ export function createRetainedShotMotion(input: CreateRetainedShotMotionInput): 
     facts: input.facts ? { ...input.facts } : { launchAngleDegrees: null, landingAngleDegrees: null, spin: null },
     flight: input.flight ? structuredClone({ ...input.flight, endTime: flightEnd }) : null,
     postCollisionPath: timedPath(contactPath, flightEnd, landingTime, input.yardsPerTile),
-    groundPath: timedPath(input.rollPath.length === 1 ? [input.rollPath[0]!, input.rollPath[0]!] : input.rollPath, landingTime, 1, input.yardsPerTile),
+    groundPath,
+    ...(sourceTiming ? { groundTiming: { version: 1, steps: [...sourceTiming.steps] } } : {}),
+    ...(input.groundRestTerrain !== undefined ? { groundRestTerrain: input.groundRestTerrain } : {}),
   };
   const motion: RetainedShotMotionV1 = { ...base, events: expectedEvents(base, input.holed) };
   return isValidRetainedShotMotionV1(motion) ? motion : null;
@@ -255,7 +286,7 @@ export function createRetainedShotMotion(input: CreateRetainedShotMotionInput): 
 
 /** Strict, finite, bounded JSON carrier guard with origin/event/end coherence. */
 export function isValidRetainedShotMotionV1(value: unknown): value is RetainedShotMotionV1 {
-  if (!record(value) || !keys(value, ["version", "identity", "units", "from", "landing", "physicalRest", "reliefPosition", "facts", "flight", "postCollisionPath", "groundPath", "events"])
+  if (!record(value) || !keys(value, MOTION_KEYS, MOTION_REQUIRED_KEYS)
     || value.version !== SHOT_MOTION_CONTRACT_VERSION || !record(value.identity)
     || !keys(value.identity, ["shotId", "holeId", "shotNumber", "seed", "club", "style", "modelVersion"])
     || !label(value.identity.shotId) || !label(value.identity.holeId) || !label(value.identity.club, 64)
@@ -271,7 +302,10 @@ export function isValidRetainedShotMotionV1(value: unknown): value is RetainedSh
     || (value.facts.launchAngleDegrees !== null && !finite(value.facts.launchAngleDegrees, 0, 90))
     || (value.facts.landingAngleDegrees !== null && !finite(value.facts.landingAngleDegrees, 0, 90))
     || (value.facts.spin !== null && !label(value.facts.spin, 64))
-    || !validPath(value.groundPath, 2) || !validPath(value.postCollisionPath, 0)) return false;
+    || !validPath(value.groundPath, value.groundTiming === undefined ? 2 : 1) || !validPath(value.postCollisionPath, 0)) return false;
+  const sourceTiming = value.groundTiming;
+  if (sourceTiming !== undefined && !isValidGreenRolloutTiming(sourceTiming, value.groundPath.length)) return false;
+  if (value.groundRestTerrain !== undefined && (sourceTiming === undefined || !label(value.groundRestTerrain, 40))) return false;
   let flight: RetainedShotMotionV1["flight"] = null;
   if (value.flight !== null) {
     if (!record(value.flight) || !keys(value.flight, ["geometry", "sampleDivisions", "endSampleIndex", "collision", "obstacle", "endTime"],
@@ -283,8 +317,14 @@ export function isValidRetainedShotMotionV1(value: unknown): value is RetainedSh
   }
   const ground = value.groundPath;
   const contact = value.postCollisionPath;
+  const immediateRest = sourceTiming?.steps.length === 1;
+  const terminalTime = immediateRest && !flight ? 0 : 1;
   if (!samePosition(ground[0]!, value.landing) || !samePosition(ground[ground.length - 1]!, value.physicalRest)
-    || ground[ground.length - 1]!.time !== 1) return false;
+    || ground[ground.length - 1]!.time !== terminalTime) return false;
+  if (sourceTiming) {
+    const terminalStep = sourceTiming.steps.at(-1)!;
+    if (!ground.every((entry, index) => entry.time === groundSampleTime(sourceTiming.steps[index]!, terminalStep, ground[0]!.time))) return false;
+  }
   if (flight) {
     if (!samePosition(value.from, flightPosition(flight, 0))) return false;
     const impact = flightPosition(flight, flight.endSampleIndex);
@@ -317,6 +357,7 @@ function interpolate(path: readonly ShotMotionSampleV1[], time: number): ShotMot
   for (let index = 1; index < path.length; index += 1) {
     const to = path[index]!;
     if (time > to.time) continue;
+    if (time === to.time) return copyPosition(to);
     const from = path[index - 1]!;
     const t = Math.max(0, Math.min(1, (time - from.time) / (to.time - from.time)));
     return { point: { x: from.point.x + (to.point.x - from.point.x) * t, y: from.point.y + (to.point.y - from.point.y) * t },
@@ -330,7 +371,8 @@ export function sampleRetainedShotMotion(value: unknown, progress: number): Reta
   if (!isValidRetainedShotMotionV1(value)) return null;
   const time = Math.max(0, Math.min(1, typeof progress !== "number" || Number.isNaN(progress) ? 0 : progress));
   const reliefPosition = value.reliefPosition ? { ...value.reliefPosition } : null;
-  const at = value.events.find((entry) => entry.time === time);
+  const terminal = value.events[value.events.length - 1]!;
+  const at = time > 0 && time >= terminal.time ? terminal : value.events.find((entry) => entry.time === time);
   if (at) return { ...copyPosition(at), time, phase: at.kind, reliefPosition };
   if (value.flight && time < value.flight.endTime) {
     const position = flightPosition(value.flight, time / value.flight.endTime * value.flight.endSampleIndex);

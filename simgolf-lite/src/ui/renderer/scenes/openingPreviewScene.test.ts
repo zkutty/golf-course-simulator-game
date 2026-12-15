@@ -61,7 +61,8 @@ describe("Opening preview endpoint markers", () => {
     const shot = { id: "shot-impact", shotNumber: 1, intent: "safe" as const, club: "7i", from: { x: 1, y: 2 }, landing: { x: 8, y: 2 }, rest: { x: 9, y: 2 }, lieAfter: "green", penaltyStrokes: 0 };
     const tiles = [...DEFAULT_STATE.course.tiles];
     tiles[Math.floor(shot.landing.y + .5) * DEFAULT_STATE.course.width + Math.floor(shot.landing.x + .5)] = "green";
-    const landed = snapshot(1, { effectiveTiles: tiles, openingMarker: {
+    // A nearby tree without a committed strike must not override the green.
+    const landed = snapshot(1, { effectiveTiles: tiles, obstacles: [{ type: "tree", x: 8, y: 2 }], openingMarker: {
       previewId: "preview-1", golferId: "golfer-1", golferName: "Preview", shotId: shot.id, shot,
       index: 0, total: 1, progress: .8, golfer: shot.from, ball: shot.landing, landing: shot.landing, rest: shot.rest,
       complete: false,

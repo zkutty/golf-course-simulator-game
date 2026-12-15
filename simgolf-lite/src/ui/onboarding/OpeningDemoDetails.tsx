@@ -39,7 +39,7 @@ export function OpeningDemoDetails({
   const marker = shots[Math.min(opening.cursor, shots.length - 1)];
   const markerLie = openingLies.find((lie) => lie === marker?.shot.lieAfter);
   const inFlight = playback && !reducedMotion && !playback.complete
-    && playback.progress < (playback.shot.club === "Putter" ? 1 : .72);
+    && playback.progress < 1;
   const evidenceContext = evidence ?? baseline;
   const showObservation = ["review-reaction", "creative-reward", "improve-hole"].includes(progress.stage);
   const comparing = progress.stage === "compare-preview";

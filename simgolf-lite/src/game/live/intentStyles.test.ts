@@ -7,8 +7,10 @@ import type { ShotIntent } from "./m47Types";
 import { calculateShotStyleEffects, type ShotStyleId } from "../rules/shotStyles";
 import { isValidSharedShotOutcome } from "../rules/contracts";
 import { sampleRetainedShotMotion } from "../rules/shotMotion";
+import { sampleGreenRolloutPath } from "../greens/greenRollout";
 import { followUpIntent } from "./strategicOptions";
-import { createLiveState, stepLive } from "./simulation";
+import { createLiveState, liveRenderData, stepLive } from "./simulation";
+import { advanceGolfer } from "./golfer";
 import { restoreLiveSimulation, snapshotLiveSimulation } from "./persistence";
 
 const personality = { skill: .7, consistency: .7, patience: .5, spendPropensity: .5,
@@ -45,6 +47,36 @@ describe("ZK1399 explicit styles for ordinary live and AI golfers", () => {
     expect(value.sharedOutcome?.motion?.identity.style).toBe(style);
     expect(isValidSharedShotOutcome(value.sharedOutcome)).toBe(true);
     expect(sampleRetainedShotMotion(value.sharedOutcome!.motion!, 1)?.point).toEqual(value.sharedOutcome!.physicalRest);
+  });
+
+  it("keeps the actual strategic flight segment on the solver schedule across a live reload", () => {
+    const state = createLiveState(course, DEFAULT_WORLD, 2);
+    for (let step = 0; state.golfers.length === 0 && step < 2000; step++) stepLive(state, course, 1);
+    const golfer = state.golfers[0]!;
+    const index = golfer.segments.findIndex((segment) => segment.motion?.groundPath && segment.motion.groundPath.length > 2);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const segment = golfer.segments[index]!;
+    const motion = segment.motion!;
+    const rollout = golfer.shotOutcomes!.find((outcome) => outcome.id === motion.identity.shotId)!.greenRollout!;
+    expect(motion.groundTiming).toEqual(rollout.timing);
+    expect(motion.groundRestTerrain).toBe(rollout.lieAfter);
+    const halfway = (motion.groundPath[0]!.time + 1) / 2;
+    const expected = sampleGreenRolloutPath(rollout.path, rollout.timing!, .5)!;
+    golfer.segIndex = index;
+    golfer.segElapsed = 0;
+    golfer.finished = false;
+    advanceGolfer(golfer, segment.dur * halfway, .8);
+    const saved = JSON.parse(JSON.stringify(snapshotLiveSimulation({ state, pendingCash: 0, speed: "paused", selectedGolferId: golfer.id })));
+    const restored = restoreLiveSimulation(saved);
+    expect(restored).not.toBeNull();
+    const ball = liveRenderData(restored!.state).find((item) => item.id === golfer.id)?.ballMotion;
+    expect(ball?.groundRestTerrain).toBe(rollout.lieAfter);
+    const pose = ball?.pose;
+    expect(pose?.phase).toBe("rollout");
+    expect(pose?.point.x).toBeCloseTo(expected.x, 10);
+    expect(pose?.point.y).toBeCloseTo(expected.y, 10);
+    expect(restored!.state.golfers[0]!.ball).toEqual(pose?.point);
+    expect(restored!.state.golfers[0]!.strokes).toBe(golfer.strokes);
   });
 
   it("applies pitch's effort conversion once and keeps actor capability carry", () => {

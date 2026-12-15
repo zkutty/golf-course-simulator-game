@@ -358,12 +358,22 @@ export function createOverlaysDiagnosticsSceneSystem(
         const geometry = { version: 1 as const, from: path.from, to: path.landing,
           startHeightYards: startHeight * ELEVATION_STEP_YARDS, endHeightYards: endHeight * ELEVATION_STEP_YARDS,
           apexHeightYards: path.apexHeightYards, curve: { kind: "lateral_quadratic_v1" as const, lateralOffsetTiles: path.curveOffsetTiles } };
-        for (let index = 0; index <= 32; index += 1) {
-          const source = sampleAuthoritativeFlightGeometry(geometry, index / 32);
+        const samples = Array.from({ length: 33 }, (_, index) => sampleAuthoritativeFlightGeometry(geometry, index / 32));
+        if (path.apexHeightYards > 0) {
+          for (const [index, { point }] of samples.entries()) {
+            const iso = worldToIso(point.x + .5, point.y + .5, physicalHeightAt(point), input.rotation);
+            if (index === 0) expectedOverlay.moveTo(iso.x, iso.y); else expectedOverlay.lineTo(iso.x, iso.y);
+          }
+          expectedOverlay.stroke({ color: 0x342b1b, width: 1.5, alpha: .58 });
+        }
+        for (const [index, source] of samples.entries()) {
           const iso = worldToIso(source.point.x + .5, source.point.y + .5, source.pathHeightYards / ELEVATION_STEP_YARDS, input.rotation);
           if (index === 0) expectedOverlay.moveTo(iso.x, iso.y - 2); else expectedOverlay.lineTo(iso.x, iso.y - 2);
         }
         expectedOverlay.stroke({ color: 0xffedaa, width: 1.6, alpha: .78 });
+        const landing = worldToIso(path.landing.x + .5, path.landing.y + .5, endHeight, input.rotation);
+        expectedOverlay.ellipse(landing.x, landing.y, 4, 2.5);
+        expectedOverlay.stroke({ color: 0xffedaa, width: 1.4, alpha: .9 });
       }
     }
     if (!movingOverlay || !movingBall || !movingShadow || !contactEffect) return;
