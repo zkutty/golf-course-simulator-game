@@ -68,6 +68,7 @@ test("a painted Parkland bend keeps its tile picks, price and undo history throu
   const [tip] = await screenPoints([[89, 51]]);
   await page.mouse.move(tip.x, tip.y, { steps: 18 });
   const quote = page.getByTestId("terrain-stroke-preview");
+  await expect(quote).toContainText("Release to apply");
   await expect(quote).toHaveAttribute("data-side", "left");
   const box = await quote.boundingBox();
   expect(box!.x + box!.width).toBeLessThan(tip.x);
@@ -115,6 +116,8 @@ test("a painted Parkland bend keeps its tile picks, price and undo history throu
   await page.mouse.move(target.x, target.y);
   await page.mouse.down();
   await expect.poll(curve).toMatchObject({ affordable: false, changedCells: 1 });
+  await expect(quote).toContainText("Release without changes");
+  await expect(quote).not.toContainText("Release to apply");
   await page.mouse.up();
   await expect.poll(curve).toBeNull();
   await expect(feedback).toHaveAttribute("role", "alert");

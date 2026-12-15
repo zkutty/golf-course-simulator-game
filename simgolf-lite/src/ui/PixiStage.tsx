@@ -4494,7 +4494,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           )}
           {terrainStrokePreview.removedObstacles.length > 0 && (
             <div>
-              {t("terrainStroke.clears", {
+              {t(terrainStrokePreview.removedObstacles.length === 1 ? "terrainStroke.clearsOne" : "terrainStroke.clears", {
                 count: terrainStrokePreview.removedObstacles.length,
               })}
             </div>
@@ -4565,7 +4565,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
               {t("terrainStroke.insufficient", { shortfall: formatCurrency(terrainStrokePreview.shortfall) })}
             </div>
           )}
-          <div style={{ opacity: 0.65, marginTop: 3 }}>{t("terrainStroke.instructions")}</div>
+          <div style={{ opacity: 0.65, marginTop: 3 }}>
+            {terrainStrokePreview.affordable && terrainStrokePreview.changedCount > 0
+              ? t("terrainStroke.instructions")
+              : t("terrainStroke.noChangeInstructions")}
+          </div>
         </div>
       )}
       {fineGreenStrokePreview && (
