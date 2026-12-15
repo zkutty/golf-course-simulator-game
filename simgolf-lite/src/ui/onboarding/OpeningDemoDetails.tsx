@@ -54,14 +54,14 @@ export function OpeningDemoDetails({
         : markerLie
         ? t(marker.shot.penaltyStrokes ? "opening.observedAfterPenalty" : "opening.observedFinish", { name: marker.golferName, shot: marker.shot.shotNumber, lie: t(`opening.lie.${markerLie}`) })
         : t("opening.shotUnavailable", { name: marker.golferName }))}</p>
-      <p>{t("opening.shotCount", { cursor: Math.min(opening.cursor, shots.length), total: shots.length })}</p>
+      <p>{t("opening.shotCount", { cursor: Math.min(opening.cursor + Number(reducedMotion), shots.length), total: shots.length })}</p>
       <div className="cc-opening-actions">
-        <button type="button" data-testid="opening-play-pause" style={presenterButtonStyle} onClick={onTogglePlaying} disabled={reducedMotion || opening.cursor >= shots.length}>{t(playing ? "opening.pause" : "opening.resume")}</button>
+        {!reducedMotion && <button type="button" data-testid="opening-play-pause" style={presenterButtonStyle} onClick={onTogglePlaying} disabled={opening.cursor >= shots.length}>{t(playing ? "opening.pause" : "opening.resume")}</button>}
         <button type="button" data-testid="opening-step" style={presenterButtonStyle} onClick={() => onCursor(opening.cursor + 1)} disabled={opening.cursor >= shots.length}>{t("opening.next")}</button>
         <button type="button" data-testid="opening-replay" style={presenterButtonStyle} onClick={() => onCursor(0)}>{t("opening.restart")}</button>
         <button type="button" data-testid="opening-skip" style={presenterButtonStyle} onClick={() => onCursor(shots.length)}>{t("opening.skip")}</button>
         <button type="button" data-testid="opening-follow" aria-pressed={following} style={presenterButtonStyle} onClick={onToggleFollow}>{t(following ? "opening.unfollow" : "opening.follow")}</button>
-        {([0.5, 1, 2] as const).map((speed) => <button type="button" key={speed} data-testid={`opening-speed-${speed}`} aria-pressed={playbackSpeed === speed} style={presenterButtonStyle} onClick={() => onSpeed(speed)} disabled={reducedMotion}>{speed}×</button>)}
+        {!reducedMotion && ([0.5, 1, 2] as const).map((speed) => <button type="button" key={speed} data-testid={`opening-speed-${speed}`} aria-pressed={playbackSpeed === speed} style={presenterButtonStyle} onClick={() => onSpeed(speed)}>{speed}×</button>)}
       </div>
       <p>{t(reducedMotion ? "opening.markerLegendReduced" : "opening.markerLegend")}</p>
       <OpeningTechnicalDetails>

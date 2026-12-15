@@ -36,6 +36,7 @@ function previewMarkup(
     stage?: "observe-play" | "review-reaction" | "compare-preview";
     opening?: Partial<ReturnType<typeof newOpeningDemo>>;
     currentFingerprint?: string | null;
+    reducedMotion?: boolean;
   } = {},
 ) {
   const { course, baseline } = fixture;
@@ -49,7 +50,7 @@ function previewMarkup(
     value: { locale: "en", setLocale: () => {}, t: (key, params) => translate("en", key, params) },
   }, createElement(OpeningDemoDetails, {
     progress, width: course.width, currentFingerprint: options.currentFingerprint,
-    playback: null, playing: false, playbackSpeed: 1, following: false, reducedMotion: false,
+    playback: null, playing: false, playbackSpeed: 1, following: false, reducedMotion: options.reducedMotion ?? false,
     onCursor: () => {}, onRetry: () => {}, onFocus: () => {}, onTogglePlaying: () => {}, onSpeed: () => {}, onToggleFollow: () => {},
     onWatchAgain: () => {}, onKeepDesign: () => {},
   })));
@@ -57,6 +58,15 @@ function previewMarkup(
 }
 
 describe("OpeningDemoDetails retained comparison truth", () => {
+  it("shows the current result and only usable controls during static playback", () => {
+    const { visible } = previewMarkup(previewFixture(), { stage: "observe-play", reducedMotion: true });
+    expect(visible).toContain("Shots: 1/");
+    expect(visible).toContain("opening-step");
+    expect(visible).toContain("opening-skip");
+    expect(visible).not.toContain("opening-play-pause");
+    expect(visible).not.toContain("opening-speed-");
+  });
+
   it("puts the saved spend and the named result first and keeps technical measures behind Details", () => {
     const fixture = previewFixture();
     const opening = comparisonFixture(fixture.baseline, 125, [{ strokes: -1 }]);

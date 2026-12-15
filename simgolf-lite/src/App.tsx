@@ -852,7 +852,11 @@ export default function App() {
   const openingComparisonEvidence = activeTutorial?.stage === "compare-preview" ? activeTutorial.opening?.candidate : openingBaseline;
   const openingFingerprint = useMemo(() => openingComparisonEvidence && openingComparisonEvidence.runSeed === (world.runSeed >>> 0)
     ? currentOpeningFingerprint(course, openingComparisonEvidence) : null, [course, openingComparisonEvidence, world.runSeed]);
-  const openingMarker = useMemo(() => openingPlaybackFrame(openingEvidence, activeTutorial?.opening?.cursor ?? 0, openingPlaybackUi.phase), [activeTutorial?.opening?.cursor, openingEvidence, openingPlaybackUi.phase]);
+  // Manual reduced-motion steps describe the finished shot. Keep the ball,
+  // camera target and next-lie marker on the same static evidence.
+  const openingPhase = appProfile.accessibility.reducedMotion ? 1 : openingPlaybackUi.phase;
+  const openingMarker = useMemo(() => openingPlaybackFrame(openingEvidence, activeTutorial?.opening?.cursor ?? 0, openingPhase),
+    [activeTutorial?.opening?.cursor, openingEvidence, openingPhase]);
   const openingWatch = useMemo(() => {
     if (!openingEvidence) return null;
     const hole = course.holes[openingEvidence.holeIndex];

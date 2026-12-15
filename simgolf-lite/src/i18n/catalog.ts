@@ -177,7 +177,7 @@ export const en = {
   "opening.shotPenalty": "This recorded shot: {penalties} penalty stroke(s).",
   "opening.evidenceContext": "Evidence {preview}; seed {seed}; hole {hole}/{index}; {course}.",
   "opening.markerLegend": "The circle marks touchdown. The gold square shows the next lie, including relief.",
-  "opening.markerLegendReduced": "Reduced motion: Next shot gives equivalent endpoint playback.",
+  "opening.markerLegendReduced": "Step through the finishes. The gold square marks the next lie.",
   "opening.frame": "Shot {id}: ({fromX}, {fromY}) → landing ({landingX}, {landingY}) → lie ({restX}, {restY}).",
   "opening.shotCount": "Shots: {cursor}/{total}; scores include full-hole strokes and putts.",
   "opening.next": "Next recorded shot",
