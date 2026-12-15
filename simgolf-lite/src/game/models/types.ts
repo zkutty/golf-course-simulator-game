@@ -513,6 +513,8 @@ export interface World {
   runSeed: number;
   /** Remember the starting land choice for same-seed retries. */
   starterWoodland?: boolean;
+  /** Wooded saves predating this field retry with their original stand layout. */
+  woodlandVersion?: 1 | 2;
   distressWeeks: number; // 0..2 (bankrupt when reaches 2 and still negative)
   isBankrupt: boolean;
   lastWeekProfit: number;

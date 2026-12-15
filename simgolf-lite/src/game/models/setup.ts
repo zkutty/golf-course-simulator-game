@@ -24,6 +24,8 @@ export interface GameSetup {
   theme: LandTheme;
   /** New runs opt in explicitly so older seed recipes reproduce the original land. */
   starterWoodland?: boolean;
+  /** Wooded saves predating this field retry with their original stand layout. */
+  woodlandVersion?: 1 | 2;
   /** Independent player-facing complexity/presentation contract. */
   experienceProfile?: ExperienceProfile;
   /** Independent economy pressure contract. */

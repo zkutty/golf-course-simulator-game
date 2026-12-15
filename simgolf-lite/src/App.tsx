@@ -3078,6 +3078,7 @@ export default function App() {
       seed,
       theme: course.theme ?? "parkland",
       starterWoodland: world.starterWoodland === true,
+      woodlandVersion: world.woodlandVersion ?? 1,
       experienceProfile: world.experienceProfile ?? "classic",
       economicPressure,
       playerPro: world.playerPro ? {

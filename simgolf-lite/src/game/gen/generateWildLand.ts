@@ -1,3 +1,4 @@
+import { applyParklandRelief } from "./parklandRelief";
 import type { LandTheme, Terrain, Obstacle, ObstacleType } from "../models/types";
 import { getBiomeDefinition, type ThemeGenConfig } from "../models/biomes";
 import { isWaterHazard } from "../models/terrainRules";
@@ -765,7 +766,7 @@ export function generateWildLandWithObstacles(
  * Imported courses, saved games and historical scenario seeds never pass here.
  */
 function plantStarterStands(
-  land: ReturnType<typeof generateWildLandWithObstacles>, seed: number, reserved: readonly Point[], tilesPerTree: number,
+  land: ReturnType<typeof generateWildLandWithObstacles>, seed: number, reserved: readonly Point[], tilesPerTree: number, recipe: 1 | 2,
 ) {
   const left = (COURSE_WIDTH - STARTER_PARCEL_WIDTH) >> 1;
   const top = (COURSE_HEIGHT - STARTER_PARCEL_HEIGHT) >> 1;
@@ -774,7 +775,7 @@ function plantStarterStands(
   const trees = land.obstacles.filter(o => o.type === "tree" && inside(o.x, o.y));
   const occupied = new Set(land.obstacles.map(o => o.y * COURSE_WIDTH + o.x));
   const random = new SeededRNG(seed ^ 0x3ee8417);
-  const planted: Obstacle[] = [];
+  const stands: Obstacle[][] = [];
   const eligible = (x: number, y: number) => {
     const i = y * COURSE_WIDTH + x;
     return inside(x, y) && !occupied.has(i)
@@ -803,9 +804,57 @@ function plantStarterStands(
     }
     if (stand.length < 3) continue;
     for (const tree of stand) occupied.add(tree.y * COURSE_WIDTH + tree.x);
-    planted.push(...stand);
+    stands.push(stand);
     trees.push(...stand);
   }
+  if (recipe === 2) {
+    // Keep the old centres and overall budget. Move some mid-sized groups'
+    // outer trees to the ends of established stands. Follow their long axis
+    // with a slight bend so that neighbouring clearings differ in shape.
+    const character = (s: Obstacle[]) => seededValue(seed, s[0].y * COURSE_WIDTH + s[0].x);
+    const woods = stands.filter(s => s.length >= 6 && character(s) % 10 >= 2);
+    const donors = stands.filter(s => (s.length === 4 || s.length === 5) && character(s) % 10 < 7);
+    const growth = new SeededRNG(seed ^ 0x65c351);
+    const shoots = woods.map(stand => {
+      const root = stand[0];
+      const distance = (p: Point) => (p.x - root.x) ** 2 + (p.y - root.y) ** 2;
+      const tip = stand.reduce((a, b) => distance(a) > distance(b) ? a : b);
+      const angle = Math.atan2(tip.y - root.y, tip.x - root.x);
+      return { stand, root, tip, angle, bend: growth.nextFloat(-0.44, 0.44), fork: 2 + character(stand) % 4 };
+    });
+    for (let pass = 0; pass < 8 && donors.length; pass++) {
+      for (const shoot of shoots) {
+        const donor = donors.at(-1);
+        if (!donor) break;
+        // Sometimes a shorter branch curls away from the main stand.
+        if (pass === shoot.fork) {
+          shoot.tip = shoot.root;
+          shoot.angle += Math.PI * 0.77;
+        }
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const angle = shoot.angle + growth.nextFloat(-1.15, 1.15);
+          const step = growth.nextFloat(1.35, 2.05);
+          const x = shoot.tip.x + Math.round(Math.cos(angle) * step);
+          const y = shoot.tip.y + Math.round(Math.sin(angle) * step);
+          if (!eligible(x, y) || Math.hypot(x - shoot.root.x, y - shoot.root.y) > 9) continue;
+          // Avoid bridging separate stands or forming a solid wall of trunks.
+          if (trees.some(t => !shoot.stand.includes(t) && (t.x - x) ** 2 + (t.y - y) ** 2 < 16)) continue;
+          if (shoot.stand.some(t => t !== shoot.tip && (t.x - x) ** 2 + (t.y - y) ** 2 < 4)) continue;
+          const moved = donor.pop()!;
+          occupied.delete(moved.y * COURSE_WIDTH + moved.x);
+          moved.x = x;
+          moved.y = y;
+          occupied.add(y * COURSE_WIDTH + x);
+          shoot.stand.push(moved);
+          shoot.tip = moved;
+          shoot.angle += shoot.bend;
+          if (donor.length === 2) donors.pop();
+          break;
+        }
+      }
+    }
+  }
+  const planted = stands.flat();
   // A few longer-grass pockets follow the canopy, with broken outer edges.
   // Choose cells independently of growth order and keep native shorelines,
   // height, existing hazards, the arrival apron and reserved sites intact.
@@ -836,10 +885,17 @@ export function generateNewGameLandscape(
   reservedZones: Point[] = [],
   theme?: LandTheme,
   starterWoodland = false,
+  woodlandVersion: 1 | 2 = 2,
 ): { tiles: Terrain[]; obstacles: Obstacle[]; elevations: number[] } {
   const generated = generateWildLandWithObstacles(width, height, seed, reservedZones, theme);
   if (theme !== "parkland" || width !== COURSE_WIDTH || height !== COURSE_HEIGHT) return generated;
   const land = ensureParklandStarterLandscape(generated.tiles, generated.elevations, generated.obstacles, seed);
   const recipe = getBiomeDefinition(theme).generation.starterWoodland;
-  return starterWoodland && recipe ? plantStarterStands(land, seed, reservedZones, recipe.tilesPerTree) : land;
+  if (!starterWoodland || !recipe) return land;
+  const wooded = plantStarterStands(land, seed, reservedZones, recipe.tilesPerTree, woodlandVersion);
+  if (woodlandVersion === 1) return wooded;
+  return {
+    ...wooded,
+    elevations: applyParklandRelief(width, height, seed, wooded.tiles, wooded.elevations, reservedZones),
+  };
 }

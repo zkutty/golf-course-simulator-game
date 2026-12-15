@@ -5,7 +5,7 @@ import type { GameSetup } from "../game/models/setup";
 import type { PlayerProAppearance, PlayerProBackground, PlayerProHandedness } from "../game/models/playerProTypes";
 import { SANDBOX_STARTING_CASH } from "../game/models/setup";
 import { EXPERIENCE_PROFILES, startingCapitalForAxes } from "../game/balance/experience";
-import { COURSE_WIDTH, COURSE_HEIGHT } from "../game/models/constants";
+import { COURSE_WIDTH, COURSE_HEIGHT, STARTER_PARCEL_HEIGHT, STARTER_PARCEL_WIDTH } from "../game/models/constants";
 import { generateNewGameLandscape } from "../game/gen/generateWildLand";
 import { BIOME_KEYS, getBiomeDefinition } from "../game/models/biomes";
 import { generateCourseName } from "../utils/courseNames";
@@ -128,8 +128,21 @@ function LandPreview(props: {
     const px = 2;
     for (let y = 0; y < COURSE_HEIGHT; y++) {
       for (let x = 0; x < COURSE_WIDTH; x++) {
-        ctx.fillStyle = colors[generated.tiles[y * COURSE_WIDTH + x]] ?? "#8fbf6f";
+        const i = y * COURSE_WIDTH + x;
+        const tile = generated.tiles[i];
+        ctx.fillStyle = colors[tile] ?? "#8fbf6f";
         ctx.fillRect(x * px, y * px, px, px);
+        if (props.starterWoodland && (tile === "rough" || tile === "deep_rough")) {
+          // Sunlit north-west slopes on the same elevation grid as the game.
+          const rise = generated.elevations[i] - 2;
+          const slope = x && y ? generated.elevations[i] - generated.elevations[i - COURSE_WIDTH - 1] : 0;
+          const light = rise * .055 + slope * .105;
+          if (!light) continue;
+          ctx.fillStyle = light > 0 ? "rgb(255 244 168)" : "rgb(6 48 36)";
+          ctx.globalAlpha = Math.min(.33, Math.abs(light));
+          ctx.fillRect(x * px, y * px, px, px);
+          ctx.globalAlpha = 1;
+        }
       }
     }
     const propTints = getBiomeDefinition(props.theme).presentation.preview.propTints;
@@ -143,16 +156,25 @@ function LandPreview(props: {
       const radius = obstacle.type === "tree" ? 2 : 1;
       ctx.fillRect(obstacle.x * px - radius, obstacle.y * px - radius, radius * 2 + 1, radius * 2 + 1);
     }
-  }, [generated, props.theme]);
+    if (props.starterWoodland) {
+      ctx.strokeStyle = "#fff6ce";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect((COURSE_WIDTH - STARTER_PARCEL_WIDTH) * px / 2,
+        (COURSE_HEIGHT - STARTER_PARCEL_HEIGHT) * px / 2,
+        STARTER_PARCEL_WIDTH * px, STARTER_PARCEL_HEIGHT * px);
+    }
+  }, [generated, props.theme, props.starterWoodland]);
 
   return (
     <button
       onClick={props.onSelect}
+      aria-pressed={props.selected}
       style={{
+        minWidth: 0,
         padding: 4,
         borderRadius: 12,
         border: props.selected ? "3px solid #F2C14E" : "3px solid rgba(255,255,255,0.35)",
-        background: "rgba(255,255,255,0.15)",
+        background: "rgba(22,52,38,0.82)",
         cursor: "pointer",
         display: "grid",
         gap: 4,
@@ -163,7 +185,7 @@ function LandPreview(props: {
         ref={canvasRef}
         width={COURSE_WIDTH * 2}
         height={COURSE_HEIGHT * 2}
-        style={{ width: 220, height: 140, borderRadius: 8, display: "block" }}
+        style={{ width: "100%", height: "auto", borderRadius: 8, display: "block" }}
       />
       <span style={{ fontSize: 11, color: "#fff", fontWeight: 600 }}><T id="auto.ui.newgamewizard.seed" />{props.seed}</span>
     </button>
@@ -363,7 +385,7 @@ export function NewGameWizard(props: {
           padding: 24,
         }}
       >
-        <div style={{ width: "min(760px, 100%)" }}>
+        <div style={{ width: step === "LAND" ? "min(966px, 100%)" : "min(760px, 100%)" }}>
           {/* Step header */}
           <div style={{ textAlign: "center", marginBottom: 18 }}>
             <div
@@ -441,10 +463,9 @@ export function NewGameWizard(props: {
               </div>
               <div
                 style={{
-                  display: "flex",
+                  display: "grid",
                   gap: 10,
-                  flexWrap: "wrap",
-                  justifyContent: "center",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(143px, 100%), 1fr))",
                 }}
               >
                 {candidateSeeds.map((s, i) => (
@@ -459,12 +480,12 @@ export function NewGameWizard(props: {
                 ))}
               </div>
               {supportsWoodland && (
-                <label style={{ color: "#fff", fontWeight: 600, fontSize: 14, justifySelf: "center", cursor: "pointer" }}>
+                <label style={{ color: "#fff", background: "rgba(22,52,38,0.85)", borderRadius: 10, padding: "8px 14px", display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 14, justifySelf: "center", cursor: "pointer" }}>
                   <input type="checkbox" checked={starterWoodland} onChange={event => setStarterWoodland(event.target.checked)} />{" "}
                   <T id="newGame.starterWoodland" />
                 </label>
               )}
-              <div style={{ display: "flex", gap: 10, justifyContent: "center", alignItems: "center" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center", alignItems: "center" }}>
                 <button
                   onClick={() => {
                     setCandidateSeeds(Array.from({ length: 4 }, randomSeed));
