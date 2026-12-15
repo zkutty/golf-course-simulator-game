@@ -6379,7 +6379,9 @@ export default function App() {
                 flyoverNonce={flyoverNonce}
                 showShotPlan={showShotPlan}
                 editorMode={editorMode}
+                selectedBuildingType={buildingType}
                 selectedDecorationKind={decorationKind}
+                decorationAction={decorationAction}
                 decorationRotation={decorationRotation}
                 decorationSpan={decorationSpan}
                 colorVision={appProfile.accessibility.colorVision}

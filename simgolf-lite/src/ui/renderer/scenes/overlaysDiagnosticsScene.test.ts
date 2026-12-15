@@ -9,7 +9,7 @@ import { createRetainedShotMotion } from "../../../game/rules/shotMotion";
 import { resolveObstacleCollision } from "../../../game/rules/obstacleCollision";
 import { playerShotPlaybackFrame } from "../../../game/playerPro/shotPlayback";
 import type { PlayerPlayableRound, PlayerShotTrace } from "../../../game/models/playerProTypes";
-import { worldToIso } from "../../../game/render/iso";
+import { ISO_ROTATIONS, worldToIso } from "../../../game/render/iso";
 import type { PlayerShotPreview } from "../../../game/playerPro/playerPro";
 
 function point(x = 0, y = 0) {
@@ -176,6 +176,8 @@ function tickInput(patch: Partial<OverlayTickInput> = {}): OverlayTickInput {
     rotation: 0,
     surfaceHeightAt: () => 0,
     editorMode: "PAINT",
+    selectedBuildingType: "snack_bar",
+    decorationAction: "place",
     terrainStrokePreview: null,
     colorVision: "standard",
     graphicsQuality: "low",
@@ -226,6 +228,78 @@ describe("overlay and diagnostics scene ownership", () => {
     scene.system.invalidate();
     scene.system.tick(tickInput());
     expect(highlight.clear).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(ISO_ROTATIONS)("projects placeable footprints onto sloped tile corners at rotation %i", (rotation) => {
+    const scene = fixture();
+    const surfaceHeightAt = (x: number, y: number) => x / 4 + y / 2;
+    const projectedTile = (x: number, y: number) => [
+      [x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1],
+    ].flatMap(([px, py]) => {
+      const point = worldToIso(px, py, surfaceHeightAt(px, py), rotation);
+      return [point.x, point.y];
+    });
+    const input = tickInput({ rotation, surfaceHeightAt, selectedDecorationKind: "bin", selectedBuildingType: "pro_shop" });
+    scene.system.create!(snapshot());
+    scene.system.setHover({ x: 3, y: 4 });
+    const { poly } = scene.graphics[0];
+    for (const editorMode of ["DECOR", "OBSTACLE"] as const) {
+      scene.system.invalidate();
+      scene.system.tick({ ...input, editorMode });
+      expect(poly.mock.calls).toEqual([[projectedTile(3, 4)]]);
+      poly.mockClear();
+    }
+
+    scene.system.invalidate();
+    scene.system.tick({ ...input, editorMode: "BUILDING" });
+    expect(poly.mock.calls).toEqual([
+      [projectedTile(3, 4)], [projectedTile(4, 4)],
+      [projectedTile(3, 5)], [projectedTile(4, 5)],
+    ]);
+  });
+
+  it("anchors a building removal highlight on the existing footprint and clips placement at the map edge", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot());
+    const { poly } = scene.graphics[0];
+    const course = { ...DEFAULT_COURSE, buildings: [{ type: "pro_shop" as const, x: 3, y: 4 }] };
+    const input = tickInput({ course, editorMode: "BUILDING", selectedBuildingType: "cart_rental" });
+    scene.system.setHover({ x: 3, y: 4 });
+    scene.system.tick(input);
+    expect(poly).toHaveBeenCalledTimes(4);
+    const anchorFootprint = [...poly.mock.calls];
+    poly.mockClear();
+
+    scene.system.setHover({ x: 4, y: 5 });
+    scene.system.tick(input);
+    expect(poly.mock.calls).toEqual(anchorFootprint);
+    poly.mockClear();
+
+    scene.system.setHover({ x: course.width - 1, y: course.height - 2 });
+    scene.system.tick(input);
+    expect(poly).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the existing decorative footprint for removal and rotation targets", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot());
+    const { poly } = scene.graphics[0];
+    const course = { ...DEFAULT_COURSE, decorations: [{ kind: "bridge" as const, x: 3, y: 4, rotation: 0 as const, span: 2 }] };
+    const input = tickInput({ course, editorMode: "DECOR", selectedDecorationKind: "bin" });
+    scene.system.setHover({ x: 4, y: 4 });
+    scene.system.tick({ ...input, decorationAction: "remove" });
+    expect(poly).toHaveBeenCalledTimes(4);
+    const targetFootprint = [...poly.mock.calls];
+    poly.mockClear();
+
+    scene.system.invalidate();
+    scene.system.tick({ ...input, decorationAction: "rotate" });
+    expect(poly.mock.calls).toEqual(targetFootprint);
+    poly.mockClear();
+
+    scene.system.setHover({ x: 8, y: 8 });
+    scene.system.tick({ ...input, decorationAction: "remove" });
+    expect(poly).not.toHaveBeenCalled();
   });
 
   it("retains cloned E2E terrain-preview diagnostics across dirty redraws", () => {

@@ -4,9 +4,11 @@ import { TERRAIN_PALETTES, terrainPattern } from "../../../accessibility/terrain
 import type { ColorVisionMode } from "../../../game/onboarding/profile";
 import { effectiveTerrainForPaintPreview } from "../../../game/conditions/surfaceCare";
 import { getBiomeDefinition } from "../../../game/models/biomes";
-import { decorationTiles, normalizedDecoration } from "../../../game/models/decorations";
+import { buildingAtTile, buildingTiles } from "../../../game/models/buildings";
+import { decorationAtTile, decorationTiles, normalizedDecoration } from "../../../game/models/decorations";
 import type { TerrainStrokePreview } from "../../../game/models/terrainStroke";
 import type {
+  ConcessionType,
   Course,
   DecorationKind,
   DecorationRotation,
@@ -70,7 +72,9 @@ export interface OverlayTickInput {
   readonly seasonalVisualState?: SeasonalVisualState;
   readonly reducedMotion?: boolean;
   readonly sculptRadius?: number;
+  readonly selectedBuildingType: ConcessionType;
   readonly selectedDecorationKind?: DecorationKind;
+  readonly decorationAction: "place" | "rotate" | "remove";
   readonly decorationRotation?: DecorationRotation;
   readonly decorationSpan?: number;
   readonly playerShotPlayback?: PlayerShotPlaybackFrame | null;
@@ -442,6 +446,17 @@ export function createOverlaysDiagnosticsSceneSystem(
         highlight.poly(tileDiamond(tx, ty));
         highlight.stroke({ width: 2, color: 0xffffff, alpha });
       };
+      const outlinePlaceableFootprint = (tiles: readonly Point[], alpha: number) => {
+        for (const { x, y } of tiles) {
+          if (x < 0 || y < 0 || x >= course.width || y >= course.height) continue;
+          const corners = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]];
+          highlight.poly(corners.flatMap(([cx, cy]) => {
+            const point = worldToIso(cx, cy, surfaceHeightAt(cx, cy), rotation);
+            return [point.x, point.y];
+          }));
+          highlight.stroke({ width: 2, color: 0xffffff, alpha });
+        }
+      };
       const markTileState = (
         tx: number,
         ty: number,
@@ -607,19 +622,28 @@ export function createOverlaysDiagnosticsSceneSystem(
             if (distanceSquared <= radius * radius + 1e-9) outlineTile(tx, ty, tx === hover.x && ty === hover.y ? 0.9 : 0.45);
           }
         }
-      } else if (input.editorMode === "DECOR" && input.selectedDecorationKind) {
-        const preview = decorationTiles(normalizedDecoration({
-          kind: input.selectedDecorationKind,
-          x: hover.x,
-          y: hover.y,
-          rotation: input.decorationRotation ?? 0,
-          ...((input.selectedDecorationKind === "bridge" || input.selectedDecorationKind === "boardwalk")
-            ? { span: input.decorationSpan ?? 3 }
-            : {}),
-        }));
-        for (const tile of preview) {
-          if (tile.x >= 0 && tile.y >= 0 && tile.x < course.width && tile.y < course.height) outlineTile(tile.x, tile.y, 0.75);
+      } else if (input.editorMode === "DECOR") {
+        if (input.decorationAction !== "place") {
+          const existing = decorationAtTile(course, hover.x, hover.y);
+          if (existing) outlinePlaceableFootprint(decorationTiles(existing), 0.75);
+        } else if (input.selectedDecorationKind) {
+          const preview = normalizedDecoration({
+            ...hover,
+            kind: input.selectedDecorationKind,
+            rotation: input.decorationRotation ?? 0,
+            ...((input.selectedDecorationKind === "bridge" || input.selectedDecorationKind === "boardwalk")
+              ? { span: input.decorationSpan ?? 3 }
+              : {}),
+          });
+          outlinePlaceableFootprint(decorationTiles(preview), 0.75);
+        } else {
+          outlinePlaceableFootprint([hover], 0.9);
         }
+      } else if (input.editorMode === "BUILDING") {
+        const existing = buildingAtTile(course, hover.x, hover.y);
+        outlinePlaceableFootprint(buildingTiles(existing ?? { ...hover, type: input.selectedBuildingType }), 0.9);
+      } else if (input.editorMode === "OBSTACLE") {
+        outlinePlaceableFootprint([hover], 0.9);
       } else {
         outlineTile(hover.x, hover.y, 0.9);
       }
