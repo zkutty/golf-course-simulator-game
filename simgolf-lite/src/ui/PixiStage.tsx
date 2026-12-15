@@ -2128,9 +2128,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
         () => currentRenderSnapshotRef.current,
         () => {
           if (!cancelled && appRef.current === app) {
-            // Present the first populated root before queuing more animated
-            // frames behind the loading card.
-            app.stop();
+            // A restored shot already has its own running clock. Keep drawing
+            // every frame so an immediate pause displays the exact saved flight.
+            if (currentRenderSnapshotRef.current.playerRound?.phase !== "flight") app.stop();
             setRendererPresented(true);
             m27Phases?.stamp("firstRootPresented");
           }
@@ -4258,6 +4258,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       app.start();
       return;
     }
+    if (app.ticker.started) return;
     // Give the browser one paint to reveal the course before resuming animation.
     const frame = requestAnimationFrame(() => {
       if (appRef.current === app) app.start();
