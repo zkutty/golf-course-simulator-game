@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { landingBehavior } from "./ballFlight";
 import { buildHazardVisualRings } from "./bunkerShapes";
 import { buildHazardBankFacePlan } from "./hazardDepth";
 import { ISO_ROTATIONS, worldToIso } from "./iso";
-import { buildLandscapeComponents, pointInLandscapeRing, ringSignedArea } from "./landscapeGeometry";
+import { buildLandscapeComponents, joinPondMargins, pointInLandscapeRing, ringSignedArea } from "./landscapeGeometry";
 
 const ponds = [
   ["W"],
@@ -49,5 +50,54 @@ describe("pond shoreline", () => {
       }
     }
     expect(tiles).toEqual(snapshot);
+  });
+});
+
+describe("wetland margins", () => {
+  const options = { cornerRadius: 0.4, cornerSegments: 4 };
+  const build = (rows: string[]) => {
+    const width = rows[0].length;
+    const height = rows.length;
+    const tiles = Array.from(rows.join(""), token =>
+      token === "W" ? "water" as const : token === "M" ? "wetland" as const : "rough" as const);
+    const original = buildLandscapeComponents(tiles, width, height, options);
+    const before = structuredClone(original);
+    const joined = joinPondMargins(original, width, height, options);
+    expect(original).toEqual(before);
+    return { original, joined, tiles, width };
+  };
+
+  it("keeps the actual dry island and draws one bank around a lake with wetland shallows", () => {
+    const { original, joined, tiles, width } = build([
+      ".........",
+      ".WWWWWWW.",
+      ".WMW.WWW.",
+      ".WWWWWWW.",
+      "..MM.....",
+    ]);
+    expect(original.find(c => c.terrain === "water")?.rings).toHaveLength(3);
+    const lake = joined.find(c => c.terrain === "water")!;
+    expect(lake.rings).toHaveLength(2);
+    expect(lake.bounds.maxY).toBe(5);
+    expect(joined.some(c => c.terrain === "wetland")).toBe(false);
+    const rings = buildHazardVisualRings("water", lake.rings, lake.topologyKey, lake.cells.length)
+      .map(ring => buildHazardBankFacePlan("water", lake.cells.length, ring)!.innerRing);
+    for (const rotation of ISO_ROTATIONS) {
+      const project = (point: { x: number; y: number }) => worldToIso(point.x, point.y, -0.82, rotation);
+      const floors = rings.map(ring => ring.map(project));
+      for (const [i, terrain] of tiles.entries()) {
+        const center = project({ x: i % width + 0.5, y: Math.floor(i / width) + 0.5 });
+        const wet = floors.filter(ring => pointInLandscapeRing(ring, center)).length % 2 === 1;
+        expect(wet, String(i)).toBe(landingBehavior(terrain).sinks);
+        expect(lake.cells.includes(i)).toBe(wet);
+      }
+    }
+  });
+
+  it("never bridges lakes, merges across a row wrap or absorbs deep and detached wetlands", () => {
+    for (const rows of [["WMW"], ["..W", "M.."], ["WMM"], ["W.M"], ["W.", ".M"]]) {
+      const { joined, original } = build(rows);
+      expect(joined).toEqual(original);
+    }
   });
 });

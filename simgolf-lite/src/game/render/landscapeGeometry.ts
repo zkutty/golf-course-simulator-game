@@ -497,6 +497,69 @@ export function buildLandscapeComponents(
   ));
 }
 
+/**
+ * A one-cell-wide marsh touching a single pond is a shallow part of that
+ * surface. Trace their outside edge once, keeping dry islands as holes.
+ * Detached wetlands, deep marshes and strips dividing two ponds stay distinct.
+ * The original components remain the authority for contacts and diagnostics.
+ */
+export function joinPondMargins(
+  components: readonly LandscapeComponent[],
+  width: number,
+  height: number,
+  options: LandscapeOptions,
+): LandscapeComponent[] {
+  const wetlands = components.filter(component => component.terrain === "wetland");
+  if (!wetlands.length) return [...components];
+  const waterAt = new Map<number, LandscapeComponent>();
+  for (const component of components) {
+    if (component.terrain === "water") for (const cell of component.cells) waterAt.set(cell, component);
+  }
+  const margins = new Map<LandscapeComponent, number[]>();
+  const absorbed = new Set<LandscapeComponent>();
+  for (const wetland of wetlands) {
+    const neighbors = new Set<LandscapeComponent>();
+    const fringe = wetland.cells.every(cell => {
+      let touches = false;
+      for (const { dx, dy } of CARDINALS) {
+        const x = cell % width + dx;
+        if (x < 0 || x >= width) continue;
+        const pond = waterAt.get(cell + dx + dy * width);
+        if (pond) {
+          neighbors.add(pond);
+          touches = true;
+        }
+      }
+      return touches;
+    });
+    if (!fringe || neighbors.size !== 1) continue;
+    const [pond] = neighbors;
+    const cells = margins.get(pond) ?? [];
+    cells.push(...wetland.cells);
+    margins.set(pond, cells);
+    absorbed.add(wetland);
+  }
+  return components.filter(component => !absorbed.has(component)).map(component => {
+    const margin = margins.get(component);
+    if (!margin) return component;
+    const cells = [...component.cells, ...margin].sort((a, b) => a - b);
+    const bounds = { ...component.bounds };
+    for (const cell of margin) {
+      const x = cell % width;
+      const y = Math.floor(cell / width);
+      bounds.minX = Math.min(bounds.minX, x);
+      bounds.minY = Math.min(bounds.minY, y);
+      bounds.maxX = Math.max(bounds.maxX, x + 1);
+      bounds.maxY = Math.max(bounds.maxY, y + 1);
+    }
+    return materializeLandscapeComponent({
+      terrain: "water", cells, bounds,
+      topologyKey: `water-${fnv1a(`${width}x${height}:${cells.join(",")}`)}`,
+      boundaryContextKey: "",
+    }, width, height, options);
+  });
+}
+
 function sameTerrainTiles(a: readonly Terrain[], b: readonly Terrain[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;

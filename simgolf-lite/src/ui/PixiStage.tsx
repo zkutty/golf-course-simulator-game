@@ -94,13 +94,14 @@ import {
 import {
   buildVisualHeightfield,
   createLandscapeComponentCache,
+  joinPondMargins,
   maintainedChunkUnderlay,
   sampleLandscapeSurfaceHeight,
   sampleVisualHeight,
   shouldRenderLegacyElevationFace,
   type LandscapeComponent,
 } from "../game/render/landscapeGeometry";
-import { createBankRamp, pondSurface } from "./renderer/scenes/pondShore";
+import { createBankRamp, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
 import { buildHazardBankFacePlan, hazardChunkUnderlay, hazardDepthProfile, isInteriorBankFacingViewer } from "../game/render/hazardDepth";
 import { buildLandscapeBoundaryRuns } from "../game/render/landscapeEdges";
 import { buildSignedContourRibbons, shouldProjectContourRibbon } from "../game/render/contourRibbons";
@@ -3315,7 +3316,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
       componentDepths.set(component, depth);
       return depth;
     };
-    const sortedComponents = [...components].sort((a, b) => cachedComponentDepth(a) - cachedComponentDepth(b));
+    const sortedComponents = joinPondMargins(components, course.width, course.height, landscapeOptionsForQuality(quality))
+      .sort((a, b) => cachedComponentDepth(a) - cachedComponentDepth(b));
     const composableSemanticFields = composableSources && quality !== "low"
       ? composableRuntime!.resolveParklandSemanticFieldSources(
         quality,
@@ -3443,8 +3445,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
         );
         hazardMesh.eventMode = "none";
         hazardMesh.label = `parkland-low-organic-hazard:${hazardComponent.terrain}:${hazardComponent.topologyKey}`;
-        hazardMesh.mask = mask;
-        presentationLayer.addChild(hazardMesh, mask);
+        const surface = withMarshPatches(hazardMesh, hazardComponent, presentationTiles, course.width, project);
+        surface.mask = mask;
+        presentationLayer.addChild(surface, mask);
         const edge = new PIXI.Graphics();
         edge.eventMode = "none";
         for (const [index, ring] of visualRings.entries()) {
@@ -3546,9 +3549,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
           sampleLandscapeSurfaceHeight(heightfield, component, point.x, point.y, true),
           rotation,
         ));
-        const surface = isPond && bankRamp
+        const floor = isPond && bankRamp
           ? pondSurface(mesh, maskRings, projectFloor, component.cells.length, component.terrain === "wetland", bankRamp)
           : mesh;
+        const surface = withMarshPatches(floor, component, presentationTiles, course.width, projectFloor);
         surface.mask = mask;
         (isPond ? pondLayer : layer).addChild(surface, mask);
       }
