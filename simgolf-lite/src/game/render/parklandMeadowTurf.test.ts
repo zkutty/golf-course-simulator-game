@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { buildParklandMeadowPixels, parklandMeadowField, parklandMeadowUv, PARKLAND_MEADOW_PERIOD_TILES } from "./parklandMeadowTurf";
+
+describe("Parkland meadow finish", () => {
+  it("keeps one continuous field across tile boundaries and the large texture wrap", () => {
+    for (const [x, y] of [[0, 0], [3.3, 7.8], [31.4, 50.2], [-4.1, 8.3]]) {
+      expect(parklandMeadowField(x + PARKLAND_MEADOW_PERIOD_TILES, y)).toBeCloseTo(parklandMeadowField(x, y), 10);
+      expect(parklandMeadowField(x, y + PARKLAND_MEADOW_PERIOD_TILES)).toBeCloseTo(parklandMeadowField(x, y), 10);
+      expect(Math.abs(parklandMeadowField(x - 0.001, y) - parklandMeadowField(x + 0.001, y))).toBeLessThan(0.005);
+    }
+    expect(parklandMeadowUv(8, 16)).toEqual([0.125, 0.25]);
+    // Unlike the existing eight-tile material, large meadow patches do not
+    // recur inside a normal editing viewport.
+    expect(parklandMeadowField(3, 7)).not.toBeCloseTo(parklandMeadowField(11, 7), 2);
+  });
+
+  it("bakes deterministic, restrained premultiplied color with visible tonal range", () => {
+    const pixels = buildParklandMeadowPixels(128);
+    expect(pixels).toEqual(buildParklandMeadowPixels(128));
+    let minimum = 255;
+    let maximum = 0;
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      const alpha = pixels[offset + 3];
+      minimum = Math.min(minimum, alpha);
+      maximum = Math.max(maximum, alpha);
+      expect(pixels[offset]).toBeLessThanOrEqual(alpha);
+      expect(pixels[offset + 1]).toBeLessThanOrEqual(alpha);
+      expect(pixels[offset + 2]).toBeLessThanOrEqual(alpha);
+    }
+    expect(minimum).toBe(0);
+    expect(maximum).toBeGreaterThan(50);
+    expect(maximum).toBeLessThan(210);
+  });
+});

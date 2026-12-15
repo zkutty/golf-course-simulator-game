@@ -18,6 +18,7 @@ import {
   type ParklandPairFringeEdge,
 } from "./parklandPairFringes";
 import { PARKLAND_PAIR_FRINGE_SOURCE_HASHES } from "./parklandPairFringeHashes";
+import { buildParklandMeadowPixels, PARKLAND_MEADOW_TEXTURE_SIZE, parklandMeadowUv } from "./parklandMeadowTurf";
 import { parklandCollarPixel, parklandFairwayCollar, parklandMowingBandsPixel, parklandMowingFrame, parklandMowingUv } from "./parklandFairwayTurf";
 import {
   pointInLandscapeRing,
@@ -718,6 +719,40 @@ function fairwayFinishTexture(role: "mowing" | "collar", standardColorVision: bo
   return texture;
 }
 
+let meadowFinishTexture: PIXI.Texture | null = null;
+
+function appendParklandMeadowFinish(
+  layer: PIXI.Container,
+  components: readonly LandscapeComponent[],
+  width: number,
+  subdivisions: number,
+  heightfield: VisualHeightfield,
+  rotation: IsoRotation,
+) {
+  const cells = components.filter(({ terrain }) => terrain === "rough" || terrain === "deep_rough")
+    .flatMap(({ cells }) => cells);
+  if (!cells.length) return;
+  if (!meadowFinishTexture || meadowFinishTexture.destroyed) {
+    const source = new PIXI.BufferImageSource({
+      resource: buildParklandMeadowPixels(),
+      width: PARKLAND_MEADOW_TEXTURE_SIZE,
+      height: PARKLAND_MEADOW_TEXTURE_SIZE,
+      format: "rgba8unorm",
+      alphaMode: "premultiplied-alpha",
+    });
+    source.style.addressMode = "repeat";
+    source.style.scaleMode = "linear";
+    meadowFinishTexture = new PIXI.Texture({ source });
+  }
+  const geometry = buildParklandComposableMeshGeometry(cells, width, subdivisions, (cell) => cell,
+    (_cell, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation),
+    true, (_cell, x, y) => parklandMeadowUv(x, y));
+  const mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture: meadowFinishTexture });
+  mesh.label = "parkland-meadow-finish:patches-and-blades";
+  mesh.eventMode = "none";
+  layer.addChild(mesh);
+}
+
 function appendParklandFairwayFinish(
   layer: PIXI.Container,
   components: readonly LandscapeComponent[],
@@ -902,6 +937,9 @@ export function appendParklandComposablePresentation(
     rotation,
     standardColorVision,
   ));
+  if (standardColorVision && sources.quality !== "low") {
+    appendParklandMeadowFinish(presentationLayer, components, course.width, subdivisions, heightfield, rotation);
+  }
   appendParklandFairwayFinish(presentationLayer, components, course, presentationTiles, subdivisions, heightfield, rotation, standardColorVision);
   if (orderedCues?.length === PARKLAND_COMPOSABLE_SEMANTICS.length) {
     const meshes: ParklandOrderedMesh[] = [];
