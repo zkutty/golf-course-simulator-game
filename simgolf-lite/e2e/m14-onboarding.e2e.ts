@@ -107,10 +107,24 @@ async function expectComparisonReadable(page: Page) {
 
 async function dismissAchievementToasts(page: Page) {
   const toast = page.getByTestId("achievement-toast");
-  for (let index = 0; index < 6 && await toast.count(); index++) {
-    await toast.first().evaluate((element: HTMLElement) => element.click()).catch(() => undefined);
-  }
-  await expect(toast).toHaveCount(0);
+  const timeout = 5_000;
+  const deadline = performance.now() + timeout;
+  let dismissals = 0;
+  let wasEmpty = false;
+
+  await expect.poll(async () => {
+    const empty = await toast.count() === 0;
+    const settled = wasEmpty && empty;
+    wasEmpty = empty;
+    if (!empty && dismissals < 6) {
+      const remaining = Math.floor(deadline - performance.now());
+      if (remaining > 0) {
+        dismissals++;
+        await toast.first().click({ timeout: remaining });
+      }
+    }
+    return settled;
+  }, { timeout, intervals: [100], message: "achievement toast queue stays empty across two checks" }).toBe(true);
 }
 
 async function dismissPostOperationOverlays(page: Page, freezeLive = false) {
