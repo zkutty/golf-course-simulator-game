@@ -15,13 +15,13 @@ test("shareable vision page links from the title screen and tells the full story
   await expect(page.getByRole("heading", { name: "Play the course you imagined." })).toBeVisible();
   await page.waitForTimeout(1_000);
 
-  const desktop = await page.screenshot({ path: "artifacts/vision-page-desktop.png" });
+  const desktop = await page.screenshot({ path: testInfo.outputPath("vision-page-desktop.png") });
   await testInfo.attach("vision-page-desktop", { body: desktop, contentType: "image/png" });
 
   await page.getByRole("link", { name: "The Systems" }).click();
   await expect(page.locator("#vision-systems")).toBeInViewport();
   await page.waitForTimeout(650);
-  await page.screenshot({ path: "artifacts/vision-page-systems.png" });
+  await page.screenshot({ path: testInfo.outputPath("vision-page-systems.png") });
   await page.getByRole("link", { name: "Play It" }).click();
   await expect(page.locator("#vision-play")).toBeInViewport();
   await page.locator("#vision-play").evaluate((element) => {
@@ -32,11 +32,11 @@ test("shareable vision page links from the title screen and tells the full story
     }
   });
   await page.waitForTimeout(300);
-  await page.screenshot({ path: "artifacts/vision-page-player-pro-intro.png" });
+  await page.screenshot({ path: testInfo.outputPath("vision-page-player-pro-intro.png") });
   await expect(page.getByRole("heading", { name: "Step onto your own fairways" })).toBeVisible();
   await expect(page.getByText("Player Pro · matches · tournaments · growth")).toBeVisible();
   await page.getByRole("heading", { name: "Build a story only you could tell" }).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "artifacts/vision-page-player-pro-grid.png" });
+  await page.screenshot({ path: testInfo.outputPath("vision-page-player-pro-grid.png") });
   const landscapesLink = page.getByRole("link", { name: "The Landscapes" });
   await landscapesLink.focus();
   await expect(landscapesLink).toBeFocused();
@@ -55,13 +55,13 @@ test("shareable vision page links from the title screen and tells the full story
   await expect(page.locator('[data-biome-id="links"] img')).toHaveAttribute("alt", /exposed coast with dunes/i);
   await expect(page.locator('[data-biome-id="desert"] img')).toHaveAttribute("alt", /cacti, rocky native planting/i);
   expect(await page.locator(".cc-vision-biome img").evaluateAll((images) => images.every((image) => image.complete && image.naturalWidth > 0))).toBe(true);
-  await page.screenshot({ path: "artifacts/vision-page-biomes.png" });
+  await page.screenshot({ path: testInfo.outputPath("vision-page-biomes.png") });
   await page.locator('[data-biome-collection="expanded"]').scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "artifacts/vision-page-biomes-expanded-desktop.png" });
+  await page.screenshot({ path: testInfo.outputPath("vision-page-biomes-expanded-desktop.png") });
   await page.getByRole("link", { name: "The World" }).click();
   await expect(page.locator("#vision-world")).toBeInViewport();
   await page.waitForTimeout(650);
-  await page.screenshot({ path: "artifacts/vision-page-clubhouse.png" });
+  await page.screenshot({ path: testInfo.outputPath("vision-page-clubhouse.png") });
   await page.getByRole("button", { name: "Back to game" }).first().click();
   await expect(page).not.toHaveURL(/[?&]view=vision/);
   await expect(page.getByRole("button", { name: /The Vision/ })).toBeVisible();
@@ -79,10 +79,10 @@ test("vision page remains readable on a phone-sized viewport", async ({ page }, 
   await expect(page.getByRole("heading", { name: "Play the course you imagined." })).toBeVisible();
   await page.waitForTimeout(1_000);
 
-  const mobile = await page.screenshot({ path: "artifacts/vision-page-mobile.png" });
+  const mobile = await page.screenshot({ path: testInfo.outputPath("vision-page-mobile.png") });
   await testInfo.attach("vision-page-mobile", { body: mobile, contentType: "image/png" });
   await page.locator("#vision-systems").scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "artifacts/vision-page-mobile-systems.png" });
+  await page.screenshot({ path: testInfo.outputPath("vision-page-mobile-systems.png") });
   await page.locator("#vision-play").evaluate((element) => {
     const scroller = element.closest(".cc-vision");
     if (scroller instanceof HTMLElement) {
@@ -91,15 +91,15 @@ test("vision page remains readable on a phone-sized viewport", async ({ page }, 
     }
   });
   await page.waitForTimeout(300);
-  await page.screenshot({ path: "artifacts/vision-page-mobile-player-pro-intro.png" });
+  await page.screenshot({ path: testInfo.outputPath("vision-page-mobile-player-pro-intro.png") });
   await page.getByRole("heading", { name: "Every landscape asks a different question." }).scrollIntoViewIfNeeded();
   await expect(page.locator(".cc-vision-biome")).toHaveCount(8);
   await expect(page.locator('[data-biome-collection="core"] .cc-vision-biome')).toHaveCount(3);
   await expect(page.locator('[data-biome-collection="expanded"] .cc-vision-biome')).toHaveCount(5);
-  await page.screenshot({ path: "artifacts/vision-page-mobile-biomes.png" });
+  await page.screenshot({ path: testInfo.outputPath("vision-page-mobile-biomes.png") });
   await page.locator('[data-biome-collection="expanded"]').scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "artifacts/vision-page-biomes-expanded-mobile.png" });
-  await page.screenshot({ path: "artifacts/vision-page-mobile-player-pro-grid.png" });
+  await page.screenshot({ path: testInfo.outputPath("vision-page-biomes-expanded-mobile.png") });
+  await page.screenshot({ path: testInfo.outputPath("vision-page-mobile-player-pro-grid.png") });
 });
 
 test("vision biome catalog stays complete and readable at a tablet breakpoint", async ({ page }, testInfo) => {
@@ -111,7 +111,7 @@ test("vision biome catalog stays complete and readable at a tablet breakpoint", 
     cards.map((card) => card.getAttribute("data-biome-id")),
   )).toEqual(["parkland", "links", "desert", "tropical-coastal-resort", "temperate-japan", "alpine-mountain", "heathland", "australian-sandbelt"]);
   await page.locator('[data-biome-collection="expanded"]').scrollIntoViewIfNeeded();
-  const tablet = await page.screenshot({ path: "artifacts/vision-page-biomes-expanded-tablet.png" });
+  const tablet = await page.screenshot({ path: testInfo.outputPath("vision-page-biomes-expanded-tablet.png") });
   await testInfo.attach("vision-page-biomes-tablet", { body: tablet, contentType: "image/png" });
 });
 
@@ -146,7 +146,7 @@ test("vision gallery serves the branded Parkland and Desert art responsively", a
     }
 
     await page.locator('[data-biome-id="parkland"]').scrollIntoViewIfNeeded();
-    const screenshot = await page.screenshot({ path: `artifacts/zk-756/vision-gallery-${viewport.name}.png` });
+    const screenshot = await page.screenshot({ path: testInfo.outputPath("zk-756", `vision-gallery-${viewport.name}.png`) });
     await testInfo.attach(`vision-gallery-${viewport.name}`, { body: screenshot, contentType: "image/png" });
   }
 });
@@ -159,6 +159,6 @@ test("vision gallery keeps a branded fallback when artwork is unavailable", asyn
   await expect(parkland).toHaveAttribute("data-image-state", "unavailable");
   await expect(parkland.locator("picture")).toHaveAttribute("data-fallback", "CourseCraft landscape artwork temporarily unavailable");
   await expect(parkland.locator("img")).toHaveAttribute("hidden", "");
-  const screenshot = await parkland.screenshot({ path: "artifacts/zk-756/vision-gallery-fallback.png" });
+  const screenshot = await parkland.screenshot({ path: testInfo.outputPath("zk-756", "vision-gallery-fallback.png") });
   await testInfo.attach("vision-gallery-fallback", { body: screenshot, contentType: "image/png" });
 });
