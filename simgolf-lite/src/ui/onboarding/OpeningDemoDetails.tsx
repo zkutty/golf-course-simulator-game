@@ -63,7 +63,7 @@ export function OpeningDemoDetails({
         <button type="button" data-testid="opening-follow" aria-pressed={following} style={presenterButtonStyle} onClick={onToggleFollow}>{t(following ? "opening.unfollow" : "opening.follow")}</button>
         {!reducedMotion && ([0.5, 1, 2] as const).map((speed) => <button type="button" key={speed} data-testid={`opening-speed-${speed}`} aria-pressed={playbackSpeed === speed} style={presenterButtonStyle} onClick={() => onSpeed(speed)}>{speed}×</button>)}
       </div>
-      <p>{t(reducedMotion ? "opening.markerLegendReduced" : "opening.markerLegend")}</p>
+      <p>{t(reducedMotion ? "opening.markerLegendReduced" : marker?.shot.motion ? "opening.motionLegend" : "opening.markerLegend")}</p>
       <OpeningTechnicalDetails>
         {playback && <div data-testid="opening-playback-frame">{t("opening.frame", { id: playback.shotId, fromX: playback.shot.from.x, fromY: playback.shot.from.y, landingX: playback.landing.x, landingY: playback.landing.y, restX: playback.rest.x, restY: playback.rest.y })}</div>}
         <div data-testid="opening-shot-penalty">{marker && t("opening.shotPenalty", { penalties: marker.shot.penaltyStrokes })}</div>
