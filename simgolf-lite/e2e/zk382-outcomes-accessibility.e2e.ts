@@ -3,6 +3,10 @@ import { writeFileSync } from "node:fs";
 import { translate } from "../src/i18n/core";
 import { formatWeekLabel } from "../src/i18n/format";
 
+// These 44 isolated cases exceed one Nightly shard. Let Playwright split
+// the file between shards while each CI worker still runs one case at a time.
+if (process.env.CI) test.describe.configure({ mode: "parallel" });
+
 test.use({ video: "off" });
 test.setTimeout(30000);
 const fixture = "/e2e/fixtures/zk382-outcomes.html";

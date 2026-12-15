@@ -5,6 +5,10 @@ import { translate } from "../src/i18n/core";
 import { formatCurrency } from "../src/i18n/format";
 import { biomeUiTheme, biomeUiStyle } from "../src/ui/biomeUiTheme";
 
+// These 44 isolated cases exceed one Nightly shard. Let Playwright split
+// the file between shards while each CI worker still runs one case at a time.
+if (process.env.CI) test.describe.configure({ mode: "parallel" });
+
 test.setTimeout(60000);
 test.use({ video: "off", trace: "retain-on-failure" });
 const fixture = "/e2e/fixtures/zk382-week-close.html";
