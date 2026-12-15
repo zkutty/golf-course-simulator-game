@@ -98,6 +98,16 @@ test("ZK-1200 dependency-complete presentation is deterministic across the nativ
   const initialState = await page.evaluate(() => window.__coursecraftTest!.state());
   const initialCourseHash = initialState.courseHash;
   expect(initialCourseHash).toBe("3cf67481");
+  const canonicalTurf = { fairway: 182, rough: 1012, deep_rough: 275, path: 51 };
+  expect(initialState.terrainCounts).toMatchObject(canonicalTurf);
+  // The continuous ribbon owns the authored path. Its 51 cells expose 42 rough
+  // and 9 deep-rough underlay cells to the contour renderer across all tiers.
+  const pathUnderlayTurf = {
+    fairway: canonicalTurf.fairway,
+    rough: canonicalTurf.rough + 42,
+    deep_rough: canonicalTurf.deep_rough + 9,
+    path: 0,
+  };
 
   const captures: Array<Record<string, unknown>> = [];
   const deterministicProjections = new Map<string, unknown>();
@@ -123,14 +133,21 @@ test("ZK-1200 dependency-complete presentation is deterministic across the nativ
     }, { quality, rotation, zoom }), { timeout: 90_000 }).toBe(true);
     await page.waitForTimeout(250);
     const renderer = await page.evaluate(() => window.__coursecraftPixiTest!.rendererAtlasState());
+    expect(renderer).toMatchObject({
+      pathMaterialCrossSection: {
+        active: true, mode: "continuous", quality, componentCount: 1,
+        stripCount: 3, roles: ["shoulder", "edge", "core"],
+        ownership: ["accepted-path-coverage"],
+      },
+    });
     expect(renderer.sharedContours).toMatchObject({
       authoritativeSingletonDeepRough: 0,
       distinctSingletonDeepRoughFields: 0,
       distinctSingletonDeepRoughBands: 0,
       coalescedSingletonDeepRough: 0,
       enclosedSingletonRoughToFairway: 0,
-      authoritativeCellCounts: { fairway: 182, rough: 1012, deep_rough: 275 },
-      presentationCellCounts: { fairway: 182, rough: 1012, deep_rough: 275 },
+      authoritativeCellCounts: pathUnderlayTurf,
+      presentationCellCounts: pathUnderlayTurf,
       authoritativeComponentCounts: { fairway: 1, rough: 3, deep_rough: 3 },
       presentationComponentCounts: { fairway: 1, rough: 3, deep_rough: 3 },
       authoritativeRingCounts: { fairway: 1, rough: 4, deep_rough: 3 },
@@ -180,20 +197,25 @@ test("ZK-1200 dependency-complete presentation is deterministic across the nativ
       expect(renderer.parklandComposable.materialFieldSourceIds).toEqual([]);
       expect(renderer.parklandComposable.materialFieldSourceHashes).toEqual([]);
     }
+    const expectedDirections = quality === "low"
+      ? { n: 30, e: 13, s: 29, w: 15 }
+      : { n: 59, e: 38, s: 65, w: 34 };
+    // The underlay exposes 12 new rough/deep-rough adjacencies. One spans
+    // different elevations, and Low omits the other 11 density crossovers.
     expect(renderer.parklandComposable.pairFringes).toMatchObject({
       authoritativeDifferingTurfAdjacencies: 191,
       sameElevationDifferingTurfAdjacencies: 185,
       omittedDifferentElevation: 6,
       omittedSamePresentation: quality === "low" ? 98 : 0,
-      presentationDifferingTurfAdjacencies: 191,
-      presentationSameElevationDifferingTurfAdjacencies: 185,
-      presentationOmittedDifferentElevation: 6,
+      presentationDifferingTurfAdjacencies: 203,
+      presentationSameElevationDifferingTurfAdjacencies: 196,
+      presentationOmittedDifferentElevation: 7,
       omittedBlocked: 0,
-      plannedStrips: quality === "low" ? 87 : 185,
-      emittedStrips: quality === "low" ? 87 : 185,
-      cornerCandidates: quality === "low" ? 7 : 25,
-      plannedCorners: quality === "low" ? 7 : 25,
-      emittedCorners: quality === "low" ? 7 : 25,
+      plannedStrips: quality === "low" ? 87 : 196,
+      emittedStrips: quality === "low" ? 87 : 196,
+      cornerCandidates: quality === "low" ? 7 : 27,
+      plannedCorners: quality === "low" ? 7 : 27,
+      emittedCorners: quality === "low" ? 7 : 27,
       omittedMixedPairCorners: 0,
       missingOwners: 0,
       exactlyOnceOwnerKeys: true,
@@ -211,13 +233,11 @@ test("ZK-1200 dependency-complete presentation is deterministic across the nativ
         "rough--green": 15,
         "rough--tee": 15,
       },
-      directionCounts: quality === "low"
-        ? { n: 30, e: 13, s: 29, w: 15 }
-        : { n: 59, e: 36, s: 57, w: 33 },
+      directionCounts: expectedDirections,
     });
     if (quality !== "low") {
-      expect(renderer.parklandComposable.pairFringes.pairCounts["rough--deep_rough"]).toBe(98);
-      expect(renderer.parklandComposable.pairFringes.directionCounts).toEqual({ n: 59, e: 36, s: 57, w: 33 });
+      expect(renderer.parklandComposable.pairFringes.pairCounts["rough--deep_rough"]).toBe(109);
+      expect(renderer.parklandComposable.pairFringes.directionCounts).toEqual(expectedDirections);
       expect(renderer.parklandComposable.pairFringes.opacity).toBe(
         mode === "standard" ? 0.82 : quality === "high" ? 0.38 : 0.34,
       );
@@ -231,7 +251,8 @@ test("ZK-1200 dependency-complete presentation is deterministic across the nativ
       .toBe(renderer.parklandComposable.pairFringes.authorityHashes.presentationTilesAfter);
     expect(renderer.parklandComposable.pairFringes.authorityHashes.elevationsBefore)
       .toBe(renderer.parklandComposable.pairFringes.authorityHashes.elevationsAfter);
-    if (quality === "low") expect(renderer.counts?.connectedSurfaces).toBe(0);
+    // The shared surface layer contains only the verified path owner at Low.
+    if (quality === "low") expect(renderer.counts?.connectedSurfaces).toBe(1);
 
     const projection = deterministicPresentationProjection(renderer);
     const projectionClass = quality === "low" ? "low" : "derived";

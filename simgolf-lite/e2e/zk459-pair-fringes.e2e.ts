@@ -57,7 +57,11 @@ test("ZK-459 renders one source-faithful pair fringe per canonical M19 owner", a
     timeout: 90_000,
   }).toBe("game");
   await applyPalette(page, "standard");
-  const initialCourseHash = await page.evaluate(() => window.__coursecraftTest!.state().courseHash);
+  const initialState = await page.evaluate(() => window.__coursecraftTest!.state());
+  expect(initialState.terrainCounts).toMatchObject({
+    fairway: 182, rough: 1012, deep_rough: 275, path: 51,
+  });
+  const initialCourseHash = initialState.courseHash;
 
   const captures: Array<Record<string, unknown>> = [];
   const capture = async (
@@ -86,6 +90,14 @@ test("ZK-459 renders one source-faithful pair fringe per canonical M19 owner", a
     const renderer = await page.evaluate(() => window.__coursecraftPixiTest!.rendererAtlasState());
     const fringe = renderer.parklandComposable.pairFringes;
     const lowTier = quality === "low";
+    // The continuous path reveals a turf underlay while retaining the authored
+    // route. Eleven of its extra adjacencies emit density fringes above Low.
+    expect(renderer).toMatchObject({
+      pathMaterialCrossSection: {
+        active: true, mode: "continuous", quality, componentCount: 1,
+        ownership: ["accepted-path-coverage"],
+      },
+    });
     expect(fringe).toMatchObject({
       active: true,
       quality,
@@ -94,27 +106,20 @@ test("ZK-459 renders one source-faithful pair fringe per canonical M19 owner", a
       sameElevationDifferingTurfAdjacencies: 185,
       omittedDifferentElevation: 6,
       omittedSamePresentation: lowTier ? 98 : 0,
-      presentationDifferingTurfAdjacencies: 191,
-      presentationSameElevationDifferingTurfAdjacencies: 185,
-      presentationOmittedDifferentElevation: 6,
+      presentationDifferingTurfAdjacencies: 203,
+      presentationSameElevationDifferingTurfAdjacencies: 196,
+      presentationOmittedDifferentElevation: 7,
       omittedBlocked: 0,
-      plannedStrips: lowTier ? 87 : 185,
-      emittedStrips: lowTier ? 87 : 185,
-      cornerCandidates: lowTier ? 7 : 25,
-      plannedCorners: lowTier ? 7 : 25,
-      emittedCorners: lowTier ? 7 : 25,
+      plannedStrips: lowTier ? 87 : 196,
+      emittedStrips: lowTier ? 87 : 196,
+      cornerCandidates: lowTier ? 7 : 27,
+      plannedCorners: lowTier ? 7 : 27,
+      emittedCorners: lowTier ? 7 : 27,
       omittedMixedPairCorners: 0,
       missingOwners: 0,
-      pairCounts: {
-        "fairway--green": 8,
-        "fairway--rough": 21,
-        "fairway--tee": 5,
-        "rough--green": 15,
-        "rough--tee": 15,
-      },
       directionCounts: lowTier
         ? { n: 30, e: 13, s: 29, w: 15 }
-        : { n: 59, e: 36, s: 57, w: 33 },
+        : { n: 59, e: 38, s: 65, w: 34 },
       exactlyOnceOwnerKeys: true,
       mixedPairMasks: 0,
       samePresentationEmitters: 0,
@@ -123,8 +128,17 @@ test("ZK-459 renders one source-faithful pair fringe per canonical M19 owner", a
       doubleOwners: 0,
       missingAssetSourceIds: [],
     });
+    expect(fringe.pairCounts).toEqual({
+      "fairway--deep_rough": 23,
+      "fairway--green": 8,
+      "fairway--rough": 21,
+      "fairway--tee": 5,
+      "rough--green": 15,
+      "rough--tee": 15,
+      ...(lowTier ? {} : { "rough--deep_rough": 109 }),
+    });
     expect(Object.values(fringe.pairCounts).reduce((sum: number, count) => sum + Number(count), 0))
-      .toBe(lowTier ? 87 : 185);
+      .toBe(lowTier ? 87 : 196);
     expect(new Set(fringe.assetSourceIds).size).toBe(fringe.assetSourceIds.length);
     expect(fringe.assetSourceHashes).toHaveLength(fringe.assetSourceIds.length);
     expect(fringe.assetSourceIds.every((id) => id.startsWith(`${quality}/`))).toBe(true);
