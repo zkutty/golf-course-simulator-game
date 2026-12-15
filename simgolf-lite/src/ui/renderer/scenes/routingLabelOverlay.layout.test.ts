@@ -113,6 +113,24 @@ describe("routing control measurement and placement", () => {
     h.overlay.dispose();
   });
 
+  it("repositions controls during camera pan and zoom using the last measured button sizes", () => {
+    const h = harness();
+    h.render();
+    const initialPlacement = h.placement();
+    h.resetMeasures();
+    h.overlay.container.position.set(90, 65);
+    h.overlay.container.scale.set(.8);
+    h.render();
+    const movedPlacement = h.placement();
+    expect(movedPlacement).not.toEqual(initialPlacement);
+    expect(h.measurements()).toEqual({ forcedLabelLayouts: 0, measuredLabels: 0 });
+    h.invalidate();
+    h.render();
+    expect(h.measurements().measuredLabels).toBe(h.buttons.length);
+    expect(h.placement()).toEqual(movedPlacement);
+    h.overlay.dispose();
+  });
+
   it.each([0, 90, 180, 270] as const)("uses the current nested-parent transform before Pixi's transform refresh at rotation %s", rotation => {
     const h = harness(rotation);
     const stage = new PIXI.Container({ isRenderGroup: true });

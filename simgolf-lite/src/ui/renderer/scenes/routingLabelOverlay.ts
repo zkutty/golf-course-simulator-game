@@ -20,6 +20,7 @@ export function createRoutingLabelOverlay(snapshot: RenderSnapshot, project: (p:
   let active = selected;
   let lastLayout = "";
   let dirty = true;
+  let controlSizes: Array<{ width: number; height: number }> | undefined;
   let resizeObserver: ResizeObserver | null = null;
   let styleObserver: MutationObserver | null = null;
   const root = typeof document === "undefined" || !canvas() ? null : document.createElement("div");
@@ -104,7 +105,7 @@ export function createRoutingLabelOverlay(snapshot: RenderSnapshot, project: (p:
   };
   draw(1);
   if (root) {
-    const invalidate = () => { dirty = true; requestRender(); };
+    const invalidate = () => { dirty = true; controlSizes = undefined; requestRender(); };
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver(invalidate);
       resizeObserver.observe(canvas()!);
@@ -129,11 +130,19 @@ export function createRoutingLabelOverlay(snapshot: RenderSnapshot, project: (p:
     const scale = Math.max(0.001, Math.hypot(transform.a, transform.b));
     draw(scale);
     const screen = (p: Point) => { const global = transform.apply(currentProject(p)); return { x: global.x + bounds.x, y: global.y + bounds.y }; };
-    for (const control of controls) control.button.hidden = false;
-    const requests = controls.map(control => {
-      const rect = control.button.getBoundingClientRect();
-      return { id: `${control.route.holeId}:${control.role}`, center: screen(control.point), width: rect.width, height: rect.height };
-    });
+    // These HTML labels keep their screen size as the Pixi camera pans or zooms.
+    // Measure again on viewport or style invalidation, including text scaling.
+    if (!controlSizes) {
+      for (const control of controls) control.button.hidden = false;
+      controlSizes = controls.map(({ button }) => {
+        const { width, height } = button.getBoundingClientRect();
+        return { width, height };
+      });
+    }
+    const sizes = controlSizes;
+    const requests = controls.map((control, index) => ({
+      id: `${control.route.holeId}:${control.role}`, center: screen(control.point), ...sizes[index],
+    }));
     const legal = (p: Point) => {
       const local = transform.applyInverse({ x: p.x - bounds.x, y: p.y - bounds.y });
       const world = isoToWorld(local.x, local.y, snapshot.rotation);
