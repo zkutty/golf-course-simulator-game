@@ -144,7 +144,11 @@ async function dismissPostOperationOverlays(page: Page, freezeLive = false) {
       await pause();
     }
     const livingClub = page.getByTestId("living-club-panel");
-    if (await livingClub.isVisible().catch(() => false)) {
+    // During graduation the club can own the next modal while its lazy
+    // component is still loading. Wait for its real Close button before
+    // attempting the advisor behind it. The tutorial itself hides the club.
+    const clubOpening = freezeLive && await page.evaluate(() => JSON.parse(window.render_game_to_text!()).livingClub.panelOpen);
+    if (clubOpening || await livingClub.isVisible()) {
       await livingClub.getByRole("button", { name: "Close", exact: true }).click();
       closedLayer = true;
       await pause();
@@ -964,8 +968,13 @@ test("Classic completes three-hole public operations through weekly results and 
   await page.evaluate(() => {
     for (let index = 0; index < 1_120; index++) window.advanceTime?.(2_000);
   });
-  await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.state().week), { timeout: 60_000 }).toBe(currentWeek + 1);
+  // The week counter advances before the deferred report mounts. Require
+  // both publications within the same transition budget, then check its UI.
   const weekCloseReport = page.getByTestId("week-close-report");
+  await expect.poll(async () => ({
+    week: await page.evaluate(() => window.__coursecraftTest!.state().week),
+    reports: await weekCloseReport.count(),
+  }), { timeout: 60_000 }).toEqual({ week: currentWeek + 1, reports: 1 });
   await expect(weekCloseReport).toBeVisible();
   await expect(weekCloseReport.getByText(`Week ${currentWeek} complete`, { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text!()).simulation.weekReport)).toMatchObject({ week: currentWeek });
