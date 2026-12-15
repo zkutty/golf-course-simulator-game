@@ -1021,6 +1021,10 @@ body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-d
   font-size: 11px !important;
   line-height: 1.3 !important;
 }
+.cc-pixi-stage .cc-stroke-summary[data-side="left"] {
+  left: 14px;
+  right: auto !important;
+}
 @media (max-width: 650px) {
   .cc-pixi-stage .cc-stroke-summary {
     right: 6px !important;

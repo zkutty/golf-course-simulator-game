@@ -324,7 +324,7 @@ const backingLabel = "parkland-common-phase:undercoat";
 function presentationMeshes({
   quality = "high", rotation = 0, proof, alpha = 1, tiny = false, standard = true, fieldsAvailable = true,
   assignedRenderLayer = false, failBacking = false, width = 8, teeCells = tiny ? 1 : width, registerOrdered,
-  pathOverRough = false,
+  pathOverRough = false, absent = [],
 }: {
   quality?: "high" | "medium" | "low";
   rotation?: IsoRotation;
@@ -339,6 +339,7 @@ function presentationMeshes({
   width?: number;
   teeCells?: number;
   pathOverRough?: boolean;
+  absent?: readonly Terrain[];
 } = {}) {
   const stage = new Container();
   const world = stage.addChild(new Container({ alpha }));
@@ -353,7 +354,8 @@ function presentationMeshes({
   }
   const height = 5;
   const tiles: Terrain[] = PARKLAND_COMPOSABLE_SEMANTICS.flatMap((terrain) => (
-    Array.from({ length: width }, (_, index) => terrain === "tee" && index >= teeCells ? "sand" : terrain)
+    Array.from({ length: width }, (_, index) => absent.includes(terrain) ? "rough"
+      : terrain === "tee" && index >= teeCells ? "sand" : terrain)
   ));
   const authority = pathOverRough ? tiles.map(terrain => terrain === "rough" ? "path" : terrain) : tiles;
   const elevations = tiles.map((_, index) => index % 3);
@@ -594,6 +596,54 @@ describe("cell-local Parkland mesh vertices", () => {
         expect(mesh.blendMode).toBe(old[i].blendMode);
         expect(mesh.geometry.positions.length / 2).toBe(12 * (quality === "high" ? 25 : 9));
         expectOrderedGeometry(old[i].geometry, mesh.geometry);
+      }
+    }
+  });
+
+  it("compacts only occupied roles on an unfinished course without shifting later cue geometry", () => {
+    for (const quality of ["high", "medium"] as const) {
+      for (const absent of [["green", "tee"], ["fairway", "deep_rough"], ["fairway", "green", "tee"]] as const) {
+        const options = { quality, width: 12, absent };
+        const fallback = presentationMeshes(options);
+        const registerOrdered = vi.fn();
+        const active = presentationMeshes({ ...options, proof: () => true, registerOrdered });
+        const roles = PARKLAND_COMPOSABLE_SEMANTICS.filter(role => !(absent as readonly Terrain[]).includes(role));
+        expect(active.diagnostics.undercoatDraws).toBe(0);
+        expect(active.diagnostics.semantics).toEqual(roles);
+        // The separate ordered selection contract still requires all ten meshes.
+        expect(registerOrdered).not.toHaveBeenCalled();
+        const peers = materialPeers(active.meshes);
+        const originals = materialPeers(fallback.meshes);
+        expect(peers.map(mesh => mesh.label)).toEqual(originals.map(mesh => mesh.label));
+        expect(triangleBytes(peers.slice(0, roles.length))).toEqual(triangleBytes([fallback.meshes[0]]));
+        for (const [i, role] of roles.entries()) {
+          const field = peers[i].geometry, cue = peers[i + roles.length].geometry;
+          const cells = options.width * (role === "rough" ? absent.length + 1 : 1);
+          expect(field.positions.length).toBe(2 * cells * (quality === "high" ? 25 : 9));
+          expectOrderedGeometry(originals[i].geometry, field);
+          expectOrderedGeometry(originals[i + roles.length].geometry, cue);
+          expect(cue.positions).toBe(field.positions);
+          expect(cue.uvs).toBe(field.uvs);
+          expect(cue.indices).toBe(field.indices);
+          expect(cue.indexBuffer).not.toBe(field.indexBuffer);
+        }
+      }
+    }
+  });
+
+  it("keeps the backing for missing atlas proof or a batched role even on a partial course", () => {
+    for (const options of [
+      { proof: (role: Terrain) => role !== "green", absent: ["green"] as const },
+      { proof: () => true, absent: ["green"] as const, teeCells: 1 },
+    ]) {
+      const result = presentationMeshes({ ...options, width: 12 });
+      expect(result.diagnostics.undercoatDraws).toBe(1);
+      const peers = materialPeers(result.meshes);
+      expect(peers).toHaveLength(8);
+      expect(peers[0].geometry.positions.length).toBe(12 * 64 * 2);
+      for (let i = 0; i < 4; i++) {
+        expect(peers[i + 4].geometry.positions).toBe(peers[i].geometry.positions);
+        expect(peers[i + 4].geometry.indexBuffer).not.toBe(peers[i].geometry.indexBuffer);
       }
     }
   });

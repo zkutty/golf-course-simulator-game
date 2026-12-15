@@ -117,4 +117,31 @@ describe("Parkland meadow outcrops", () => {
     course.decorations = [{ x, y, kind: "bench", origin: "player", rotation: 0 }];
     expect(study(course).groups.map(a => a.tile)).not.toContainEqual({ x, y });
   });
+
+  it("trails mineral pockets beyond selected groups without spending more sprites or entering protected ground", () => {
+    const course = threeHoles(99001);
+    const { groups, plan, accents } = study(course, 99001);
+    const blocked = excludedCells(course.width, plan, accents);
+    const trails = groups.filter(a => a.mineralTrail?.length);
+    expect(trails.length).toBeGreaterThan(0);
+    expect(trails.some(a => a.mineralTrail!.some(p => Math.hypot(p.x - a.source.x - .5, p.y - a.source.y - .5) > 4))).toBe(true);
+    expect(groups.length).toBeLessThanOrEqual(40);
+    for (const a of trails) for (const p of a.mineralTrail!) {
+      expect(a.mineralTrail!.length).toBeLessThanOrEqual(20);
+      for (let y = Math.floor(p.y - p.radius); y <= Math.floor(p.y + p.radius); y++) {
+        for (let x = Math.floor(p.x - p.radius); x <= Math.floor(p.x + p.radius); x++) {
+          expect(blocked.has(y * course.width + x)).toBe(false);
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            expect(["rough", "deep_rough"]).toContain(course.tiles[(y + dy) * course.width + x + dx]);
+          }
+        }
+      }
+    }
+    const draft = trails[0].mineralTrail!.at(-1)!;
+    const preview = { x: Math.floor(draft.x), y: Math.floor(draft.y) };
+    const editing = parklandOutcrops(course, plan, accents, "high", [preview]);
+    for (const a of editing) for (const p of a.mineralTrail ?? []) {
+      expect(Math.abs(Math.floor(p.x) - preview.x) > 2 || Math.abs(Math.floor(p.y) - preview.y) > 2).toBe(true);
+    }
+  });
 });

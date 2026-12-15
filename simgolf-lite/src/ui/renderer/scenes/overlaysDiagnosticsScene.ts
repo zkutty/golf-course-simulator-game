@@ -29,7 +29,8 @@ import type { PlayerRoundCourseSnapshot } from "../../../game/models/playerProTy
 import { createGreenRolloutSurfaceSampler } from "../../../game/greens/greenRollout";
 import { GOLFER_DISPLAY_W, GOLFER_FEET_Y, GOLFER_FRAME_H, GOLFER_FRAME_W, PUTT_CONTACT_FRAME, SWING_CONTACT_FRAME, facingOctant, golferFrameName, golferPose } from "../../../game/render/golferSprites";
 import { getGolferFrame, golfersAtlasReady } from "../../../render/atlas";
-import { buildLandscapeComponents } from "../../../game/render/landscapeGeometry";
+import { buildLandscapeComponents, sampleVisualHeight, type VisualHeightfield } from "../../../game/render/landscapeGeometry";
+import { parklandFairwayPreview } from "../../../game/render/parklandFairwayPreview";
 import { PerfWindow } from "../../../game/render/perfStats";
 import { seasonalTerrainTreatment } from "../../../game/render/seasonalTerrainPresentation";
 import type { RenderSnapshot } from "../RenderSnapshot";
@@ -54,6 +55,14 @@ export interface TerrainPreviewRenderDiagnostics {
   selectedTerrain: Terrain | null;
   materials: Terrain[];
   colors: Partial<Record<Terrain, number>>;
+  fairwayCurve?: {
+    changedCells: number;
+    acceptedCells: number;
+    excludedCells: number;
+    affordable: boolean;
+    edgeSamples: number;
+    hover: boolean;
+  };
 }
 
 export interface OverlayTickInput {
@@ -69,6 +78,7 @@ export interface OverlayTickInput {
   readonly worldPointToScreen: (x: number, y: number, elevation?: number) => { x: number; y: number };
   readonly course: Course;
   readonly effectiveTiles: readonly Terrain[];
+  readonly visualHeightfield?: VisualHeightfield;
   readonly rotation: IsoRotation;
   readonly surfaceHeightAt: RenderSnapshot["surfaceHeightAt"];
   readonly editorMode: "PAINT" | "HOLE_WIZARD" | "OBSTACLE" | "SCULPT" | "BUILDING" | "DECOR";
@@ -437,7 +447,6 @@ export function createOverlaysDiagnosticsSceneSystem(
       effectiveTiles,
       rotation,
       surfaceHeightAt,
-      terrainStrokePreview,
       selectedTerrain,
     } = input;
     const highlight = hoverHighlight;
@@ -514,6 +523,10 @@ export function createOverlaysDiagnosticsSceneSystem(
           }
         }
       };
+      const fairwayHover = selectedTerrain === "fairway" && (course.theme ?? "parkland") === "parkland"
+        && input.paintHover?.tile.x === hover.x && input.paintHover.tile.y === hover.y
+        ? input.paintHover.preview : null;
+      const terrainStrokePreview = input.terrainStrokePreview ?? fairwayHover;
       const strokeMaterial = terrainStrokePreview?.acceptedTiles[0]?.terrain
         ?? terrainStrokePreview?.excludedTiles[0]?.terrain;
       const currentStrokePreview = terrainStrokePreview?.previewKind === "surface-edit"
@@ -537,14 +550,50 @@ export function createOverlaysDiagnosticsSceneSystem(
           ? terrainStrokePreview.tiles
           : terrainStrokePreview.acceptedTiles;
         const previewMaterials = [...new Set(previewTiles.map((tile) => tile.terrain))];
-        previewDiagnostics = {
+        if (input.terrainStrokePreview) previewDiagnostics = {
           revision: previewRevision,
           previewKind: terrainStrokePreview.previewKind,
           selectedTerrain: selectedTerrain ?? null,
           materials: previewMaterials,
           colors: Object.fromEntries(previewMaterials.map((terrain) => [terrain, previewColor(terrain)])),
         };
-        for (const tile of previewTiles) {
+        const curvedFairway = terrainStrokePreview.previewKind === "stroke" && selectedTerrain === "fairway"
+          && (course.theme ?? "parkland") === "parkland";
+        if (curvedFairway) {
+          const { affordable, tiles, excludedTiles } = terrainStrokePreview;
+          const project = (x: number, y: number) => worldToIso(x, y, input.visualHeightfield
+            ? sampleVisualHeight(input.visualHeightfield, x, y) : surfaceHeightAt(x, y), rotation);
+          const { fills, outlines } = parklandFairwayPreview(
+            effectiveTiles, course.width, course.height, previewTiles, tiles, project,
+          );
+          if (previewDiagnostics) previewDiagnostics.fairwayCurve = {
+            changedCells: tiles.length, acceptedCells: previewTiles.length, excludedCells: excludedTiles.length,
+            affordable, edgeSamples: outlines.reduce((n, line) => n + line.length / 2, 0), hover: false,
+          };
+          for (const points of fills) highlight.poly(points);
+          if (fills.length) highlight.fill(tiles.length
+            ? { color: affordable ? previewColor("fairway") : 0x8f3528, alpha: .58 }
+            : { color: 0xfff5c3, alpha: .16 });
+          for (const line of outlines) highlight.poly(line, false);
+          if (outlines.length) highlight.stroke({
+            color: affordable ? 0xfff5c3 : 0xffaa91, width: 2.2, alpha: .96, join: "round", cap: "round",
+          });
+          // A small mowing tick identifies each billed cell. Existing turf
+          // can join the brush footprint without looking like another charge.
+          for (const tile of tiles) {
+            const { x, y } = project(tile.x + .5, tile.y + .5);
+            const r = affordable ? 4.5 : 6;
+            highlight.moveTo(x - r, y + r * .6);
+            highlight.lineTo(x + r, y - r * .6);
+            if (!affordable) {
+              highlight.moveTo(x - r, y - r * .6);
+              highlight.lineTo(x + r, y + r * .6);
+            }
+          }
+          if (tiles.length) highlight.stroke({
+            color: affordable ? 0xfff9cd : 0xffe2b0, width: affordable ? 2 : 2.5, alpha: .97, cap: "round",
+          });
+        } else for (const tile of previewTiles) {
           markTileState(
             tile.x,
             tile.y,
@@ -564,7 +613,8 @@ export function createOverlaysDiagnosticsSceneSystem(
           );
         }
         if (
-          terrainStrokePreview.previewKind === "stroke"
+          !curvedFairway
+          && terrainStrokePreview.previewKind === "stroke"
           && input.graphicsQuality !== "low"
           && selectedTerrain
           && terrainStrokePreview.acceptedTiles.length > 0
@@ -806,6 +856,7 @@ export function createOverlaysDiagnosticsSceneSystem(
         ...previewDiagnostics,
         materials: [...previewDiagnostics.materials],
         colors: { ...previewDiagnostics.colors },
+        ...(previewDiagnostics.fairwayCurve && { fairwayCurve: { ...previewDiagnostics.fairwayCurve } }),
       }
       : null,
   };

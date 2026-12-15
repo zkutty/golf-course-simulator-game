@@ -4172,6 +4172,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         effectiveTiles,
         rotation,
         surfaceHeightAt,
+        visualHeightfield,
         editorMode,
         selectedTerrain,
         terrainStrokePreview,
@@ -4330,7 +4331,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     return () => {
       app.ticker?.remove(tick);
     };
-  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt]);
+  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
 
   useEffect(() => {
     const app = appRef.current;
@@ -4345,6 +4346,35 @@ export function PixiStage(requestedProps: PixiStageProps) {
     });
     return () => cancelAnimationFrame(frame);
   }, [appReady, rendererPresented]);
+
+  // Keep the quote on its current side until it covers the cut and the
+  // other side is clear. Measure only on a changed quote, never per frame.
+  const quoteRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const quote = quoteRef.current, screen = appRef.current?.screen;
+    if (!quote || !screen || !terrainStrokePreview) return;
+    if (selectedTerrain !== "fairway" || terrainStrokePreview.previewKind !== "stroke"
+        || course.theme !== "parkland") {
+      delete quote.dataset.side;
+      return;
+    }
+    const stage = containerRef.current;
+    if (!stage || !screen.width || !screen.height) return;
+    const width = stage.clientWidth;
+    const sx = width / screen.width, sy = stage.clientHeight / screen.height;
+    const margin = quote.offsetWidth + 36;
+    const bottom = quote.offsetTop + quote.offsetHeight + 20;
+    let left = false, right = false;
+    for (const { x, y } of terrainStrokePreview.tiles) {
+      const point = worldPointToScreen(x + .5, y + .5, getElevation(course, x, y));
+      if (point.y * sy > bottom) continue;
+      if (point.x * sx < margin) left = true;
+      if (point.x * sx > width - margin) right = true;
+      if (left && right) return;
+    }
+    if (right) quote.dataset.side = "left";
+    else if (left) delete quote.dataset.side;
+  }, [course, rotation, selectedTerrain, terrainStrokePreview, worldPointToScreen]);
 
   // Camera and editor input listeners are owned by ViewportInputController.
 
@@ -4402,6 +4432,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         )
         && (
         <div
+          ref={quoteRef}
           data-testid="terrain-stroke-preview"
           className="cc-stroke-summary"
           role="status"

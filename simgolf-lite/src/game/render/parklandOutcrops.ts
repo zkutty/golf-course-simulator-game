@@ -3,11 +3,13 @@ import type { Course, Point } from "../models/types";
 import type { CourseSceneCompositionPlanV1 } from "./courseSceneComposition";
 import type { ResolvedGraphicsQuality } from "./graphicsQuality";
 import type { GroveAccent } from "./grovePresentation";
+import { parklandMineralTrail, type MineralFleck } from "./parklandMineralTrail";
 
 export interface MeadowAccent extends GroveAccent {
   readonly meadowHeight: number;
   readonly offset: Point;
   readonly stone: boolean;
+  readonly mineralTrail?: readonly MineralFleck[];
 }
 
 interface Site extends Point {
@@ -66,6 +68,16 @@ export function parklandOutcrops(
   }
   const chosen: Site[] = [];
   const output: MeadowAccent[] = [];
+  // Mineral seams use the same exclusions as the upright composition, with
+  // an extra dry shoulder so chips cannot trespass into a shore treatment.
+  const mineralOpen = (x: number, y: number) => {
+    if (x < 1 || y < 1 || x >= width - 1 || y >= height - 1 || taken.has(y * width + x)) return false;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const ground = tiles[(y + dy) * width + x + dx];
+      if (ground !== "rough" && ground !== "deep_rough") return false;
+    }
+    return true;
+  };
   // Spend the woodland share in the central estate before decorating distant boundaries.
   const club = course.buildings.find(b => b.type === "clubhouse");
   const nearby = (p: Site) => Number(!!club && (p.x - club.x) ** 2 + (p.y - club.y) ** 2 < 32 ** 2);
@@ -85,6 +97,8 @@ export function parklandOutcrops(
       const members = dressSite(site, turn, tiles[site.id] === "deep_rough");
       if (members.some(({ tile }) => taken.has(tile.y * width + tile.x))) continue;
       chosen.push(site);
+      // One owner per group keeps the existing five-sprite and LOD budgets.
+      members[0] = { ...members[0], mineralTrail: parklandMineralTrail(site, site.hash, mineralOpen) };
       output.push(...members);
       break;
     }

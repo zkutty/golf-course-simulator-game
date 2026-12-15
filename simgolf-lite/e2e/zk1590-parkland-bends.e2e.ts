@@ -36,6 +36,7 @@ test("a painted Parkland bend keeps its tile picks, price and undo history throu
       return { x: rect.left + p.x * rect.width / view.width, y: rect.top + p.y * rect.height / view.height };
     });
   }, tiles);
+  const curve = () => page.evaluate(() => window.__coursecraftPixiTest!.terrainPreview()?.fairwayCurve ?? null);
   const points = await screenPoints([[80, 55], [85, 55], [89, 57], [95, 57]]);
   await page.mouse.move(points[0].x, points[0].y);
   await page.mouse.down();
@@ -45,11 +46,36 @@ test("a painted Parkland bend keeps its tile picks, price and undo history throu
     await page.mouse.move(x, y, { steps: Math.ceil(distance / 12) });
   }
   await expect(page.getByTestId("terrain-stroke-preview")).toBeVisible();
+  await expect.poll(curve).toMatchObject({
+    changedCells: 21, acceptedCells: 21, excludedCells: 0, affordable: true, hover: false,
+  });
+  expect((await curve())!.edgeSamples).toBeGreaterThan(21);
   expect(await course() === before).toBe(true);
   await page.mouse.up();
   await expect(page.getByTestId("terrain-stroke-preview")).toBeHidden();
+  await expect.poll(curve).toBeNull();
   const after = await course();
   expect(JSON.parse(after)[0]).toBeLessThan(JSON.parse(before)[0]);
+
+  // A pass over existing turf charges only the newly covered cells.
+  // Cancelling it should clear the curve without consuming an undo step.
+  const [inside, outside] = await screenPoints([[84, 55], [84, 52]]);
+  await page.mouse.move(inside.x, inside.y);
+  await page.mouse.down();
+  await page.mouse.move(outside.x, outside.y, { steps: 12 });
+  await expect.poll(curve).toMatchObject({ acceptedCells: 4, changedCells: 3, affordable: true });
+  await expect(page.getByTestId("terrain-stroke-preview")).toContainText(/3 tiles/i);
+  const [tip] = await screenPoints([[89, 51]]);
+  await page.mouse.move(tip.x, tip.y, { steps: 18 });
+  const quote = page.getByTestId("terrain-stroke-preview");
+  await expect(quote).toHaveAttribute("data-side", "left");
+  const box = await quote.boundingBox();
+  expect(box!.x + box!.width).toBeLessThan(tip.x);
+  expect(await course() === after).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect.poll(curve).toBeNull();
+  expect(await course() === after).toBe(true);
 
   const rotation = () => page.evaluate(() => window.__coursecraftPixiTest!.rendererAtlasState().parklandComposable.camera.rotation);
   const initial = await rotation();
@@ -86,7 +112,11 @@ test("a painted Parkland bend keeps its tile picks, price and undo history throu
   await page.evaluate(() => window.__coursecraftTest!.setPaintCash(1));
   const blocked = await course();
   const [target] = await screenPoints([[87, 55]]);
-  await page.mouse.click(target.x, target.y);
+  await page.mouse.move(target.x, target.y);
+  await page.mouse.down();
+  await expect.poll(curve).toMatchObject({ affordable: false, changedCells: 1 });
+  await page.mouse.up();
+  await expect.poll(curve).toBeNull();
   await expect(feedback).toHaveAttribute("role", "alert");
   await expect(feedback).toContainText("Build blocked");
   expect(await course() === blocked).toBe(true);

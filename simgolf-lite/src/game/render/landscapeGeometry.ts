@@ -269,7 +269,7 @@ export function roundLandscapeRing(
   return rounded;
 }
 
-function traceComponentRings(
+export function traceComponentRings(
   cells: readonly number[],
   width: number,
   height: number,

@@ -3,6 +3,7 @@ import { createNewGame } from "../gen/newGame";
 import type { Course } from "../models/types";
 import { deriveCourseSceneComposition } from "./courseSceneComposition";
 import { buildWoodlandFloor, type WoodlandFloor } from "./woodlandFloor";
+import { parklandMineralTrail } from "./parklandMineralTrail";
 
 const seed = 424242;
 const starter = createNewGame({
@@ -141,6 +142,46 @@ describe("Parkland woodland floor", () => {
       for (let y = asset.y; y < asset.y + asset.height; y++) {
         for (let x = asset.x; x < asset.x + asset.width; x++) expect(estate.cells).not.toContain(y * starter.width + x);
       }
+    }
+  });
+
+  it("drapes sparse mineral faces beyond the apron, joins tile edges, and clears edits", () => {
+    const course = stand();
+    course.obstacles = [];
+    const source = { x: 88, y: 57 };
+    for (let y = 50; y <= 64; y++) for (let x = 81; x <= 95; x++) course.tiles[y * course.width + x] = "rough";
+    const mineralTrail = parklandMineralTrail(source, 424243, () => true);
+    const root = source.y * course.width + source.x;
+    for (const tier of ["high", "medium"] as const) {
+      const read = () => buildWoodlandFloor(course, deriveCourseSceneComposition({ course, seed }), tier,
+        undefined, [{ source, mineralTrail }])!;
+      const data = read();
+      const distant = data.cells.filter(id => Math.hypot(id % course.width - source.x,
+        Math.floor(id / course.width) - source.y) > 3);
+      expect(distant.length).toBeGreaterThan(0);
+      expect(data.cells.length).toBeLessThan(65);
+      const n = data.stride - 1;
+      let visible = 0, grass = 0;
+      for (const id of distant) {
+        for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) {
+          const [r, g, b, a] = pixel(data, id, x, y);
+          if (a > 80 && r > b && g > b) visible++;
+          if (!a) grass++;
+        }
+        if (data.cells.includes(id + 1)) {
+          for (let y = 0; y <= n; y++) expect(pixel(data, id, n, y)).toEqual(pixel(data, id + 1, 0, y));
+        }
+      }
+      expect(visible).toBeGreaterThan(4);
+      expect(grass).toBeGreaterThan(visible * 5);
+      expect(data.pixels.every((v, i, bytes) => v <= bytes[i - i % 4 + 3])).toBe(true);
+      const edited = distant[0];
+      course.tiles[edited] = "water";
+      expect(read().cells).not.toContain(edited);
+      course.tiles[edited] = "rough";
+      course.tiles[root] = "fairway";
+      expect(read()).toBeNull();
+      course.tiles[root] = "rough";
     }
   });
 

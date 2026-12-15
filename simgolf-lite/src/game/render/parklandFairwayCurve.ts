@@ -28,7 +28,7 @@ export interface FairwaySurface {
 }
 
 export function buildFairwayCurve(
-  components: readonly LandscapeComponent[], tiles: readonly Terrain[], width: number, height: number,
+  components: readonly Pick<LandscapeComponent, "terrain" | "bounds" | "rings">[], tiles: readonly Terrain[], width: number, height: number,
 ) {
   const stride = width * RESOLUTION + 1;
   const key = (x: number, y: number) => RESOLUTION * (y * stride + x);

@@ -553,15 +553,13 @@ export function appendParklandComposableUndercoat(
 ): boolean {
   const turfCells = components
     .filter((component) => isParklandComposableSemantic(component.terrain))
-    .flatMap((component) => component.cells.map((cell) => ({ cell, component })))
-    .sort((a, b) => {
-      const ax = a.cell % courseWidth;
-      const ay = Math.floor(a.cell / courseWidth);
-      const bx = b.cell % courseWidth;
-      const by = Math.floor(b.cell / courseWidth);
-      return isoDepth(ax + 0.5, ay + 0.5, sampleLandscapeSurfaceHeight(heightfield, a.component, ax + 0.5, ay + 0.5), rotation)
-        - isoDepth(bx + 0.5, by + 0.5, sampleLandscapeSurfaceHeight(heightfield, b.component, bx + 0.5, by + 0.5), rotation);
-    });
+    .flatMap((component) => component.cells.map((cell) => {
+      const x = cell % courseWidth + 0.5;
+      const y = Math.floor(cell / courseWidth) + 0.5;
+      const depth = isoDepth(x, y, sampleLandscapeSurfaceHeight(heightfield, component, x, y), rotation);
+      return { cell, component, depth };
+    }))
+    .sort((a, b) => a.depth - b.depth);
   const mesh = createParklandComposableMesh(
     texture,
     turfCells,
@@ -592,7 +590,7 @@ export function appendParklandComposableCues(
   tintFor: (semantic: ParklandComposableSemantic) => number,
   reuseVertices: false | "within-cell" = false,
   registerCue?: (mesh: PIXI.Mesh) => void,
-  fieldGeometries?: readonly PIXI.MeshGeometry[],
+  fieldGeometries?: readonly (PIXI.MeshGeometry | undefined)[],
   surface?: FairwaySurface,
 ): readonly ParklandComposableSemantic[] {
   const drawn: ParklandComposableSemantic[] = [];
@@ -873,17 +871,19 @@ export function appendParklandComposablePresentation(
     });
   if (!canStageOpaqueFields) appendUndercoat();
 
+  // A new parcel can have no tees or greens yet. Only occupied roles
+  // produce geometry. Still require all five verified atlas sources above.
+  const occupied = PARKLAND_COMPOSABLE_SEMANTICS.map(semantic => ({
+    semantic,
+    cells: components.reduce((count, component) => (
+      component.terrain === semantic ? count + component.cells.length : count
+    ), 0),
+  })).filter(role => role.cells > 0);
   const verticesPerCell = (subdivisions + 1) ** 2;
   // Pixi 8.14.3 Mesh.batched auto-selects the batch path at 100 vertices or
-  // fewer. Preserve the original field and cue streams unless every role
-  // stays on the nonbatched path.
+  // fewer. Preserve the original streams if any draw would cross that cutoff.
   let reuseWithinCell = canStageOpaqueFields && subdivisions === (sources.quality === "high" ? 4 : 2)
-    && PARKLAND_COMPOSABLE_SEMANTICS.every((semantic) => {
-      const cells = components.reduce((count, component) => (
-        component.terrain === semantic ? count + component.cells.length : count
-      ), 0);
-      return cells * verticesPerCell > 100;
-    });
+    && occupied.every(role => role.cells * verticesPerCell > 100);
 
   const stagedFields: PIXI.Mesh[] = [];
   const publishStagedFields = (includeUndercoat: boolean) => {
@@ -912,7 +912,10 @@ export function appendParklandComposablePresentation(
         heightfield,
         rotation,
         colors,
-        canStageOpaqueFields ? (mesh) => { stagedFields.push(mesh); } : undefined,
+        (mesh) => {
+          stagedFields.push(mesh);
+          if (!canStageOpaqueFields) presentationLayer.addChild(mesh);
+        },
         reuseWithinCell ? "within-cell" : false,
         curve?.surface,
       );
@@ -929,13 +932,12 @@ export function appendParklandComposablePresentation(
   };
   let semanticFieldDraws = buildFields();
   if (canStageOpaqueFields) {
-    const turfCells = components.reduce((count, component) => (
-      isParklandComposableSemantic(component.terrain) ? count + component.cells.length : count
-    ), 0);
     const needsUndercoat = () => (
-      stagedFields.length !== PARKLAND_COMPOSABLE_SEMANTICS.length
-      || stagedFields.some((mesh) => mesh.batched)
-      || stagedFields.reduce((count, mesh) => count + mesh.geometry.indices.length, 0) !== turfCells * subdivisions * subdivisions * 6
+      stagedFields.length !== occupied.length
+      || occupied.some(({ semantic, cells }, index) => (
+        semanticFieldDraws[index] !== semantic || stagedFields[index].batched
+        || stagedFields[index].geometry.indices.length !== cells * subdivisions * subdivisions * 6
+      ))
     );
     let includeUndercoat = needsUndercoat();
     if (reuseWithinCell && includeUndercoat) {
@@ -964,7 +966,9 @@ export function appendParklandComposablePresentation(
     (role) => parklandCueTint(role, colors[role], standardColorVision),
     reuseWithinCell ? "within-cell" : false,
     orderedCues ? (mesh) => { orderedCues.push(mesh); } : undefined,
-    reuseWithinCell ? stagedFields.map((mesh) => mesh.geometry) : undefined,
+    // Match by role even when the middle of the family is absent. Fallback
+    // fields and cues also have identical geometry and independent Pixi buffers.
+    PARKLAND_COMPOSABLE_SEMANTICS.map(role => stagedFields[semanticFieldDraws.indexOf(role)]?.geometry),
     curve?.surface,
   )) trace.recordSemantic(semantic);
   trace.recordPairFringes(appendParklandPairFringes(

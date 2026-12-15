@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyAction } from "../../core/reducer";
+import { createEstate, encodeTerrainBaseline } from "../estate/estate";
 import { terrainCostMult } from "../balance/difficulty";
 import type { GameState } from "../gameState";
 import { DEFAULT_COURSE, DEFAULT_WORLD } from "./defaults";
@@ -176,6 +177,28 @@ describe("biome economy quotes", () => {
       gross: 0,
       salvage: 0,
     });
+  });
+
+  it("reuses only the survey across terrain previews and rechecks ownership and baseline changes", () => {
+    const course = { ...DEFAULT_COURSE, property: undefined };
+    const { width, height } = course;
+    const center = Math.floor(height / 2) * width + Math.floor(width / 2);
+    course.tiles = new Array(width * height).fill("rough");
+    course.estate = createEstate(course, 424242);
+    const estate = course.estate;
+    expect(maintainedAreaDemandUnits(course)).toBe(0);
+    course.tiles[0] = "green"; // outside the starter parcel
+    course.tiles[center] = "deep_rough";
+    expect(maintainedAreaDemandUnits(course)).toBe(0.05);
+    const preview = previewTerrainStroke(course, [{ x: center % width, y: Math.floor(center / width) }],
+      "fairway", 100_000, 1, 100);
+    expect(preview.irrigationDemandDelta).toBe(1 - 0.05);
+    estate.ownedParcelIds = estate.parcels.map(parcel => parcel.id);
+    expect(maintainedAreaDemandUnits(course)).toBe(1.8 + 0.05);
+    estate.naturalBaseline.terrainRle = encodeTerrainBaseline(course.tiles);
+    expect(maintainedAreaDemandUnits(course)).toBe(1.8);
+    estate.naturalBaseline.terrainRle = "invalid";
+    expect(maintainedAreaDemandUnits(course)).toBe(maintainedAreaDemandUnits({ ...course, estate: undefined }));
   });
 
   it("applies difficulty as one outer multiplier to water, care, and drainage", () => {
