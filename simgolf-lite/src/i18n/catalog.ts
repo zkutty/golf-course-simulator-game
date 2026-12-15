@@ -4,6 +4,7 @@ import type { visionIntroEn } from "./visionIntroCatalog";
 import type { playerProSocialEn } from "./playerProSocialCatalog";
 import type { pacePreviewEn } from "./pacePreviewCatalog";
 import type { invitedPreviewScoreEn } from "./invitedPreviewScoreCatalog";
+import type { firstFairwayReportEn } from "./firstFairwayReportCatalog";
 
 export const en = {
   ...generatedEn,
@@ -2460,5 +2461,5 @@ export const en = {
   "property.community.previewValueClassic": "{low}–{high} projected value",
 } as const;
 
-export type MessageKey = keyof typeof en | keyof typeof setupEn | keyof typeof visionIntroEn | keyof typeof playerProSocialEn | keyof typeof pacePreviewEn | keyof typeof invitedPreviewScoreEn;
+export type MessageKey = keyof typeof en | keyof typeof setupEn | keyof typeof visionIntroEn | keyof typeof playerProSocialEn | keyof typeof pacePreviewEn | keyof typeof invitedPreviewScoreEn | keyof typeof firstFairwayReportEn;
 export type MessageParams = Record<string, string | number>;

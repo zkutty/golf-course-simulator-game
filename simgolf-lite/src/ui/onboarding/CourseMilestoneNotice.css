@@ -1,0 +1,31 @@
+.cc-course-milestone {
+  box-sizing: border-box;
+  position: fixed;
+  inset-block-start: 1rem;
+  inset-inline-start: 50%;
+  z-index: 100020;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: .375rem .625rem .375rem .875rem;
+  border: 2px solid #8a6d1a;
+  border-radius: .75rem;
+  color: #3b3215;
+  background: #fff5c7;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .22);
+}
+.cc-course-milestone button {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  border: 1px solid #8a6d1a;
+  border-radius: .375rem;
+  background: #fffaf0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

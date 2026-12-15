@@ -4,6 +4,7 @@ import type { Course, WeekResult, World } from "../game/models/types";
 import { buildM49CourseReport } from "../game/m49/report";
 import { formatCurrency, formatNumber } from "../i18n/format";
 import { translateCurrent } from "../i18n/core";
+import { registerFirstFairwayReportCatalog } from "../i18n/firstFairwayReportCatalog";
 import { systemControlEnvelope, type AdvancedSystemId } from "../game/experience/systemControl";
 import {
   biomeContextAttributes,
@@ -12,15 +13,18 @@ import {
 } from "./biomeUiTheme";
 import "./WeekCloseReport.css";
 
+registerFirstFairwayReportCatalog();
+
 const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex='-1'])";
 
 function focusableItems(node: HTMLElement): HTMLElement[] {
   return Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((item) => item.getClientRects().length > 0);
 }
 
-export function WeekCloseReport(props: { week: number; result: WeekResult; resumeSpeed: string; onContinue: () => void; course?: Course; world?: World; biomeContext?: BiomeUiTheme }) {
+export function WeekCloseReport(props: { week: number; result: WeekResult; resumeSpeed: string; onContinue: (action?: "hole" | "watch") => void; holeReview?: { holeNumber: number; visits: number; frustrated: number }; canWatch?: boolean; showFollowup?: boolean; course?: Course; world?: World; biomeContext?: BiomeUiTheme }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const continueRef = useRef<HTMLButtonElement | null>(null);
+  const navigatedRef = useRef(false);
   const { result } = props;
   const management = props.course && props.world
     ? buildM49CourseReport({ course: props.course, world: props.world, result, generatedAtWeek: props.week })
@@ -99,7 +103,7 @@ export function WeekCloseReport(props: { week: number; result: WeekResult; resum
         else main.removeAttribute("aria-hidden");
       }
       window.requestAnimationFrame(() => {
-        if (opener?.isConnected) opener.focus({ preventScroll: true });
+        if (!navigatedRef.current && opener?.isConnected) opener.focus({ preventScroll: true });
       });
     };
   }, []);
@@ -128,9 +132,22 @@ export function WeekCloseReport(props: { week: number; result: WeekResult; resum
         <div className="cc-week-close-facts">
           {rows.map(([label, value]) => <div key={label} className="cc-week-close-fact"><span>{label}</span><strong>{value}</strong></div>)}
         </div>
+        {props.showFollowup && <div className="cc-week-close-followup" data-testid="week-close-followup">
+          <p>{props.holeReview
+            ? translateCurrent("weekClose.holeObservation", { hole: props.holeReview.holeNumber, frustrated: props.holeReview.frustrated, visits: props.holeReview.visits })
+            : translateCurrent("weekClose.insufficientHoleEvidence")}</p>
+          {(props.holeReview || props.canWatch) && (
+            <button type="button" data-testid="week-close-review-action" onClick={() => {
+              navigatedRef.current = true;
+              props.onContinue(props.holeReview ? "hole" : "watch");
+            }}>{props.holeReview
+              ? translateCurrent("weekClose.reviewHole", { hole: props.holeReview.holeNumber })
+              : translateCurrent("weekClose.watchGroup")}</button>
+          )}
+        </div>}
         <div className="cc-week-close-footer">
           <strong className="cc-week-close-profit" style={{ color: result.profit >= 0 ? "#27643a" : "#9a332d" }}>{translateCurrent("weekClose.profit", { profit: formatCurrency(result.profit) })}</strong>
-          <button ref={continueRef} data-testid="week-close-continue" onClick={props.onContinue}>{translateCurrent("weekClose.continue")}</button>
+          <button ref={continueRef} data-testid="week-close-continue" onClick={() => props.onContinue()}>{translateCurrent("weekClose.continue")}</button>
         </div>
         {management && <details data-testid="m49-management-report" className="cc-week-close-management">
           <summary id="week-close-management-title" tabIndex={0}>{translateCurrent("weekClose.managementEvidence")}</summary>

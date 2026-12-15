@@ -46,3 +46,26 @@
 .cc-week-close-audiences tbody th { font-weight: 400; }
 .cc-week-close-condition { border-top: 1px solid rgba(65, 78, 57, .16); padding-top: .5rem; }
 .cc-week-close-evidence { display: grid; gap: .25rem; }
+
+.cc-week-close-followup {
+  display: grid;
+  justify-items: start;
+  gap: .375rem;
+  margin-block: .875rem;
+  padding: .625rem .75rem;
+  border-inline-start: .1875rem solid #718568;
+  background: #edf2e9;
+  color: #344338;
+}
+.cc-week-close-followup p { margin: 0; }
+.cc-week-close-followup button {
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
+  padding: .375rem .625rem;
+  border: 1px solid #47644b;
+  border-radius: .375rem;
+  color: #214832;
+  background: #fafcf7;
+  font-weight: 800;
+  cursor: pointer;
+}
