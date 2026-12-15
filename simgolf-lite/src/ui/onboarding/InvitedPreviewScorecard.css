@@ -1,0 +1,66 @@
+.cc-invited-scorecard {
+  display: grid;
+  gap: 0.25rem;
+  color: #465349;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cc-invited-scorecard__golfer + .cc-invited-scorecard__golfer {
+  border-block-start: 1px solid #cfc7b0;
+  margin-block-start: 0.25rem;
+}
+
+.cc-invited-scorecard__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.5rem;
+  color: #263329;
+}
+
+.cc-invited-scorecard__toggle {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  max-inline-size: 100%;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  padding: 0.25rem;
+  color: #30563e;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.cc-invited-scorecard__toggle:focus-visible,
+.cc-invited-scorecard__details:focus-visible {
+  outline: 2px solid #30563e;
+  outline-offset: 2px;
+}
+
+.cc-invited-scorecard__details {
+  box-sizing: border-box;
+  max-block-size: min(11rem, 23dvh);
+  margin-block: 0.3rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.5rem;
+  border: 1px solid #cfc7b0;
+  border-radius: 0.4rem;
+  background: #fffdf5;
+}
+
+.cc-invited-scorecard__swings {
+  display: grid;
+  gap: 0.4rem;
+  margin-block: 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.cc-invited-scorecard__reaction {
+  font-style: italic;
+}

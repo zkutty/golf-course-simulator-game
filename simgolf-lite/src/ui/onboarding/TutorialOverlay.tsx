@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { TutorialProgress, TutorialStep } from "../../game/onboarding/tutorial";
 import { AdvisorPresenter } from "./AdvisorPresenter";
+import { InvitedPreviewScorecard } from "./InvitedPreviewScorecard";
 import { presenterButtonStyle } from "./presenterStyles";
 import { T } from "../../i18n/T";
 import { useI18n } from "../../i18n/useI18n";
@@ -284,15 +285,8 @@ export function TutorialOverlay(props: {
               </div>
             )}
             {showEvidence ? (
-            <div data-testid="invited-preview-evidence" style={{ display: "grid", gap: 7, maxHeight: 190, overflowY: "auto", fontSize: 11, lineHeight: 1.35 }}>
-              <b>{t("tutorial.preview.groupLabel")}</b>
-              {evidence.group.map((golfer) => (
-                <div key={golfer.id}>
-                  <div>{t("tutorial.preview.golferLine", { name: golfer.name, strokes: golfer.strokes, par: golfer.par, satisfaction: Math.round(golfer.satisfaction), reaction: golfer.reaction })}</div>
-                  {golfer.shots.slice(0, 2).map((shot) => <div key={shot.shotNumber} style={{ color: "#647067" }}>{t("tutorial.preview.shotLine", { shot: shot.shotNumber, intent: shot.intent, club: shot.club, lie: shot.lieAfter })}</div>)}
-                  <div style={{ fontStyle: "italic" }}>“{golfer.thought}”</div>
-                </div>
-              ))}
+            <div data-testid="invited-preview-evidence">
+              <InvitedPreviewScorecard key={`${evidence.id}:${props.step.id}`} evidence={evidence} showReactions={props.step.id === "review-reaction"} />
               {props.progress.receipts.preview.rewardReceipt && <b data-testid="invited-preview-reward-receipt">{t("tutorial.preview.rewardReceipt")}</b>}
             </div>
           ) : null}</>}
