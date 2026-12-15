@@ -103,7 +103,7 @@ test("narrow dock remains a bounded scrollable drawer with touch and keyboard af
 
   await page.getByRole("button", { name: "Expand design dock" }).tap({ timeout: 15_000 });
   await expect(page.locator(".cc-live-controls")).toBeHidden();
-  await expect(page.locator(".cc-minimap")).toBeHidden();
+  await expect(page.locator(".cc-minimap")).toBeVisible();
   await expectDockClear(page);
 
   const palette = page.getByRole("listbox");
