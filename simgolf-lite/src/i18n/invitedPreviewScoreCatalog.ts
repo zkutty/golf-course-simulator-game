@@ -1,6 +1,11 @@
 import { registerMessages } from "./core";
 
 export const invitedPreviewScoreEn = {
+  "opening.classic.invitation": "{first} and {second} are ready to play your hole. Watch their shots or go straight to their scores.",
+  "opening.classic.watch": "Watch",
+  "opening.classic.skip": "Skip to reactions",
+  "opening.classic.reward": "Your pennant earns $750 and +1 reputation once. Try a fairway edit with the same pair, or keep the hole and build toward three.",
+  "opening.classic.noEdit": "Your pennant earns $750 and +1 reputation once. There’s no suitable patch of rough to widen. Keep this hole and build toward three.",
   "invitedPreview.score.title": "Invited scorecard",
   "invitedPreview.score.result": "{name} · {strokes} on par {par}",
   "invitedPreview.score.details": "Details",

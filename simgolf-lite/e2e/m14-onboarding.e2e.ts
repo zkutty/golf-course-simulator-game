@@ -74,10 +74,11 @@ async function expectLauncherClear(page: Page) {
   expect(overlaps, `tutorial action ${JSON.stringify(action)} overlaps launcher ${JSON.stringify(launcher)}`).toBe(false);
 }
 
-async function expectTutorialInViewport(page: Page) {
-  const card = await page.getByTestId("tutorial-card").boundingBox();
+async function expectPanelInViewport(page: Page, panel: Locator = page.getByTestId("tutorial-card")) {
+  await expect(panel).toBeVisible();
+  const card = await panel.boundingBox();
   const viewport = page.viewportSize();
-  if (!card || !viewport) throw new Error("Tutorial card or viewport rectangle unavailable");
+  if (!card || !viewport) throw new Error("Panel or viewport rectangle unavailable");
   expect(card.x).toBeGreaterThanOrEqual(0);
   expect(card.y).toBeGreaterThanOrEqual(0);
   expect(card.x + card.width).toBeLessThanOrEqual(viewport.width + 1);
@@ -109,7 +110,7 @@ async function expectComparisonReadable(page: Page) {
   await expect(comparison).toBeVisible();
   await page.getByTestId("opening-comparison-risk").first().scrollIntoViewIfNeeded();
   await expect(page.getByTestId("opening-comparison-risk").first()).toBeVisible();
-  await expectTutorialInViewport(page);
+  await expectPanelInViewport(page);
   const widths = await page.evaluate(() => {
     const details = document.querySelector<HTMLElement>('[data-testid="opening-demo-details"]');
     const table = document.querySelector<HTMLElement>('[data-testid="opening-comparison"]');
@@ -348,7 +349,7 @@ test("ZK-1155 repairs an invalid first hole through the authoritative fix overla
   await expect(overlay(page).getByTestId("tutorial-primary-action")).toBeDisabled();
   await expect(page.getByTestId("tutorial-show-fix-overlay")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expectTutorialInViewport(page);
+  await expectPanelInViewport(page);
   // Selecting an unplaced alternate tee used to swap the inspector evaluation
   // away from tutorial authority and hide the repair route.
   await page.getByTestId("tee-row-forward").click();
@@ -377,7 +378,7 @@ test.describe("ZK-1106 private operator opening", () => {
     page.on("console", (message) => { if (message.type() === "error") browserErrors.push(message.text()); });
     page.on("pageerror", (error) => browserErrors.push(error.message));
     const state = () => page.evaluate(() => JSON.parse(window.render_game_to_text!()));
-    const capture = async (name: string) => {
+    const capture = async (name: string, panel?: Locator) => {
       if (process.env.ZK1107_EVIDENCE) {
         const original = page.viewportSize()!;
         for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 390, height: 844 }]) {
@@ -386,7 +387,7 @@ test.describe("ZK-1106 private operator opening", () => {
           const directory = `artifacts/zk-1107/${process.env.ZK1107_EVIDENCE}`;
           mkdirSync(directory, { recursive: true });
           await page.screenshot({ path: `${directory}/${name}-${viewport.width}x${viewport.height}.png` });
-          await expectTutorialInViewport(page);
+          await expectPanelInViewport(page, panel);
         }
         await page.setViewportSize(original);
         await page.waitForTimeout(500);
@@ -746,7 +747,7 @@ test.describe("ZK-1106 private operator opening", () => {
     expect(compared.onboarding.preview).toEqual(baselineStateReceipt);
     expect(compared.onboarding.reward).toEqual(rewarded.onboarding.reward);
     expect(comparedReceipt.holeId).toBe(baselineReceipt.holeId);
-    await expectTutorialInViewport(page);
+    await expectPanelInViewport(page);
     await expect(overlay(page).getByText("Progress saved", { exact: true })).toBeVisible();
     await page.reload();
     await page.getByRole("button", { name: /Continue/ }).click();
@@ -805,7 +806,7 @@ test.describe("ZK-1106 private operator opening", () => {
     const savedText = await entry.textContent();
     expect(baselineReceipt.group.some((golfer) => savedText?.includes(golfer.name))).toBe(true);
     await expect(entry).toContainText(before.course.name);
-    await capture("07-club-book-after-reload");
+    await capture("07-club-book-after-reload", page.getByTestId("living-club-panel"));
     const beforeRevisit = await state();
     await page.getByTestId("opening-keepsake-revisit").click();
     await expect(page.getByTestId("living-club-panel")).toHaveCount(0);
@@ -859,7 +860,7 @@ test("one-hole invited preview is save-safe, evidence-backed, and rewards exactl
   expect(routeOverlay.geometrySamples).toBeGreaterThan(routeOverlay.semanticTargets);
   const activeRoute = await page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor.activeRoute);
   expect(activeRoute.geometrySamples).toBeGreaterThan(activeRoute.semanticTargets);
-  await expectTutorialInViewport(page);
+  await expectPanelInViewport(page);
   await expectLauncherClear(page);
   const beforePreview = await page.evaluate(() => JSON.parse(window.render_game_to_text!()).economy);
   await page.screenshot({ path: path.join(evidenceDir, "01-before-private-invite.png") });
@@ -884,7 +885,7 @@ test("one-hole invited preview is save-safe, evidence-backed, and rewards exactl
   await expectStep(page, "creative-reward");
   await expect(page.getByTestId("invited-preview-reward-receipt")).toBeVisible();
   await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor.activeHole)).toBe(1);
-  await expectTutorialInViewport(page);
+  await expectPanelInViewport(page);
   await expectLauncherClear(page);
   const rewarded = await page.evaluate(() => JSON.parse(window.render_game_to_text!()));
   expect(rewarded.economy.cash).toBe(beforePreview.cash + 750);
@@ -926,7 +927,7 @@ test("keyboard, modal, responsive, tooltip, restart, and Simulation JIT paths re
   const welcomeDialog = page.getByRole("dialog", { name: /Shápë ôñë mëmôráblë hôlë/ });
   await expect(welcomeDialog).toBeVisible();
   await expect(welcomeDialog).toContainText(/Wë wïll páïñt á fáïr rôütë/);
-  await expectTutorialInViewport(page);
+  await expectPanelInViewport(page);
   await expectLauncherClear(page);
   const pseudoPrimary = page.getByTestId("tutorial-primary-action");
   await expect(pseudoPrimary).toBeFocused();
@@ -957,7 +958,7 @@ test("keyboard, modal, responsive, tooltip, restart, and Simulation JIT paths re
   expect(await page.evaluate(() => document.documentElement.style.fontSize)).toBe("130%");
   for (const viewport of [{ width: 1280, height: 720 }, { width: 800, height: 700 }]) {
     await page.setViewportSize(viewport);
-    await expectTutorialInViewport(page);
+    await expectPanelInViewport(page);
     await expectLauncherClear(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width + 1);
   }
@@ -994,13 +995,120 @@ test("keyboard, modal, responsive, tooltip, restart, and Simulation JIT paths re
   await expect(page.getByRole("dialog", { name: "Game paused" })).toHaveCount(0);
 });
 
+test("ZK-1584 Classic watches the first pair and returns to the three-hole guide", async ({ page }, testInfo) => {
+  const state = () => page.evaluate(() => JSON.parse(window.render_game_to_text!()));
+  const capture = async (name: string) => {
+    if (!openingEvidence) return;
+    const file = testInfo.outputPath(`${name}.png`);
+    await page.screenshot({ path: file });
+    await testInfo.attach(name, { path: file, contentType: "image/png" });
+  };
+  const guide = overlay(page);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await beginClassic(page);
+  await buildFirstHole(page, true);
+  const before = await state();
+  await guide.getByRole("button", { name: "Invite group", exact: true }).click();
+  await expectStep(page, "observe-play");
+  const invitation = (await state()).onboarding;
+  expect(invitation.opening).toBeNull();
+  expect(invitation.preview.group).toHaveLength(2);
+  for (const golfer of invitation.preview.group) await expect(guide).toContainText(golfer.name);
+  await expect(page.getByTestId("invited-preview-evidence")).toHaveCount(0);
+  await capture("01-classic-invitation");
+  await guide.getByRole("button", { name: "Watch", exact: true }).click();
+  const first = invitation.preview.group[0].shotEvidence[0];
+  await expect.poll(() => state().then((s) => s.onboarding.openingPlayback)).toMatchObject({
+    shotId: first.id, landing: first.landing, running: true,
+  });
+  if (openingEvidence) {
+    await expect.poll(() => state().then((s) => s.onboarding.openingPlayback.progress), {
+      timeout: 20_000, intervals: [50, 100],
+    }).toBeGreaterThanOrEqual(.78);
+    await capture("02-classic-landing");
+  }
+  await expect.poll(() => state().then((s) => s.onboarding.opening.cursor), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
+  await page.getByTestId("opening-play-pause").click();
+  const paused = await state();
+  expect(paused.onboarding.openingPlayback.running).toBe(false);
+  expect(paused.onboarding.authorityHashes).toEqual(invitation.authorityHashes);
+  await page.getByTestId("opening-follow").click();
+  await expect(page.getByTestId("opening-follow")).toHaveAttribute("aria-pressed", "true");
+  const bounds = (await (await canvas(page)).boundingBox())!;
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 3);
+  await page.mouse.wheel(0, -120);
+  await expect(page.getByTestId("opening-follow")).toHaveAttribute("aria-pressed", "false");
+  await expect(guide.getByText("Progress saved", { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: /Continue/ }).click();
+  await expectStep(page, "observe-play");
+  const resumed = await state();
+  expect(resumed.onboarding.opening).toEqual(paused.onboarding.opening);
+  expect(resumed.onboarding.preview).toEqual(invitation.preview);
+  expect(resumed.onboarding.openingPlayback.running).toBe(false);
+  await page.getByTestId("opening-skip").click();
+  await guide.getByRole("button", { name: "Review reactions", exact: true }).click();
+  await expectStep(page, "review-reaction");
+  await expect(page.getByTestId("opening-observation")).toBeVisible();
+  await expect(page.getByTestId("invited-preview-evidence")).toBeVisible();
+  await capture("03-classic-reaction");
+  await guide.getByRole("button", { name: "Receive preview pennant", exact: true }).click();
+  await expectStep(page, "creative-reward");
+  const rewarded = await state();
+  expect(rewarded.economy.cash).toBe(before.economy.cash + 750);
+  expect(rewarded.onboarding.reward).toMatchObject({ id: "founders-preview-pennant", cash: 750 });
+  const target = rewarded.onboarding.opening.targetCells[0];
+  // An ordinary random site can have no suitable rough. Do not reroll for a diagnosis.
+  if (target != null) {
+    await expect(guide.getByRole("button", { name: "Keep design", exact: true })).toBeEnabled();
+    await guide.getByRole("button", { name: "Improve this hole", exact: true }).click();
+    await expectStep(page, "improve-hole");
+    await focusOpeningHole(page);
+    const width = rewarded.course.width;
+    await clickTile(page, await canvas(page), { x: target % width, y: Math.floor(target / width) });
+    const retest = guide.getByRole("button", { name: "Retest the same group", exact: true });
+    await expect(retest).toBeEnabled();
+    await capture("04-classic-edit");
+    const edited = await state();
+    expect(edited.economy.cash).toBeLessThan(rewarded.economy.cash);
+    await page.keyboard.press("Control+z");
+    await expect(page.getByTestId("tutorial-primary-action")).toBeDisabled();
+    expect((await state()).economy).toEqual(rewarded.economy);
+    await page.keyboard.press("Control+Shift+z");
+    await expect(retest).toBeEnabled();
+    expect((await state()).economy).toEqual(edited.economy);
+    await retest.click();
+    await expectStep(page, "retest-play");
+    const revisit = (await state()).onboarding.opening;
+    expect(revisit.candidate.runSeed).toBe(revisit.context.runSeed);
+    expect(revisit.candidate.group.map(({ id, name, archetype }: { id: string; name: string; archetype: string }) => ({ id, name, archetype }))).toEqual(revisit.context.cohort);
+    await page.getByTestId("opening-skip").click();
+    await guide.getByRole("button", { name: "Compare visits", exact: true }).click();
+    await expectStep(page, "compare-preview");
+    await expect(page.getByTestId("opening-comparison-state")).toBeVisible();
+    await capture("05-classic-comparison");
+    expect((await state()).economy).toEqual(edited.economy);
+  }
+  await guide.getByRole("button", { name: "Keep design", exact: true }).click();
+  await expectStep(page, "public-three");
+  await capture("06-classic-handoff");
+  const handedOff = await state();
+  expect(handedOff.onboarding.opening).toBeNull();
+  expect(handedOff.onboarding.milestones).toEqual([]);
+  expect(handedOff.onboarding.reward).toEqual(rewarded.onboarding.reward);
+  expect(handedOff.onboarding.authorityHashes.rewardLedger).toEqual(rewarded.onboarding.authorityHashes.rewardLedger);
+  expect(handedOff.simulation).toMatchObject({ arrivalsRemaining: 0, onCourse: 0, roundsToday: 0 });
+});
+
 test("Classic completes three-hole public operations through weekly results and graduation", async ({ page }) => {
   test.setTimeout(1_500_000);
   await beginClassic(page);
   await buildFirstHole(page);
   await page.getByRole("button", { name: "Invite group" }).click();
   await expectStep(page, "observe-play");
-  await page.getByRole("button", { name: "Review reactions" }).click();
+  await expect(overlay(page).getByRole("button", { name: "Watch", exact: true })).toBeVisible();
+  await overlay(page).getByRole("button", { name: "Skip to reactions", exact: true }).click();
+  await expect(page.getByTestId("opening-demo-details")).toHaveCount(0);
   await expectStep(page, "review-reaction");
   await page.getByRole("button", { name: "Receive preview pennant" }).click();
   await expectStep(page, "creative-reward");

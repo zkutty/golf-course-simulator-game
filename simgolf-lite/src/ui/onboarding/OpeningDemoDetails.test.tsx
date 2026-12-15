@@ -33,7 +33,7 @@ function comparisonFixture(baseline: InvitedPreviewEvidence, cost: number | null
 
 function previewMarkup(
   fixture: ReturnType<typeof previewFixture>, options: {
-    stage?: "review-reaction" | "compare-preview";
+    stage?: "observe-play" | "review-reaction" | "compare-preview";
     opening?: Partial<ReturnType<typeof newOpeningDemo>>;
     currentFingerprint?: string | null;
   } = {},
@@ -96,6 +96,20 @@ describe("OpeningDemoDetails retained comparison truth", () => {
     expect(visible).toContain(`${first.strokes} strokes each time.`);
     expect(visible).toContain("Recorded results got worse on the retest.");
     expect(visible.indexOf("Spent $120")).toBeLessThan(visible.indexOf(first.name));
+  });
+
+  it("shows a retained cup finish in playback and review without inferring it from a one-stroke score", () => {
+    const fixture = previewFixture();
+    const golfer = fixture.baseline.group[0];
+    const shot = { ...golfer.shots[0], penaltyStrokes: 0, lieAfter: "cup" };
+    golfer.shots = [shot];
+    golfer.strokes = 1;
+    for (const stage of ["observe-play", "review-reaction"] as const) {
+      const visible = previewMarkup(fixture, { stage }).visible;
+      expect(visible).toContain(`${golfer.name}’s shot ${shot.shotNumber} finished in the cup.`);
+    }
+    shot.lieAfter = "unknown";
+    expect(previewMarkup(fixture, { stage: "observe-play" }).visible).toContain(`${golfer.name}’s shot finish is unavailable.`);
   });
 
   it("reports a change in penalties without treating relief as where the ball finished", () => {

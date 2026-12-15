@@ -1,7 +1,7 @@
 import type { InvitedPreviewEvidence, InvitedPreviewGolferEvidence, InvitedPreviewShotEvidence } from "./invitedPreview";
 import { freezeOpeningContext, openingRiskLeave, openingShotId, type OpeningComparison, type OpeningDemo } from "./openingDemo";
 
-export const openingLies = ["tee", "fairway", "green", "rough", "deep_rough", "sand", "waste_area", "water", "wetland", "path", "out_of_bounds"] as const;
+export const openingLies = ["tee", "fairway", "green", "cup", "rough", "deep_rough", "sand", "waste_area", "water", "wetland", "path", "out_of_bounds"] as const;
 type OpeningLie = (typeof openingLies)[number];
 
 function knownLie(shot: InvitedPreviewShotEvidence | undefined): shot is InvitedPreviewShotEvidence & { lieAfter: OpeningLie } {

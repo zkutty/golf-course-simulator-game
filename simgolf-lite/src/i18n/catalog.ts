@@ -203,6 +203,7 @@ export const en = {
   "opening.lie.tee": "on the tee",
   "opening.lie.fairway": "on the fairway",
   "opening.lie.green": "on the green",
+  "opening.lie.cup": "in the cup",
   "opening.lie.rough": "in the rough",
   "opening.lie.deep_rough": "in deep rough",
   "opening.lie.sand": "in the sand",

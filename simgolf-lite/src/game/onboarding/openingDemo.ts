@@ -1,3 +1,4 @@
+import { retainedPreviewShotPose } from "../render/ballFlight";
 import type { Course, Point, World } from "../models/types";
 import { isOwnedTile } from "../estate/estate";
 import { hashCanonicalValue } from "../../utils/canonical";
@@ -11,6 +12,8 @@ import {
 
 /** Optional, separately versioned presentation state. Never a reward authority. */
 export interface OpeningDemo {
+  /** Absent in the operator utility and its legacy saves. */
+  returnTo?: "public-three";
   version: 1;
   cursor: number;
   candidate: InvitedPreviewEvidence | null;
@@ -82,6 +85,7 @@ export interface OpeningPlaybackFrame extends OpeningShotMarker {
   index: number;
   total: number;
   progress: number;
+  addressProgress?: number;
   golfer: Point;
   ball: Point | null;
   landing: Point;
@@ -109,8 +113,6 @@ export function openingShots(evidence: InvitedPreviewEvidence | null): OpeningSh
 }
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
-const mix = (from: Point, to: Point, progress: number): Point => ({ x: from.x + (to.x - from.x) * progress, y: from.y + (to.y - from.y) * progress });
-
 /** Pure presentation projection. It interpolates retained endpoints; it never resolves a shot. */
 export function openingPlaybackFrame(evidence: InvitedPreviewEvidence | null, cursor: number, phase: number): OpeningPlaybackFrame | null {
   const shots = openingShots(evidence);
@@ -118,14 +120,11 @@ export function openingPlaybackFrame(evidence: InvitedPreviewEvidence | null, cu
   const complete = cursor >= shots.length;
   const index = Math.max(0, Math.min(shots.length - 1, Math.floor(cursor)));
   const marker = shots[index];
-  const progress = complete ? 1 : clamp01(phase);
-  const flightProgress = Math.min(1, progress / 0.72);
-  const rolloutProgress = Math.max(0, (progress - 0.72) / 0.28);
-  const ball = progress < 0.72
-    ? mix(marker.shot.from, marker.shot.landing, flightProgress)
-    : mix(marker.shot.landing, marker.shot.rest, rolloutProgress);
+  const elapsed = complete ? 1 : clamp01(phase);
+  const progress = clamp01((elapsed - .16) / .70);
+  const ball = retainedPreviewShotPose(marker.shot, progress).ball;
   return {
-    ...marker, index, total: shots.length, progress,
+    ...marker, index, total: shots.length, progress, addressProgress: Math.min(1, elapsed / .16),
     golfer: progress >= 1 ? { ...marker.shot.rest } : { ...marker.shot.from },
     ball,
     landing: { ...marker.shot.landing },
@@ -322,6 +321,7 @@ export function normalizeOpeningDemo(value: unknown): OpeningDemo | undefined {
     ? comparisonCandidate : undefined;
   return {
     version: 1,
+    ...(candidate.returnTo === "public-three" ? { returnTo: candidate.returnTo } : {}),
     cursor: typeof candidate.cursor === "number" && Number.isFinite(candidate.cursor) ? Math.max(0, Math.min(24, Math.floor(candidate.cursor))) : 0,
     candidate: normalizeInvitedPreviewEvidence(candidate.candidate),
     targetCells: Array.isArray(candidate.targetCells) ? [...new Set(candidate.targetCells.filter((cell) => Number.isInteger(cell) && cell >= 0 && cell < 1_000_000))].slice(0, 4) : [],

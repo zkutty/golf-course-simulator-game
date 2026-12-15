@@ -22,6 +22,8 @@ export function TutorialOverlay(props: {
   progress: TutorialProgress;
   canAdvance: boolean;
   onAdvance: () => void;
+  onClassicWatch?: () => void;
+  onClassicKeep?: () => void;
   onSkip: () => void;
   onSkipModule: () => void;
   onRestart: () => void;
@@ -55,7 +57,11 @@ export function TutorialOverlay(props: {
   const skipConfirmedRef = useRef(false);
   const skipDialogRef = useFocusTrap<HTMLDivElement>(skipConfirmationOpen, () => setSkipConfirmationOpen(false));
   const evidence = props.progress.receipts.preview.evidence;
-  const showEvidence = evidence && ["observe-play", "review-reaction", "creative-reward"].includes(props.step.id);
+  const inviting = !!props.onClassicWatch;
+  const showEvidence = evidence && (
+    (props.step.id === "observe-play" && !inviting && !props.progress.opening?.returnTo)
+    || props.step.id === "review-reaction" || props.step.id === "creative-reward"
+  );
 
   useEffect(() => {
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -79,7 +85,7 @@ export function TutorialOverlay(props: {
       target.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [props.step.id]);
+  }, [props.step.id, inviting]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -262,7 +268,9 @@ export function TutorialOverlay(props: {
         <AdvisorPresenter
           eyebrow={t(props.step.eyebrowKey)}
           title={t(props.step.titleKey)}
-          body={body}
+          body={inviting && evidence
+            ? t("opening.classic.invitation", { first: evidence.group[0].name, second: evidence.group[1].name })
+            : body}
           expression={props.step.expression}
           details={<>
             {props.progress.opening && <Suspense fallback={<span role="status" aria-live="polite">{t("deferredSurface.loading", { surface: t(props.step.titleKey) })}</span>}>
@@ -321,8 +329,18 @@ export function TutorialOverlay(props: {
                   {t("tutorial.preview.validate.showFix")}
                 </button>
               )}
-              <button data-testid="tutorial-primary-action" onClick={props.onAdvance} disabled={!props.canAdvance} style={{ ...presenterButtonStyle, opacity: props.canAdvance ? 1 : .45 }}>
-                {props.canAdvance ? t(props.step.actionLabelKey ?? "tutorial.continue") : t("tutorial.completeTask")}
+              {inviting && (
+                <button data-testid="classic-skip-preview" onClick={props.onAdvance} style={presenterButtonStyle}>
+                  {t("opening.classic.skip")}
+                </button>
+              )}
+              {props.onClassicKeep && (
+                <button data-testid="classic-keep-design" onClick={props.onClassicKeep} style={presenterButtonStyle}>
+                  {t("opening.keepDesign")}
+                </button>
+              )}
+              <button data-testid="tutorial-primary-action" onClick={props.onClassicWatch ?? props.onAdvance} disabled={!props.canAdvance} style={{ ...presenterButtonStyle, opacity: props.canAdvance ? 1 : .45 }}>
+                {inviting ? t("opening.classic.watch") : props.canAdvance ? t(props.step.actionLabelKey ?? "tutorial.continue") : t("tutorial.completeTask")}
               </button>
             </>
           }

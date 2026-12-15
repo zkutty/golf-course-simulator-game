@@ -72,7 +72,7 @@ export function OpeningDemoDetails({
       mode={comparing ? "comparison" : "observation"}
       currentFingerprint={progress.stage === "improve-hole" ? undefined : currentFingerprint}
       onWatchAgain={progress.stage !== "improve-hole" ? onWatchAgain : undefined}
-      onTryEdit={comparing ? onRetry : undefined}
+      onTryEdit={comparing && !opening.returnTo ? onRetry : undefined}
       onKeepDesign={comparing ? onKeepDesign : undefined}
     >{comparisonAction}</OpeningObservation>}
     {comparing && <div className="cc-opening-actions"><button type="button" style={presenterButtonStyle} onClick={onFocus}>{t("opening.focus")}</button></div>}
