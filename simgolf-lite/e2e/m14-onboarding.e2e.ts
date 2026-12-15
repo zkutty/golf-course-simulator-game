@@ -430,7 +430,8 @@ test.describe("ZK-1106 private operator opening", () => {
         }),
       };
     };
-    const recordedMarkers = (evidence: PreviewSummary) => evidence.group.flatMap((golfer) => golfer.shotEvidence.map((shot) => ({ name: golfer.name, ...shot })));
+    const recordedMarkers = (evidence: PreviewSummary) => evidence.group.flatMap((golfer) => golfer.shotEvidence.map(({ id, number, club, from, landing, rest, penalties }) =>
+      ({ name: golfer.name, id, number, club, from, landing, rest, penalties })));
     const visiblePenalty = async () => {
       const penaltyText = await page.getByTestId("opening-shot-penalty").textContent();
       const penaltyMatch = penaltyText?.match(/(\d+) penalty stroke/);
@@ -439,7 +440,20 @@ test.describe("ZK-1106 private operator opening", () => {
     };
     const playEveryRecordedShot = async (evidence: PreviewSummary, intermediateCapture: string) => {
       await showOpeningDetails(page);
-      const shots = recordedMarkers(evidence);
+      const shots = (await state()).onboarding.orderedShots as Array<PreviewShot & { name: string }>;
+      const original = recordedMarkers(evidence);
+      expect(shots.filter(shot => !shot.id?.includes("-putt-"))).toHaveLength(original.length);
+      for (const row of original) expect(shots).toContainEqual(row);
+      expect(shots[0].name).not.toBe(shots[1].name);
+      for (const golfer of evidence.group) {
+        const turns = shots.filter(shot => shot.name === golfer.name);
+        for (const [index, shot] of turns.entries()) {
+          if (shot.id?.includes("-putt-")) {
+            expect(shot.club).toBe("Putter");
+            expect(shot.from).toEqual(turns[index - 1].rest);
+          }
+        }
+      }
       expect(shots.length, "private preview must retain more than one resolved shot to prove manual playback").toBeGreaterThan(1);
       let penaltyTotal = 0;
       for (let cursor = (await state()).onboarding.opening.cursor; cursor < shots.length; cursor++) {

@@ -1,3 +1,4 @@
+import { retainedPreviewShotPose } from "../render/ballFlight";
 import { describe, expect, it } from "vitest";
 import { resolveObstacleCollision, sampleAuthoritativeFlightGeometry, type ObstacleCollisionInput } from "./obstacleCollision";
 import {
@@ -52,6 +53,9 @@ describe("bounded retained committed shot motion", () => {
       expect(actual.heightYards).toBe(expected.pathHeightYards);
     }
     expect(sampleRetainedShotMotion(value, .36)!.point.y).toBe(7);
+    const shot = { club: "7 Iron", from: value.from.point, landing: value.landing.point,
+      rest: value.physicalRest.point, penaltyStrokes: 0, motion: value };
+    expect(retainedPreviewShotPose(shot, .36)).toMatchObject({ ball: { x: 6, y: 7 }, phase: "airborne" });
   });
 
   it("agrees at every contact, source vertex and rest boundary without relief motion", () => {
@@ -85,6 +89,11 @@ describe("bounded retained committed shot motion", () => {
     expect(isValidRetainedShotMotionV1(value)).toBe(true);
     expect(value.events.map((event) => event.kind)).toEqual(["launch", "collision", "first_contact", "rest"]);
     expect(sampleRetainedShotMotion(value, .6)).toMatchObject({ phase: "collision", point: impact.point, heightYards: impact.heightYards });
+    const shot = { club: "7 Iron", from: value.from.point, landing: value.landing.point,
+      rest: { x: 2, y: 1 }, penaltyStrokes: 1, motion: value };
+    expect(retainedPreviewShotPose(shot, .6)).toMatchObject({ ball: impact.point, phase: "collision" });
+    expect(retainedPreviewShotPose(shot, .66).heightPx).toBeLessThan(retainedPreviewShotPose(shot, .6).heightPx);
+    expect(retainedPreviewShotPose(shot, 1)).toMatchObject({ ball: landing.point, heightPx: 0, phase: "relief" });
     const drop = sampleRetainedShotMotion(value, .66)!;
     expect(drop.phase).toBe("post_collision");
     expect(drop.point).toEqual(impact.point);
@@ -149,6 +158,40 @@ describe("bounded retained committed shot motion", () => {
     expect(value.groundPath).toHaveLength(4);
     value.groundPath.slice(1).forEach((point, index) => expect(point.time).toBeGreaterThan(value.groundPath[index]!.time));
     expect(JSON.stringify(value).length).toBeLessThan(4096);
+  });
+
+  it("coalesces immediate first contact and rest without appending a rollout interval", () => {
+    const contact = position(11, 5);
+    const source = { version: 1 as const, steps: [0] };
+    const stopped = motion({ physicalRest: contact, rollPath: [contact], rollTiming: source, reliefPosition: { x: 2, y: 2 } });
+    expect(stopped.groundPath).toEqual([{ ...contact, time: 1 }]);
+    expect(stopped.events.slice(-2)).toMatchObject([{ kind: "first_contact", time: 1 }, { kind: "rest", time: 1 }]);
+    expect(sampleRetainedShotMotion(stopped, .8)?.phase).toBe("airborne");
+    expect(sampleRetainedShotMotion(stopped, 1)).toMatchObject({ point: contact.point, phase: "rest", reliefPosition: { x: 2, y: 2 } });
+
+    const atCup = motion({ from: contact, landing: contact, physicalRest: contact, flight: null, rollPath: [contact], rollTiming: source, holed: true });
+    expect(atCup.events.map(({ kind, time }) => [kind, time])).toEqual([["launch", 0], ["first_contact", 0], ["hole_out", 0]]);
+    expect(sampleRetainedShotMotion(atCup, .001)).toMatchObject({ point: contact.point, phase: "hole_out" });
+    expect(isValidRetainedShotMotionV1(JSON.parse(JSON.stringify(stopped)))).toBe(true);
+  });
+
+  it("fails closed on malformed original steps and any contradictory normalized ground time", () => {
+    for (const steps of [[0], [0, 0, 3], [0, -1, 3], [0, 2.5, 3], [0, 2, 193], [0, 2, Infinity], [0].concat(new Array<number>(1), 3)]) {
+      expect(createRetainedShotMotion(input({ rollTiming: { version: 1, steps: steps as number[] } }))).toBeNull();
+    }
+    const source = { version: 1 as const, steps: [0, 2, 3] };
+    const timed = motion({ rollTiming: source });
+    source.steps[1] = 1;
+    expect(timed.groundTiming?.steps).toEqual([0, 2, 3]);
+    const saved = JSON.parse(JSON.stringify(timed));
+    expect(isValidRetainedShotMotionV1(saved)).toBe(true);
+    saved.groundPath[1].time = .85;
+    expect(isValidRetainedShotMotionV1(saved)).toBe(false);
+    expect(sampleRetainedShotMotion(saved, .85)).toBeNull();
+
+    const historical = JSON.parse(JSON.stringify(motion()));
+    expect(historical).not.toHaveProperty("groundTiming");
+    expect(sampleRetainedShotMotion(historical, .86)?.point).toEqual({ x: 12, y: 5 });
   });
 
   it("fails closed on hostile numbers, chronology, identity, continuity, source association and counts", () => {

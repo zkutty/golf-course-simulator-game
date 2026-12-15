@@ -58,7 +58,6 @@ import { formatCurrency } from "../i18n/format";
 import type { MessageKey } from "../i18n/catalog";
 import { useI18n } from "../i18n/useI18n";
 import { ELEVATION_MAX, getElevation } from "../game/models/elevation";
-import { retainedPreviewShotPose } from "../game/render/ballFlight";
 import { TERRAIN_PALETTES, terrainPattern } from "../accessibility/terrainPalettes";
 import type { ColorVisionMode } from "../game/onboarding/profile";
 import type { ResortOperations } from "../game/property/types";
@@ -1366,6 +1365,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       surfaceHeightAt,
     }),
     holeMarkers: holeMarkersRevisionDependencies({
+      openingFrom: props.openingMarker?.shot.from,
       holes,
       activePinRotation: course.activePinRotation,
       draftTee,
@@ -1401,7 +1401,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       rotation,
       surfaceHeightAt,
     ],
-    openingPreview: [props.openingMarker, props.openingTargets, rotation, surfaceHeightAt, atlasRevision],
+    openingPreview: [props.openingMarker, props.openingTargets, rotation, surfaceHeightAt, atlasRevision, props.reducedMotion, props.graphicsQuality],
     estateSurvey: [
       props.firstFairway,
       course.elevations,
@@ -1588,7 +1588,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     openingWatch: props.openingWatch,
     openingFollow: props.openingFollow,
     openingFocus: props.openingMarker
-      ? retainedPreviewShotPose(props.openingMarker.shot, props.openingMarker.progress).ball ?? props.openingMarker.golfer
+      ? props.openingMarker.ball ?? props.openingMarker.golfer
       : null,
     onOpeningFollowCanceled: props.onOpeningFollowCanceled,
     onRotationCommit: setRotation,

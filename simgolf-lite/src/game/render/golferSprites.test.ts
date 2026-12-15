@@ -176,3 +176,22 @@ describe("variants, tints, frame names", () => {
     expect(golferFrameName(1, pose, true)).toBe("golfer1_walk_t_3_4");
   });
 });
+
+describe("retained stroke / quiet score cue priority", () => {
+  it.each(["swing", "putt"] as const)("reserves %s contact until launch, then watches down the target line", shot => {
+    const contact = shot === "putt" ? PUTT_CONTACT_FRAME : SWING_CONTACT_FRAME;
+    for (const facingOct of [0, 1, 2, 3, 4, 5, 6, 7]) {
+      const input = { ...base, shot, facingOct, reaction: "cheer" as const };
+      expect(golferPose({ ...input, segKind: "pause", segT: .999 }).col).toBeLessThan(contact);
+      expect(golferPose({ ...input, segKind: "flight", segT: .01 })).toMatchObject({ anim: shot, col: contact });
+      expect(golferPose({ ...input, segKind: "flight", segT: .9 })).toMatchObject({ anim: "idle", ...octantRow(facingOct) });
+    }
+  });
+
+  it("never cycles through the jump or club-slam frames", () => {
+    for (const timeSec of [0, .1, .26, .58, 5.6]) {
+      expect(golferPose({ ...base, timeSec, reaction: "cheer" }).col).toBe(0);
+      expect(golferPose({ ...base, timeSec, reaction: "mad" }).col).toBe(3);
+    }
+  });
+});

@@ -1,7 +1,7 @@
-import { GOLFER_DISPLAY_W, GOLFER_FEET_Y, GOLFER_FRAME_H, GOLFER_FRAME_W, facingOctant, golferFrameName, golferPose } from "../../../game/render/golferSprites";
-import { getGolferFrame, golfersAtlasReady } from "../../../render/atlas";
+import { createOpeningGolfers } from "./openingGolferArt";
 import * as PIXI from "pixi.js";
 import { tileDiamondCorners, tileCenterIso } from "../../../game/render/iso";
+import { contactSurface } from "../../../game/onboarding/invitedPreviewScore";
 import { retainedPreviewShotPose } from "../../../game/render/ballFlight";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 import type { RenderSnapshot } from "../../../game/render/renderSnapshot";
@@ -23,20 +23,17 @@ function impactAt(snapshot: RenderSnapshot, point: { x: number; y: number }): Ex
   const terrain = x >= 0 && y >= 0 && x < snapshot.course.width && y < snapshot.course.height
     ? snapshot.effectiveTiles[y * snapshot.course.width + x]
     : null;
-  if (snapshot.obstacles.some((obstacle) => Math.hypot(obstacle.x - point.x, obstacle.y - point.y) <= .75)) return "obstacle";
-  if (terrain === "water" || terrain === "wetland") return "water";
-  if (terrain === "sand" || terrain === "waste_area") return "sand";
-  return terrain === "green" ? "green" : null;
+  const surface = snapshot.openingMarker?.shot.contact ?? contactSurface(terrain);
+  return surface === "other" ? null : surface;
 }
 
-/** Pixel-art selected-preview adapter. Borrows the live golfer atlas. No solver or ticker.
+/** Selected-preview adapter. No solver or ticker.
  * It draws only the upstream retained frame. A relief next lie remains a
  * separate static marker and is never connected to the touchdown point.
  */
 export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSceneSystem {
   let graphics: OpeningPreviewGraphics | null = null;
-  let player: PIXI.Sprite | undefined;
-  let shirt: PIXI.Sprite | undefined;
+  const golfers = createOpeningGolfers();
   let lastShotId: string | null = null;
   let lastProgress = 0;
   let impact: Exclude<PreviewImpact, null> | null = null;
@@ -45,8 +42,7 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
     graphics?.parent?.removeChild(graphics);
     graphics?.destroy();
     graphics = null;
-    player?.destroy(); shirt?.destroy();
-    player = shirt = undefined;
+    golfers.clear();
     lastShotId = null;
     lastProgress = 0;
     impact = null;
@@ -81,19 +77,29 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
         graphics.stroke({ color: 0xffe6a3, width: 2 });
       }
       const marker = snapshot.openingMarker;
-      const pose = marker ? retainedPreviewShotPose(marker.shot, marker.progress) : null;
-      if (marker?.shotId !== lastShotId || marker.progress < lastProgress) {
+      const pose = marker ? marker.pose ?? retainedPreviewShotPose(marker.shot, marker.progress) : null;
+      const motion = marker?.shot.motion;
+      const collision = motion?.flight?.collision.kind === "obstacle"
+        ? motion.events.find((event) => event.kind === "collision") : undefined;
+      const entry = motion?.groundRestTerrain;
+      const rolledIn = marker?.progress === 1 && (entry === "water" || entry === "wetland") && marker.shot.contact !== "water";
+      const key = marker ? [marker.previewId, marker.golferId, marker.shotId].join("/") : null;
+      if (!marker || key !== lastShotId || marker.progress < lastProgress) {
         impact = null;
         impactCount = 0;
       }
       if (marker) {
-        const landed = pose?.landed && (marker.shot.club !== "Putter" || marker.progress === 1);
-        const type = landed ? impactAt(snapshot, marker.landing) : null;
-        if (type && !impact) {
-          impact = { shotId: marker.shotId, type, x: marker.landing.x, y: marker.landing.y };
-          impactCount = 1;
+        const landed = pose?.landed && marker.shot.club !== "Putter";
+        // A near miss must never show a collision. The optional event is
+        // owned by the committed flight, even if scenery has since changed.
+        const hit = collision && marker.progress >= collision.time ? collision : null;
+        const type = rolledIn ? "water" : hit ? "obstacle" : landed ? impactAt(snapshot, marker.landing) : null;
+        if (type && type !== impact?.type) {
+          const point = rolledIn ? motion!.physicalRest.point : hit?.point ?? marker.landing;
+          impact = { shotId: marker.shotId, type, x: point.x, y: point.y };
+          impactCount++;
         }
-        lastShotId = marker.shotId;
+        lastShotId = key;
         lastProgress = marker.progress;
       }
       graphics.__coursecraftOpeningPreview = {
@@ -102,67 +108,78 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
         impact,
         impactCount,
       };
-      if (player) player.visible = false;
-      if (shirt) shirt.visible = false;
       if (!marker) return;
-      const golfer = project(marker.shot.from);
       const ball = project(pose?.ball ?? marker.shot.landing);
       const landing = project(marker.shot.landing);
       const rest = project(marker.shot.rest);
       const lift = snapshot.reducedMotion ? 0 : pose?.heightPx ?? 0;
-      const { from, landing: target } = marker.shot;
-      const swing = golferPose({
-        segKind: marker.progress === 0 ? "pause" : "flight",
-        segT: marker.progress === 0 ? marker.addressProgress ?? 0 : marker.progress,
-        shot: marker.shot.club === "Putter" ? "putt" : "swing",
-        facingOct: facingOctant(target.x - from.x, target.y - from.y, snapshot.rotation),
-        walkPhase: 0, timeSec: 0, reaction: null,
-      });
-      const variant = marker.golferId.charCodeAt(marker.golferId.length - 1) % 3;
-      const texture = golfersAtlasReady() && getGolferFrame(golferFrameName(variant, swing, false));
-      if (texture) {
-        player ??= layer.addChild(new PIXI.Sprite());
-        shirt ??= layer.addChild(new PIXI.Sprite());
-        const tint = getGolferFrame(golferFrameName(variant, swing, true));
-        player.texture = texture;
-        if (tint) shirt.texture = tint;
-        shirt.tint = variant === 1 ? 0xe6a946 : 0x93cbe6;
-        const scale = GOLFER_DISPLAY_W / GOLFER_FRAME_W * 1.22;
-        for (const sprite of [player, shirt]) {
-          sprite.visible = sprite === player || !!tint;
-          sprite.anchor.set(.5, GOLFER_FEET_Y / GOLFER_FRAME_H);
-          sprite.position.set(golfer.x + (landing.x < golfer.x ? 8 : -8), golfer.y);
-          sprite.scale.set(swing.mirror ? -scale : scale, scale);
-        }
-        graphics.ellipse(player.x, player.y, 9, 3).fill({ color: 0x10291f, alpha: .45 });
-      } else {
-        graphics.circle(golfer.x - 5, golfer.y - 18, 4).fill(0xffe6a3).stroke({ color: 0x172e30, width: 2 });
-        graphics.rect(golfer.x - 9, golfer.y - 13, 8, 10).fill(0x172e30).stroke({ color: 0xffe6a3, width: 2 });
+      golfers.draw(graphics, snapshot, 4);
+      if (marker.partner?.ball) {
+        const waiting = project(marker.partner.ball);
+        graphics.ellipse(waiting.x + .5, waiting.y, 2.6, 1.35).fill({ color: 0x10241a, alpha: .58 });
+        graphics.circle(waiting.x, waiting.y - 3, 2.05).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
       }
-      if (lift > 1 && snapshot.graphicsQuality !== "low") {
-        for (const dt of [.09, .06, .03]) {
-          if (marker.progress < dt) continue;
+      const animated = !snapshot.reducedMotion && snapshot.graphicsQuality !== "low";
+      if (animated && lift > 1 && !pose?.landed) {
+        // A short, tapered streak follows the same curve as the ball.
+        let head = { x: ball.x, y: ball.y - lift - 4 };
+        for (const dt of [.012, .026, .042]) {
+          if (marker.progress < dt) break;
           const prev = retainedPreviewShotPose(marker.shot, marker.progress - dt);
-          if (!prev.ball) continue;
           const at = project(prev.ball);
-          graphics.circle(at.x, at.y - prev.heightPx - 4, 2 - dt * 9).fill({ color: 0xfff8dd, alpha: .8 - dt * 6 });
+          const tail = { x: at.x, y: at.y - prev.heightPx - 4 };
+          graphics.moveTo(head.x, head.y).lineTo(tail.x, tail.y)
+            .stroke({ width: 2.1 - 33 * dt, color: 0xfffbed, alpha: .8 - 16 * dt, cap: "round" });
+          head = tail;
         }
       }
-      const showContact = snapshot.reducedMotion || (pose?.landed && (marker.shot.club !== "Putter" || marker.progress >= 1));
-      if (showContact) {
-        graphics.circle(landing.x, landing.y, 7).stroke({ color: 0x172e30, width: 4 }).stroke({ color: 0xffffff, width: 1.7 });
-        if (pose?.hasReliefMarker || marker.progress === 1 || snapshot.reducedMotion) {
-          graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0x172e30, width: 3 }).stroke({ color: 0xffe6a3, width: 1.5 });
-        }
+      const showContact = snapshot.reducedMotion || (pose?.landed && marker.shot.club !== "Putter");
+      const atRest = marker.progress >= 1 || snapshot.reducedMotion;
+      // A score with automatic putts still has a real on-green leave.
+      // Only the physical swing that went in can remove its own ball.
+      const holed = atRest && !marker.shot.penaltyStrokes && (motion
+        ? motion.events.at(-1)?.kind === "hole_out" : marker.shot.lieAfter === "cup");
+      const sunk = rolledIn || (pose?.landed && (marker.shot.contact === "water" || impact?.type === "water"));
+      if (showContact && (Math.hypot(landing.x - ball.x, landing.y - ball.y) > 6 || sunk || snapshot.reducedMotion)) {
+        graphics.ellipse(landing.x, landing.y, 5, 2.7).stroke({ color: 0x193330, width: 2, alpha: .8 });
+        graphics.ellipse(landing.x, landing.y, 5, 2.7).stroke({ color: 0xfffdf1, width: .9 });
       }
-      graphics.ellipse(ball.x + 1 + lift * .2, ball.y, 4.5, 2.3).fill({ color: 0x122318, alpha: .56 });
-      graphics.circle(ball.x, ball.y - 4 - lift, 3.8).fill(0xffffff).stroke({ color: 0x172e30, width: 1.8 });
+      if (holed && animated && (marker.transferProgress ?? 1) < .24) {
+        const t = (marker.transferProgress ?? 0) / .24;
+        graphics.ellipse(rest.x, rest.y, 5 + t * 6, 2.5 + t * 3).stroke({ color: 0xffe6a3, width: 1.5, alpha: 1 - t });
+      }
+      if (atRest && !holed) {
+        graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0x172e30, width: 2.6 });
+        graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0xffe6a3, width: 1.3 });
+      }
+      if (!sunk && !holed) {
+        graphics.ellipse(ball.x + .6, ball.y, 3, 1.55).fill({ color: 0x10241a, alpha: .68 - lift * .005 });
+        graphics.circle(ball.x, ball.y - 4 - lift, 2.45).fill(0xffffff).stroke({ color: 0x142721, width: 1.05 });
+      }
       if (impact) {
         const cue = project(impact);
-        const color = impact.type === "water" ? 0x75def5 : impact.type === "sand" ? 0xffd26c : impact.type === "green" ? 0xaef082 : 0xff8d62;
-        const radius = snapshot.reducedMotion || snapshot.graphicsQuality === "low" ? 5 : 8;
-        graphics.rect(cue.x - 2, cue.y - 2, 4, 4).fill(color);
-        graphics.circle(cue.x, cue.y, radius).stroke({ color, width: 2, alpha: .9 });
+        const obstacle = impact.type === "obstacle" && collision;
+        if (obstacle && motion && animated) cue.y -= retainedPreviewShotPose(marker.shot, obstacle.time).heightPx + 4;
+        const time = rolledIn ? 1 : obstacle ? obstacle.time : motion?.groundPath[0]?.time ?? .72;
+        const age = (marker.progress - time + (marker.transferProgress ?? 0) * .2) / .16;
+        const water = impact.type === "water";
+        const color = water ? 0x96edff : impact.type === "sand" ? 0xffdb91 : obstacle ? 0xffaf66 : 0xc4ef93;
+        if (animated && age >= 0 && age < 1) {
+          if (water) graphics.ellipse(cue.x, cue.y, 4 + age * 12, 2 + age * 6).stroke({ color, width: 1.4, alpha: 1 - age });
+          for (const side of [-1, 1]) {
+            const dx = side * (3 + 7 * age);
+            const dy = (water || obstacle ? 13 : 6) * 4 * age * (1 - age);
+            graphics.circle(cue.x + dx, cue.y - dy, 1.65 - age).fill({ color, alpha: 1 - age });
+          }
+          if (obstacle) {
+            for (const side of [-1, 1]) {
+              graphics.moveTo(cue.x - 4, cue.y - side * 4).lineTo(cue.x + 4, cue.y + side * 4)
+                .stroke({ color, width: 1.9, alpha: 1 - age * .8 });
+            }
+          }
+        } else if (water) {
+          graphics.ellipse(cue.x, cue.y, 5, 2.5).stroke({ color, width: 1.2 });
+        }
       }
     },
     dispose: clear,

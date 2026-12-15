@@ -39,7 +39,7 @@ export function OpeningDemoDetails({
   const marker = shots[Math.min(opening.cursor, shots.length - 1)];
   const markerLie = openingLies.find((lie) => lie === marker?.shot.lieAfter);
   const inFlight = playback && !reducedMotion && !playback.complete
-    && playback.progress < (playback.shot.club === "Putter" ? 1 : .72);
+    && playback.progress < 1;
   const evidenceContext = evidence ?? baseline;
   const showObservation = ["review-reaction", "creative-reward", "improve-hole"].includes(progress.stage);
   const comparing = progress.stage === "compare-preview";
@@ -54,16 +54,16 @@ export function OpeningDemoDetails({
         : markerLie
         ? t(marker.shot.penaltyStrokes ? "opening.observedAfterPenalty" : "opening.observedFinish", { name: marker.golferName, shot: marker.shot.shotNumber, lie: t(`opening.lie.${markerLie}`) })
         : t("opening.shotUnavailable", { name: marker.golferName }))}</p>
-      <p>{t("opening.shotCount", { cursor: Math.min(opening.cursor, shots.length), total: shots.length })}</p>
+      <p>{t("opening.shotCount", { cursor: Math.min(opening.cursor + Number(reducedMotion), shots.length), total: shots.length })}</p>
       <div className="cc-opening-actions">
-        <button type="button" data-testid="opening-play-pause" style={presenterButtonStyle} onClick={onTogglePlaying} disabled={reducedMotion || opening.cursor >= shots.length}>{t(playing ? "opening.pause" : "opening.resume")}</button>
+        {!reducedMotion && <button type="button" data-testid="opening-play-pause" style={presenterButtonStyle} onClick={onTogglePlaying} disabled={opening.cursor >= shots.length}>{t(playing ? "opening.pause" : "opening.resume")}</button>}
         <button type="button" data-testid="opening-step" style={presenterButtonStyle} onClick={() => onCursor(opening.cursor + 1)} disabled={opening.cursor >= shots.length}>{t("opening.next")}</button>
         <button type="button" data-testid="opening-replay" style={presenterButtonStyle} onClick={() => onCursor(0)}>{t("opening.restart")}</button>
         <button type="button" data-testid="opening-skip" style={presenterButtonStyle} onClick={() => onCursor(shots.length)}>{t("opening.skip")}</button>
         <button type="button" data-testid="opening-follow" aria-pressed={following} style={presenterButtonStyle} onClick={onToggleFollow}>{t(following ? "opening.unfollow" : "opening.follow")}</button>
-        {([0.5, 1, 2] as const).map((speed) => <button type="button" key={speed} data-testid={`opening-speed-${speed}`} aria-pressed={playbackSpeed === speed} style={presenterButtonStyle} onClick={() => onSpeed(speed)} disabled={reducedMotion}>{speed}×</button>)}
+        {!reducedMotion && ([0.5, 1, 2] as const).map((speed) => <button type="button" key={speed} data-testid={`opening-speed-${speed}`} aria-pressed={playbackSpeed === speed} style={presenterButtonStyle} onClick={() => onSpeed(speed)}>{speed}×</button>)}
       </div>
-      <p>{t(reducedMotion ? "opening.markerLegendReduced" : "opening.markerLegend")}</p>
+      <p>{t(reducedMotion ? "opening.markerLegendReduced" : marker?.shot.motion ? "opening.motionLegend" : "opening.markerLegend")}</p>
       <OpeningTechnicalDetails>
         {playback && <div data-testid="opening-playback-frame">{t("opening.frame", { id: playback.shotId, fromX: playback.shot.from.x, fromY: playback.shot.from.y, landingX: playback.landing.x, landingY: playback.landing.y, restX: playback.rest.x, restY: playback.rest.y })}</div>}
         <div data-testid="opening-shot-penalty">{marker && t("opening.shotPenalty", { penalties: marker.shot.penaltyStrokes })}</div>

@@ -119,6 +119,14 @@ export function createHoleMarkersSceneSystem(
     graphic.circle(0, 0, 4.5);
     graphic.fill({ color: 0x173f31, alpha: 0.78 });
     graphic.stroke({ width: 1.5, color: 0xfff4ba, alpha: 0.95 });
+    // Tend the flag for a nearby stroke. Keep the cup in place, including
+    // during flag ticks, without rebuilding all markers on every ball frame.
+    const from = snapshot.openingMarker?.shot.from;
+    if (from) {
+      const hole = snapshot.holes[holeIndex];
+      const pin = getPinPosition(hole, snapshot.course.activePinRotation ?? "A") ?? getPinPosition(hole, "A");
+      if (pin && Math.hypot(pin.x - from.x, pin.y - from.y) <= 1.35) return;
+    }
     graphic.moveTo(0, 1);
     graphic.lineTo(0, -46);
     graphic.stroke({ width: 4, color: 0x173f31, alpha: 0.92 });

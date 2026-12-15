@@ -22,7 +22,8 @@ export function InvitedPreviewScorecard({ evidence, showReactions }: {
         const expanded = expandedGolfer === golfer.id;
         const detailsId = `${cardId}-details-${index}`;
         const buttonId = `${cardId}-button-${index}`;
-        const finish = score.finish ? t(`invitedPreview.score.${score.finish}`) : null;
+        const lastSwing = golfer.scoreEvidence?.swings.at(-1);
+        const finish = lastSwing?.pickup ? t("invitedPreview.score.pickup") : score.finish ? t(`invitedPreview.score.${score.finish}`) : null;
         const summary = [
           t("invitedPreview.score.swingCount", { count: score.swingCount }),
           score.penaltyStrokes > 0 ? t("invitedPreview.score.penaltyCount", { count: score.penaltyStrokes }) : null,
@@ -60,7 +61,7 @@ export function InvitedPreviewScorecard({ evidence, showReactions }: {
             >
               {score.rows.length ? (
                 <ol className="cc-invited-scorecard__swings" role="list">
-                  {score.rows.map((row) => (
+                  {score.rows.map((row, rowIndex) => (
                     <li key={row.shotNumber}>
                       <strong>{t("invitedPreview.score.swing", { number: row.shotNumber, club: row.club })}</strong>
                       <div>{[
@@ -68,6 +69,14 @@ export function InvitedPreviewScorecard({ evidence, showReactions }: {
                         row.penaltyStrokes > 0 ? t("invitedPreview.score.penaltyCount", { count: row.penaltyStrokes }) : null,
                         row.automaticPutts ? t("invitedPreview.score.puttCount", { count: row.automaticPutts }) : null,
                       ].filter(Boolean).join(" · ")}</div>
+                      {golfer.scoreEvidence?.swings[rowIndex]?.putts?.map((putt, index) => {
+                        const pin = evidence.playback?.pin;
+                        if (!pin) return null;
+                        const distance = (p: typeof pin) => (Math.hypot(p.x - pin.x, p.y - pin.y) * putt.units.yardsPerTile * 3).toFixed(1);
+                        return <div key={putt.identity.shotId}>{t(putt.events.at(-1)?.kind === "hole_out"
+                          ? "invitedPreview.score.puttMade" : "invitedPreview.score.puttMiss",
+                        { number: index + 1, feet: distance(putt.from.point), left: distance(putt.physicalRest.point) })}</div>;
+                      })}
                     </li>
                   ))}
                 </ol>

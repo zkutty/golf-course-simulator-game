@@ -52,9 +52,8 @@ export const PUTT_HOLD_FRAME = 3;
 /** Walk stride cycles per tile of ground covered. */
 export const WALK_STRIDES_PER_TILE = 1.35;
 export const IDLE_FPS = 1.6;
-export const REACT_FPS = 5;
 /** How long a hole-out reaction plays, in real seconds. */
-export const REACTION_SEC = 1.6;
+export const REACTION_SEC = .6;
 
 export type GolferReaction = "cheer" | "mad";
 
@@ -138,7 +137,7 @@ export interface GolferPoseInput {
   walkPhase: number;
   /** Real time in seconds (idle/reaction cycling). */
   timeSec: number;
-  /** Active hole-out reaction, if any (overrides everything else). */
+  /** Static scored-hole cue, never allowed to interrupt a stroke. */
   reaction: GolferReaction | null;
 }
 
@@ -153,8 +152,10 @@ export interface GolferPose {
 export function golferPose(input: GolferPoseInput): GolferPose {
   const { segKind, segT, shot, facingOct, walkPhase, timeSec, reaction } = input;
 
-  if (reaction) {
-    const col = Math.floor(timeSec * REACT_FPS) % GOLFER_ANIM_COLS[reaction];
+  if (reaction && !shot) {
+    // Use the grounded lift or lowered shoulders only. The other columns
+    // include a jump and club slam that are too strong for a score cue.
+    const col = reaction === "cheer" ? 0 : 3;
     return { anim: reaction, row: 0, col, mirror: false };
   }
 
@@ -162,12 +163,16 @@ export function golferPose(input: GolferPoseInput): GolferPose {
     // swing/putt rows are keyed by TARGET octant; facingOct carries it here.
     const { row, mirror } = octantRow(facingOct);
     if (segKind === "pause") {
-      // Windup driven by pause progress → contact lands at ball launch.
-      const contact = shot === "swing" ? SWING_CONTACT_FRAME : PUTT_CONTACT_FRAME;
-      const col = Math.min(contact, Math.floor(segT * (contact + 1)));
+      // Hold the address, build up to the top, then accelerate down. The
+      // final pose is reserved for the shared pause/launch boundary.
+      const col = shot === "putt"
+        ? segT < .61 ? 0 : segT < 1 ? 1 : PUTT_CONTACT_FRAME
+        : segT < .34 ? 0 : segT < .49 ? 1 : segT < .67 ? 2 : segT < .87 ? 3 : segT < 1 ? 4 : SWING_CONTACT_FRAME;
       return { anim: shot, row, col, mirror };
     }
     if (segKind === "flight") {
+      if (segT <= .025) return { anim: shot, row, col: shot === "putt" ? PUTT_CONTACT_FRAME : SWING_CONTACT_FRAME, mirror };
+      if (segT >= .83) return { anim: "idle", row, col: 0, mirror };
       if (shot === "putt") return { anim: "putt", row, col: PUTT_HOLD_FRAME, mirror };
       const col = segT < 0.25 ? SWING_FOLLOW_FRAME : SWING_FINISH_FRAME;
       return { anim: "swing", row, col, mirror };

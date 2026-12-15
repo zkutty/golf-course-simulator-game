@@ -292,18 +292,20 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
 });
 
 
-function retainedGolfer(progress: number, terrain = "fairway", active = true): GolferRenderData {
+function retainedGolfer(progress: number, terrain = "fairway", active = true, groundRestTerrain?: string): GolferRenderData {
   const at = (x: number, y: number) => ({ point: { x, y }, heightYards: 5 });
   const flight = resolveObstacleCollision({ from: { x: 1, y: 5 }, to: { x: 11, y: 5 },
     flight: { profile: "standard", apexHeightYards: 4, curve: { kind: "lateral_quadratic_v1", lateralOffsetTiles: 2 } },
     width: 16, height: 16, yardsPerTile: 10, elevations: Array(256).fill(2), obstacles: [], retainGeometry: true }).retained!;
   const motion = createRetainedShotMotion({ identity: { shotId: "retained", holeId: "one", shotNumber: 1, seed: 42, club: "7 Iron", style: "straight_run", modelVersion: "club_styles_v1" },
     yardsPerTile: 10, from: at(1, 5), landing: at(11, 5), physicalRest: at(12, 6), flight,
-    rollPath: [at(11, 5), at(12, 6)], reliefPosition: { x: 2, y: 3 }, holed: false })!;
+    rollPath: [at(11, 5), at(12, 6)], reliefPosition: { x: 2, y: 3 }, holed: false,
+    ...(groundRestTerrain === undefined ? {} : { rollTiming: { version: 1, steps: [0, 1] }, groundRestTerrain }),
+  })!;
   const pose = sampleRetainedShotMotion(motion, progress)!;
   return golfer(7, { x: 1, y: 5, ballX: active ? pose.point.x : null, ballY: active ? pose.point.y : null,
     ballToX: 12, ballToY: 6, segKind: active ? "flight" : "walk", shot: "swing", segT: progress,
-    ballMotion: { identity: motion.identity, pose, events: motion.events, contactTerrain: terrain, collisionTerrain: null, active } });
+    ballMotion: { identity: motion.identity, pose, events: motion.events, contactTerrain: terrain, collisionTerrain: null, groundRestTerrain: motion.groundRestTerrain, active } });
 }
 
 describe("retained live ball rendering", () => {
@@ -349,6 +351,28 @@ describe("retained live ball rendering", () => {
     host.sync(snapshot(2, { rotation, surfaceHeightAt: () => 17 }));
     tick(scene, [value]);
     expect(scene.objects.children[1].position).toMatchObject(tileCenterIso(value.ballX!, value.ballY!, value.ballMotion!.pose.heightYards / 2.5, rotation));
+    host.dispose();
+  });
+
+  it.each(["water", "wetland"])("splashes once on a retained roll into %s, at rest before relief", (terrain) => {
+    const scene = fixture();
+    const host = new SceneSystemHost([scene.system]);
+    host.sync(snapshot());
+    const startle = vi.fn();
+    const input = { nowMs: 1000, animationsEnabled: true, golfers: [retainedGolfer(.9, "green", true, terrain)], cullBounds: unbounded,
+      worldPointToScreen: (x: number, y: number) => ({ x, y }), followCamera: vi.fn(), startleAtmosphere: startle, tickMobilityEntities: vi.fn() };
+    scene.system.tickEntities(input);
+    expect(scene.system.diagnostics().ripples).toBe(0);
+    expect(scene.objects.children[1].visible).toBe(true);
+    expect(scene.terrainDecals.children.some((child) => child.label === "live-shot-relief-marker")).toBe(false);
+
+    const stopped = retainedGolfer(1, "green", false, terrain);
+    for (let frame = 0; frame < 3; frame++) scene.system.tickEntities({ ...input, golfers: [stopped] });
+    expect(scene.system.diagnostics().ripples).toBe(1);
+    expect(startle.mock.calls.map(([position]) => position)).toEqual([{ x: 11, y: 5 }, { x: 12, y: 6 }]);
+    expect(scene.objects.children[1].visible).toBe(false);
+    const relief = scene.terrainDecals.children.find((child) => child.label === "live-shot-relief-marker")!;
+    expect(relief.position).toMatchObject(tileCenterIso(2, 3, 2, 0));
     host.dispose();
   });
 
@@ -627,5 +651,39 @@ describe("ZK-1498 population lifecycle controls", () => {
       expect(scene.screenOverlay.children).toEqual([]);
       expect(scene.texture.destroy).not.toHaveBeenCalled();
     } finally { scene.system.destroy!(); record.mockRestore(); }
+  });
+});
+
+describe("live golfer pose authority", () => {
+  it("does not pantomime aggregate putts, walk during a ride, or replay scores after culling", () => {
+    const scene = fixture({ atlasReady: true });
+    scene.system.create!(snapshot());
+    let nowMs = 1_000;
+    const sample = (patch: Partial<GolferRenderData>, visible = true, animationsEnabled = true) => {
+      const golfers = [golfer(7, { segKind: "pause", ...patch })];
+      scene.system.tickEntities({
+        nowMs: nowMs += 100, animationsEnabled, golfers,
+        cullBounds: visible ? unbounded : { left: 10_000, right: 20_000, top: 10_000, bottom: 20_000 },
+        worldPointToScreen: (x, y) => ({ x, y }), followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn(),
+      });
+      return scene.system.golferGrounding(7, golfers)!.sprite!;
+    };
+    try {
+      expect(sample({ shot: "putt", segT: .93 }).frame).toContain("_idle_");
+      expect(sample({ shot: "putt", segKind: "flight", segT: .05 }).frame).toContain("_idle_");
+      const riding = sample({ segKind: "walk", x: 20, mobilityUnitMode: "riding_cart" });
+      expect(riding.frame).toContain("_idle_");
+      expect(riding.walkPhase).toBe(0);
+      const moving = sample({ segKind: "walk", x: 20.1, mobilityUnitMode: "walk" });
+      expect(moving.frame).toContain("_walk_");
+      expect(moving.walkPhase).toBeCloseTo(.135);
+      expect(sample({ segKind: "walk", x: 20.1 }).walkPhase).toBe(moving.walkPhase);
+      sample({ scoredHoles: 1, lastHoleDelta: -2 }, false);
+      expect(sample({ scoredHoles: 1, lastHoleDelta: -2 }).frame).toContain("_idle_");
+      expect(sample({ scoredHoles: 2, lastHoleDelta: 1 }).frame).toContain("_mad_0_3");
+      expect(sample({ scoredHoles: 2, lastHoleDelta: 1, shot: "swing", segT: .7 }).frame).toContain("_swing_");
+      expect(sample({ scoredHoles: 2, lastHoleDelta: 1 }).frame).toContain("_idle_");
+      expect(sample({ scoredHoles: 3, lastHoleDelta: -1 }, true, false).frame).toContain("_idle_");
+    } finally { scene.system.destroy!(); }
   });
 });

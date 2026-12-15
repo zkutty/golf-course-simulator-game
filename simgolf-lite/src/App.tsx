@@ -199,7 +199,7 @@ import {
   type TutorialProgress,
 } from "./game/onboarding/tutorial";
 import { currentOpeningFingerprint, validHoleCount } from "./game/onboarding/invitedPreview";
-import { newOpeningDemo, openingPlaybackFrame, openingShots, openingTargetTiles } from "./game/onboarding/openingDemo";
+import { newOpeningDemo, openingPlaybackFrame, openingShots, openingStrokeTiming, openingTargetTiles } from "./game/onboarding/openingDemo";
 import { hashCanonicalValue } from "./utils/canonical";
 import { loadAppProfile, saveAppProfile, updateAppProfile, type AppProfile } from "./game/onboarding/profile";
 import { advisorMessages, allowsMessage, type AdvisorMessage } from "./game/advisor/advisor";
@@ -844,6 +844,7 @@ export default function App() {
   const activeTutorial = tutorialProgress?.active === true ? tutorialProgress : null;
   const [openingPlaybackUi, setOpeningPlaybackUi] = useState<{ phase: number; running: boolean; speed: 0.5 | 1 | 2; following: boolean }>({ phase: 0, running: false, speed: 1, following: false });
   const openingAutoplayRef = useRef(false);
+  const openingFrameTime = useRef<number | null>(null);
   const openingReadOnly = (activeTutorial?.profile === "classic" && ["observe-play", "review-reaction"].includes(activeTutorial.stage))
     || (!!activeTutorial?.opening && ["invite-group", "observe-play", "review-reaction", "creative-reward", "retest-play", "compare-preview"].includes(activeTutorial.stage));
   const openingEvidence = useMemo(() => {
@@ -854,7 +855,11 @@ export default function App() {
   const openingComparisonEvidence = activeTutorial?.stage === "compare-preview" ? activeTutorial.opening?.candidate : openingBaseline;
   const openingFingerprint = useMemo(() => openingComparisonEvidence && openingComparisonEvidence.runSeed === (world.runSeed >>> 0)
     ? currentOpeningFingerprint(course, openingComparisonEvidence) : null, [course, openingComparisonEvidence, world.runSeed]);
-  const openingMarker = useMemo(() => openingPlaybackFrame(openingEvidence, activeTutorial?.opening?.cursor ?? 0, openingPlaybackUi.phase), [activeTutorial?.opening?.cursor, openingEvidence, openingPlaybackUi.phase]);
+  // Manual reduced-motion steps describe the finished shot. Keep the ball,
+  // camera target and next-lie marker on the same static evidence.
+  const openingPhase = appProfile.accessibility.reducedMotion ? 1 : openingPlaybackUi.phase;
+  const openingMarker = useMemo(() => openingPlaybackFrame(openingEvidence, activeTutorial?.opening?.cursor ?? 0, openingPhase),
+    [activeTutorial?.opening?.cursor, openingEvidence, openingPhase]);
   const openingWatch = useMemo(() => {
     if (!openingEvidence) return null;
     const hole = course.holes[openingEvidence.holeIndex];
@@ -874,8 +879,12 @@ export default function App() {
     setOpeningPlaybackUi((current) => ({ ...current, phase: 0, running, following: false }));
   }, [appProfile.accessibility.reducedMotion, openingPlaybackKey, openingEvidence]);
   useEffect(() => {
-    if (!activeTutorial?.opening || !openingEvidence || !openingPlaybackUi.running || appProfile.accessibility.reducedMotion) return;
-    const total = openingShots(openingEvidence).length;
+    if (!activeTutorial?.opening || !openingEvidence || !openingPlaybackUi.running || appProfile.accessibility.reducedMotion) {
+      openingFrameTime.current = null;
+      return;
+    }
+    const shots = openingShots(openingEvidence);
+    const total = shots.length;
     if (activeTutorial.opening.cursor >= total) {
       setOpeningPlaybackUi((current) => ({ ...current, running: false, phase: 1 }));
       return;
@@ -883,8 +892,21 @@ export default function App() {
     // Never advance the receipt inside another state updater. React may
     // evaluate an updater more than once, which used to skip every other shot.
     const cursor = activeTutorial.opening.cursor;
-    const phase = openingPlaybackUi.phase + 50 * openingPlaybackUi.speed / 2350;
-    const timer = window.setTimeout(() => {
+    const duration = openingStrokeTiming(shots, cursor).totalMs;
+    // Count actual elapsed time across React commits. Cap a background stall
+    // so returning to the tab never skips an entire stroke or reaction.
+    const start = openingFrameTime.current ?? performance.now();
+    let timer: number;
+    const tick = (now: number) => {
+      // A queued callback can carry an earlier frame timestamp. Requeue
+      // explicitly until a new frame is due, including after pause/resume.
+      if (now - start < 1000 / 30) {
+        timer = window.requestAnimationFrame(tick);
+        return;
+      }
+      openingFrameTime.current = now;
+      const dt = Math.min(100, now - start);
+      const phase = openingPlaybackUi.phase + dt * openingPlaybackUi.speed / duration;
       const finished = phase >= 1;
       if (finished) {
         setTutorialProgress((progress) => progress?.active && progress.opening
@@ -894,8 +916,9 @@ export default function App() {
       }
       const nextPhase = finished ? 0 : phase;
       setOpeningPlaybackUi((current) => current.running ? { ...current, phase: nextPhase } : current);
-    }, 50);
-    return () => window.clearTimeout(timer);
+    };
+    timer = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(timer);
   }, [activeTutorial?.opening, activeTutorial?.stage, appProfile.accessibility.reducedMotion, openingEvidence, openingPlaybackUi.running, openingPlaybackUi.speed, openingPlaybackUi.phase]);
   // The same persisted row-major ids drive the gold outlines and the terrain
   // transaction. A gesture may pass over other tiles, but private-preview
@@ -1761,7 +1784,7 @@ export default function App() {
     onEvent: (round, shot, event) => {
       if (!soundEnabled) return;
       let sound: SfxName | null = null;
-      if (event.kind === "contact") sound = shot.club === "Putter" ? "putt" : shot.club === "Driver" ? "driver" : "iron";
+      if (event.kind === "contact") sound = (event.club ?? shot.club) === "Putter" ? "putt" : shot.club === "Driver" ? "driver" : "iron";
       else if (event.kind === "hole_out") sound = "cup";
       else if (event.kind === "collision" && shot.sharedOutcome?.collision.kind === "obstacle") sound = "tree";
       else if (event.kind === "first_contact") {
@@ -3247,6 +3270,10 @@ export default function App() {
         profile: tutorialProgress?.profile ?? null,
         completion: tutorialProgress?.completion ?? null,
         opening: tutorialProgress?.opening ?? null,
+        orderedShots: openingShots(openingEvidence).map(({ golferName, shotId, shot }) => ({
+          name: golferName, id: shotId, number: shot.shotNumber, club: shot.club,
+          from: shot.from, landing: shot.landing, rest: shot.rest, penalties: shot.penaltyStrokes,
+        })),
         openingPlayback: openingMarker ? {
           previewId: openingMarker.previewId,
           shotId: openingMarker.shotId,
@@ -3255,6 +3282,20 @@ export default function App() {
           index: openingMarker.index,
           total: openingMarker.total,
           progress: Number(openingMarker.progress.toFixed(3)),
+          club: openingMarker.shot.club,
+          motionSource: openingMarker.shot.motion ? "committed" : "legacy",
+          phase: openingMarker.pose?.phase,
+          collision: openingMarker.shot.motion?.flight?.collision.kind,
+          contactSurface: openingMarker.shot.contact,
+          groundSteps: openingMarker.shot.motion?.groundTiming?.steps.at(-1),
+          heightPx: openingMarker.pose?.heightPx,
+          hops: openingMarker.shot.motion?.rebound?.hops.length ?? 0,
+          terminal: openingMarker.shot.motion?.events.at(-1)?.kind,
+          from: openingMarker.shot.from,
+          pair: openingMarker.pair,
+          addressProgress: openingMarker.addressProgress,
+          transferProgress: openingMarker.transferProgress,
+          partner: openingMarker.partner,
           golfer: openingMarker.golfer,
           ball: openingMarker.ball,
           landing: openingMarker.landing,
@@ -3702,7 +3743,7 @@ export default function App() {
       if (window.render_game_to_text === renderText) delete window.render_game_to_text;
       if (window.advanceTime === live.advanceTime) delete window.advanceTime;
     };
-  }, [activeHoleAuthorityCourse.activePinRotation, activeHoleAuthorityCourse.holes, activeHoleIndex, activeHoleScore?.par, activeLayout.id, activeOperatingCourse, activePlayerRound, activeShotRoute, activeTutorial, architectureReport, getArchitectureReview, appProfile.accessibility.colorVision, appProfile.accessibility.reducedMotion, appProfile.achievements.earned.length, appProfile.gameplay.tickerVisible, appProfile.graphics.quality, appProfile.graphics.treeSway, appProfile.graphics.waterAnimation, appProfile.tutorialCompleted, audioCameraCenter, course, decorationAction, decorationKind, decorationRotation, decorationSpan, designDockVisible, economicPressure, editorMode, effectiveAnimations, fineGreenBrush, fineGreenRadius, fixtureGraphicsQuality, flow.base, flow.modal, flow.paused, followSelected, holeEditMode, live, m52ReferenceCamera, minimapViewport, openingMarker, openingPlaybackUi.following, openingPlaybackUi.running, openingPlaybackUi.speed, pendingTeePlacement, pendingWeekReport, photoMode, playerPro, playerProSocialText, playerRoundLocksEditing, playerShotAim, playerPlayback.frameRef, records, resolvedGraphicsQuality, screen, seasonalPresentation, selected, selectedDesignItemId, selectedParcelId, selectedPlantId, selectedTeeSet, setupPlacement, showArchitectureReview, showCampaign, showCourseManager, showLandOffice, showLivingClub, showLiveOverview, showPlayerPro, showProgression, showPropertyManagement, showRetention, showSeasonsLegacy, showTournaments, terrainTool, tutorialProgress, viewMode, workspace, world]);
+  }, [activeHoleAuthorityCourse.activePinRotation, activeHoleAuthorityCourse.holes, activeHoleIndex, activeHoleScore?.par, activeLayout.id, activeOperatingCourse, activePlayerRound, activeShotRoute, activeTutorial, architectureReport, getArchitectureReview, appProfile.accessibility.colorVision, appProfile.accessibility.reducedMotion, appProfile.achievements.earned.length, appProfile.gameplay.tickerVisible, appProfile.graphics.quality, appProfile.graphics.treeSway, appProfile.graphics.waterAnimation, appProfile.tutorialCompleted, audioCameraCenter, course, decorationAction, decorationKind, decorationRotation, decorationSpan, designDockVisible, economicPressure, editorMode, effectiveAnimations, fineGreenBrush, fineGreenRadius, fixtureGraphicsQuality, flow.base, flow.modal, flow.paused, followSelected, holeEditMode, live, m52ReferenceCamera, minimapViewport, openingEvidence, openingMarker, openingPlaybackUi.following, openingPlaybackUi.running, openingPlaybackUi.speed, pendingTeePlacement, pendingWeekReport, photoMode, playerPro, playerProSocialText, playerRoundLocksEditing, playerShotAim, playerPlayback.frameRef, records, resolvedGraphicsQuality, screen, seasonalPresentation, selected, selectedDesignItemId, selectedParcelId, selectedPlantId, selectedTeeSet, setupPlacement, showArchitectureReview, showCampaign, showCourseManager, showLandOffice, showLivingClub, showLiveOverview, showPlayerPro, showProgression, showPropertyManagement, showRetention, showSeasonsLegacy, showTournaments, terrainTool, tutorialProgress, viewMode, workspace, world]);
 
   useEffect(() => {
     if (import.meta.env.MODE !== "e2e") return;

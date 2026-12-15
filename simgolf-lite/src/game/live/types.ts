@@ -17,6 +17,7 @@ export interface LiveBallMotionV1 {
   events: readonly ShotMotionEventV1[];
   contactTerrain: string;
   collisionTerrain: string | null;
+  groundRestTerrain?: string;
   active: boolean;
 }
 
@@ -303,6 +304,7 @@ export interface GolferRenderData {
   ballLandingX?: number | null;
   ballLandingY?: number | null;
   ballMotion?: LiveBallMotionV1 | null;
+  addressingPutt?: boolean;
   ballUsesResolvedRollout?: boolean;
   ballRolloutStartT?: number | null;
   color: string;

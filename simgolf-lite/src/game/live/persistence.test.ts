@@ -53,6 +53,12 @@ function historicalSnapshot(state: ReturnType<typeof midRound>["state"]) {
       delete segment.motion; delete segment.shotId; delete segment.motionContactTerrain;
     }
     for (const shot of golfer.shotOutcomes ?? []) {
+      // A historical save predates individual putt records on both carriers.
+      if (shot.greenPutting) {
+        delete shot.greenPutting.strokes;
+        delete shot.greenPutting.cup;
+        delete shot.greenPutting.fallback;
+      }
       delete shot.shotStyle;
       if (shot.sharedOutcome) { delete shot.sharedOutcome.impact; delete shot.sharedOutcome.motion; }
     }

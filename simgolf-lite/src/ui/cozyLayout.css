@@ -1087,3 +1087,14 @@ body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-d
     order: -1;
   }
 }
+
+/* Leave the expanded terrain tools reachable while editing a watched hole. */
+@media (min-width: 1050px) {
+  body:has([data-testid="design-dock"][data-collapsed="false"])
+  [data-testid="tutorial-overlay"][data-step-id="improve-hole"] [data-opening-treatment="true"] {
+    left: auto !important;
+    right: 20px !important;
+    top: 20px;
+    bottom: auto !important;
+  }
+}

@@ -1,3 +1,5 @@
+import type { RetainedShotMotionV1 } from "../rules/shotMotion";
+import { resolvePuttSequence, validPuttSequence, type PuttFallback, type PuttOwner } from "./puttSequence";
 import type { Point } from "../models/types";
 import type { PlayerRoundCourseSnapshot, PlayerProSkills } from "../models/playerProTypes";
 import { mulberry32 } from "../../utils/rng";
@@ -7,7 +9,12 @@ import { sampleGreenRolloutSurface, type GreenRolloutV1 } from "./greenRollout";
 export interface GreenPuttingV1 {
   version: 1;
   seed: number;
-  putts: 1 | 2 | 3;
+  putts: number;
+  /** Absent on legacy count-only results. Each new stroke owns its actual rest and timing. */
+  strokes?: RetainedShotMotionV1[];
+  cup?: Point;
+  /** Pickups retain all attempts and never claim a cup event. */
+  fallback?: PuttFallback;
   leaveDistanceYards: number;
   breakTiles: number;
   pinDifficulty: number;
@@ -36,11 +43,11 @@ function surfaceFacts(args: {
   holeId: string;
   rest: Point;
   rollout?: GreenRolloutV1;
-}) {
+}, pinGradient?: Point) {
   const hole = args.snapshot.holes.find((candidate) => candidate.id === args.holeId) ?? args.snapshot.holes[0];
   const pin = hole?.pin ?? args.rest;
   const leaveDistanceYards = Math.hypot(args.rest.x - pin.x, args.rest.y - pin.y) * Math.max(1, args.snapshot.yardsPerTile);
-  const sampled = sampleGreenRolloutSurface({
+  const gradient = pinGradient ?? sampleGreenRolloutSurface({
     width: args.snapshot.width,
     height: args.snapshot.height,
     tiles: args.snapshot.tiles,
@@ -49,8 +56,8 @@ function surfaceFacts(args: {
     greenSurface: args.snapshot.greenSnapshot?.surface,
     greenProgram: args.snapshot.greenSnapshot?.program,
     greenLocalState: args.snapshot.greenSnapshot?.localState,
-  }, args.snapshot.greenSnapshot?.surface, pin);
-  const pinDifficulty = clamp(Math.hypot(sampled.gradient.x, sampled.gradient.y) * .78 + Math.abs(args.rollout?.breakTiles ?? 0) * .018, 0, 1);
+  }, args.snapshot.greenSnapshot?.surface, pin).gradient;
+  const pinDifficulty = clamp(Math.hypot(gradient.x, gradient.y) * .78 + Math.abs(args.rollout?.breakTiles ?? 0) * .018, 0, 1);
   const effectiveMoisture = args.rollout?.evidence.effectiveMoisture ?? .5;
   const wear = args.snapshot.greenSnapshot?.localState?.holes?.find((item) => item.holeId === args.holeId)?.wear ?? 0;
   return {
@@ -98,10 +105,23 @@ export function resolveAutomaticPutts(args: {
   rollout?: GreenRolloutV1;
   skills: Pick<PlayerProSkills, "putting" | "shortGame" | "recovery">;
   seed: number;
+  /** Pass the committed approach identity to simulate individual attempts. */
+  owner?: PuttOwner;
 }): GreenPuttingV1 {
-  const estimate = estimateAutomaticPutts(args);
   const puttingSkill = clamp((args.skills.putting + args.skills.shortGame * .2) / 120, 0, 1);
   const consistency = clamp((args.skills.putting * .6 + args.skills.recovery * .4) / 100, 0, 1);
+  const base = {
+    version: 1 as const,
+    seed: args.seed >>> 0,
+    puttingSkill: round(puttingSkill, 3),
+    consistency: round(consistency, 3),
+  };
+  if (args.owner) {
+    const { pinGradient, ...sequence } = resolvePuttSequence({ ...args, owner: args.owner, puttingSkill, consistency });
+    return { ...base, ...surfaceFacts(args, pinGradient), ...sequence };
+  }
+  // Preserve historical count resolution for older shot models only.
+  const estimate = estimateAutomaticPutts(args);
   const rng = mulberry32(args.seed >>> 0);
   const variance = (rng() - .5) * (1.15 - consistency * .72);
   const pressure = estimate.expectedPutts - 2 + variance - puttingSkill * .12;
@@ -116,17 +136,45 @@ export function resolveAutomaticPutts(args: {
     realizedSpeedFeet: estimate.realizedSpeedFeet,
     effectiveMoisture: estimate.effectiveMoisture,
     wear: estimate.wear,
-    puttingSkill: round(puttingSkill, 3),
-    consistency: round(consistency, 3),
+    puttingSkill: base.puttingSkill,
+    consistency: base.consistency,
   };
 }
 
 export function isValidGreenPutting(value: unknown): value is GreenPuttingV1 {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Partial<GreenPuttingV1>;
-  return candidate.version === 1
-    && Number.isSafeInteger(candidate.seed)
-    && (candidate.putts === 1 || candidate.putts === 2 || candidate.putts === 3)
-    && ["leaveDistanceYards", "breakTiles", "pinDifficulty", "realizedSpeedFeet", "effectiveMoisture", "wear", "puttingSkill", "consistency"]
-      .every((key) => typeof candidate[key as keyof GreenPuttingV1] === "number" && Number.isFinite(candidate[key as keyof GreenPuttingV1] as number));
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const candidate = value as GreenPuttingV1;
+  if (candidate.version !== 1 || !Number.isSafeInteger(candidate.seed)
+    || !["leaveDistanceYards", "breakTiles", "pinDifficulty", "realizedSpeedFeet", "effectiveMoisture", "wear", "puttingSkill", "consistency"]
+      .every((key) => Number.isFinite(candidate[key as keyof GreenPuttingV1]))) return false;
+  if (candidate.strokes === undefined) {
+    return candidate.cup === undefined && candidate.fallback === undefined && [1, 2, 3].includes(candidate.putts);
+  }
+  if (candidate.seed < 0 || candidate.seed > 0xffffffff || candidate.breakTiles < 0
+    || candidate.realizedSpeedFeet < 5.5 || candidate.realizedSpeedFeet > 15.5
+    || [candidate.pinDifficulty, candidate.effectiveMoisture, candidate.wear, candidate.puttingSkill, candidate.consistency]
+      .some((v) => v < 0 || v > 1)
+    || !validPuttSequence(candidate.strokes, candidate.cup, candidate.seed, candidate.putts, candidate.fallback)) return false;
+  const first = candidate.strokes[0]!;
+  const cup = candidate.cup!;
+  return candidate.leaveDistanceYards === round(Math.hypot(first.from.point.x - cup.x, first.from.point.y - cup.y)
+    * Math.max(1, first.units.yardsPerTile), 2);
+}
+
+export function isValidGreenPuttingForShot(
+  value: unknown, owner: PuttOwner & { holeId: string; rest: Point; pin?: Point; seed?: number; yardsPerTile?: number },
+): value is GreenPuttingV1 {
+  if (!isValidGreenPutting(value)) return false;
+  const first = value.strokes?.[0];
+  return !first || (!!owner.rest && first.identity.shotId === `${owner.shotId}-putt-1` && first.identity.shotNumber === owner.shotNumber + 1
+    && first.identity.holeId === owner.holeId && first.from.point.x === owner.rest.x && first.from.point.y === owner.rest.y
+    && (owner.seed === undefined || value.seed === ((owner.seed ^ 0x640a77) >>> 0))
+    && (owner.yardsPerTile === undefined || first.units.yardsPerTile === owner.yardsPerTile)
+    && (!owner.pin || (value.cup!.x === owner.pin.x && value.cup!.y === owner.pin.y)));
+}
+
+
+/** A cup on the edge of its tile can have a short, playable fringe leave. */
+export function isShortFringePutt(lie: string, distanceYards: number, pinLie: string, penaltyStrokes: number): boolean {
+  return lie === "fairway" && distanceYards >= 0 && distanceYards <= 1 && pinLie === "green" && penaltyStrokes === 0;
 }

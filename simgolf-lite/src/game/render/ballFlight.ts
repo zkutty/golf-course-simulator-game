@@ -1,3 +1,5 @@
+import { sampleRetainedShotMotion, type RetainedShotMotionV1 } from "../rules/shotMotion";
+import { sampleGreenRolloutPath, type GreenRolloutTimingV1 } from "../greens/greenRollout";
 import type { Terrain } from "../models/types";
 import { BALANCE } from "../balance/balanceConfig";
 import type { ShotTruthProjection } from "../rules/shotTruth";
@@ -69,12 +71,14 @@ export interface RetainedPreviewShot {
     profile?: "low" | "standard" | "high";
     apexHeightYards?: number;
   }>;
+  readonly motion?: RetainedShotMotionV1;
+  readonly rollTiming?: GreenRolloutTimingV1;
   readonly rollPath?: readonly Readonly<Point>[];
 }
 
 export interface RetainedPreviewPose {
   readonly ball: Point;
-  readonly phase: "launch" | "airborne" | "touchdown" | "rollout" | "rest" | "relief";
+  readonly phase: "launch" | "airborne" | "collision" | "post_collision" | "touchdown" | "rollout" | "rest" | "relief";
   /** Pixel lift is visual-only and has no impact on the retained ground path. */
   readonly heightPx: number;
   readonly landed: boolean;
@@ -85,12 +89,21 @@ export interface RetainedPreviewPose {
   readonly profile: "low" | "standard" | "high";
 }
 
+/** Magnify the small physical clearance at tile scale, preserving zero and decay. */
+export function reboundHeightPx(yards: number): number {
+  return Number.isFinite(yards) && yards > 0 ? 14 * Math.sqrt(yards / (1 + yards)) : 0;
+}
+
 const previewMix = (from: Readonly<Point>, to: Readonly<Point>, t: number): Point => ({
   x: from.x + (to.x - from.x) * t,
   y: from.y + (to.y - from.y) * t,
 });
 
 function previewRollPosition(shot: RetainedPreviewShot, t: number): Point {
+  if (shot.rollPath && shot.rollTiming) {
+    const point = sampleGreenRolloutPath(shot.rollPath, shot.rollTiming, t);
+    if (point) return point;
+  }
   const path = shot.rollPath && shot.rollPath.length > 0
     ? [shot.landing, ...shot.rollPath]
     : [shot.landing, shot.rest];
@@ -112,6 +125,28 @@ function previewRollPosition(shot: RetainedPreviewShot, t: number): Point {
  */
 export function retainedPreviewShotPose(shot: RetainedPreviewShot, progress: number): RetainedPreviewPose {
   const t = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+  const motion = shot.motion;
+  const sample = motion && sampleRetainedShotMotion(motion, t);
+  if (motion && sample) {
+    const flight = motion.flight;
+    const contact = motion.groundPath[0]!.time;
+    const landed = t >= contact;
+    // The course projection already includes the ground. Subtract the flight
+    // datum, including the truncated progress of a flight intercepted in air.
+    let lift = 0;
+    if (flight && !landed && flight.endTime > 0) {
+      const u = Math.min(1, t / flight.endTime) * flight.endSampleIndex / flight.sampleDivisions;
+      const { startHeightYards, endHeightYards } = flight.geometry;
+      const datum = startHeightYards + (endHeightYards - startHeightYards) * u;
+      const drop = t > flight.endTime ? (t - flight.endTime) / (contact - flight.endTime) : 0;
+      lift = Math.max(0, sample.heightYards - (datum + (motion.landing.heightYards - datum) * drop));
+    }
+    const relief = !!sample.reliefPosition || shot.penaltyStrokes > 0;
+    const phase = sample.phase === "first_contact" ? "touchdown"
+      : sample.phase === "hole_out" || sample.phase === "rest" ? relief ? "relief" : "rest" : sample.phase;
+    return { ball: sample.point, phase, heightPx: landed ? reboundHeightPx(sample.reboundYards ?? 0) : Math.min(60, lift * 1.65), landed, hasReliefMarker: relief,
+      profileSource: "retained", profile: shot.flight?.profile ?? "standard" };
+  }
   const retainedProfile = shot.flight?.profile;
   const profile = retainedProfile ?? "standard";
   const profileSource = retainedProfile ? "retained" as const : "legacy-standard" as const;

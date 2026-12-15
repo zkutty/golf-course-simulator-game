@@ -446,7 +446,7 @@ describe("overlay and diagnostics scene ownership", () => {
     expect(scene.system.playerShotPlayback()).toEqual(frame);
   });
 
-  it("updates the unseeded expected arc and envelope only when its selection payload changes", () => {
+  it("updates the expected arc, ground trace and landing only when its selection payload changes", () => {
     const scene = fixture();
     const { round } = playerShot();
     scene.system.create!({ ...snapshot(), playerRound: { ...round, phase: "awaiting_shot", pendingShot: null } });
@@ -455,12 +455,14 @@ describe("overlay and diagnostics scene ownership", () => {
     scene.system.tick(tickInput({ playerShotPreview: preview }));
     const arc = scene.graphics.at(-1)!;
     expect(arc.poly).toHaveBeenCalledOnce();
-    expect(arc.lineTo).toHaveBeenCalledTimes(32);
+    expect(arc.lineTo).toHaveBeenCalledTimes(64);
+    const expectedLanding = worldToIso(11.5, 5.5, 0, 0);
+    expect(arc.ellipse).toHaveBeenCalledWith(expectedLanding.x, expectedLanding.y, 4, 2.5);
     scene.system.tick(tickInput({ playerShotPreview: preview }));
     expect(arc.clear).toHaveBeenCalledOnce();
     scene.system.tick(tickInput({ playerShotPreview: { ...preview, expectedFlight: { ...preview.expectedFlight!, curveOffsetTiles: -2 } } }));
     expect(arc.clear).toHaveBeenCalledTimes(2);
-    expect(arc.lineTo).toHaveBeenCalledTimes(64);
+    expect(arc.lineTo).toHaveBeenCalledTimes(128);
     expect(scene.system.playerShotPlayback()).toBeNull();
   });
 

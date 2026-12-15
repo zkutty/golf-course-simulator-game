@@ -1,3 +1,4 @@
+import { stageGroupTurns } from "./groupTurns";
 import type { Course, Point, World } from "../models/types";
 import { bookedPinRotations, frozenCompletedPin, requestedPinForHole } from "./pinSetup";
 import { mulberry32 } from "../../utils/rng";
@@ -492,6 +493,7 @@ export function stepLive(
     }
     const golfers = batch.map((arrival) => spawnGolfer(state, course, { ...arrival, groupId }));
     const mobility = reserveGroupMobility(state, course, golfers);
+    stageGroupTurns(golfers);
     state.golfers.push(...golfers);
     if (mobility.concessionTransactions.length) {
       state.concessionTransactions.push(...mobility.concessionTransactions);
@@ -602,7 +604,10 @@ export function stepLive(
       g.hospitalityDelay = Math.max(0, (g.hospitalityDelay ?? 0) - dtMin);
       g.mood = Math.max(0, g.mood - dtMin * (0.00015 + (g.pacePreference ?? .5) * .00035));
       if (state.pace && g.courseId) ensureCoursePaceMetrics(state.pace, g.courseId).totalWaitMinutes += dtMin;
-      if (!g.finished && (g.waitMinutes ?? 0) >= BALANCE.paceOperations.abandonmentWaitMinutes && g.mood <= BALANCE.paceOperations.abandonmentMood) {
+      // A scheduled field plays through the queue under finish_started.
+      // Charge its wait normally, but leave withdrawals to the tournament.
+      const competing = !!g.tournamentEntrantId && g.tournamentId === state.tournament?.eventId && !!state.tournament;
+      if (!g.finished && !competing && (g.waitMinutes ?? 0) >= BALANCE.paceOperations.abandonmentWaitMinutes && g.mood <= BALANCE.paceOperations.abandonmentMood) {
         g.completionStatus = "congestion_abandonment";
         g.finished = true;
         g.thought = "The group left after an excessive wait";
@@ -929,17 +934,23 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = []): 
     const activeMotion = motionSegment === seg && seg?.kind === "flight";
     const motion = motionSegment?.motion;
     const motionPose = motion ? sampleRetainedShotMotion(motion, activeMotion ? segT : 1) : null;
+    const stationary = !activeMotion && motion && motionPose && seg?.holeIndex === motionSegment?.holeIndex
+      && !motion.reliefPosition && motion.events.at(-1)?.kind === "rest"
+      && !["water", "wetland", "out_of_bounds", "out_of_play"].includes(motion.groundRestTerrain ?? "")
+      ? motion.physicalRest.point : null;
     const mobility = mobilityRiders.get(g.id);
     const next: GolferRenderData = {
       id: g.id,
       personId: g.personId,
       x: g.pos.x,
       y: g.pos.y,
-      ballX: g.ball ? g.ball.x : null,
-      ballY: g.ball ? g.ball.y : null,
+      ballX: g.ball?.x ?? stationary?.x ?? null,
+      ballY: g.ball?.y ?? stationary?.y ?? null,
+      ...(seg?.kind === "pause" && g.segments[g.segIndex + 1]?.motion?.identity.club === "Putter" ? { addressingPutt: true } : {}),
       ballMotion: motion && motionPose ? { identity: motion.identity, pose: motionPose, events: motion.events,
         contactTerrain: motionSegment!.motionContactTerrain ?? "unknown",
         collisionTerrain: motion.flight?.collision.kind === "terrain" ? motion.flight.collision.terrain : null,
+        groundRestTerrain: motion.groundRestTerrain,
         active: activeMotion } : null,
       ballToX: g.ball && seg?.kind === "flight" ? seg.to.x : null,
       ballToY: g.ball && seg?.kind === "flight" ? seg.to.y : null,
@@ -1021,6 +1032,7 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
   state.reconcileEpoch++;
   state.walkCache.clear(); // terrain changed → cached routes are stale
   const exit = entryPoint(course);
+  const groups = new Map<string, Golfer[]>();
   for (const g of state.golfers) {
     if (g.finished) continue;
     // The hole to resume on is the next one not yet folded into the score.
@@ -1095,7 +1107,7 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
       g.holePlans = (g.holePlans ?? []).slice(0, g.scoredHoles).concat(replanned.holePlans ?? []);
       g.shotOutcomes = (g.shotOutcomes ?? []).filter((outcome) => completedHoleIds.has(outcome.holeId)).concat(replanned.shotOutcomes ?? []).slice(-M47_MAX_OUTCOMES);
       const retainedShotIds = new Set(g.shotOutcomes.filter((outcome) => completedHoleIds.has(outcome.holeId)
-        && outcome.sharedOutcome?.motion).map((outcome) => outcome.id));
+        && outcome.sharedOutcome?.motion).flatMap((outcome) => [outcome.id, ...(outcome.greenPutting?.strokes ?? []).map((putt) => putt.identity.shotId)]));
       // Scored outcomes retain their canonical segment association. Keep only
       // those physical records, never obsolete walks or the restarted hole.
       retainedMotionHistory = g.segments.filter((segment) => segment.motion && segment.shotId != null && retainedShotIds.has(segment.shotId));
@@ -1115,5 +1127,11 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
       g.segments = retainedMotionHistory.concat(g.segments);
       g.segIndex = retainedMotionHistory.length;
     }
+    if (g.groupId) {
+      const members = groups.get(g.groupId) ?? [];
+      members.push(g);
+      groups.set(g.groupId, members);
+    }
   }
+  for (const members of groups.values()) stageGroupTurns(members);
 }

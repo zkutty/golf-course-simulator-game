@@ -4,7 +4,7 @@ import type { Point } from "../models/types";
 import { isValidSharedShotOutcome } from "../rules/contracts";
 import { dispersionClubIdForLabel } from "../rules/dispersionRegistry";
 import { isValidGreenRollout } from "../greens/greenRollout";
-import { isValidGreenPutting } from "../greens/greenPutting";
+import { isValidGreenPuttingForShot } from "../greens/greenPutting";
 import { projectCommittedShot, type ShotTruthProjection } from "../rules/shotTruth";
 
 export type CurrentShotEvidence =
@@ -47,7 +47,8 @@ function validOutcome(s: LiveShotOutcome): boolean {
     && (s.finalPosition == null || finitePoint(s.finalPosition))
     && (s.sharedOutcome == null || isValidSharedShotOutcome(s.sharedOutcome))
     && (s.greenRollout == null || isValidGreenRollout(s.greenRollout))
-    && (s.greenPutting == null || isValidGreenPutting(s.greenPutting));
+    && (s.greenPutting == null || isValidGreenPuttingForShot(s.greenPutting, { shotId: s.id, shotNumber: s.shotNumber,
+      holeId: s.holeId, rest: s.rest, seed: s.seed, yardsPerTile: s.sharedOutcome?.motion?.units.yardsPerTile }));
 }
 
 /**
@@ -95,6 +96,14 @@ export function currentShotEvidence(g: CursorCarrier | null | undefined): Curren
     && holeId(current) === holeId(next) && samePoint(current.from, next.from);
   const activeFlight = current?.kind === "flight" ? current : addressing ? next : null;
   if (activeFlight) {
+    if (activeFlight.motion?.identity.modelVersion === "automatic_putt_v1") {
+      const owners = g.shotOutcomes.filter(o => o.holeId === holeId(activeFlight) && o.greenPutting?.strokes?.some(
+        putt => putt.identity.shotId === activeFlight.shotId && samePoint(putt.from.point, activeFlight.from)));
+      if (owners.length !== 1 || !owners[0].greenPutting?.cup) return unavailable();
+      const id = activeFlight.motion.identity;
+      return Object.freeze({ phase: "intent", holeId: id.holeId, shotId: id.shotId, shotNumber: id.shotNumber,
+        club: "Putter", intent: "approach", flightProfile: "standard", aim: Object.freeze({ ...owners[0].greenPutting.cup }) });
+    }
     const shot = match(activeFlight);
     if ("phase" in shot) return shot;
     return Object.freeze({ phase: "intent", holeId: shot.holeId, shotId: shot.id, shotNumber: shot.shotNumber,
