@@ -622,6 +622,8 @@ jobs:
           cache: npm
           cache-dependency-path: simgolf-lite/package-lock.json
       - run: npm ci
+      - name: Install browser matching the locked Playwright version
+        run: npx playwright install chromium
       - name: Run isolated ZK-765 visual reference case
         run: >-
           npm run test:e2e -- e2e/zk765-m69-certification.e2e.ts
