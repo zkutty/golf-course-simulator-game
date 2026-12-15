@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { createM22VisualReferenceCourse } from "../src/game/testing/referenceCourse";
 import { waitForLegacyBiomeFixture } from "./legacy-biome-fixture";
 import { placeableArtInputHashes } from "./placeable-art-evidence";
 
@@ -9,6 +10,10 @@ const root = resolve(import.meta.dirname, "..");
 const themes = ["parkland", "links", "desert"] as const;
 
 for (const theme of themes) test(`certify approved catalog art in ${theme}`, async ({ page }, testInfo) => {
+  const fixture = createM22VisualReferenceCourse(theme);
+  const natureFocus = fixture.obstacles.filter(({ type }) => type === "tree")
+    .reduce((nearest, tree) => Math.hypot(tree.x - 26, tree.y - 32)
+      < Math.hypot(nearest.x - 26, nearest.y - 32) ? tree : nearest);
   const output = testInfo.outputPath("placeable-art");
   await mkdir(output, { recursive: true });
   const manifest = JSON.parse(await readFile(resolve(root, "public/atlases/biomes/manifest.json"), "utf8"));
@@ -46,7 +51,13 @@ for (const theme of themes) test(`certify approved catalog art in ${theme}`, asy
 
   async function capture() {
     const canvas = page.locator(".cc-pixi-stage canvas");
-    for (const target of [{ name: "decor", x: 13, y: 32 }, { name: "nature", x: 26, y: 32 }]) {
+    const targets = [
+      { name: "decor", x: 13, y: 32 },
+      { name: "crossings", x: 11, y: 8 },
+      { name: "tee-sign", x: 8, y: 21 },
+      { name: "nature", x: natureFocus.x, y: natureFocus.y },
+    ];
+    for (const target of targets) {
       for (const rotation of [0, 90, 180, 270]) {
         if (rotation > 0) await page.keyboard.press("e");
         await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").camera?.rotation),
@@ -61,15 +72,14 @@ for (const theme of themes) test(`certify approved catalog art in ${theme}`, asy
             { timeout: 30_000 }).toBe("high");
           const bytes = await canvas.screenshot();
           const filename = `${target.name}-${zoom * 100}-r${rotation}.png`;
-          const saved = (rotation === 0 && zoom === 2) || (rotation === 90 && zoom === 1);
-          if (saved) await writeFile(resolve(output, filename), bytes);
+          await writeFile(resolve(output, filename), bytes);
           const state = await page.evaluate(() => ({
             camera: window.__coursecraftPixiTest!.cameraTransform().camera,
             atlas: window.__coursecraftPixiTest!.rendererAtlasState().rendered,
           }));
           expect(state.atlas.quality).toBe("high");
           captures.push({ target: target.name, focus: { x: target.x, y: target.y },
-            rotation, zoom, filename: saved ? filename : null,
+            rotation, zoom, filename,
             sha256: createHash("sha256").update(bytes).digest("hex"), state });
         }
       }
@@ -90,6 +100,7 @@ for (const theme of themes) test(`certify approved catalog art in ${theme}`, asy
     dpr: window.devicePixelRatio,
     season: window.__coursecraftPixiTest!.rendererAtlasState().rendered.season,
     quality: window.__coursecraftPixiTest!.rendererAtlasState().rendered.quality,
+    runtime: window.__coursecraftTest!.stabilityRuntime(),
   }));
   await writeFile(resolve(output, "capture.json"), `${JSON.stringify({
     issues: [...new Set(approvals.flatMap((approval) => approval.issues ?? []))], inputs: await placeableArtInputHashes(root),

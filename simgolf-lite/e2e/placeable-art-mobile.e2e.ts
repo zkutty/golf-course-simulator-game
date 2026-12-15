@@ -47,8 +47,8 @@ for (const theme of themes) test(`placeable catalog remains visible on mobile in
         { timeout: 10_000 }).toBeCloseTo(zoom, 2);
       const bytes = await canvas.screenshot();
       const filename = `decor-${zoom * 100}-r${rotation}.png`;
-      if (rotation === 0) await writeFile(resolve(output, filename), bytes);
-      captures.push({ rotation, zoom, filename: rotation === 0 ? filename : null,
+      await writeFile(resolve(output, filename), bytes);
+      captures.push({ rotation, zoom, filename,
         sha256: createHash("sha256").update(bytes).digest("hex") });
     }
   }

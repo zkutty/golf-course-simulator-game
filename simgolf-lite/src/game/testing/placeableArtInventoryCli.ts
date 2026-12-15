@@ -2,31 +2,48 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
+import { ATLAS_QUALITIES, normalizeAtlasManifest, type AtlasBundleFile } from "../../render/atlasManifest";
+import { buildDesignCatalog } from "../../ui/designCatalog";
 import { BIOME_KEYS } from "../models/biomes";
 import { BUILDING_SPECS, buildingVisualFrame } from "../models/buildings";
 import { DECORATION_KINDS, decorationVisual } from "../models/decorations";
+import { PLANT_IDS } from "../models/plantTypes";
 import type { Building, Decoration } from "../models/types";
-import { NATURAL_PROP_REGISTRY } from "../render/naturalProps";
-import { buildDesignCatalog } from "../../ui/designCatalog";
+import { NATURAL_PROP_REGISTRY, pickNaturalProp } from "../render/naturalProps";
 
 const root = process.cwd();
 const atlasRoot = join(root, "public/atlases");
 const output = join(root, "art/placeables/inventory.json");
 const check = process.argv.includes("--check");
 
-type AtlasFrame = { frame: { x: number; y: number; w: number; h: number }; sourceSize: { w: number; h: number } };
-type AtlasJson = { frames: Record<string, AtlasFrame> };
-type Manifest = { biomes: Record<string, Record<string, { base: {
-  props: { json: string; image: string } | null; buildings: { json: string; image: string } | null;
-} }>> };
+type AtlasRect = { x: number; y: number; w: number; h: number };
+type AtlasFrame = {
+  frame: AtlasRect;
+  rotated: boolean;
+  trimmed: boolean;
+  spriteSourceSize: AtlasRect;
+  sourceSize: { w: number; h: number };
+};
+type AtlasJson = {
+  frames: Record<string, AtlasFrame>;
+  meta: { image: string; size: { w: number; h: number } };
+};
 
-const manifest = JSON.parse(readFileSync(join(atlasRoot, "biomes/manifest.json"), "utf8")) as Manifest;
+const manifest = normalizeAtlasManifest(JSON.parse(readFileSync(join(atlasRoot, "biomes/manifest.json"), "utf8")), BIOME_KEYS);
 const atlasCache = new Map<string, AtlasJson>();
 const atlasImageCache = new Map<string, PNG>();
+const atlasDigests = new Map<string, { bytes: number; sha256: string }>();
+
+function measureAtlasAsset(file: string, bytes: Buffer) {
+  atlasDigests.set(file, { bytes: bytes.length, sha256: sha256(bytes) });
+}
+
 function atlas(file: string): AtlasJson {
   const cached = atlasCache.get(file);
   if (cached) return cached;
-  const value = JSON.parse(readFileSync(join(atlasRoot, "biomes", file), "utf8")) as AtlasJson;
+  const bytes = readFileSync(join(atlasRoot, "biomes", file));
+  const value = JSON.parse(bytes.toString("utf8")) as AtlasJson;
+  measureAtlasAsset(file, bytes);
   atlasCache.set(file, value);
   return value;
 }
@@ -34,16 +51,19 @@ function atlas(file: string): AtlasJson {
 function atlasImage(file: string): PNG {
   const cached = atlasImageCache.get(file);
   if (cached) return cached;
-  const image = PNG.sync.read(readFileSync(join(atlasRoot, "biomes", file)));
+  const bytes = readFileSync(join(atlasRoot, "biomes", file));
+  const image = PNG.sync.read(bytes);
+  measureAtlasAsset(file, bytes);
   atlasImageCache.set(file, image);
   return image;
 }
 
-function framePixelsMatch(sourceFile: string, imageFile: string, frame: AtlasFrame): boolean {
-  const source = PNG.sync.read(readFileSync(join(root, sourceFile)));
-  if (source.width !== frame.frame.w || source.height !== frame.frame.h) return false;
-  const image = atlasImage(imageFile);
+function framePixelsMatch(source: PNG, image: PNG, frame: AtlasFrame): boolean {
   const { x, y, w, h } = frame.frame;
+  if (source.width !== w || source.height !== h) return false;
+  if (frame.rotated || frame.trimmed || frame.spriteSourceSize.x !== 0 || frame.spriteSourceSize.y !== 0
+    || frame.spriteSourceSize.w !== w || frame.spriteSourceSize.h !== h
+    || frame.sourceSize.w !== w || frame.sourceSize.h !== h) return false;
   if (x < 0 || y < 0 || x + w > image.width || y + h > image.height) return false;
   for (let row = 0; row < h; row++) {
     const sourceStart = row * w * 4;
@@ -58,9 +78,7 @@ function sha256(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function imageMetrics(file: string) {
-  const bytes = readFileSync(join(root, file));
-  const image = PNG.sync.read(bytes);
+function imageMetrics(bytes: Buffer, image: PNG) {
   let minX = image.width; let minY = image.height; let maxX = -1; let maxY = -1;
   let partialAlphaPixels = 0;
   for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
@@ -117,6 +135,31 @@ function imageMetrics(file: string) {
 const entries: Array<Record<string, unknown>> = [];
 const failures: string[] = [];
 const frameNames = new Set<string>();
+const checkedBundles = new Set<string>();
+
+function checkBundle(bundle: AtlasBundleFile, expected: string[], label: string) {
+  const json = atlas(bundle.json);
+  const image = atlasImage(bundle.image);
+  if (!checkedBundles.has(bundle.json)) {
+    checkedBundles.add(bundle.json);
+    const jsonDigest = atlasDigests.get(bundle.json)!;
+    const imageDigest = atlasDigests.get(bundle.image)!;
+    if (!bundle.json.endsWith(`.${jsonDigest.sha256.slice(0, 12)}.json`)
+      || !bundle.image.endsWith(`.${imageDigest.sha256.slice(0, 12)}.png`)
+      || bundle.jsonBytes !== jsonDigest.bytes || bundle.imageBytes !== imageDigest.bytes) {
+      failures.push(`${label}: atlas bytes disagree with its manifest`);
+    }
+    if (json.meta.image !== bundle.image || json.meta.size.w !== image.width || json.meta.size.h !== image.height
+      || bundle.width !== image.width || bundle.height !== image.height) {
+      failures.push(`${label}: atlas image metadata disagrees with its manifest`);
+    }
+  }
+  const actual = Object.keys(json.frames).sort();
+  if (bundle.frames !== actual.length || JSON.stringify(actual) !== JSON.stringify([...expected].sort())) {
+    failures.push(`${label}: atlas inventory disagrees with its registry`);
+  }
+}
+
 for (const theme of BIOME_KEYS) {
   const catalog = buildDesignCatalog({ theme, season: "summer", weatherKind: "clear" });
   const previews = [...catalog.nature, ...catalog.decor];
@@ -141,11 +184,44 @@ for (const theme of BIOME_KEYS) {
         source: `src/assets/sprites/${frame}.png`, footprint: `${spec.w}x${spec.d}` });
     }
   }
+
+  const previewIds = previews.map((preview) => preview.id);
+  const expectedPreviewIds = ["nature:rock", ...PLANT_IDS.map((id) => `plant:${id}`),
+    ...DECORATION_KINDS.map((kind) => `decor:${kind}`)];
+  if (JSON.stringify(previewIds.sort()) !== JSON.stringify(expectedPreviewIds.sort())) {
+    failures.push(`${theme}: Design dock inventory disagrees with the semantic catalog`);
+  }
+  for (const preview of previews) {
+    const kind = preview.decorationKind ?? preview.obstacleType;
+    const family = preview.decorationKind ? "decor" : "natural";
+    const matchingFrame = requested.some((item) => item.family === family && item.kind === kind && item.frame === preview.atlasFrame);
+    if (!matchingFrame) failures.push(`${theme}: wrong Design dock frame for ${preview.id}`);
+    if (preview.obstacleType && preview.plantId && !preview.fallbackReason) {
+      const { variant } = pickNaturalProp({ theme, runSeed: 210225, terrain: "rough", elevation: 0,
+        nearWater: false, cultivated: true, obstacle: { x: 0, y: 0, type: preview.obstacleType,
+          plantId: preview.plantId, origin: "player" } });
+      if (variant.frame !== preview.atlasFrame) failures.push(`${theme}: wrong placed frame for ${preview.id}`);
+    }
+  }
+
+  const naturalFrames = requested.filter(({ family }) => family === "natural").map(({ frame }) => frame);
+  const structureFrames = requested.filter(({ family }) => family !== "natural").map(({ frame }) => frame);
+  // The loader still exposes the legacy clubhouse fallback and authored approach art.
+  structureFrames.push("clubhouse", `${theme}_bridge_approach`);
+  for (const quality of ATLAS_QUALITIES) {
+    const { buildings, props } = manifest.biomes[theme][quality].base;
+    checkBundle(buildings, structureFrames, `${theme}/${quality}/buildings`);
+    if (props) checkBundle(props, naturalFrames, `${theme}/${quality}/natural`);
+    else if (quality !== "low") failures.push(`${theme}/${quality}: missing natural atlas`);
+  }
+
   for (const item of requested) {
     if (frameNames.has(item.frame)) failures.push(`duplicate frame ${item.frame}`);
     frameNames.add(item.frame);
-    const sourceExists = existsSync(join(root, item.source));
-    const source = sourceExists ? imageMetrics(item.source) : null;
+    const sourcePath = join(root, item.source);
+    const sourceBytes = existsSync(sourcePath) ? readFileSync(sourcePath) : null;
+    const image = sourceBytes && PNG.sync.read(sourceBytes);
+    const source = sourceBytes && image && imageMetrics(sourceBytes, image);
     if (source && !source.alphaBounds) failures.push(`empty source ${item.source}`);
     if (source && source.alphaBounds
       && source.alphaBounds.minX === 0 && source.alphaBounds.minY === 0
@@ -155,7 +231,7 @@ for (const theme of BIOME_KEYS) {
     }
     const frames: Record<string, { atlas: string | null; present: boolean; dimensionsMatch: boolean;
       pixelMatch: boolean | null; fallback: boolean }> = {};
-    for (const quality of ["high", "medium", "low"]) {
+    for (const quality of ATLAS_QUALITIES) {
       const bundle = item.family === "natural"
         ? manifest.biomes[theme][quality].base.props
         : manifest.biomes[theme][quality].base.buildings;
@@ -164,16 +240,12 @@ for (const theme of BIOME_KEYS) {
         atlas: bundle?.json ?? null,
         present: Boolean(frame),
         fallback: !bundle,
-        // Low/medium tiers may deliberately use smaller mip dimensions.
-        dimensionsMatch: Boolean(frame && source && quality === "high"
-          ? frame.sourceSize.w === source.width && frame.sourceSize.h === source.height
-          : frame),
-        pixelMatch: frame && source && sourceExists && bundle
-          && frame.sourceSize.w === source.width && frame.sourceSize.h === source.height
-          ? framePixelsMatch(item.source, bundle.image, frame) : null,
+        dimensionsMatch: Boolean(frame && source
+          && frame.sourceSize.w === source.width && frame.sourceSize.h === source.height),
+        pixelMatch: frame && image && bundle ? framePixelsMatch(image, atlasImage(bundle.image), frame) : null,
       };
     }
-    if (!sourceExists) failures.push(`missing source ${item.source}`);
+    if (!source) failures.push(`missing source ${item.source}`);
     for (const [quality, frame] of Object.entries(frames)) {
       if (!frame.present && !frame.fallback) failures.push(`missing ${quality} frame ${item.frame}`);
       if (!frame.dimensionsMatch && !frame.fallback) failures.push(`dimension mismatch ${quality} ${item.frame}`);

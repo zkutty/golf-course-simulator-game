@@ -9,6 +9,7 @@ const root = resolve(import.meta.dirname, "..");
 const themes = ["parkland", "links", "desert"] as const;
 const qualities = ["high", "medium", "low"] as const;
 const seasons = ["spring", "summer", "autumn", "winter"] as const;
+const colorVisionModes = ["deuteranopia", "protanopia", "tritanopia"] as const;
 
 for (const theme of themes) test(`present approved placeables across tiers and seasons in ${theme}`, async ({ page }, testInfo) => {
   test.setTimeout(600_000);
@@ -44,16 +45,13 @@ for (const theme of themes) test(`present approved placeables across tiers and s
     }, { quality, season, zoom }), { timeout: 90_000 }).toBe(true);
     const bytes = await canvas.screenshot();
     const filename = `${label}.png`;
-    if (label === "low-50-spring" || label === "high-100-autumn" || label === "cvd-high-100-winter") {
-      await writeFile(resolve(output, filename), bytes);
-    }
+    await writeFile(resolve(output, filename), bytes);
     const state = await page.evaluate(() => ({
       atlas: window.__coursecraftPixiTest!.rendererAtlasState().rendered,
       colorVision: document.documentElement.dataset.colorVision,
       reducedMotion: document.documentElement.dataset.reducedMotion,
     }));
-    captures.push({ label, quality, season, zoom,
-      filename: ["low-50-spring", "high-100-autumn", "cvd-high-100-winter"].includes(label) ? filename : null,
+    captures.push({ label, quality, season, zoom, filename,
       sha256: createHash("sha256").update(bytes).digest("hex"), state });
   }
 
@@ -62,18 +60,20 @@ for (const theme of themes) test(`present approved placeables across tiers and s
   }
   for (const season of seasons.slice(1)) await capture(`high-100-${season}`, "high", season, 1);
 
-  await page.evaluate(() => {
-    const key = "coursecraft_app_profile_v5";
-    const profile = JSON.parse(localStorage.getItem(key) ?? "{}");
-    profile.accessibility = { ...profile.accessibility, colorVision: "deuteranopia", reducedMotion: true };
-    localStorage.setItem(key, JSON.stringify(profile));
-  });
-  await page.reload();
-  await waitForLegacyBiomeFixture(page, { theme, courseName: `M22 ${theme} Visual Release Club`, decorationCount: 11 });
-  await page.waitForFunction(() => Boolean(window.__coursecraftPixiTest));
-  await expect(page.locator("html")).toHaveAttribute("data-color-vision", "deuteranopia");
-  await expect(page.locator("html")).toHaveAttribute("data-reduced-motion", "true");
-  await capture("cvd-high-100-winter", "high", "winter", 1);
+  for (const colorVision of colorVisionModes) {
+    await page.evaluate((mode) => {
+      const key = "coursecraft_app_profile_v5";
+      const profile = JSON.parse(localStorage.getItem(key) ?? "{}");
+      profile.accessibility = { ...profile.accessibility, colorVision: mode, reducedMotion: true };
+      localStorage.setItem(key, JSON.stringify(profile));
+    }, colorVision);
+    await page.reload();
+    await waitForLegacyBiomeFixture(page, { theme, courseName: `M22 ${theme} Visual Release Club`, decorationCount: 11 });
+    await page.waitForFunction(() => Boolean(window.__coursecraftPixiTest));
+    await expect(page.locator("html")).toHaveAttribute("data-color-vision", colorVision);
+    await expect(page.locator("html")).toHaveAttribute("data-reduced-motion", "true");
+    await capture(`${colorVision}-high-100-winter`, "high", "winter", 1);
+  }
 
   expect(errors).toEqual([]);
   expect(failedAssets).toEqual([]);
@@ -81,7 +81,7 @@ for (const theme of themes) test(`present approved placeables across tiers and s
     issues: ["ZK-1514", "ZK-1515", "ZK-1516", "ZK-1517"],
     inputs: await placeableArtInputHashes(root),
     theme, fixture: "M22 visual reference", viewport: { width: 1440, height: 900 },
-    qualities, seasons, colorVision: "deuteranopia", reducedMotion: true,
+    qualities, seasons, colorVisionModes, reducedMotion: true,
     errors, failedAssets, captures,
   }, null, 2)}\n`);
 });
