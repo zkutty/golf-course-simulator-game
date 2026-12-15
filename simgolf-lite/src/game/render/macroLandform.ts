@@ -143,6 +143,7 @@ export function buildMacroLandformRaster(
   tiles: readonly Terrain[],
   theme: LandTheme | undefined,
   samplesPerTile = 4,
+  style: "default" | "parkland-daylight" = "default",
 ): MacroLandformRaster {
   const density = Math.max(2, Math.min(8, Math.round(samplesPerTile)));
   const width = field.width * density;
@@ -151,6 +152,10 @@ export function buildMacroLandformRaster(
   const highlight = new Uint8ClampedArray(width * height * 4);
   const owner = getBiomeDefinition(theme).content.materials.terrain;
   const profile = SHADE_PROFILES[owner];
+  // Softer sky light preserves the grade gradient without covering the turf
+  // material in a dark pool. One exposure level across adjoining grasses
+  // avoids painting an extra height outline at a fairway boundary.
+  const shadowGain = style === "parkland-daylight" && owner === "parkland" ? 0.50 : 1;
   const columns = new Float64Array(width * AXIS_VALUES_PER_PIXEL);
   // Only the current output row needs these vertical interpolation weights.
   const rows = new Float64Array(AXIS_VALUES_PER_PIXEL);
@@ -205,7 +210,7 @@ export function buildMacroLandformRaster(
         filteredHeight(samples, column, yOffset + 36)) / 4;
       const exposure = (1 - 2.8 * (dx * .82 + dy * .57)) /
         Math.sqrt(1 + 7.84 * (dx * dx + dy * dy)) - 1;
-      const shadowAlpha = Math.round(Math.min(100,
+      const shadowAlpha = Math.round(shadowGain * Math.min(100,
         Math.max(0, -exposure) * profile.shadow + Math.max(0, surround - center) * profile.ambientGrade,
       ));
       const highlightAlpha = Math.round(Math.min(22, Math.max(0, exposure) * profile.highlight * .45));

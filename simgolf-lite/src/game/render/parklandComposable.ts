@@ -1,7 +1,7 @@
 import { destroySceneSubtree } from "./destroySceneSubtree";
 import * as PIXI from "pixi.js";
 import type { ParklandOrderedMesh } from "./parklandOrderedSelection";
-import type { Building, LandTheme, Point, Terrain } from "../models/types";
+import type { Building, Hole, LandTheme, Point, Terrain } from "../models/types";
 export {
   buildTerrainPresentationDiagnostics,
   buildTerrainPresentationMap,
@@ -18,6 +18,7 @@ import {
   type ParklandPairFringeEdge,
 } from "./parklandPairFringes";
 import { PARKLAND_PAIR_FRINGE_SOURCE_HASHES } from "./parklandPairFringeHashes";
+import { parklandCollarPixel, parklandFairwayCollar, parklandMowingBandsPixel, parklandMowingFrame, parklandMowingUv } from "./parklandFairwayTurf";
 import {
   pointInLandscapeRing,
   ringSignedArea,
@@ -403,6 +404,7 @@ export function buildParklandComposableMeshGeometry<T>(
   cellIndex: (entry: T) => number,
   project: (entry: T, x: number, y: number) => Readonly<{ x: number; y: number }>,
   reuseVertices: ParklandVertexReuse,
+  uvAt?: (entry: T, x: number, y: number) => readonly [number, number],
 ): ParklandComposableMeshGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -418,7 +420,8 @@ export function buildParklandComposableMeshGeometry<T>(
     const point = project(entry, x, y);
     const index = positions.length / 2;
     positions.push(point.x, point.y);
-    uvs.push(x / PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES, y / PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES);
+    if (uvAt) uvs.push(...uvAt(entry, x, y));
+    else uvs.push(x / PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES, y / PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES);
     vertexIndexes?.set(key, index);
     return index;
   };
@@ -690,6 +693,62 @@ export function parklandCueTint(
     : 0.48);
 }
 
+// Four tiny immutable, renderer-shared textures. Each is reused through all
+// terrain invalidations and atlas changes, just like the static asset sources.
+const fairwayFinishTextures = new Map<string, PIXI.Texture>();
+
+function fairwayFinishTexture(role: "mowing" | "collar", standardColorVision: boolean): PIXI.Texture {
+  const key = `${role}:${standardColorVision}`;
+  const cached = fairwayFinishTextures.get(key);
+  if (cached && !cached.destroyed) return cached;
+  const width = 64;
+  const height = role === "mowing" ? 1 : 32;
+  const resource = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const [red, green, blue, alpha] = role === "mowing"
+      ? parklandMowingBandsPixel((x + 0.5) / width, standardColorVision)
+      : parklandCollarPixel(x / (width - 1), y / (height - 1), standardColorVision);
+    resource.set([Math.round(red * alpha / 255), Math.round(green * alpha / 255), Math.round(blue * alpha / 255), alpha], (y * width + x) * 4);
+  }
+  const source = new PIXI.BufferImageSource({ resource, width, height, format: "rgba8unorm", alphaMode: "premultiplied-alpha" });
+  source.style.scaleMode = "linear";
+  if (role === "mowing") source.style.addressMode = "repeat";
+  const texture = new PIXI.Texture({ source });
+  fairwayFinishTextures.set(key, texture);
+  return texture;
+}
+
+function appendParklandFairwayFinish(
+  layer: PIXI.Container,
+  components: readonly LandscapeComponent[],
+  course: { readonly width: number; readonly height: number; readonly holes?: readonly Hole[] },
+  presentationTiles: readonly Terrain[],
+  subdivisions: number,
+  heightfield: VisualHeightfield,
+  rotation: IsoRotation,
+  standardColorVision: boolean,
+) {
+  const fairways = components.filter(({ terrain }) => terrain === "fairway");
+  if (!fairways.length) return;
+  const coordinates = fairways.flatMap((component) => {
+    const frame = parklandMowingFrame(component, course.width, course.height, course.holes ?? []);
+    return component.cells.map((cell) => ({ cell, frame }));
+  });
+  const project = (x: number, y: number) => worldToIso(
+    x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation,
+  );
+  const mowing = buildParklandComposableMeshGeometry(coordinates, course.width, subdivisions, ({ cell }) => cell,
+    (_entry, x, y) => project(x, y), false, ({ frame }, x, y) => parklandMowingUv(frame, x, y));
+  const collar = parklandFairwayCollar(fairways, presentationTiles, course.width, course.height, ({ x, y }) => project(x, y));
+  for (const [role, data] of [["mowing", mowing], ["collar", collar]] as const) {
+    if (!data.indices.length) continue;
+    const mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(data), texture: fairwayFinishTexture(role, standardColorVision) });
+    mesh.eventMode = "none";
+    mesh.label = `parkland-fairway-finish:${role}`;
+    layer.addChild(mesh);
+  }
+}
+
 export function appendParklandComposablePresentation(
   layer: PIXI.Container,
   sources: ReturnType<typeof resolveParklandComposableSources<PIXI.Texture>> & {},
@@ -700,6 +759,7 @@ export function appendParklandComposablePresentation(
     readonly height: number;
     readonly elevations: readonly number[];
     readonly buildings: readonly Building[];
+    readonly holes?: readonly Hole[];
   },
   presentationTiles: readonly Terrain[],
   authoritativeTiles: readonly Terrain[],
@@ -842,6 +902,7 @@ export function appendParklandComposablePresentation(
     rotation,
     standardColorVision,
   ));
+  appendParklandFairwayFinish(presentationLayer, components, course, presentationTiles, subdivisions, heightfield, rotation, standardColorVision);
   if (orderedCues?.length === PARKLAND_COMPOSABLE_SEMANTICS.length) {
     const meshes: ParklandOrderedMesh[] = [];
     for (const [index, semantic] of PARKLAND_COMPOSABLE_SEMANTICS.entries()) {

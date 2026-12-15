@@ -384,6 +384,19 @@ function triangleBytes(meshes: readonly Mesh[]): string[] {
 }
 
 describe("certified opaque base fields", () => {
+  it("attaches the mowing bands and one collar alongside the certified connected surface", () => {
+    for (const quality of ["low", "medium", "high"] as const) {
+      const active = presentationMeshes({ quality, proof: () => true });
+      const finish = active.meshes.filter((mesh) => mesh.label?.startsWith("parkland-fairway-finish:"));
+      expect(finish.map((mesh) => mesh.label)).toEqual(["parkland-fairway-finish:mowing", "parkland-fairway-finish:collar"]);
+      expect(finish.every((mesh) => mesh.geometry.indices.length > 0 && mesh.eventMode === "none")).toBe(true);
+      const rotated = presentationMeshes({ quality, rotation: 90, proof: () => true });
+      const rotatedMowing = rotated.meshes.find((mesh) => mesh.label === "parkland-fairway-finish:mowing")!;
+      expect(rotatedMowing.geometry.uvs).toEqual(finish[0].geometry.uvs);
+      expect(rotatedMowing.geometry.positions).not.toEqual(finish[0].geometry.positions);
+    }
+  });
+
   it("registers the actual attached compact field/cue peers and leaves fallback unregistered", () => {
     const registerOrdered = vi.fn<(meshes: readonly ParklandOrderedMesh[], subdivisions: number) => void>();
     const active = presentationMeshes({ width: 13, teeCells: 9, proof: () => true, registerOrdered });
