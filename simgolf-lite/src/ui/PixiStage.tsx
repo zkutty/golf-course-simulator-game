@@ -2006,6 +2006,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
         width,
         height,
         backgroundColor: 0xdfe8d8, // soft parchment-green backdrop
+        // Avoid presenting empty frames while the scene modules and atlases load.
+        autoStart: false,
         antialias: true,
         resolution: (window.devicePixelRatio || 1) * initialRendererConfigRef.current.resolutionScale,
         autoDensity: true,
@@ -2335,7 +2337,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     if (!appReady) return;
     const layers = layersRef.current;
     const terrainScene = terrainWaterSceneRef.current;
-    if (!layers || !terrainScene) return;
+    const app = appRef.current;
+    if (!layers || !terrainScene || !app) return;
     terrainScene.setRenderer("surround", () => {
     layers.surround.removeChildren().forEach(destroySceneSubtree);
     layers.estateSeam.removeChildren().forEach(destroySceneSubtree);
@@ -2354,17 +2357,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
       graphics.poly(corners.flatMap((point) => [point.x, point.y]));
     };
 
-    // The base plane is deliberately far larger than any legal camera view.
-    // It is one four-vertex primitive, so the visual guarantee is effectively
-    // free and there is no finite scenic tile grid whose edge can be exposed.
-    quad(
-      ground,
-      -SCENIC_PLANE_TILES,
-      -SCENIC_PLANE_TILES,
-      course.width + SCENIC_PLANE_TILES * 2,
-      course.height + SCENIC_PLANE_TILES * 2,
-    );
-    ground.fill(palette.base);
+    // The solid base covers every legal camera view. Clear to its exact
+    // palette color instead of drawing a full-viewport multisampled polygon.
+    app.renderer.background.color = palette.base;
 
     for (const patch of model.patches) {
       quad(ground, patch.x, patch.y, patch.width, patch.height);
@@ -4243,6 +4238,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     // live ghost. Force the replacement closure to paint on its first tick.
     overlaysDiagnosticsSceneRef.current?.invalidate();
     app.ticker.add(tick);
+    // The scene host is prepared and its first tick can now populate the root.
+    if (!app.ticker.started) app.start();
     return () => {
       app.ticker?.remove(tick);
     };
