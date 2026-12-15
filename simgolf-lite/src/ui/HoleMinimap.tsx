@@ -107,16 +107,37 @@ export function HoleMinimap({ course, hole, holeIndex = 0, viewport, golfersRef,
       ctx.fillStyle = "#26372f";
       ctx.fillRect(0, 0, SIZE, SIZE);
 
+      // On level ground, tiny separately antialiased diamonds let the dark
+      // backdrop show through every shared edge. Paint the continuous turf
+      // once, then overlay the other terrain in the usual painter order.
+      const level = getElevation(course, 0, 0);
+      const flat = !course.elevations || course.elevations.every(height => height === level);
+      if (flat) {
+        const x0 = Math.max(0, Math.ceil(bounds.minX));
+        const y0 = Math.max(0, Math.ceil(bounds.minY));
+        const x1 = Math.min(course.width, Math.floor(bounds.maxX) + 1);
+        const y1 = Math.min(course.height, Math.floor(bounds.maxY) + 1);
+        ctx.beginPath();
+        for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) {
+          const p = minimapCanvasPoint(worldToIso(x, y, level), transform);
+          ctx.lineTo(p.x, p.y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = SHADED_COLORS.rough[level];
+        ctx.fill();
+      }
+
       // Painter order for the fixed north-up 2:1 projection.
       for (let sum = Math.floor(bounds.minX + bounds.minY); sum <= Math.ceil(bounds.maxX + bounds.maxY); sum++) {
         for (let x = Math.floor(bounds.minX); x <= Math.ceil(bounds.maxX); x++) {
           const y = sum - x;
           if (x < 0 || y < 0 || x >= course.width || y >= course.height) continue;
           if (x < bounds.minX || y < bounds.minY || x > bounds.maxX || y > bounds.maxY) continue;
+          const terrain = course.tiles[y * course.width + x];
+          if (flat && terrain === "rough") continue;
           const elevation = getElevation(course, x, y);
           const iso = worldToIso(x + 0.5, y + 0.5, elevation);
           const p = minimapCanvasPoint(iso, transform);
-          const terrain = course.tiles[y * course.width + x];
           const palette = SHADED_COLORS[terrain] ?? SHADED_COLORS.rough;
           const fill = palette[elevation] ?? shade(COLORS[terrain] ?? COLORS.rough, elevation);
           drawDiamond(ctx, p, transform.scale, fill);
