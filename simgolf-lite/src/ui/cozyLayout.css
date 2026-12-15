@@ -1014,7 +1014,7 @@ body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-d
   }
 }
 
-/* Let the quote follow the cursor. Keep the detailed ledger clear of the top navigation. */
+/* Keep the precommit quote below the workspace navigation, including on phones. */
 .cc-pixi-stage .cc-stroke-summary {
   top: 62px !important;
   font-variant-numeric: tabular-nums;
@@ -1023,12 +1023,11 @@ body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-d
 }
 @media (max-width: 650px) {
   .cc-pixi-stage .cc-stroke-summary {
-    top: 5px !important;
     right: 6px !important;
     max-width: 63% !important;
     min-width: 0 !important;
   }
-  .cc-stroke-summary[data-affordable="true"] > div:not(:nth-child(2)):not(:last-child) {
+  .cc-stroke-summary[data-affordable="true"] > div:not(:nth-child(2)):not(:last-child):not(.cc-stroke-summary__net):not(.cc-stroke-summary__cash) {
     position: absolute;
     clip-path: inset(50%);
     width: 1px;
