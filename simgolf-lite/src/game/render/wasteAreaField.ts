@@ -1,0 +1,76 @@
+import type { Terrain } from "../models/types";
+
+export interface WasteAreaSample {
+  cell: number;
+  x: number;
+  y: number;
+  ox: number;
+  oy: number;
+}
+
+function grain(x: number, y: number) {
+  let h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
+/**
+ * Sparse, premultiplied gravel field. Measure to the exposed sides and
+ * corners of the tile union, never to an interior seam. Shared endpoints
+ * sample identical world coordinates even when the atlas packs cells apart.
+ */
+export function buildWasteAreaField(
+  tiles: readonly Terrain[],
+  width: number,
+  quality: "low" | "medium" | "high",
+  color: number,
+  stripes: boolean,
+) {
+  const cells: number[] = [];
+  for (let i = 0; i < tiles.length; i++) if (tiles[i] === "waste_area") cells.push(i);
+  if (!cells.length) return null;
+  const columns = Math.ceil(Math.sqrt(cells.length));
+  const density = quality === "high" ? 32 : quality === "medium" ? 22 : 12;
+  const resolution = Math.min(density, Math.max(2, Math.floor(2048 / columns) - 1));
+  const stride = resolution + 1;
+  const w = stride * columns;
+  const h = stride * Math.ceil(cells.length / columns);
+  const pixels = new Uint8Array(w * h * 4);
+  const owned = (x: number, y: number) => x >= 0 && x < width && tiles[y * width + x] === "waste_area";
+  const entries = cells.map((cell, index) => ({
+    cell, x: cell % width, y: Math.floor(cell / width),
+    ox: (index % columns) * stride, oy: Math.floor(index / columns) * stride,
+  }));
+  for (const { x, y, ox, oy } of entries) {
+    for (let row = 0; row <= resolution; row++) for (let col = 0; col <= resolution; col++) {
+      const u = col / resolution, v = row / resolution;
+      const dx = u < 0.5 ? -1 : 1, dy = v < 0.5 ? -1 : 1;
+      const a = Math.min(u, 1 - u), b = Math.min(v, 1 - v);
+      const side = owned(x + dx, y), end = owned(x, y + dy);
+      // Round exposed corners and preserve a grass notch at re-entrant bends.
+      const distance = !side && !end
+        ? 0.43 - Math.hypot(Math.max(0, 0.43 - a), Math.max(0, 0.43 - b))
+        : !side ? a : !end ? b : !owned(x + dx, y + dy) ? Math.hypot(a, b) : 1;
+      if (distance <= 0) continue;
+      const px = x * resolution + col, py = y * resolution + row;
+      const wx = px / resolution, wy = py / resolution;
+      const fleck = grain(px, py);
+      const ripple = Math.sin(wx * 10 + wy * 4) * Math.sin(wy * 12 - wx * 3);
+      const density = Math.min(1, Math.max(0, (distance + 0.072 * ripple + 0.085 * (fleck - 0.5) - 0.025) / 0.21));
+      const alpha = Math.round(255 * density * density * (3 - 2 * density));
+      const pebble = fleck > 0.975 ? 55 : grain(px - 1, py) > 0.975 ? -46 : 0;
+      const stripe = stripes && Math.cos((wx + wy) * Math.PI * 6) > 0.6 ? 47 : 0;
+      const light = 9 + 12 * ripple + (fleck - 0.5) * 44 + pebble + stripe;
+      const offset = ((oy + row) * w + ox + col) * 4;
+      for (let c = 0; c < 3; c++) {
+        const base = (color >>> (16 - 8 * c)) & 255;
+        pixels[offset + c] = Math.round(Math.min(255, Math.max(0, base + light)) * alpha / 255);
+      }
+      pixels[offset + 3] = alpha;
+    }
+  }
+  function uv({ x: sx, y: sy, ox, oy }: WasteAreaSample, x: number, y: number): readonly [number, number] {
+    return [(ox + 0.5 + (x - sx) * resolution) / w, (oy + 0.5 + (y - sy) * resolution) / h];
+  }
+  return { entries, pixels, width: w, height: h, uv };
+}

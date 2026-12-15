@@ -9,7 +9,7 @@ export function hazardChunkUnderlay(
   terrain: Terrain,
   joinedSurfacesReady: boolean,
 ): Terrain {
-  return joinedSurfacesReady && ["sand", "water", "wetland"].includes(terrain)
+  return joinedSurfacesReady && ["sand", "water", "wetland", "waste_area"].includes(terrain)
     ? "rough"
     : terrain;
 }
