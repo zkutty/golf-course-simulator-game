@@ -271,11 +271,22 @@ describe("natural props scene ownership", () => {
       firstFairway: true, seasonalVisualState: seasonalVisualState({ course, world, day: 0 }) });
     scene.create?.(frame);
     const crops = (objects.children as PIXI.Sprite[]).filter(s => s.texture !== atlas);
-    expect(crops.length).toBeGreaterThan(1);
+    expect(crops.length).toBeGreaterThan(15);
+    const pockets = new Set(crops.map(s => s.label.split(":")[1]));
+    expect(pockets.size).toBeLessThan(crops.length);
+    expect(new Set(crops.map(s => s.tint)).size).toBe(2);
     expect(new Set(crops.map(s => s.texture)).size).toBe(1);
     const crop = crops[0].texture;
     expect(crop.source).toBe(atlas.source);
     expect(crop.height).toBeLessThan(atlas.height * 0.7);
+    const total = scene.contentCount();
+    for (const week of [4, 14, 20, 28]) {
+      scene.update?.({ ...frame, seasonalVisualState: seasonalVisualState({ course, world: { ...world, week }, day: 0 }) });
+      const blooms = (objects.children as PIXI.Sprite[]).filter(s => s.texture !== atlas);
+      if (week === 4) expect(blooms.length).toBeGreaterThan(crops.length);
+      else expect(blooms).toHaveLength(0);
+      expect(scene.contentCount()).toBe(total);
+    }
     scene.destroy?.();
     expect(crop.destroyed).toBe(true);
     expect(atlas.destroyed).toBe(false);

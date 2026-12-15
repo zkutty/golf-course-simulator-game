@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { createNewGame } from "../gen/newGame";
+import { seasonalVisualState } from "../presentation/seasonalVisualState";
+import { seasonalPlantClimate } from "./seasonalPlants";
 import { createParklandVisualReferenceCourse } from "../testing/referenceCourse";
 import { deriveCourseSceneComposition } from "./courseSceneComposition";
-import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp } from "./grovePresentation";
+import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp, woodlandSeason } from "./grovePresentation";
 import { NATURAL_PROP_FRAMES, pickNaturalProp } from "./naturalProps";
 import { m19SourceGeometrySignature } from "./m19AuthoredHabitatSource";
 
@@ -65,8 +68,19 @@ it("uses the native palette by the club without reinterpreting player species or
 });
 
 it("limits flowering pockets to spring and preserves authored plants and seasonal colour", () => {
-  const spring = { season: "spring" as const, flowering: 0.85 };
-  const autumn = { season: "autumn" as const, flowering: 0.1 };
+  const { course, world } = createNewGame({ seed: 424242, theme: "parkland", mode: "sandbox", courseName: "Grove" });
+  const at = (week: number) => woodlandSeason(seasonalPlantClimate(
+    seasonalVisualState({ course, world: { ...world, week }, day: 0 }),
+  ))!;
+  const spring = at(4), autumn = at(20), winter = at(28);
+  expect(at(1).emerging).toBeCloseTo(4 / 7);
+  expect(at(1).dormant).toBeCloseTo(3 / 7);
+  expect(at(14).full).toBe(1);
+  expect(at(17).turning).toBeCloseTo(4 / 7);
+  expect(autumn.turning).toBe(1);
+  expect(winter.dormant).toBe(1);
+  const autumnCrowns = new Set<number>();
+  const winterCrowns = new Set<number>();
   const pinks = new Set<number | null>();
   const crowns = new Set<number>();
   const leaf = 0xe5f3de;
@@ -79,11 +93,17 @@ it("limits flowering pockets to spring and preserves authored plants and seasona
     expect(groveBlossomTint(shrub, autumn)).toBeNull();
     expect(groveBlossomTint({ ...shrub, cultivated: true }, spring)).toBeNull();
     expect(groveBlossomTint({ ...shrub, frame: "parkland_bush_reeds" }, spring)).toBeNull();
-    expect(groveCrownTint(tree, "parkland_tree_oak", leaf, autumn)).toBe(leaf);
+    autumnCrowns.add(groveCrownTint(tree, "parkland_tree_oak", leaf, autumn));
+    winterCrowns.add(groveCrownTint(tree, "parkland_tree_oak", leaf, winter));
+    expect(groveCrownTint({ ...tree, origin: "player" }, "parkland_tree_oak", leaf, autumn)).toBe(leaf);
+    expect(groveCrownTint(tree, "parkland_tree_fir", leaf, winter)).toBe(leaf);
+    expect(groveCrownTint(tree, "parkland_tree_fir", leaf, { ...winter, frost: true })).not.toBe(leaf);
     expect(groveCrownTint(tree, "parkland_tree_fir", leaf, spring)).toBe(leaf);
     expect(groveCrownTint({ ...tree, origin: "player" }, "parkland_tree_oak", leaf, spring)).toBe(leaf);
   }
   expect(pinks.size).toBe(3);
   expect(pinks.has(null)).toBe(true);
   expect(crowns.size).toBe(3);
+  expect(autumnCrowns.size).toBeGreaterThanOrEqual(5);
+  expect(winterCrowns.size).toBe(3);
 });

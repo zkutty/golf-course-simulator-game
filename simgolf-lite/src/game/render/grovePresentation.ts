@@ -127,31 +127,72 @@ export function dressParklandTrees(
   return { trees, accents: layers.flat() };
 }
 
-type BloomClimate = Pick<SeasonalPlantClimate, "season" | "flowering">;
 
-/** A few broadleaf trees have bronze tips or blue-green leaves. Keep the
- * climate's tint underneath, including the stronger autumn and winter look. */
-export function groveCrownTint(tree: Obstacle, frame: NaturalPropFrame, tint: number, climate?: BloomClimate) {
-  if (tree.type !== "tree" || tree.origin === "player" || !climate
-    || (climate.season !== "spring" && climate.season !== "summer")) return tint;
-  const rank = (Math.imul(tree.x, 73856093) ^ Math.imul(tree.y, 19349663)) >>> 0;
-  const red = tint >> 16, green = (tint >> 8) & 255, blue = tint & 255;
-  if (frame === "parkland_tree_dogwood" && climate.season === "spring" && rank % 3 !== 0) {
-    return (255 << 16) | (Math.round(green * (1 - climate.flowering * 0.32)) << 8) | Math.max(blue, 202);
-  }
-  if (frame !== "parkland_tree_oak" && frame !== "parkland_tree_birch") return tint;
-  if (rank % 5 === 0) return (Math.min(255, red + 32) << 16) | (Math.round(green * 0.68) << 8) | blue;
-  if (rank % 5 === 1) return (Math.round(red * 0.73) << 16) | (Math.round(green * 0.86) << 8) | blue;
-  return tint;
+/** Share the simulation's continuous two-week handoff across crowns and ground. */
+export function woodlandSeason(climate?: SeasonalPlantClimate) {
+  if (!climate) return undefined;
+  const weight = (phase: SeasonalPlantClimate["foliage"]) =>
+    (climate.foliageFrom === phase ? 1 - climate.transitionBlend : 0)
+    + (climate.foliageTo === phase ? climate.transitionBlend : 0);
+  return {
+    emerging: weight("emerging"), full: weight("full"),
+    turning: weight("turning"), dormant: weight("dormant"),
+    bloom: climate.season === "spring" ? climate.flowering : 0,
+    frost: climate.weatherKind === "frost",
+  };
 }
 
-/** Blossom pockets share a colour locally. They open at staggered spring
- * flowering thresholds and leave clipped beds, reeds and player plants alone. */
-export function groveBlossomTint(accent: GroveAccent, climate?: BloomClimate) {
-  if (climate?.season !== "spring" || !accent.offset || accent.cultivated
+export type WoodlandSeason = NonNullable<ReturnType<typeof woodlandSeason>>;
+
+const autumnLeaves = [0xff713c, 0xffb75f, 0xf54a3b, 0xe0915a, 0xffcf68] as const;
+const winterLeaves = [0xb18e96, 0xc4a49c, 0xb3917b] as const;
+
+function blendTint(base: number, target: number, weight: number) {
+  const channel = (shift: number) => Math.round(((base >> shift) & 255) * (1 - weight)
+    + ((target >> shift) & 255) * weight);
+  return (channel(16) << 16) | (channel(8) << 8) | channel(0);
+}
+
+/** Broadleaf stands turn at slightly different rates. Evergreen needles
+ * keep their colour except for a cool cast in actual frost. */
+export function groveCrownTint(tree: Obstacle, frame: NaturalPropFrame, tint: number, season?: WoodlandSeason) {
+  if (tree.type !== "tree" || tree.origin === "player" || !season) return tint;
+  const rank = (Math.imul(tree.x, 73856093) ^ Math.imul(tree.y, 19349663)) >>> 0;
+  if (frame === "parkland_tree_fir" || frame === "parkland_tree_pine") {
+    return season.frost ? blendTint(tint, 0xc0eaff, 0.64) : tint;
+  }
+  const dogwood = frame === "parkland_tree_dogwood";
+  if (!dogwood && frame !== "parkland_tree_oak" && frame !== "parkland_tree_birch") return tint;
+  let result = tint;
+  if (dogwood && season.bloom > 0) {
+    result = blendTint(tint, rank % 3 === 0 ? 0xffedc7 : 0xff87c4, Math.min(1, season.bloom * 1.42));
+  } else if (!dogwood) {
+    const bronze = rank % 5 === 0;
+    if (bronze || rank % 5 === 1) {
+      const spring = bronze ? 0xff995f : 0xb6e5e4;
+      const summer = bronze ? 0xd4e3a9 : 0x9cc7c7;
+      result = blendTint(tint, spring, season.emerging * 0.85);
+      result = blendTint(result, summer, season.full * 0.8);
+    }
+  }
+  if (season.turning) {
+    const change = Math.min(1, season.turning * (0.84 + ((rank >> 12) & 15) / 50));
+    result = blendTint(result, autumnLeaves[rank % autumnLeaves.length], change);
+  }
+  if (season.dormant) {
+    result = blendTint(result, winterLeaves[rank % winterLeaves.length], season.dormant ** 2 * 0.87);
+  }
+  return result;
+}
+
+/** Nearby shrubs share one bloom threshold and colour. Early pockets
+ * open during spring's first week. Later groups follow the flowering peak. */
+export function groveBlossomTint(accent: GroveAccent, season?: WoodlandSeason) {
+  if (!season?.bloom || !accent.offset || accent.cultivated
     || (accent.frame !== "parkland_bush_wild_shrub" && accent.frame !== "parkland_bush_wildflowers")) return null;
   const { x, y } = accent.source;
   const rank = (Math.imul(x, 374761393) ^ Math.imul(y, 668265263)) >>> 0;
-  if (rank % 5 >= 2 || climate.flowering < 0.24 + ((rank >>> 16) & 255) / 510) return null;
-  return ((Math.floor(x / 5) + Math.floor(y / 5)) & 1) ? 0xffa9cd : 0xffedbf;
+  const threshold = 0.12 + ((rank >>> 16) & 255) / 570;
+  if (rank % 5 >= 2 || season.bloom < threshold) return null;
+  return ((Math.floor(x / 5) + Math.floor(y / 5)) & 1) ? 0xff9bc9 : 0xffedbf;
 }

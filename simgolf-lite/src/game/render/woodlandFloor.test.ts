@@ -73,6 +73,35 @@ describe("Parkland woodland floor", () => {
     }
   });
 
+  it("changes colour with the canopy and actual frost without changing the covered area", () => {
+    const course = stand();
+    const plan = deriveCourseSceneComposition({ course, seed });
+    const base = { emerging: 0, full: 0, turning: 0, dormant: 0, bloom: 0, frost: false };
+    const surface = (change: Partial<typeof base>) => buildWoodlandFloor(course, plan, "high", { ...base, ...change })!;
+    const summer = surface({ full: 1 });
+    const autumn = surface({ turning: 1 });
+    const winter = surface({ dormant: 1 });
+    const frost = surface({ dormant: 1, frost: true });
+    const channels = (data: WoodlandFloor) => {
+      const rgb = [0, 0, 0];
+      for (let i = 0; i < data.pixels.length; i += 4) {
+        for (let channel = 0; channel < 3; channel++) {
+          const value = data.pixels[i + channel];
+          if (value > data.pixels[i + 3]) throw new Error("unpremultiplied woodland texel");
+          rgb[channel] += value;
+        }
+      }
+      return rgb;
+    };
+    for (const data of [autumn, winter, frost]) {
+      expect(data.cells).toEqual(summer.cells);
+      expect(data.pixels.filter((_, i) => i % 4 === 3)).toEqual(summer.pixels.filter((_, i) => i % 4 === 3));
+    }
+    expect(channels(autumn)[0]).toBeGreaterThan(channels(summer)[0] * 1.5);
+    expect(channels(winter)[2]).toBeGreaterThan(channels(autumn)[2] * 1.6);
+    expect(channels(frost)[2]).toBeGreaterThan(channels(winter)[2]);
+  });
+
   it("releases the floor on clearing, never creating a pad for a lone or player tree", () => {
     const course = stand();
     expect(floor({ ...course, theme: "links" })).toBeNull();

@@ -34,7 +34,7 @@ import { composeArrivalGarden } from "../../../game/render/firstFairwayGarden";
 import { buildWoodlandFloor } from "../../../game/render/woodlandFloor";
 import { woodlandFloorMesh } from "./woodlandFloorMesh";
 import { firstFairwayPropScale } from "./firstFairwayProps";
-import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp } from "../../../game/render/grovePresentation";
+import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp, woodlandSeason } from "../../../game/render/grovePresentation";
 import { isWaterHazard } from "../../../game/models/terrainRules";
 import { worldToIso } from "../../../game/render/iso";
 import { getPropFrame, getTerrainDetailFrame } from "../../../render/atlas";
@@ -687,6 +687,8 @@ export function createNaturalPropsSceneSystem(
     if (!snapshot.showObstacles) return;
     const course = snapshot.course;
     const firstFairway = snapshot.firstFairway && course.theme === "parkland";
+    const seasonalClimate = seasonalPlantClimate(snapshot.seasonalVisualState);
+    const season = firstFairway ? woodlandSeason(seasonalClimate) : undefined;
     let grove: ReturnType<typeof deriveGrovePresentation> | null = null;
     if (course.theme === "parkland" && snapshot.graphicsQuality !== "low") {
       const plan = readComposition(snapshot);
@@ -697,7 +699,7 @@ export function createNaturalPropsSceneSystem(
       grove = deriveGrovePresentation(display, plan);
       if (firstFairway) {
         grove = composeArrivalGarden(display, plan, grove, WET_SHORE_CAPS[snapshot.graphicsQuality]);
-        const floor = buildWoodlandFloor(display, plan, snapshot.graphicsQuality);
+        const floor = buildWoodlandFloor(display, plan, snapshot.graphicsQuality, season);
         if (floor) {
           woodland = woodlandFloorMesh(floor, snapshot);
           terrainDecals.addChild(woodland);
@@ -713,7 +715,6 @@ export function createNaturalPropsSceneSystem(
       }
       return false;
     };
-    const seasonalClimate = seasonalPlantClimate(snapshot.seasonalVisualState);
     const prepared = snapshot.obstacles.map((obstacle) => {
       const index = obstacle.y * course.width + obstacle.x;
       const context = {
@@ -900,7 +901,7 @@ export function createNaturalPropsSceneSystem(
       sprite.width = size * (seasonal?.scaleX ?? 1);
       sprite.height = (size * texture.height) / texture.width * (seasonal?.scaleY ?? 1);
       sprite.tint = firstFairway
-        ? groveCrownTint(obstacle, selected.variant.frame, seasonal?.tint ?? 0xffffff, seasonalClimate)
+        ? groveCrownTint(obstacle, selected.variant.frame, seasonal?.tint ?? 0xffffff, season)
         : seasonal?.tint ?? 0xffffff;
       sprite.alpha = seasonal?.alpha ?? 1;
       sprite.zIndex = placement.zIndex;
@@ -969,7 +970,7 @@ export function createNaturalPropsSceneSystem(
         }
         texture = fallback.texture;
       }
-      const bloom = firstFairway ? groveBlossomTint(accent, seasonalClimate) : null;
+      const bloom = firstFairway ? groveBlossomTint(accent, season) : null;
       if (bloom && !blossoms) {
         // Borrow just the flowering boughs. The trunk remains exclusive to
         // real obstacles. All shrubs share one view into the existing atlas.

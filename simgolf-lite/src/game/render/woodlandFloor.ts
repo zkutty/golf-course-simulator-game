@@ -1,3 +1,4 @@
+import type { WoodlandSeason } from "./grovePresentation";
 import { edgeTreeScale } from "./parklandSightlines";
 import { buildingFootprintSet } from "../models/buildings";
 import { decorationTiles } from "../models/decorations";
@@ -25,7 +26,7 @@ interface Crown extends Point {
 /** Build a sparse, shared ground texture. Adjacent tiles sample the same
  * world coordinates at their edges, including after a camera rotation. */
 export function buildWoodlandFloor(
-  course: Course, plan: CourseSceneCompositionPlanV1, quality: "high" | "medium",
+  course: Course, plan: CourseSceneCompositionPlanV1, quality: "high" | "medium", season?: WoodlandSeason,
 ): WoodlandFloor | null {
   if (course.theme !== "parkland") return null;
   const { width, height, tiles } = course;
@@ -74,6 +75,12 @@ export function buildWoodlandFloor(
   }
   if (!nearby.size) return null;
 
+  // Summer moss, copper litter and cool dormant humus occupy the same
+  // ground. Only frost weather brings a pale dusting to the exposed edge.
+  const { full = 0, turning = 0, dormant = 0, frost = false } = season ?? {};
+  const red = 121 - 25 * full + 36 * turning - 19 * dormant;
+  const green = 79 + 13 * full + 3 * turning + 9 * dormant;
+  const blue = 40 - 6 * turning + 38 * dormant;
   const cells = [...nearby.keys()].sort((a, b) => a - b);
   const resolution = quality === "high" ? 12 : 8;
   const stride = resolution + 1;
@@ -103,10 +110,12 @@ export function buildWoodlandFloor(
         north ? 1 : 4 * v, south ? 1 : 4 * (1 - v));
       const alpha = Math.round(222 * edge * density * density * (3 - 2 * density));
       const light = drift * 13 + (grain - 0.5) * 43 + (grain > 0.94 ? 47 : 0);
+      const leaves = grain > 0.76 && grain <= 0.94 ? turning * (0.72 + drift * 0.28) : 0;
+      const rime = frost ? Math.max(0, 1 - density * 0.72 + drift * 0.42) : 0;
       const at = ((oy + row) * w + ox + col) * 4;
-      pixels[at] = Math.round((121 + light) * alpha / 255);
-      pixels[at + 1] = Math.round((79 + light * 0.8) * alpha / 255);
-      pixels[at + 2] = Math.round((40 + light * 0.45) * alpha / 255);
+      pixels[at] = Math.round(Math.min(255, red + light + 53 * leaves + 74 * rime) * alpha / 255);
+      pixels[at + 1] = Math.round(Math.min(255, green + light * 0.8 + 39 * leaves + 92 * rime) * alpha / 255);
+      pixels[at + 2] = Math.round(Math.min(255, blue + light * 0.45 + 121 * rime) * alpha / 255);
       pixels[at + 3] = alpha;
     }
   }
