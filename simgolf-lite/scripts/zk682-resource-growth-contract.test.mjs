@@ -39,13 +39,40 @@ function sample(cycle, overrides = {}) {
 }
 
 test("accepts bounded post-warmup renderer and heap metrics", () => {
-  const samples = Array.from({ length: 6 }, (_, index) => sample(index + 1));
+  const samples = Array.from({ length: 7 }, (_, cycle) => sample(cycle));
   const result = evaluateZk682ResourceGrowth(samples);
   assert.equal(result.passed, true);
   assert.deepEqual(result.errors, []);
   assert.equal(result.metrics.displayObjects.maxGrowth, 0);
   assert.equal(result.metrics.heap.slopePerCycle, 20_000);
 });
+
+test("accepts additional sequential measurements after cycle six", () => {
+  const samples = Array.from({ length: 9 }, (_, cycle) => sample(cycle));
+  const result = evaluateZk682ResourceGrowth(samples);
+  assert.equal(result.passed, true);
+  assert.equal(result.metrics.heap.endGrowth, 160_000);
+  assert.equal(result.metrics.heap.slopePerCycle, 20_000);
+});
+
+for (const [label, cycles, error] of [
+  ["truncated measurements", [0, 1, 2, 3, 4, 5], /cycle-zero baseline and at least 6 measured browser cycles/],
+  ["missing baseline", [1, 2, 3, 4, 5, 6], /cycle-zero baseline and at least 6 measured browser cycles/],
+  ["shifted indices", [1, 2, 3, 4, 5, 6, 7], /checkpoint 0 must have cycle index 0/],
+  ["duplicate measurement", [0, 1, 2, 3, 4, 5, 5], /checkpoint 6 must have cycle index 6/],
+  ["skipped measurement", [0, 1, 2, 3, 4, 5, 7], /checkpoint 6 must have cycle index 6/],
+  ["reordered measurements", [0, 1, 2, 3, 5, 4, 6], /checkpoint 4 must have cycle index 4/],
+  ["missing cycle field", [0, 1, 2, 3, 4, 5, undefined], /checkpoint 6 must have cycle index 6/],
+  ["string cycle index", [0, 1, 2, 3, 4, 5, "6"], /checkpoint 6 must have cycle index 6/],
+]) {
+  test(`rejects ${label} with flat resource and heap metrics`, () => {
+    const samples = cycles.map((cycle) => ({ ...sample(0), cycle }));
+    const result = evaluateZk682ResourceGrowth(samples);
+    assert.equal(result.passed, false);
+    assert.deepEqual(result.metrics, {});
+    assert.match(result.errors.join("\n"), error);
+  });
+}
 
 test("allows bounded theme footprints but requires repeated states to remain stable", () => {
   const states = [
@@ -75,26 +102,26 @@ test("rejects renderer-managed texture accumulation when the same state recurs",
     ["desert", "medium", 55],
     ["parkland", "high", 51],
   ];
-  const samples = states.map(([theme, quality, managedTextureSources], index) => ({
+  const samples = [sample(0), ...states.map(([theme, quality, managedTextureSources], index) => ({
     ...sample(index + 1, { resources: { managedTextureSources } }),
     exercised: { theme, quality },
-  }));
+  }))];
   const result = evaluateZk682ResourceGrowth(samples);
   assert.equal(result.passed, false);
   assert.match(result.errors.join("\n"), /managedTextureSources repeated-state growth was 3/);
 });
 
 test("rejects linear display-object growth", () => {
-  const samples = Array.from({ length: 6 }, (_, index) => sample(index + 1, {
+  const samples = Array.from({ length: 7 }, (_, index) => sample(index, {
     resources: { displayObjects: 2_000 + index },
   }));
   const result = evaluateZk682ResourceGrowth(samples);
   assert.equal(result.passed, false);
-  assert.match(result.errors.join("\n"), /displayObjects grew 5/);
+  assert.match(result.errors.join("\n"), /displayObjects grew 6/);
 });
 
 test("fails closed when browser heap diagnostics are missing", () => {
-  const samples = Array.from({ length: 6 }, (_, index) => sample(index + 1));
+  const samples = Array.from({ length: 7 }, (_, cycle) => sample(cycle));
   samples[3].heap.runtimeUsedBytes = null;
   const result = evaluateZk682ResourceGrowth(samples);
   assert.equal(result.passed, false);
@@ -102,7 +129,7 @@ test("fails closed when browser heap diagnostics are missing", () => {
 });
 
 test("rejects atlas residency growth after warmup", () => {
-  const samples = Array.from({ length: 6 }, (_, index) => sample(index + 1));
+  const samples = Array.from({ length: 7 }, (_, cycle) => sample(cycle));
   samples[5].atlasResidency.baseBundles.push("links:high");
   const result = evaluateZk682ResourceGrowth(samples);
   assert.equal(result.passed, false);
@@ -110,7 +137,7 @@ test("rejects atlas residency growth after warmup", () => {
 });
 
 test("builds a versioned aggregation-ready report", () => {
-  const samples = Array.from({ length: 6 }, (_, index) => sample(index + 1));
+  const samples = Array.from({ length: 7 }, (_, cycle) => sample(cycle));
   const report = createZk682ResourceGrowthReport({
     source: { commit: "a".repeat(40), mode: "e2e" },
     capturedAt: "2026-09-29T12:00:00.000Z",
@@ -123,10 +150,14 @@ test("builds a versioned aggregation-ready report", () => {
   assert.equal(report.schemaVersion, ZK682_RESOURCE_GROWTH_SCHEMA_VERSION);
   assert.equal(report.gate, "renderer-resource-growth");
   assert.equal(report.passed, true);
+  const truncated = createZk682ResourceGrowthReport({ ...report, samples: samples.slice(0, -1) });
+  assert.equal(truncated.passed, false);
+  assert.deepEqual(truncated.summary, {});
+  assert.match(truncated.errors.join("\n"), /cycle-zero baseline and at least 6 measured browser cycles/);
 });
 
 test("rejects local and abbreviated source identities", () => {
-  const samples = Array.from({ length: 6 }, (_, index) => sample(index + 1));
+  const samples = Array.from({ length: 7 }, (_, cycle) => sample(cycle));
   for (const commit of ["local", "abc123"]) {
     assert.throws(() => createZk682ResourceGrowthReport({
       source: { commit, mode: "e2e" },

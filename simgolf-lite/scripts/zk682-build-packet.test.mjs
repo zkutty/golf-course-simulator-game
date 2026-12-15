@@ -141,6 +141,20 @@ test("builder emits a hash-bound v2 packet and HOLD only for absent physical gat
   } finally { rmSync(value.repository, { recursive: true, force: true }); }
 });
 
+test("builder rejects a passing renderer report with a duplicate measured cycle", async () => {
+  const value = fixture();
+  try {
+    const name = "renderer-resource-growth.json";
+    const report = JSON.parse(readFileSync(join(value.raw, name), "utf8"));
+    report.samples.at(-1).cycle = report.samples.at(-2).cycle;
+    write(value.raw, name, report);
+    await assert.rejects(
+      () => buildZk682Packet({ root: value.root, candidateCommit: value.commit, invokeCertification: false }),
+      /renderer resource report disagrees with recomputed samples/,
+    );
+  } finally { rmSync(value.repository, { recursive: true, force: true }); }
+});
+
 function stabilityScreenshotLayout(raw) {
   const root = realpathSync(raw);
   const source = join(root, "zk682-stability-final.png");

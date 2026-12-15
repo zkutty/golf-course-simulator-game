@@ -86,15 +86,16 @@ function atlasResidencyIdentity(residency) {
 
 export function evaluateZk682ResourceGrowth(samples, thresholds = ZK682_RESOURCE_GROWTH_THRESHOLDS) {
   const errors = [];
-  if (!Array.isArray(samples) || samples.length < thresholds.minimumMeasuredCycles) {
+  if (!Array.isArray(samples) || samples.length < thresholds.minimumMeasuredCycles + 1) {
     return {
       passed: false,
-      errors: [`expected at least ${thresholds.minimumMeasuredCycles} measured browser cycles`],
+      errors: [`expected a cycle-zero baseline and at least ${thresholds.minimumMeasuredCycles} measured browser cycles`],
       metrics: {},
     };
   }
 
   for (const [index, sample] of samples.entries()) {
+    if (sample?.cycle !== index) errors.push(`checkpoint ${index} must have cycle index ${index}`);
     if (!sample?.resources?.canvasConnected) errors.push(`cycle ${index + 1} has no connected Pixi canvas`);
     for (const metric of RESOURCE_METRICS) {
       if (!Number.isFinite(sample?.resources?.[metric]) || sample.resources[metric] < 0) {

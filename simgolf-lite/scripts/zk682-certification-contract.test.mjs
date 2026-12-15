@@ -232,6 +232,22 @@ test("rejects local, short, stale, and mismatched producer commits", () => {
   }
 });
 
+test("certification rejects a passing renderer report without a cycle-zero baseline", () => {
+  const value = fixture();
+  try {
+    rewriteGate(value, "stability", (gate) => {
+      const reference = gate.observations.resourceGrowthEvidence;
+      const report = JSON.parse(readFileSync(join(value.root, reference.path), "utf8"));
+      for (const sample of report.samples) sample.cycle += 1;
+      const rewritten = write(value.root, reference.path, report);
+      reference.sha256 = rewritten.sha256;
+      gate.artifacts.find((entry) => entry.path === reference.path).sha256 = rewritten.sha256;
+    });
+    const { errors } = validateZk682EvidenceManifest(value.manifest, value.options);
+    assert(errors.some((error) => error.includes("declared renderer result does not match raw samples")));
+  } finally { cleanup(value); }
+});
+
 test("rejects one-platform desktop evidence and wrong producer schemas", () => {
   const onePlatform = fixture();
   try {
