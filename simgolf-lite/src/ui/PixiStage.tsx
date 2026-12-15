@@ -2126,6 +2126,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
         () => currentRenderSnapshotRef.current,
         () => {
           if (!cancelled && appRef.current === app) {
+            // Present the first populated root before queuing more animated
+            // frames behind the loading card.
+            app.stop();
             setRendererPresented(true);
             m27Phases?.stamp("firstRootPresented");
           }
@@ -4238,12 +4241,24 @@ export function PixiStage(requestedProps: PixiStageProps) {
     // live ghost. Force the replacement closure to paint on its first tick.
     overlaysDiagnosticsSceneRef.current?.invalidate();
     app.ticker.add(tick);
-    // The scene host is prepared and its first tick can now populate the root.
-    if (!app.ticker.started) app.start();
     return () => {
       app.ticker?.remove(tick);
     };
   }, [appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, tickerSelectedDecorationKind, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt]);
+
+  useEffect(() => {
+    const app = appRef.current;
+    if (!appReady || !app) return;
+    if (!rendererPresented) {
+      app.start();
+      return;
+    }
+    // Give the browser one paint to reveal the course before resuming animation.
+    const frame = requestAnimationFrame(() => {
+      if (appRef.current === app) app.start();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [appReady, rendererPresented]);
 
   // Camera and editor input listeners are owned by ViewportInputController.
 
