@@ -70,6 +70,7 @@ export function OpeningObservation({ baseline, opening, mode, currentFingerprint
   const primary = visits[0];
   const secondary = visits[1];
   const commonFinish = visits.length === 2 && primary.finish && secondary.finish
+    && !primary.finish.penaltyStrokes && !secondary.finish.penaltyStrokes
     && primary.finish.shotNumber === secondary.finish.shotNumber && primary.finish.lie === secondary.finish.lie
     ? primary.finish : undefined;
   const diagnosis = baselineCurrent ? diagnosedOpeningShot(baseline, opening) : undefined;
@@ -92,10 +93,13 @@ export function OpeningObservation({ baseline, opening, mode, currentFingerprint
       {retest.length > 0 && <ul>
         {retest.map((visit) => <li key={visit.golfer.id} data-testid="opening-retest-golfer">
           <strong>{visit.finish && visit.retestFinish
-            ? t(visit.changed ? "opening.retestFinish" : "opening.sameFinish", {
+            ? t(visit.finish.penaltyStrokes || visit.retestFinish.penaltyStrokes ? "opening.retestPenaltyFinish"
+              : visit.changed ? "opening.retestFinish" : "opening.sameFinish", {
               name: visit.golfer.name, shot: visit.finish.shotNumber, before: lie(visit.finish), after: lie(visit.retestFinish),
             })
             : t("opening.retestShotUnavailable", { name: visit.golfer.name })}</strong>
+          {visit.finish && visit.retestFinish && (visit.finish.penaltyStrokes > 0 || visit.retestFinish.penaltyStrokes > 0)
+            && <> {t("opening.retestShotPenalties", { before: visit.finish.penaltyStrokes, after: visit.retestFinish.penaltyStrokes })}</>}
           {" "}{t(visit.golfer.strokes === visit.after.strokes ? "opening.sameStrokes" : "opening.retestStrokes", { before: visit.golfer.strokes, after: visit.after.strokes })}
         </li>)}
       </ul>}
@@ -105,7 +109,7 @@ export function OpeningObservation({ baseline, opening, mode, currentFingerprint
         first: primary.golfer.name, second: secondary.golfer.name, shot: commonFinish.shotNumber, lie: lie(commonFinish),
       })}</p> : visits.length > 0 && <ul>
         {visits.map(({ golfer, finish }) => <li key={golfer.id} data-testid="opening-observed-golfer">{finish
-          ? t("opening.observedFinish", { name: golfer.name, shot: finish.shotNumber, lie: lie(finish) })
+          ? t(finish.penaltyStrokes ? "opening.observedAfterPenalty" : "opening.observedFinish", { name: golfer.name, shot: finish.shotNumber, lie: lie(finish) })
           : t("opening.shotUnavailable", { name: golfer.name })}</li>)}
       </ul>}
       <p data-testid="opening-named-observation">{!baselineCurrent ? t("opening.observationUnavailable")

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { TutorialProgress, TutorialStep } from "../../game/onboarding/tutorial";
 import { AdvisorPresenter } from "./AdvisorPresenter";
 import { InvitedPreviewScorecard } from "./InvitedPreviewScorecard";
@@ -27,6 +27,9 @@ export function TutorialOverlay(props: {
   onRestart: () => void;
   saveStatus?: "saving" | "saved";
   courseWidth: number;
+  openingFingerprint?: string | null;
+  openingComparisonAction?: ReactNode;
+  onOpeningWatchAgain?: () => void;
   onOpeningCursor: (cursor: number) => void;
   onOpeningRetry: () => void;
   onOpeningFocus: () => void;
@@ -266,6 +269,9 @@ export function TutorialOverlay(props: {
               <OpeningDemoDetails
                 progress={props.progress}
                 width={props.courseWidth}
+                currentFingerprint={props.openingFingerprint}
+                comparisonAction={props.openingComparisonAction}
+                onWatchAgain={props.onOpeningWatchAgain}
                 playback={props.openingPlayback}
                 playing={props.openingPlaying}
                 playbackSpeed={props.openingPlaybackSpeed}

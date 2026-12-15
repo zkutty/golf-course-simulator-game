@@ -8,12 +8,12 @@ function knownLie(shot: InvitedPreviewShotEvidence | undefined): shot is Invited
   return !!shot && openingLies.some((lie) => lie === shot.lieAfter);
 }
 
-export type OpeningLieObservation = { shotNumber: number; lie: OpeningLie };
+export type OpeningLieObservation = { shotNumber: number; lie: OpeningLie; penaltyStrokes: number };
 type Visit = { golfer: InvitedPreviewGolferEvidence; finish: OpeningLieObservation | undefined };
 type Retest = Visit & { after: InvitedPreviewGolferEvidence; retestFinish: OpeningLieObservation | undefined; changed: boolean };
 
 function finish(shot: InvitedPreviewShotEvidence | undefined): OpeningLieObservation | undefined {
-  return knownLie(shot) ? { shotNumber: shot.shotNumber, lie: shot.lieAfter } : undefined;
+  return knownLie(shot) ? { shotNumber: shot.shotNumber, lie: shot.lieAfter, penaltyStrokes: shot.penaltyStrokes } : undefined;
 }
 
 function representativeShot(golfer: InvitedPreviewGolferEvidence) {
@@ -79,12 +79,13 @@ export function observeOpeningRetest(baseline: InvitedPreviewEvidence, candidate
       return match ? [{ before, after: match }] : [];
     });
     const observed = pairs.find(({ before }) => before.shotNumber === visit.finish?.shotNumber);
-    const change = observed && observed.before.lieAfter !== observed.after.lieAfter ? observed
+    const changedLie = observed && observed.before.lieAfter !== observed.after.lieAfter ? observed
       : pairs.find(({ before, after }) => before.lieAfter !== after.lieAfter);
-    const pair = change ?? observed ?? pairs[0];
+    const changedPenalty = pairs.find(({ before, after }) => before.penaltyStrokes !== after.penaltyStrokes);
+    const pair = changedLie ?? changedPenalty ?? observed ?? pairs[0];
     return [{
       ...visit, after, finish: pair ? finish(pair.before) : visit.finish,
-      retestFinish: finish(pair?.after), changed: !!change,
+      retestFinish: finish(pair?.after), changed: !!(changedLie || changedPenalty),
     }];
   });
   return visits.sort((a, b) => Number(b.changed) - Number(a.changed));

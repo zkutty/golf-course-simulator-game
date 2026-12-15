@@ -48,7 +48,7 @@ export function OpeningDemoDetails({
     </div>}
     {playbackVisible && <>
       <p role="status" aria-live="polite" data-testid="opening-current-shot" data-preview-id={playback?.previewId} data-shot-id={playback?.shotId}>{marker && (markerLie
-        ? t("opening.observedFinish", { name: marker.golferName, shot: marker.shot.shotNumber, lie: t(`opening.lie.${markerLie}`) })
+        ? t(marker.shot.penaltyStrokes ? "opening.observedAfterPenalty" : "opening.observedFinish", { name: marker.golferName, shot: marker.shot.shotNumber, lie: t(`opening.lie.${markerLie}`) })
         : t("opening.shotUnavailable", { name: marker.golferName }))}</p>
       <p>{t("opening.shotCount", { cursor: Math.min(opening.cursor, shots.length), total: shots.length })}</p>
       <div className="cc-opening-actions">

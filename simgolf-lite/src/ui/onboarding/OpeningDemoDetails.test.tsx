@@ -98,6 +98,21 @@ describe("OpeningDemoDetails retained comparison truth", () => {
     expect(visible.indexOf("Spent $120")).toBeLessThan(visible.indexOf(first.name));
   });
 
+  it("reports a change in penalties without treating relief as where the ball finished", () => {
+    const fixture = previewFixture();
+    const first = fixture.baseline.group[0];
+    const [firstShot] = first.shots;
+    firstShot.lieAfter = "rough";
+    firstShot.penaltyStrokes = 0;
+    const opening = comparisonFixture(fixture.baseline, 120, []);
+    opening.candidate.group[0].shots[0] = { ...firstShot, penaltyStrokes: 1 };
+    opening.comparison = compareOpening(fixture.baseline, opening.candidate, freezeOpeningContext(fixture.baseline), 120);
+    const { visible } = previewMarkup(fixture, { opening });
+    expect(visible).toContain(`After shot ${firstShot.shotNumber}, ${first.name}’s next lie was in the rough`);
+    expect(visible).toContain("Penalty strokes on this shot went from 0 to 1.");
+    expect(visible).toContain("Recorded results got worse on the retest.");
+  });
+
   it("distinguishes split and unchanged results from a missing or stale comparison", () => {
     const fixture = previewFixture();
     const split = comparisonFixture(fixture.baseline, 120, [{ strokes: -1 }, { strokes: 1 }]);
