@@ -196,6 +196,7 @@ export const en = {
   "opening.watchAgain": "Watch again",
   "opening.tryEdit": "Try edit",
   "opening.keepDesign": "Keep design",
+  "opening.address": "{name} · Shot {shot} · {club}",
   "opening.observedFinish": "{name}’s shot {shot} finished {lie}.",
   "opening.observedAfterPenalty": "{name} took a penalty on shot {shot} and had their next lie {lie}.",
   "opening.sharedFinish": "{first} and {second} both finished {lie} on shot {shot}.",

@@ -1,3 +1,5 @@
+import { createPlacementScene } from "./placementScene";
+import type { PlacementContext, PlacementReceipt } from "../../../game/render/placementFeedback";
 import { destroySceneSubtree } from "../../../game/render/destroySceneSubtree";
 import * as PIXI from "pixi.js";
 import { TERRAIN_PALETTES, terrainPattern } from "../../../accessibility/terrainPalettes";
@@ -53,6 +55,11 @@ export interface TerrainPreviewRenderDiagnostics {
 }
 
 export interface OverlayTickInput {
+  firstFairway?: boolean;
+  placement?: PlacementContext;
+  paintHover?: { tile: Point; preview: TerrainStrokePreview } | null;
+  placed?: PlacementReceipt | null;
+  animationsEnabled?: boolean;
   readonly wizardStep: "TEE" | "GREEN" | "CONFIRM" | "MOVE_TEE" | "MOVE_GREEN";
   readonly holes: readonly Hole[];
   readonly activeHoleIndex: number;
@@ -169,6 +176,7 @@ export function createOverlaysDiagnosticsSceneSystem(
   let lastExpected: PlayerShotPreview | null | undefined;
   let lastExpectedRotation: IsoRotation | null = null;
   let playerDiagnostics: PlayerShotRenderDiagnostics | null = null;
+  let placementScene: ReturnType<typeof createPlacementScene> | undefined;
   let hoverHighlight: PIXI.Graphics | null = null;
   let hoverLine: PIXI.Graphics | null = null;
   let hover: Point | null = null;
@@ -413,6 +421,8 @@ export function createOverlaysDiagnosticsSceneSystem(
   const tick = (input: OverlayTickInput) => {
     tickPlayerMotion(input);
     ensureDynamicDisplays();
+    if (!placementScene && (input.placement || input.placed || input.paintHover)) placementScene = createPlacementScene(layers);
+    placementScene?.tick(input, hover, dirty);
     if (!dirty || !hoverHighlight || !hoverLine) return;
     dirty = false;
     const previewRevision = (previewDiagnostics?.revision ?? 0) + 1;
@@ -430,7 +440,8 @@ export function createOverlaysDiagnosticsSceneSystem(
     highlight.clear();
     if (hover) {
       const tileDiamond = (tx: number, ty: number) => {
-        const top = worldToIso(tx + 0.5, ty, surfaceHeightAt(tx + 0.5, ty), rotation);
+        const center = worldToIso(tx + 0.5, ty + 0.5, surfaceHeightAt(tx + 0.5, ty + 0.5), rotation);
+        const top = { x: center.x, y: center.y - TILE_H / 2 };
         return [
           top.x, top.y,
           top.x + TILE_W / 2, top.y + TILE_H / 2,
@@ -724,6 +735,8 @@ export function createOverlaysDiagnosticsSceneSystem(
     golferBase = null; golferTint = null; expectedOverlay = null; authority = null;
     frozenCourse = null; frozenHeightAt = null;
     lastGolferFrame = ""; lastExpected = undefined; lastExpectedRotation = null; playerDiagnostics = null;
+    placementScene?.destroy();
+    placementScene = undefined;
     hoverHighlight?.parent?.removeChild(hoverHighlight);
     hoverHighlight?.destroy();
     hoverHighlight = null;

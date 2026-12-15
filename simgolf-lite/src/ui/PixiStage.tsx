@@ -1,3 +1,4 @@
+import type { PlacementContext, PlacementReceipt } from "../game/render/placementFeedback";
 import { createPathPreviewMeasurement, pathPreviewTelemetrySnapshot } from "../game/render/pathPreviewTelemetry";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 // Pixi's strict-CSP adapter replaces runtime-generated shader/uniform
@@ -592,6 +593,9 @@ function createCompactedPathCoreTexture(
 // (screen lower-left) face sits in shadow, the SE-facing face catches more.
 
 export interface PixiStageProps {
+  firstFairway?: boolean;
+  placement?: PlacementContext;
+  placementReceipt?: { current: PlacementReceipt | null };
   course: Course;
   holes: Hole[];
   obstacles: Obstacle[];
@@ -689,6 +693,7 @@ export interface PixiStageProps {
   playerShotPreview?: PlayerShotPreview | null;
   openingMarker?: RenderSnapshot["openingMarker"];
   openingTargets?: RenderSnapshot["openingTargets"];
+  openingWatch?: { id: string; points: readonly Point[] } | null;
   openingFollow?: boolean;
   onOpeningFollowCanceled?: () => void;
   playableShotMode?: boolean;
@@ -1007,6 +1012,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const [flyoverCard, setFlyoverCard] = useState<{ hole: number; par: number; yards: number } | null>(null);
   const [rendererError, setRendererError] = useState(false);
   const [controllerTerrainStrokePreview, setTerrainStrokePreview] = useState<SurfaceEditorTerrainPreview | null>(null);
+  const paintHover = useRef<{ tile: Point; preview: SurfaceEditorTerrainPreview; quote: typeof props.onPreviewTerrainStroke } | null>(null);
   const terrainStrokePreview = props.surfaceWidthPreview ?? controllerTerrainStrokePreview;
   const [fineGreenStrokePreview, setFineGreenStrokePreview] = useState<FineGreenSculptPreview | null>(null);
   const [clickSplineDraft, setClickSplineDraft] = useState<Point[]>([]);
@@ -1293,6 +1299,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     ],
     structuresProps: structuresPropsRevisionDependencies({
       atlasRevision,
+      firstFairway: props.firstFairway,
       course,
       effectiveTiles,
       graphicsQuality: props.graphicsQuality,
@@ -1315,6 +1322,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
     liveEntities: [course, effectiveTiles, rotation, surfaceHeightAt],
     naturalProps: [
       atlasRevision,
+      props.firstFairway,
+      props.firstFairway && course.property?.assets,
+      props.firstFairway && course.decorations,
+      props.firstFairway && holes,
       course.buildings,
       course.elevations,
       course.height,
@@ -1343,6 +1354,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     }),
     propertyAssets: propertyAssetsRevisionDependencies({
       course,
+      firstFairway: props.firstFairway,
       hasResortServicePressure,
       rotation,
       surfaceHeightAt,
@@ -1383,7 +1395,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       rotation,
       surfaceHeightAt,
     ],
-    openingPreview: [props.openingMarker, props.openingTargets, rotation, surfaceHeightAt],
+    openingPreview: [props.openingMarker, props.openingTargets, rotation, surfaceHeightAt, atlasRevision],
     estateSurvey: [
       course.elevations,
       course.estate,
@@ -1397,6 +1409,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   });
   const renderSnapshot = useMemo<RenderSnapshot>(() => ({
     course,
+    firstFairway: props.firstFairway && course.theme === "parkland",
     obstacles,
     effectiveTiles,
     holes,
@@ -1445,6 +1458,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     props.animationsEnabled,
     props.colorVision,
     props.graphicsQuality,
+    props.firstFairway,
     props.playerRound,
     props.playerShotAim,
     props.openingMarker,
@@ -1564,6 +1578,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     resolutionScale: props.resolutionScale,
     showGridOverlays,
     cameraState,
+    openingWatch: props.openingWatch,
     openingFollow: props.openingFollow,
     openingFocus: props.openingMarker
       ? retainedPreviewShotPose(props.openingMarker.shot, props.openingMarker.progress).ball ?? props.openingMarker.golfer
@@ -1600,8 +1615,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const element = containerRef.current;
       if (!element) return;
       let cursor = "crosshair";
+      paintHover.current = null;
       if (tile && editorMode === "PAINT" && selectedTerrain && worldCash !== undefined) {
         const preview = onPreviewTerrainStroke?.([tile]);
+        if (preview && terrainTool === "curve") paintHover.current = { tile, preview, quote: onPreviewTerrainStroke };
         if (preview && !preview.affordable) cursor = "not-allowed";
       }
       element.style.cursor = cursor;
@@ -1641,7 +1658,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     onCommitTerrainStroke, onPreviewFineGreenStroke, onPreviewSurfaceFeatureEdit,
     onPreviewTerrainStroke, onViewChange, onPickGolfer, props.animationsEnabled, props.cameraSmoothing, props.edgeScroll,
     props.edgeScrollSpeed, props.graphicsQuality, props.keybindings, props.onCameraUpdate,
-    props.onOpeningFollowCanceled, onSurfaceFeatureSelectionChange, props.openingFollow, props.openingMarker,
+    props.onOpeningFollowCanceled, onSurfaceFeatureSelectionChange, props.openingWatch, props.openingFollow, props.openingMarker,
     props.playableShotMode, props.resolutionScale, props.showGolfers, rotation,
     selectedTeeSet, selectedTerrain, showGridOverlays, surfaceHeightAt, terrainTool,
     liveActive, golfersRef, worldCash]);
@@ -2308,16 +2325,15 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const signature = [
         course.name, course.width, course.height, activeHoleIndex,
         course.activePinRotation ?? "A", selectedTeeSet ?? "member",
-        courseSceneComposition.courseHash, courseSceneComposition.obstacleHash,
         courseSceneComposition.semanticSeed, showGridOverlays ? "overview" : "normal",
       ].join(":");
-      controller.autoFit(signature);
+      controller.autoFit(signature, props.firstFairway);
     }
     controller.applyReferenceCamera(props.referenceCamera ?? null);
   }, [
     activeHoleIndex, appReady, cameraState, course.activePinRotation,
     course.height, course.name, course.width, courseSceneComposition,
-    props.referenceCamera, selectedTeeSet, showGridOverlays,
+    props.firstFairway, props.referenceCamera, selectedTeeSet, showGridOverlays,
   ]);
 
   useEffect(() => {
@@ -3144,7 +3160,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     ])) as Record<Terrain, SeasonalTerrainTreatment | null>;
 
     const textureFor = (terrain: Terrain, finePathCore = false) => {
-      const baseColor = themedColors[terrain];
+      const parklandPath = finePathCore && course.theme === "parkland" && props.colorVision === "standard" && !props.terrainPatterns;
+      const baseColor = parklandPath ? 0xc5ad86 : themedColors[terrain];
       const authored = quality !== "low" && !finePathCore && props.colorVision === "standard" && !props.terrainPatterns
         ? getLandscapeMaterialField(course.theme, terrain, quality)
         : null;
@@ -3351,6 +3368,24 @@ export function PixiStage(requestedProps: PixiStageProps) {
       )
       : layer;
     if (presentationLayer !== layer) terrainScene.lowPresentationLayer = presentationLayer;
+    // Beneath each rounded lip, continue the same rough texture at grade.
+    // The recessed floor is narrower than the authoritative cell footprint.
+    // Leaving the legacy chunk exposed there reveals square backing corners.
+    if (composableSemanticFields) {
+      const backing = sortedComponents.filter(c => c.terrain === "sand" || c.terrain === "water" || c.terrain === "wetland")
+        .flatMap(c => c.cells);
+      if (backing.length) {
+        const turf = composableRuntime!.createParklandComposableMesh(
+          composableSemanticFields.rough, backing, course.width, subdivisions, cell => cell,
+          (_, x, y) => worldToIso(x, y, sampleVisualHeight(heightfield, x, y), rotation), false,
+        );
+        if (turf) {
+          turf.eventMode = "none";
+          turf.label = "parkland-hazard-grass";
+          presentationLayer.addChild(turf);
+        }
+      }
+    }
     // Low keeps its economical turf/hazard renderer. The shared path meshes
     // are installed above that presentation at every quality tier.
     if (quality === "low" && composableActive) {
@@ -3644,7 +3679,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           );
           addBankFace(
             nearIndices,
-            isSand ? shade(bankLight, 0.72) : shade(bankLight, 0.8),
+            isSand ? shade(bankLight, course.theme === "parkland" ? .91 : .72) : shade(bankLight, 0.8),
             1,
             `hazard-bank-near:${component.terrain}`,
           );
@@ -3789,6 +3824,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       effectiveTiles,
       course.theme,
       quality === "high" ? 6 : 4,
+      "parkland-daylight",
     );
     const textureFromRgba = (rgba: Uint8ClampedArray) => {
       const canvas = document.createElement("canvas");
@@ -4082,6 +4118,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const overlaysDiagnostics = overlaysDiagnosticsSceneRef.current;
       overlaysDiagnostics?.beginFrame(nowMs);
       overlaysDiagnostics?.tick({
+        firstFairway: props.firstFairway,
+        placement: props.placement,
+        placed: props.placementReceipt?.current,
+        paintHover: editorMode === "PAINT" && onCommitTerrainStroke && paintHover.current?.quote === onPreviewTerrainStroke
+          ? paintHover.current : null,
+        animationsEnabled: tickerAnimationsEnabled,
         wizardStep,
         holes,
         activeHoleIndex,
@@ -4246,7 +4288,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     return () => {
       app.ticker?.remove(tick);
     };
-  }, [appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, tickerSelectedDecorationKind, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt]);
+  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, tickerSelectedDecorationKind, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt]);
 
   // Camera and editor input listeners are owned by ViewportInputController.
 
@@ -4305,6 +4347,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         && (
         <div
           data-testid="terrain-stroke-preview"
+          className="cc-stroke-summary"
           role="status"
           aria-live="polite"
           data-affordable={terrainStrokePreview.affordable}
@@ -4312,8 +4355,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
             position: "absolute",
             top: 14,
             right: 14,
-            minWidth: 250,
-            padding: "12px 14px",
+            minWidth: "min(210px, 85%)",
+            maxWidth: "min(280px, 86%)",
+            padding: "7px 10px",
             borderRadius: 10,
             pointerEvents: "none",
             color: "#f7f1de",

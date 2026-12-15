@@ -79,6 +79,36 @@ export function composeArrivalGarden(
       plant(tree, tree.x + dx, tree.y + dy, scale > 0.7 ? "wild_shrub" : "wildflowers", scale);
     }
   }
+  // The rough beside a green or bend can carry a few low flowering drifts.
+  // Anchor each drift in world space so repainting elsewhere never rolls a
+  // new arrangement. Keep the same cap as the surrounding habitat renderer.
+  const fringe = (source: Point, dx: number, dy: number) => {
+    const x = source.x + dx, y = source.y + dy;
+    plant(source, x, y, "wild_shrub", .67);
+    plant(source, x + Math.sign(dx), y + Math.sign(dy), "wildflowers", .57);
+    plant(source, x - Math.sign(dy), y + Math.sign(dx), "wildflowers", .37);
+  };
+  for (const hole of course.holes) {
+    if (accents.length >= 54) break;
+    if (hole.tee) fringe(hole.tee, -3, 2);
+    if (hole.green) fringe(hole.green, 2, -3);
+  }
+  for (const id of plan.exclusions.maintainedTerrain.cells) {
+    if (accents.length >= 70) break;
+    if (course.tiles[id] !== "path" && course.tiles[id] !== "fairway") continue;
+    const x = id % width, y = Math.floor(id / width);
+    const hash = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
+    if (hash % 9 !== 0) continue;
+    const dx = hash & 32 ? 4 : -4, dy = hash & 16 ? 4 : -4;
+    // The protected play corridor extends two tiles from the last mown
+    // cell. Probe the rough beyond it without moving existing plantings.
+    for (const [u, v] of [[dx, dy], [-dx, -dy], [0, dy], [dx, 0]]) {
+      if (taken.has(cell({ x: x + u, y: y + v }))) continue;
+      const before = accents.length;
+      fringe({ x, y }, u, v);
+      if (accents.length > before) break;
+    }
+  }
   // New accents take the front of the existing quality budget. A grove
   // cannot reintroduce a plant on an occupied site, path or edited cell.
   return { trees, accents: [...accents, ...grove.accents.filter((accent) => !taken.has(cell(accent.tile)))] };

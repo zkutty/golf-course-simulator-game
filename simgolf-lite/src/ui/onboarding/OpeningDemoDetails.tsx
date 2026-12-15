@@ -38,6 +38,8 @@ export function OpeningDemoDetails({
   const shots = openingShots(evidence);
   const marker = shots[Math.min(opening.cursor, shots.length - 1)];
   const markerLie = openingLies.find((lie) => lie === marker?.shot.lieAfter);
+  const inFlight = playback && !reducedMotion && !playback.complete
+    && playback.progress < (playback.shot.club === "Putter" ? 1 : .72);
   const evidenceContext = evidence ?? baseline;
   const showObservation = ["review-reaction", "creative-reward", "improve-hole"].includes(progress.stage);
   const comparing = progress.stage === "compare-preview";
@@ -47,7 +49,9 @@ export function OpeningDemoDetails({
       <button type="button" style={presenterButtonStyle} onClick={onFocus}>{t(progress.stage === "improve-hole" ? "opening.focusForPaint" : "opening.focus")}</button>
     </div>}
     {playbackVisible && <>
-      <p role="status" aria-live="polite" data-testid="opening-current-shot" data-preview-id={playback?.previewId} data-shot-id={playback?.shotId}>{marker && (markerLie
+      <p role="status" aria-live="polite" data-testid="opening-current-shot" data-preview-id={playback?.previewId} data-shot-id={playback?.shotId}>{marker && (inFlight
+        ? t("opening.address", { name: marker.golferName, shot: marker.shot.shotNumber, club: marker.shot.club })
+        : markerLie
         ? t(marker.shot.penaltyStrokes ? "opening.observedAfterPenalty" : "opening.observedFinish", { name: marker.golferName, shot: marker.shot.shotNumber, lie: t(`opening.lie.${markerLie}`) })
         : t("opening.shotUnavailable", { name: marker.golferName }))}</p>
       <p>{t("opening.shotCount", { cursor: Math.min(opening.cursor, shots.length), total: shots.length })}</p>

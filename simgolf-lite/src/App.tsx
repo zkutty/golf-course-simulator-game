@@ -1,3 +1,4 @@
+import type { PlacementContext, PlacementReceipt } from "./game/render/placementFeedback";
 import { resetPathPreviewTelemetry } from "./game/render/pathPreviewTelemetry";
 import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, useCallback, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
@@ -72,7 +73,6 @@ import {
 import { GameBackground } from "./ui/gameui";
 import { useAudio } from "./audio/audioContext";
 import { audioManager } from "./audio/AudioManager";
-const dequeueAchievement = (queue: AchievementDefinition[]) => queue.slice(1);
 const HoleInspector = lazy(() => import("./ui/HoleInspector").then((module) => ({ default: module.HoleInspector })));
 const HUD = lazy(() => import("./ui/HUD").then((module) => ({ default: module.HUD })));
 const HoleMinimap = lazy(() => import("./ui/HoleMinimap").then((module) => ({ default: module.HoleMinimap })));
@@ -170,11 +170,18 @@ import {
 import type { PlantId } from "./game/models/plantTypes";
 import { TooltipSurface } from "./ui/help/TooltipSurface";
 import { AdvisorCard } from "./ui/onboarding/AdvisorCard";
+import { CourseMilestoneNotice } from "./ui/onboarding/CourseMilestoneNotice";
+import { courseNotice, pendingCourseMilestone } from "./game/onboarding/courseNotice";
+import { recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview, type WeekCloseHoleReview } from "./game/m49/weekCloseReview";
 const TutorialOverlay = lazy(() => import("./ui/onboarding/TutorialOverlay").then((module) => ({ default: module.TutorialOverlay })));
+const OpeningKeepsakeAction = lazy(() => import("./ui/onboarding/OpeningKeepsakeAction").then(({ OpeningKeepsakeAction }) => ({ default: OpeningKeepsakeAction })));
 import { TutorialOffer } from "./ui/onboarding/TutorialOffer";
 import {
   advanceTutorialProgress,
+  canWatchClassicInvitation,
   claimTutorialPreviewReward,
+  keepClassicDesign,
+  watchClassicInvitation,
   createTutorialProgress,
   loadTutorialProgress,
   reconcileTutorialSession,
@@ -191,7 +198,7 @@ import {
   tutorialStepIndex,
   type TutorialProgress,
 } from "./game/onboarding/tutorial";
-import { validHoleCount } from "./game/onboarding/invitedPreview";
+import { currentOpeningFingerprint, validHoleCount } from "./game/onboarding/invitedPreview";
 import { newOpeningDemo, openingPlaybackFrame, openingShots, openingTargetTiles } from "./game/onboarding/openingDemo";
 import { hashCanonicalValue } from "./utils/canonical";
 import { loadAppProfile, saveAppProfile, updateAppProfile, type AppProfile } from "./game/onboarding/profile";
@@ -526,6 +533,7 @@ export default function App() {
   const BALANCE = getEffectiveBalance(economicPressure);
   const costMult = terrainCostMult(economicPressure);
 
+  const placementReceipt = useRef<PlacementReceipt | null>(null);
   // Dispatch function for actions
   const dispatch = useCallback((action: Action) => {
     if (action.type === "SCULPT_TILES" || action.type === "SCULPT_GREEN") sculptedRef.current = true;
@@ -545,6 +553,14 @@ export default function App() {
     ]).has(action.type);
     if (editingLocked && physicalEdit) return;
     const next = gameSession.dispatch(action);
+    if (next.course !== previous.course) {
+      const placed = action.type === "PLACE_DECORATION" ? action.decoration
+        : action.type === "PAINT_TILES" ? action.tiles.at(-1)
+        : action.type === "PLACE_OBSTACLE" || action.type === "PLACE_BUILDING" ? action : undefined;
+      placementReceipt.current = placed ? {
+        x: placed.x, y: placed.y, cost: previous.world.cash - next.world.cash, at: performance.now(),
+      } : null;
+    }
     if (action.type === "NEW_GAME" || action.type === "LOAD_GAME") {
       editorHistoryRef.current = emptyEditorEditHistory();
       setPathWidthDraft(null);
@@ -664,10 +680,13 @@ export default function App() {
     setPaintError(null);
   }, []);
 
+  const publicWeekReviewRef = useRef<PublicWeekReview | null>(null);
+  const [watchGroupWeek, setWatchGroupWeek] = useState<number | null>(null);
   const [pendingWeekReport, setPendingWeekReportState] = useState<{
     week: number;
     result: WeekResult;
     resumeSpeed: SpeedName;
+    holeReview?: WeekCloseHoleReview;
   } | null>(null);
   const pendingWeekReportRef = useRef<typeof pendingWeekReport>(null);
   const setPendingWeekReport = useCallback((report: typeof pendingWeekReport) => {
@@ -695,6 +714,7 @@ export default function App() {
     const current = gameSession.getState();
     const result = undoEditorEdit(editorHistoryRef.current, current, capital);
     if (!result) return;
+    placementReceipt.current = null;
     editorHistoryRef.current = result.history;
     gameSession.update((state) => ({
       ...state,
@@ -715,6 +735,7 @@ export default function App() {
     const current = gameSession.getState();
     const result = redoEditorEdit(editorHistoryRef.current, current, capital);
     if (!result) return;
+    placementReceipt.current = null;
     editorHistoryRef.current = result.history;
     gameSession.update((state) => ({
       ...state,
@@ -819,17 +840,35 @@ export default function App() {
   const [tutorialProgress, setTutorialProgress] = useState<TutorialProgress | null>(() => loadTutorialProgress());
   const activeTutorial = tutorialProgress?.active === true ? tutorialProgress : null;
   const [openingPlaybackUi, setOpeningPlaybackUi] = useState<{ phase: number; running: boolean; speed: 0.5 | 1 | 2; following: boolean }>({ phase: 0, running: false, speed: 1, following: false });
-  const openingReadOnly = !!activeTutorial?.opening && ["invite-group", "observe-play", "review-reaction", "creative-reward", "retest-play", "compare-preview"].includes(activeTutorial.stage);
+  const openingAutoplayRef = useRef(false);
+  const openingReadOnly = (activeTutorial?.profile === "classic" && ["observe-play", "review-reaction"].includes(activeTutorial.stage))
+    || (!!activeTutorial?.opening && ["invite-group", "observe-play", "review-reaction", "creative-reward", "retest-play", "compare-preview"].includes(activeTutorial.stage));
   const openingEvidence = useMemo(() => {
     if (!activeTutorial?.opening || !["observe-play", "retest-play"].includes(activeTutorial.stage)) return null;
     return activeTutorial.stage === "retest-play" ? activeTutorial.opening.candidate : activeTutorial.receipts.preview.evidence;
   }, [activeTutorial]);
+  const openingBaseline = activeTutorial?.receipts.preview.evidence;
+  const openingComparisonEvidence = activeTutorial?.stage === "compare-preview" ? activeTutorial.opening?.candidate : openingBaseline;
+  const openingFingerprint = useMemo(() => openingComparisonEvidence && openingComparisonEvidence.runSeed === (world.runSeed >>> 0)
+    ? currentOpeningFingerprint(course, openingComparisonEvidence) : null, [course, openingComparisonEvidence, world.runSeed]);
   const openingMarker = useMemo(() => openingPlaybackFrame(openingEvidence, activeTutorial?.opening?.cursor ?? 0, openingPlaybackUi.phase), [activeTutorial?.opening?.cursor, openingEvidence, openingPlaybackUi.phase]);
+  const openingWatch = useMemo(() => {
+    if (!openingEvidence) return null;
+    const hole = course.holes[openingEvidence.holeIndex];
+    if (!hole?.tee || !hole.green) return null;
+    return {
+      id: openingEvidence.id,
+      points: [hole.tee, hole.green, ...openingShots(openingEvidence).flatMap(({ shot }) => [shot.from, shot.landing, shot.rest])],
+    };
+  }, [course.holes, openingEvidence]);
   const openingTargets = useMemo(() => activeTutorial?.opening && ["review-reaction", "creative-reward", "improve-hole"].includes(activeTutorial.stage)
     ? openingTargetTiles(course, activeTutorial.opening) : [], [activeTutorial, course]);
   const openingPlaybackKey = `${activeTutorial?.stage ?? "none"}:${openingEvidence?.id ?? "none"}`;
   useEffect(() => {
-    setOpeningPlaybackUi((current) => ({ ...current, phase: 0, running: false, following: false }));
+    // Only an explicit Watch or retest starts motion. Resume a saved visit paused.
+    const running = openingAutoplayRef.current && !!openingEvidence && !appProfile.accessibility.reducedMotion;
+    openingAutoplayRef.current = false;
+    setOpeningPlaybackUi((current) => ({ ...current, phase: 0, running, following: false }));
   }, [appProfile.accessibility.reducedMotion, openingPlaybackKey, openingEvidence]);
   useEffect(() => {
     if (!activeTutorial?.opening || !openingEvidence || !openingPlaybackUi.running || appProfile.accessibility.reducedMotion) return;
@@ -841,7 +880,7 @@ export default function App() {
     const timer = window.setInterval(() => {
       setOpeningPlaybackUi((current) => {
         if (!current.running) return current;
-        const phase = current.phase + (50 * current.speed) / 1200;
+        const phase = current.phase + (50 * current.speed) / 2350;
         if (phase < 1) return { ...current, phase };
         setTutorialProgress((progress) => progress?.active && progress.opening && progress.stage === activeTutorial.stage
           ? { ...progress, opening: { ...progress.opening, cursor: Math.min(total, progress.opening.cursor + 1) } }
@@ -861,6 +900,7 @@ export default function App() {
   ), [activeTutorial]);
   const [tutorialSaveStatus, setTutorialSaveStatus] = useState<"saving" | "saved">("saving");
   const [tutorialMilestoneQueue, setTutorialMilestoneQueue] = useState<Array<3 | 6 | 9>>([]);
+  const [frontNineAcknowledged, setFrontNineAcknowledged] = useState(false);
   const tutorialSaveSequenceRef = useRef(0);
   const [showTutorialOffer, setShowTutorialOffer] = useState(false);
   const [advisorMessage, setAdvisorMessage] = useState<AdvisorMessage | null>(null);
@@ -1115,6 +1155,42 @@ export default function App() {
   );
   const activePlayerRound = playerPro.activeRound;
   const playerRoundLocksEditing = (!!activePlayerRound && activePlayerRound.phase !== "round_complete" && activePlayerRound.phase !== "conceded") || Boolean(playerPro.activeChallengeGroupRound);
+  const selectedPlant = selectedPlantId
+    ? plantDefinition(selectedPlantId)
+    : undefined;
+  const obstaclePlantId = obstacleType === "rock"
+    ? undefined
+    : selectedPlant?.semantics.kind === "obstacle"
+      && selectedPlant.semantics.obstacleType === obstacleType
+      ? selectedPlant.id
+      : defaultObstaclePlantId(course.theme, obstacleType);
+  const semanticPlantId = (
+    decorationKind === "flower_bed"
+    || decorationKind === "planter"
+    || decorationKind === "ornamental_feature"
+  )
+    ? selectedPlant?.semantics.kind === "decoration"
+      && selectedPlant.semantics.decorationKind === decorationKind
+      ? selectedPlant.id
+      : defaultDecorationPlantId(course.theme, decorationKind)
+    : undefined;
+  const decorationAt = (x: number, y: number) => normalizedDecoration({
+    kind: decorationKind,
+    x,
+    y,
+    rotation: decorationRotation,
+    ...(semanticPlantId
+      ? { plantId: semanticPlantId, origin: "player" as const }
+      : {}),
+    ...((decorationKind === "bridge" || decorationKind === "boardwalk") ? { span: decorationSpan } : {}),
+  });
+  const plantFree = (id?: PlantId) => !!id && !!globalThis.__ccRP?.eligible(playerPro, id, course.theme ?? "parkland");
+  const placementTool: PlacementContext["tool"] | undefined =
+    editorMode === "OBSTACLE" ? { kind: "nature", item: { type: obstacleType, origin: "player", plantId: obstaclePlantId }, free: plantFree(obstaclePlantId) }
+    : editorMode === "DECOR" && decorationAction === "place" ? { kind: "decor", item: decorationAt(0, 0), free: plantFree(semanticPlantId) }
+    : editorMode === "BUILDING" ? { kind: "building", type: buildingType } : undefined;
+  const placement = placementTool && !openingReadOnly && !playerRoundLocksEditing && !setupPlacement && !pendingTeePlacement && !photoMode
+    ? { tool: placementTool, cash: world.cash, reputation: world.reputation, multiplier: costMult, seed: world.runSeed } : undefined;
   const designDockVisible = workspace === "design"
     && (editorMode === "PAINT" || editorMode === "OBSTACLE" || editorMode === "DECOR")
     && holeEditMode !== "hole"
@@ -1176,10 +1252,9 @@ export default function App() {
     if (!evaluated.earned.length) return;
     saveAppProfile(evaluated.profile);
     setAppProfile(evaluated.profile);
-    setAchievementQueue((queue) => [...queue, ...evaluated.earned]);
+    setAchievementQueue((queue) => [...queue, ...evaluated.earned.filter((award) => !frontNineAcknowledged || award.id !== "front-nine")]);
     void platformServices.achievements.unlock(evaluated.earned.map((achievement) => achievement.id)).catch(() => undefined);
-    void audio.playSting("celebration");
-  }, [achievementContext, audio, gameSession]);
+  }, [achievementContext, frontNineAcknowledged, gameSession]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1244,7 +1319,10 @@ export default function App() {
         });
         if (nextRecords.attendanceRecord?.week === completedWeek.week) publishRetentionEvent({ type: "attendance-record", category: "milestone", severity: "notable", message: t("retention.attendance", { rounds: report.visitors }), week: completedWeek.week, day: 6 });
         setCapital({ spent: 0, refunded: 0, byTerrainSpent: {}, byTerrainTiles: {} });
-        setPendingWeekReport({ week: completedWeek.week, result: report, resumeSpeed: completedWeek.resumeSpeed });
+        const committed = gameSession.getState();
+        const holeReview = selectWeekCloseHoleReview(publicWeekReviewRef.current, committed.course, committed.world.runSeed, completedWeek.week);
+        publicWeekReviewRef.current = null;
+        setPendingWeekReport({ week: completedWeek.week, result: report, resumeSpeed: completedWeek.resumeSpeed, holeReview: holeReview ?? undefined });
         checkAchievements(nextRecords);
       }
       // Rotating autosave after every committed game day (ZKU-174). The
@@ -1262,7 +1340,9 @@ export default function App() {
         .then(() => markClean(sequence));
     },
     onRoundCompleted: (round, dayIndex) => {
-      const captured = recordCompletedRound(recordsRef.current, round, gameSession.getState().world.week);
+      const completed = gameSession.getState();
+      publicWeekReviewRef.current = recordPublicWeekReview(publicWeekReviewRef.current, completed.course, completed.world.runSeed, completed.world.week, dayIndex, round);
+      const captured = recordCompletedRound(recordsRef.current, round, completed.world.week);
       recordsRef.current = captured.records;
       setRecords(captured.records);
       for (const holeIndex of captured.aceHoles) {
@@ -2690,18 +2770,20 @@ export default function App() {
   }, [audio]);
 
   useEffect(() => {
-    if (screen !== "game" || activeTutorial || showTutorialOffer || advisorMessage || flow.modal || flow.paused || showVictory || showBridgePrompt) return;
+    if (screen !== "game" || activeTutorial || showTutorialOffer || advisorMessage || flow.modal || flow.paused
+      || showVictory || showBridgePrompt || pendingWeekReport || activeCampaignScene || pendingMajorStory) return;
     if (Date.now() < advisorCooldownUntilRef.current) return;
     const frequency = loadAppProfile().advisorFrequency;
     if (frequency === "off") return;
     const previous = history.length >= 2 ? history[history.length - 2] : undefined;
     const next = advisorMessages(activeOperatingCourse, world, last, previous, t).find(
       (message) => allowsMessage(frequency, message) && !seenAdvisorMessages.has(message.id)
+        && (message.holeIndex == null || workspace === "design")
     );
     if (next) {
       setAdvisorMessage(next);
     }
-  }, [screen, activeTutorial, showTutorialOffer, advisorMessage, flow.modal, flow.paused, showVictory, showBridgePrompt, activeOperatingCourse, world, last, history, advisorWake, seenAdvisorMessages, t]);
+  }, [screen, activeTutorial, showTutorialOffer, advisorMessage, flow.modal, flow.paused, showVictory, showBridgePrompt, pendingWeekReport, activeCampaignScene, pendingMajorStory, activeOperatingCourse, world, last, history, advisorWake, seenAdvisorMessages, t, workspace]);
 
   function dismissAdvisor() {
     if (advisorMessage) {
@@ -2851,6 +2933,11 @@ export default function App() {
 
   function startRun(newCourse: typeof course, newWorld: typeof world) {
     trainingCommandRef.current = null;
+    publicWeekReviewRef.current = null;
+    setWatchGroupWeek(null);
+    setFrontNineAcknowledged(false);
+    setTutorialMilestoneQueue([]);
+    setAchievementQueue([]);
     const worldWithPlayerPro = newWorld.playerPro ? newWorld : {
       ...newWorld,
       playerPro: createDefaultPlayerPro({ seed: newWorld.runSeed, name: newWorld.founderName }),
@@ -2922,18 +3009,12 @@ export default function App() {
     if (reconciled.progress === tutorialProgress) return;
     const priorMilestones = new Set(tutorialProgress.receipts.milestones.map((receipt) => receipt.holes));
     const milestones = reconciled.progress.receipts.milestones.filter((receipt) => !priorMilestones.has(receipt.holes)).map((receipt) => receipt.holes);
-    if (milestones.length) setTutorialMilestoneQueue((queue) => [...queue, ...milestones]);
+    if (milestones.length) setTutorialMilestoneQueue((queue) => [...queue, ...milestones.filter((holes) => holes !== 9 || !frontNineAcknowledged)]);
     setTutorialProgress(reconciled.progress);
     saveTutorialProgress(reconciled.progress);
     const nextStep = tutorialStep(reconciled.progress);
     if (reconciled.progress.active) setA11yMessage(`${t(nextStep.titleKey)}. ${t(nextStep.bodyKey)}`);
-  }, [course, screen, t, tutorialProgress, viewMode]);
-
-  useEffect(() => {
-    if (tutorialMilestoneQueue.length === 0) return;
-    const timer = window.setTimeout(() => setTutorialMilestoneQueue((queue) => queue.slice(1)), 5_000);
-    return () => window.clearTimeout(timer);
-  }, [tutorialMilestoneQueue]);
+  }, [course, frontNineAcknowledged, screen, t, tutorialProgress, viewMode]);
 
   useEffect(() => {
     if (screen !== "game" || !tutorialProgress?.receipts.preview.rewardReceipt) return;
@@ -3034,6 +3115,11 @@ export default function App() {
       return false;
     }
     trainingCommandRef.current = null;
+    publicWeekReviewRef.current = null;
+    setWatchGroupWeek(null);
+    setFrontNineAcknowledged(false);
+    setTutorialMilestoneQueue([]);
+    setAchievementQueue([]);
     recordBugAction({ type: "LOAD_GAME", course: loaded.course, world: loaded.world });
     setPathWidthDraft(null);
     setSelectedSurfaceFeatureId(null);
@@ -3070,7 +3156,7 @@ export default function App() {
       live.setSpeed("paused");
     }
     if (loaded.tutorial?.active && loaded.tutorial.opening) {
-      live.setSpeed("paused");
+      if (!loaded.tutorial.opening.returnTo) live.setSpeed("paused");
       if (loaded.tutorial.stage === "improve-hole") prepareOpeningImprovement();
     }
     if (loaded.tutorial?.active && (loaded.tutorial.stage === "place-hole" || loaded.tutorial.stage === "public-three")) {
@@ -5361,7 +5447,7 @@ export default function App() {
     dispatch({ type: "PLACE_GREEN", holeIndex: activeHoleIndex, position: green });
     void audio.playSfx("confirm");
 
-    if (!activeTutorial) setTeeSetupPrompt({ holeIndex: activeHoleIndex });
+    if (!activeTutorial && course.holes.filter((hole) => hole.tee && hole.green).length < 8) setTeeSetupPrompt({ holeIndex: activeHoleIndex });
     setSelectedTeeSet("member");
     if (activeTutorial?.stage === "place-hole") {
       // Keep the completed invited route authoritative and visible through
@@ -5569,15 +5655,7 @@ export default function App() {
           setPaintError(t("error.obstacleWater"));
           return;
         }
-        const selectedPlant = selectedPlantId
-          ? plantDefinition(selectedPlantId)
-          : undefined;
-        const plantId = obstacleType === "rock"
-          ? undefined
-          : selectedPlant?.semantics.kind === "obstacle"
-            && selectedPlant.semantics.obstacleType === obstacleType
-            ? selectedPlant.id
-            : defaultObstaclePlantId(course.theme, obstacleType);
+        const plantId = obstaclePlantId;
         const installation = naturalFeatureInstallationQuote({
           theme: course.theme,
           obstacleType,
@@ -5590,6 +5668,7 @@ export default function App() {
         }
         setPaintError(null);
         dispatch({ type: "PLACE_OBSTACLE", x, y, obstacleType, plantId });
+        if (soundEnabled) void audio.playSfx("confirm");
       }
       return;
     }
@@ -5642,29 +5721,7 @@ export default function App() {
         setPaintError(null);
         return;
       }
-      const selectedPlant = selectedPlantId
-        ? plantDefinition(selectedPlantId)
-        : undefined;
-      const semanticPlantId = (
-        decorationKind === "flower_bed"
-        || decorationKind === "planter"
-        || decorationKind === "ornamental_feature"
-      )
-        ? selectedPlant?.semantics.kind === "decoration"
-          && selectedPlant.semantics.decorationKind === decorationKind
-          ? selectedPlant.id
-          : defaultDecorationPlantId(course.theme, decorationKind)
-        : undefined;
-      const decoration = normalizedDecoration({
-        kind: decorationKind,
-        x,
-        y,
-        rotation: decorationRotation,
-        ...(semanticPlantId
-          ? { plantId: semanticPlantId, origin: "player" as const }
-          : {}),
-        ...((decorationKind === "bridge" || decorationKind === "boardwalk") ? { span: decorationSpan } : {}),
-      });
+      const decoration = decorationAt(x, y);
       const validation = canPlaceDecoration(course, decoration);
       if (!validation.ok) { setPaintError(t("decor.invalid", { reason: validation.reason ?? "invalid placement" })); return; }
       const cost = decorationCost(decoration, course.theme, costMult);
@@ -5900,11 +5957,42 @@ export default function App() {
     return () => window.removeEventListener("keydown", onPhotoKey);
   });
 
+  const upcomingMilestone = pendingCourseMilestone(tutorialMilestoneQueue, achievementQueue.some((award) => award.id === "front-nine"), frontNineAcknowledged);
+  const normalAchievements = achievementQueue.filter((award) => award.id !== "front-nine");
+  const nextAchievement = normalAchievements[0]?.id;
+  const advisorAvailable = advisorMessage && (advisorMessage.holeIndex == null || workspace === "design");
+  const primaryNotice = courseNotice({
+    blocked: screen !== "game" || Boolean(activeTutorial || showTutorialOffer || pendingWeekReport || flow.modal
+      || flow.paused || showVictory || showBridgePrompt || activeCampaignScene || pendingMajorStory || pendingTeePlacement || setupPlacement || photoMode),
+    inspecting: Boolean(live.status.selected || activePlayerRound || showContextualInspector || showArchitectureReview || showCourseManager || showLivingClub),
+    milestone: upcomingMilestone,
+    achievement: Boolean(nextAchievement),
+    teeOffer: Boolean(teeSetupPrompt),
+    advisor: advisorAvailable ? advisorMessage.priority === "warning" ? "warning" : "ordinary" : null,
+  });
+  const celebration = primaryNotice === "milestone" && upcomingMilestone ? `milestone-${upcomingMilestone}`
+    : primaryNotice === "achievement" ? nextAchievement : null;
+  const lastCelebration = useRef<string | null>(null);
   useEffect(() => {
-    if (!achievementQueue.length) return;
-    const timer = window.setTimeout(setAchievementQueue, 4200, dequeueAchievement);
+    if (!celebration || lastCelebration.current === celebration) return;
+    lastCelebration.current = celebration;
+    void audio.playSting("celebration");
+  }, [audio, celebration]);
+  const visibleAchievementId = primaryNotice === "achievement" ? nextAchievement : undefined;
+  useEffect(() => {
+    if (!visibleAchievementId) return;
+    const timer = window.setTimeout(() => setAchievementQueue((queue) => queue.filter((award) => award.id !== visibleAchievementId)), 4200);
     return () => window.clearTimeout(timer);
-  }, [achievementQueue]);
+  }, [visibleAchievementId]);
+
+  function acknowledgeCourseMilestone(holes: 3 | 6 | 9) {
+    if (holes === 9) {
+      setFrontNineAcknowledged(true);
+      setAchievementQueue((queue) => queue.filter((award) => award.id !== "front-nine"));
+      setTeeSetupPrompt(null);
+    }
+    setTutorialMilestoneQueue((queue) => queue.filter((known) => known > holes));
+  }
 
   const achievementCheckKey = `${gameState.terrainVersion}:${gameState.obstaclesVersion}:${gameState.markersVersion}:${course.holes.filter((hole) => hole.tee && hole.green).length}:${course.obstacles.filter((obstacle) => obstacle.type === "tree").length}:${world.cash}:${world.reputation}:${world.loans.map((loan) => loan.status).join(",")}:${world.objectives?.outcome}`;
   useEffect(() => {
@@ -5914,6 +6002,18 @@ export default function App() {
   const liveDayIndex = live.status.dayIndex;
   const liveGolfersRef = live.golfersRef;
   const selectLiveGolfer = live.selectGolfer;
+  useEffect(() => {
+    if (watchGroupWeek === null) return;
+    const group = live.status.golfers[0];
+    if (watchGroupWeek === world.week && workspace === "operate" && !group && live.status.arrivalsRemaining > 0) return;
+    setWatchGroupWeek(null);
+    if (watchGroupWeek !== world.week || workspace !== "operate" || !group) return;
+    selectLiveGolfer(group.id);
+    setFollowSelected(true);
+  }, [live.status.arrivalsRemaining, live.status.golfers, selectLiveGolfer, watchGroupWeek, workspace, world.week]);
+  const weekCloseHole = pendingWeekReport?.holeReview
+    ? weekCloseReviewTarget(pendingWeekReport.holeReview, course, world.runSeed, pendingWeekReport.week)
+    : null;
   const jumpToEvent = useCallback((event: RetentionEvent) => {
     if (event.courseId) setCourse((current) => selectLayout(current, event.courseId!));
     const stableHole = event.holeId ? course.holes.find((hole) => hole.id === event.holeId) : undefined;
@@ -5970,12 +6070,16 @@ export default function App() {
     </DeferredSurface>
   ) : null;
 
-  function advanceTutorial() {
+  function advanceTutorial(action: "advance" | "watch" | "keep" = "advance") {
     if (!activeTutorial) return;
     const context = { course, world, last, onCourse: live.status.onCourse };
-    if (!tutorialCanAdvance(activeTutorial, context)) return;
+    if (action === "advance" && !tutorialCanAdvance(activeTutorial, context)) return;
     let next: TutorialProgress;
-    if (activeTutorial.stage === "review-reaction") {
+    if (action === "watch") {
+      next = watchClassicInvitation(activeTutorial, context);
+    } else if (action === "keep") {
+      next = keepClassicDesign(activeTutorial, world);
+    } else if (activeTutorial.stage === "review-reaction") {
       const transaction = claimTutorialPreviewReward(activeTutorial, course, world);
       next = transaction.progress;
       if (transaction.world !== world) setWorld(() => transaction.world);
@@ -5983,6 +6087,9 @@ export default function App() {
       next = advanceTutorialProgress(activeTutorial, context);
     }
     if (next === activeTutorial) return;
+    if (next.opening?.returnTo && (action === "watch" || next.stage === "retest-play")) {
+      openingAutoplayRef.current = true;
+    }
     if (!next.active) {
       // Creative completion must return Relaxed/Simulation players to the
       // global workspace; otherwise the guided route leaves the hole setup
@@ -6120,7 +6227,7 @@ export default function App() {
         canLoad={canLoadFromMenu}
         onNewGame={newGameFromMenu}
         onQuickStart={() => IS_DEMO ? startScenario(SCENARIOS[0]) : startNewGame(quickStartSetup())}
-        onOpeningDemo={!IS_DEMO ? () => startNewGame({ ...quickStartSetup(), experienceProfile: "classic", economicPressure: "balanced" }, true) : undefined}
+        onOpeningDemo={!IS_DEMO ? () => startNewGame({ ...quickStartSetup(), seed: 424242, experienceProfile: "classic", economicPressure: "balanced" }, true) : undefined}
         onLoadGame={loadFromMenu}
         onContinue={() => void continueFromMenu()}
         onOptions={() => flowDispatch({ type: "OPEN_MODAL", modal: "options" })}
@@ -6169,11 +6276,15 @@ export default function App() {
         <GameBackground />
         {saveLoadModal}
       {showRetention && <DeferredSurface label={t("deferredSurface.achievements")}><RetentionHub records={records} profile={appProfile} context={achievementContext(records)} onClose={() => setShowRetention(false)} /></DeferredSurface>}
-      {!photoMode && <AchievementToasts queue={achievementQueue} biomeContext={contextualUiTheme} onDismiss={() => setAchievementQueue((queue) => queue.slice(1))} />}
-      {tutorialMilestoneQueue[0] != null && (
-        <div role="status" data-testid="tutorial-milestone-toast" style={{ position: "fixed", top: 18, left: "50%", transform: "translateX(-50%)", zIndex: 100020, padding: "10px 16px", borderRadius: 999, background: "#fff5c7", border: "2px solid #8a6d1a", color: "#3b3215", fontWeight: 800, boxShadow: "0 8px 24px rgba(0,0,0,.22)" }}>
-          {t("tutorial.preview.milestone", { holes: tutorialMilestoneQueue[0] })}
-        </div>
+      {primaryNotice === "achievement" && <AchievementToasts queue={normalAchievements} biomeContext={contextualUiTheme} onDismiss={() => setAchievementQueue((queue) => queue.filter((award) => award.id !== visibleAchievementId))} />}
+      {primaryNotice === "milestone" && upcomingMilestone && (
+        <CourseMilestoneNotice key={upcomingMilestone} holes={upcomingMilestone} onDismiss={() => acknowledgeCourseMilestone(upcomingMilestone)}
+          onWatch={upcomingMilestone === 9 && live.status.golfers.length > 0 ? () => {
+            acknowledgeCourseMilestone(upcomingMilestone);
+            selectWorkspace("operate");
+            setWatchGroupWeek(world.week);
+            document.querySelector<HTMLElement>('[data-testid="workspace-operate"]')?.focus();
+          } : undefined} />
       )}
       {photoMode && <PhotoModeOverlay showGolfers={photoGolfers} showMarkers={photoMarkers} onToggleGolfers={() => setPhotoGolfers((value) => !value)} onToggleMarkers={() => setPhotoMarkers((value) => !value)} onCapture={() => void capturePhoto()} onCard={() => void captureCard()} onShare={() => void shareCard()} onExit={exitPhotoMode} />}
       {pwa.updateAvailable && <PwaUpdateToast onReload={() => { void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress }).finally(pwa.applyUpdate); }} />}
@@ -6193,12 +6304,27 @@ export default function App() {
           step={tutorialStep(activeTutorial)}
           progress={activeTutorial}
           canAdvance={tutorialCanAdvance(activeTutorial, { course, world, last, onCourse: live.status.onCourse })}
-          onAdvance={advanceTutorial}
+          onAdvance={() => advanceTutorial()}
+          onClassicWatch={canWatchClassicInvitation(activeTutorial, openingFingerprint) ? () => advanceTutorial("watch") : undefined}
+          onClassicKeep={activeTutorial.opening?.returnTo && (activeTutorial.stage === "improve-hole"
+            || (activeTutorial.stage === "creative-reward" && activeTutorial.opening.targetCells.length > 0))
+            ? () => advanceTutorial("keep") : undefined}
           onSkip={() => finishTutorial(skipTutorial(activeTutorial))}
           onSkipModule={() => finishTutorial(skipTutorialModule(activeTutorial))}
           onRestart={restartTutorial}
           saveStatus={tutorialSaveStatus}
           courseWidth={course.width}
+          openingFingerprint={openingFingerprint}
+          openingComparisonAction={activeTutorial.stage === "compare-preview" && openingBaseline && activeTutorial.opening
+            ? <OpeningKeepsakeAction course={course} world={world} baseline={openingBaseline} opening={activeTutorial.opening} />
+            : undefined}
+          onOpeningWatchAgain={activeTutorial.opening && ["review-reaction", "compare-preview"].includes(activeTutorial.stage) ? () => {
+            openingAutoplayRef.current = !!activeTutorial.opening?.returnTo;
+            setTutorialProgress({
+              ...activeTutorial, stage: activeTutorial.stage === "compare-preview" ? "retest-play" : "observe-play",
+              opening: { ...activeTutorial.opening!, cursor: 0 },
+            });
+          } : undefined}
           onOpeningFocus={() => {
             const index = activeTutorial.receipts.preview.evidence?.holeIndex;
             if (index === undefined) return;
@@ -6251,7 +6377,7 @@ export default function App() {
           }}
         />
       )}
-      {!activeTutorial && !showTutorialOffer && !flow.modal && !flow.paused && !showVictory && !showBridgePrompt && advisorMessage && (
+      {primaryNotice === "advisor" && advisorMessage && (
         <AdvisorCard
           message={advisorMessage}
           biomeContext={contextualUiTheme}
@@ -6348,6 +6474,9 @@ export default function App() {
           <div ref={canvasPaneRef} className="cc-course-pane" data-tutorial-target="course">
             <Suspense fallback={<div style={{ width: "100%", height: "100%" }}><DeferredSurfaceLoading label={course.name} /></div>}>
             <PixiStage
+                firstFairway={course.theme === "parkland" && world.mode === "sandbox" && !fixtureGraphicsQuality && !m52ReferenceCamera}
+                placement={placement}
+                placementReceipt={placementReceipt}
                 course={course}
                 holes={course.holes}
                 obstacles={course.obstacles}
@@ -6377,7 +6506,7 @@ export default function App() {
                 edgeScroll={appProfile.gameplay.edgeScroll}
                 edgeScrollSpeed={appProfile.gameplay.edgeScrollSpeed}
                 flyoverNonce={flyoverNonce}
-                showShotPlan={showShotPlan}
+                showShotPlan={showShotPlan && !openingMarker}
                 editorMode={editorMode}
                 selectedDecorationKind={decorationKind}
                 decorationRotation={decorationRotation}
@@ -6430,6 +6559,7 @@ export default function App() {
                 playerShotPlaybackRef={playerPlayback.frameRef}
                 playerShotPreview={playerShotPreview}
                 openingMarker={openingMarker}
+                openingWatch={openingMarker && !openingMarker.complete ? openingWatch : null}
                 openingTargets={openingTargets}
                 openingFollow={openingPlaybackUi.following}
                 onOpeningFollowCanceled={() => setOpeningPlaybackUi((current) => ({ ...current, following: false }))}
@@ -6503,6 +6633,7 @@ export default function App() {
                     commitSurfaceFeatureEdit(pathWidthCandidate); setPathWidthDraft(null);
                   }}
                   onPathWidthCancel={() => setPathWidthDraft(null)}
+                  showHistory={!!(editorHistoryRef.current.undo.length || editorHistoryRef.current.redo.length) && !openingReadOnly}
                   onUndo={undoTerrainEdit}
                   onRedo={redoTerrainEdit}
                   collapseSignal={designDockCollapseSignal}
@@ -6623,6 +6754,23 @@ export default function App() {
               onStaffCommand={runStaffCommand}
               onChooseStory={chooseStory}
               onDeferStory={deferStory}
+              previewEvidenceId={tutorialProgress?.receipts.preview.evidence?.id}
+              onRevisitOpeningHole={(courseId, holeId) => {
+                const current = normalizeCourseLayouts(gameSession.getState().course);
+                const layout = current.layouts?.find((candidate) => candidate.id === courseId);
+                if (!layout || (!layout.draftHoleIds.includes(holeId) && !layout.publishedHoleIds.includes(holeId))) return;
+                const index = current.holes.findIndex((hole) => hole.id === holeId);
+                const hole = current.holes[index];
+                if (!hole?.tee || !hole.green) return;
+                selectWorkspace("design");
+                setActiveHoleIndex(index);
+                setFollowSelected(false);
+                setMinimapJump((previous) => ({
+                  center: { x: (hole.tee!.x + hole.green!.x) / 2, y: (hole.tee!.y + hole.green!.y) / 2 },
+                  nonce: (previous?.nonce ?? 0) + 1,
+                }));
+                setShowLivingClub(false);
+              }}
               onClose={closeLivingClub}
             /></DeferredSurface>}
             {showSeasonsLegacy && !activeTutorial && <DeferredSurface label={t("season.open")}><SeasonsLegacyPanel
@@ -6663,7 +6811,7 @@ export default function App() {
             />}
             {showPropertyManagement && !activeTutorial && <DeferredSurface label={t("property.aria")}><PropertyManagementPanel course={course} world={world} operationsFocus={operationsFocus && ["memberships", "property", "resort", "community"].includes(operationsFocus.system) ? operationsFocus as { system: "memberships" | "property" | "resort" | "community"; nonce: number } : undefined} onCommand={runPropertyCommand} onClose={() => { setShowPropertyManagement(false); setOperationsFocus(undefined); }} /></DeferredSurface>}
             {showLiveOverview && !activeTutorial && <DeferredSurface label={t("live.overview")}><LiveOverview key={`live-overview-${liveOverviewInstanceRef.current}`} course={course} cash={world.cash} reservedMobilityFleetUnitIds={reservedMobilityFleetUnitIds(live.getSnapshot()?.state.m51)} operationsFocus={operationsFocus && ["staffing", "pace", "mobility"].includes(operationsFocus.system) ? operationsFocus as { system: "staffing" | "pace" | "mobility"; nonce: number } : undefined} status={live.status} reputation={world.reputation} staffLevel={world.staffLevel} staffRoster={normalizedStaff(world, course)} courses={normalizeCourseLayouts(course).layouts!.map((layout) => ({ id: layout.id, name: layout.name }))} paceVisibility={systemControlPolicy.systems.find((system) => system.id === "pace")?.visibility ?? "hidden"} mobilityVisibility={systemControlPolicy.systems.find((system) => system.id === "mobility")?.visibility ?? "hidden"} staffingVisibility={systemControlPolicy.systems.find((system) => system.id === "staffing")?.visibility ?? "hidden"} onOperationsFocusHandled={consumeOperationsFocus} onAssignStaff={(staffId, courseId) => { runStaffCommand({ type: "reassign", staffId, courseId }); }} onScheduleStaff={(staffId, shiftStart, shiftEnd) => { runStaffCommand({ type: "schedule", staffId, shiftStart, shiftEnd }); }} onConfigureMobility={(buildingId, mode, policy) => dispatch({ type: "CONFIGURE_MOBILITY_PRODUCT", buildingId, mode, ...policy })} onPurchaseMobility={(buildingId, mode, quantity) => dispatch({ type: "PURCHASE_MOBILITY_FLEET", buildingId, mode, quantity })} onSalvageMobility={(buildingId, mode, quantity) => dispatch({ type: "SALVAGE_MOBILITY_FLEET", buildingId, mode, quantity, reservedFleetUnitIds: reservedMobilityFleetUnitIds(live.getSnapshot()?.state.m51) })} onSetPacePreset={live.setPacePreset} onUpdatePaceOperations={live.updatePaceOperations} onFocusHole={(holeId) => { const index = course.holes.findIndex((hole) => hole.id === holeId); const point = course.holes[index]?.green ?? course.holes[index]?.tee; if (index >= 0) setActiveHoleIndex(index); if (point) setMinimapJump((current) => ({ center: point, nonce: (current?.nonce ?? 0) + 1 })); setShowLiveOverview(false); setOperationsFocus(undefined); }} onSelectGolfer={(id) => { live.selectGolfer(id); setFollowSelected(true); setShowLiveOverview(false); setOperationsFocus(undefined); }} onClose={() => { setShowLiveOverview(false); setOperationsFocus(undefined); }} /></DeferredSurface>}
-            {teeSetupPrompt && !activeTutorial && (
+            {primaryNotice === "tee" && teeSetupPrompt && (
               <div data-testid="tee-setup-offer" role="dialog" aria-label={t("courseSetup.offerAria")} className="cc-tycoon-panel" style={{ position: "absolute", zIndex: 145, top: 64, right: 16, width: 280, padding: 14 }}>
                 <strong>{t("courseSetup.offerTitle")}</strong>
                 <p style={{ margin: "6px 0 10px", fontSize: 12 }}>{t("courseSetup.offerHelp")}</p>
@@ -6720,7 +6868,7 @@ export default function App() {
             {!activeTutorial && <Suspense fallback={null}><HoleMinimap
               key={viewMode}
               course={activeOperatingCourse}
-              closed={workspace === "operate" && viewMode === "COZY"}
+              closed={viewMode === "COZY" && (workspace === "operate" || (course.theme === "parkland" && !course.holes.some(hole => hole.tee || hole.green)))}
               viewport={minimapViewport}
               golfersRef={live.golfersRef}
               onCenter={(center: Point) => {
@@ -6961,13 +7109,37 @@ export default function App() {
         </div>
         </div>
         <NewsTicker visible={!activeTutorial && !photoMode && appProfile.gameplay.tickerVisible} onJump={jumpToEvent} onHide={() => handleProfileChange({ ...appProfile, gameplay: { ...appProfile.gameplay, tickerVisible: false } })} />
-        {pendingWeekReport && <DeferredSurface label={t("weekClose.title")}><WeekCloseReport week={pendingWeekReport.week} result={pendingWeekReport.result} course={course} world={world} biomeContext={contextualUiTheme} resumeSpeed={pendingWeekReport.resumeSpeed} onContinue={() => {
-          if (pendingWeekReportRef.current !== pendingWeekReport) return;
-          const trainingAcknowledged = live.acknowledgeTrainingWeek(pendingWeekReport.week);
-          if (pendingWeekReportRef.current === pendingWeekReport) setPendingWeekReport(null);
-          if (trainingAcknowledged) markDirty();
-          else live.setSpeed(pendingWeekReport.resumeSpeed);
-        }} /></DeferredSurface>}
+        {pendingWeekReport && <DeferredSurface label={t("weekClose.title")}><WeekCloseReport week={pendingWeekReport.week} result={pendingWeekReport.result} course={course} world={world} biomeContext={contextualUiTheme} resumeSpeed={pendingWeekReport.resumeSpeed}
+          showFollowup={!activeTutorial || activeTutorial.stage === "weekly-results"}
+          holeReview={weekCloseHole && pendingWeekReport.holeReview ? { ...weekCloseHole, ...pendingWeekReport.holeReview } : undefined}
+          canWatch={!activeTutorial && (live.status.golfers.length > 0 || live.status.arrivalsRemaining > 0)}
+          onContinue={(action) => {
+            if (pendingWeekReportRef.current !== pendingWeekReport) return;
+            const trainingAcknowledged = live.acknowledgeTrainingWeek(pendingWeekReport.week);
+            if (pendingWeekReportRef.current === pendingWeekReport) setPendingWeekReport(null);
+            if (trainingAcknowledged) markDirty();
+            else live.setSpeed(pendingWeekReport.resumeSpeed);
+            if (!action) return;
+            window.requestAnimationFrame(() => {
+              const current = gameSession.getState();
+              if (pendingWeekReportRef.current || current.world.runSeed !== world.runSeed
+                || current.world.week !== pendingWeekReport.week + 1) return;
+              if (action === "hole" && pendingWeekReport.holeReview) {
+                const target = weekCloseReviewTarget(pendingWeekReport.holeReview, current.course, current.world.runSeed, pendingWeekReport.week);
+                if (!target) return;
+                if (current.course.activeCourseId !== target.courseId) setCourse((latest) => selectLayout(latest, target.courseId));
+                selectWorkspace("design");
+                enterHoleEditMode(target.holeIndex, "member");
+                const focusTarget = activeTutorial ? "tutorial-primary-action" : "workspace-design";
+                document.querySelector<HTMLElement>(`[data-testid="${focusTarget}"]`)?.focus();
+              } else if (action === "watch") {
+                selectWorkspace("operate");
+                setShowLiveOverview(live.status.golfers.length === 0);
+                setWatchGroupWeek(current.world.week);
+                document.querySelector<HTMLElement>('[data-testid="workspace-operate"]')?.focus();
+              }
+            });
+          }} /></DeferredSurface>}
         {flow.paused && (
           <PauseOverlay
             career={world.mode === "career"}

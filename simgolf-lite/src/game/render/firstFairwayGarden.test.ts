@@ -66,3 +66,15 @@ describe("First Fairway arrival garden", () => {
     expect(composeArrivalGarden({ ...course, buildings: [] }, plan, grove)).toBe(grove);
   });
 });
+
+it("places low accents beyond a painted fairway and yields when the path extends", () => {
+  const edited = structuredClone(course);
+  for (let x=82; x<=94; x++) for (let y=56; y<=58; y++) edited.tiles[y*edited.width+x] = "fairway";
+  const { plan, result } = garden(edited);
+  const drift = result.accents.find(a => a.source.x >= 82 && a.source.x <= 94 && a.source.y >= 56 && a.source.y <= 58);
+  expect(drift).toBeDefined();
+  const at = drift!.tile.y * edited.width + drift!.tile.x;
+  expect(plan.exclusions.maintainedTerrain.cells).not.toContain(at);
+  edited.tiles[at] = "path";
+  expect(garden(edited).result.accents.some(a => a.tile.y * edited.width + a.tile.x === at)).toBe(false);
+});

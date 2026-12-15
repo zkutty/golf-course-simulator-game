@@ -638,3 +638,48 @@ describe("committed rotation projection authority", () => {
     });
   }
 });
+
+describe("first fairway camera ownership", () => {
+  it.each([0, 90, 180, 270] as const)("frames retained play at %i°, tolerates resize and restores the editor", (rotation) => {
+    const { config, controller, resize } = harness({ rotation });
+    controller.autoFit("builder");
+    const original = controller.cameraSnapshot();
+    const points = [{x: 8, y: 11}, {x: 23, y: 15}];
+    const watching = { ...config, openingWatch: { id: "a", points } };
+    controller.update(watching);
+    const settled = controller.cameraSnapshot();
+    controller.update({ ...watching, cameraState: { mode: "hole", center: { x: 2, y: 2 }, zoom: .25, rotationDeg: 0 } });
+    expect(controller.cameraSnapshot()).toEqual(settled);
+    for (const [width, height] of [[832, 642], [992, 820], [348, 430]]) {
+      resize(width, height);
+      const frame = controller.cameraSnapshot();
+      const pivot = worldToIso(frame.cx, frame.cy, 0, rotation);
+      for (const p of points) {
+        const q = worldToIso(p.x + .5, p.y + .5, 0, rotation);
+        const x = width / 2 + (q.x - pivot.x) * frame.zoom;
+        const y = height / 2 + (q.y - pivot.y) * frame.zoom;
+        expect(x).toBeGreaterThan(25);
+        expect(x).toBeLessThan(width - 25);
+        expect(y).toBeGreaterThan(65);
+        expect(y).toBeLessThan(height - 90);
+      }
+    }
+    controller.update(config);
+    expect(controller.cameraSnapshot()).toMatchObject({cx: original.cx, cy: original.cy});
+    expect(controller.cameraSnapshot().zoom).toEqual(original.zoom);
+    controller.destroy();
+  });
+  it("hands the camera to the player immediately after a wheel gesture", () => {
+    const { config, controller, element, advance } = harness();
+    controller.autoFit("builder");
+    const watch = { ...config, openingWatch: { id: "a", points: [{ x: 18, y: 12 }] } };
+    controller.update(watch);
+    element.dispatchEvent(pointerEvent("wheel", { deltaY: -120, deltaMode: 0 }));
+    advance(100);
+    const manual = controller.cameraSnapshot();
+    controller.update(watch);
+    controller.update(config);
+    expect(controller.cameraSnapshot()).toEqual(manual);
+    controller.destroy();
+  });
+});

@@ -573,3 +573,14 @@
     animation: none !important;
   }
 }
+
+.cc-design-toolbar__history button > span {
+  display: block;
+  color: #284432;
+  font: 700 18px/1 system-ui, sans-serif;
+}
+.cc-design-dock[data-collapsed="true"] .cc-design-toolbar__history button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 3px;
+}

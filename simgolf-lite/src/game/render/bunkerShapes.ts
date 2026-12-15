@@ -203,8 +203,12 @@ function connectedBunkerRing(
     const b = insetRing[(index + count - 1) % count];
     const c = insetRing[(index + 1) % count];
     const d = insetRing[(index + 2) % count];
-    const moveX = (a.x + 4 * b.x + 4 * c.x + d.x - 10 * point.x) / 16;
-    const moveY = (a.y + 4 * b.y + 4 * c.y + d.y - 10 * point.y) / 16;
+    // Blend around the ends of the entire run. A wider kernel at a convex
+    // corner makes a pair of contiguous pots read as one shallow crescent.
+    const outerA = insetRing[(index + count - 3) % count];
+    const outerB = insetRing[(index + 3) % count];
+    const moveX = (outerA.x + 3*a.x + 6*b.x + 6*c.x + 3*d.x + outerB.x - 20*point.x) / 26;
+    const moveY = (outerA.y + 3*a.y + 6*b.y + 6*c.y + 3*d.y + outerB.y - 20*point.y) / 26;
     const insetX = point.x - samples[index].x;
     const insetY = point.y - samples[index].y;
     const movesInward = moveX * insetX + moveY * insetY >= 0;

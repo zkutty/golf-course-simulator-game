@@ -117,6 +117,7 @@ export interface ViewportInputConfig {
   resolutionScale: number;
   showGridOverlays: boolean;
   cameraState?: CameraState | null;
+  openingWatch?: { id: string; points: readonly Point[] } | null;
   openingFollow?: boolean;
   openingFocus?: Point | null;
   onOpeningFollowCanceled?: () => void;
@@ -339,6 +340,8 @@ export class ViewportInputController {
   private rotation: IsoRotation;
   private rotationTween: { start: number; toDeg: number; next: IsoRotation } | null = null;
   private flyover: { keys: FlyoverKey[]; t0: number; saved: { cx: number; cy: number; zoom: number } } | null = null;
+  private watchId?: string;
+  private watchReturn?: ViewportInputFrame;
   private openingSaved: { cx: number; cy: number; zoom: number } | null = null;
   private keys = new Set<BindingAction>();
   private edgePointer: Point | null = null;
@@ -427,7 +430,23 @@ export class ViewportInputController {
       this.selectSurface(null);
       this.publishEditor();
     }
-    this.applyExternalCamera(config.cameraState);
+    // React can reissue the hole inspector's fit during Watch (for example,
+    // after its dock changes width). It must not override the saved frame.
+    const watch = config.openingWatch;
+    if (!this.watchReturn) this.applyExternalCamera(config.cameraState);
+    else this.lastCameraState = config.cameraState;
+    if (watch?.id !== this.watchId && this.camera.initialized) {
+      this.watchId = watch?.id;
+      if (watch) {
+        this.watchReturn ??= { center: { x: this.camera.tcx, y: this.camera.tcy }, zoom: this.camera.tzoom };
+        this.frameWatch();
+      } else if (this.watchReturn) {
+        const restore = this.watchReturn;
+        this.watchReturn = undefined;
+        this.openingSaved = null;
+        this.setFrame(restore, true, false);
+      }
+    }
     if (this.camera.initialized && config.onCameraCenter !== this.lastReportedCenterSubscriber) {
       this.reportCameraCenter(this.camera.tcx, this.camera.tcy);
     }
@@ -442,9 +461,22 @@ export class ViewportInputController {
     this.fitDefaultView(true);
   }
 
-  autoFit(signature: string): void {
-    if (this.config.cameraState || this.lastAutoFitSignature === signature) return;
+  autoFit(signature: string, firstFairway = false): void {
+    if (this.config.cameraState || this.lastAutoFitSignature === signature || this.watchReturn) return;
+    const arrival = firstFairway && !this.lastAutoFitSignature && !this.config.showGridOverlays && !this.config.course.holes.some(hole => hole.tee || hole.green)
+      ? this.config.course.buildings?.find(building => building.type === "clubhouse") : undefined;
     this.lastAutoFitSignature = signature;
+    if (arrival) {
+      const zoom = Math.min(1, Math.max(.62, this.ports.app.screen.width / 960));
+      const center = this.clampCenter(arrival.x + 1, arrival.y + 2, zoom);
+      this.camera.cx = this.camera.tcx = center.x;
+      this.camera.cy = this.camera.tcy = center.y;
+      this.camera.zoom = this.camera.tzoom = zoom;
+      this.camera.initialized = true;
+      this.applyCamera();
+      this.reportView();
+      return;
+    }
     this.camera.initialized = true;
     this.fitDefaultView(true);
   }
@@ -494,6 +526,7 @@ export class ViewportInputController {
   }
 
   fitWholeCourse(snap: boolean): void {
+    this.cancelOpeningFollow();
     const frame = this.config.deriveFrame("overview", this.viewport(), this.rotation);
     if (!frame) return;
     this.setFrame(frame, snap, false);
@@ -964,9 +997,26 @@ export class ViewportInputController {
     this.camera.tcx = center.x;
     this.camera.tcy = center.y;
     this.applyCamera();
+    if (this.watchReturn && !this.openingSaved) this.frameWatch();
   };
 
+  /** Project the entire retained visit once. Leave room for the guide and clock. */
+  private frameWatch(): void {
+    const watch = this.config.openingWatch;
+    if (!watch?.points.length) return;
+    const { width, height } = this.viewport();
+    const projected = watch.points.map(({ x, y }) => worldToIso(x + .5, y + .5,
+      getElevation(this.config.course, Math.floor(x), Math.floor(y)), this.rotation));
+    const left = Math.min(...projected.map(p => p.x)), right = Math.max(...projected.map(p => p.x));
+    const top = Math.min(...projected.map(p => p.y)), bottom = Math.max(...projected.map(p => p.y));
+    const zoom = Math.min(1.55, Math.max(80, width - 128) / Math.max(1, right - left),
+      Math.max(70, height - 245) / Math.max(1, bottom - top));
+    const center = isoToWorld((left + right) / 2 + 12 / zoom, (top + bottom) / 2 + 20 / zoom, this.rotation);
+    this.setFrame({ center, zoom }, true, true);
+  }
+
   private cancelOpeningFollow(): void {
+    this.watchReturn = undefined;
     if (!this.openingSaved) return;
     this.openingSaved = null;
     this.config.onOpeningFollowCanceled?.();
@@ -1355,7 +1405,11 @@ export class ViewportInputController {
     this.reportCamera();
   };
 
-  private handlePointerLeave = (): void => { this.edgePointer = null; };
+  private handlePointerLeave = (): void => {
+    this.edgePointer = null;
+    this.hover = null;
+    if (this.ports.overlay()?.setHover(null)) this.invalidateOverlay();
+  };
   private handleContextMenu = (event: MouseEvent): void => event.preventDefault();
   private handleBlur = (): void => this.keys.clear();
 
