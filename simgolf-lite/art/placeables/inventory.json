@@ -1,0 +1,5917 @@
+{
+  "version": 1,
+  "source": "typed registries and checked-in biome atlases",
+  "themes": [
+    "parkland",
+    "links",
+    "desert"
+  ],
+  "count": 99,
+  "entries": [
+    {
+      "family": "natural",
+      "kind": "tree",
+      "frame": "parkland_tree_oak",
+      "source": "src/assets/props/natural/parkland_tree_oak.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 125,
+        "bytes": 32951,
+        "sha256": "6c04095828db75086c93e2817b0f5caa0de1a0f39395fd979308613a9ae82ea5",
+        "partialAlphaPixels": 1235,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 120
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9751,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 120
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
+      "previewIds": [
+        "plant:parkland-oak",
+        "plant:links-hawthorn",
+        "plant:desert-mesquite"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "tree",
+      "frame": "parkland_tree_birch",
+      "source": "src/assets/props/natural/parkland_tree_birch.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 150,
+        "bytes": 27974,
+        "sha256": "2189704a77e24e455f7f7231851cba378c115f73d17af8e29c9730cf6e95064b",
+        "partialAlphaPixels": 3246,
+        "alphaBounds": {
+          "minX": 36,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 145
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 6612,
+          "minX": 36,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 145
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "tree",
+      "frame": "parkland_tree_pine",
+      "source": "src/assets/props/natural/parkland_tree_pine.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 188,
+        "bytes": 39638,
+        "sha256": "dc02a4bd5d3dd804cbfeb021867415050267e024a99800cdfa2812945ced411d",
+        "partialAlphaPixels": 4284,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 183
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 10194,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 183
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "tree",
+      "frame": "parkland_tree_fir",
+      "source": "src/assets/props/natural/parkland_tree_fir.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 156,
+        "bytes": 32429,
+        "sha256": "f80f6179783a49eaf1ae9e9134f81d6938a77051e067a0f4d27b9cd4b26a0cb7",
+        "partialAlphaPixels": 1446,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 151
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9994,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 151
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "tree",
+      "frame": "parkland_tree_dogwood",
+      "source": "src/assets/props/natural/parkland_tree_dogwood.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 165,
+        "bytes": 31619,
+        "sha256": "8a69ace92c93947c5ac7b053ff5b0d656fe84f7af833e3df71aa46766c6531c2",
+        "partialAlphaPixels": 2081,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 43,
+          "maxX": 123,
+          "maxY": 160
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 8180,
+          "minX": 4,
+          "minY": 43,
+          "maxX": 123,
+          "maxY": 160
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "parkland_bush_hedge",
+      "source": "src/assets/props/natural/parkland_bush_hedge.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 177,
+        "bytes": 29681,
+        "sha256": "56b5cec8936d5eaf5eb0cbd03139129185d132f634e67954c5dd90dcebd03e00",
+        "partialAlphaPixels": 435,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 87,
+          "maxX": 123,
+          "maxY": 172
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9488,
+          "minX": 4,
+          "minY": 87,
+          "maxX": 123,
+          "maxY": 172
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "parkland_bush_wild_shrub",
+      "source": "src/assets/props/natural/parkland_bush_wild_shrub.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 159,
+        "bytes": 31359,
+        "sha256": "d108cd73e55cd1eee096f610f5e1e351072f87fcfaf415597430afb73b71bb33",
+        "partialAlphaPixels": 1641,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 46,
+          "maxX": 123,
+          "maxY": 154
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 8667,
+          "minX": 4,
+          "minY": 46,
+          "maxX": 123,
+          "maxY": 154
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
+      "previewIds": [
+        "plant:parkland-wild-shrub",
+        "plant:links-gorse",
+        "plant:desert-agave"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "parkland_bush_reeds",
+      "source": "src/assets/props/natural/parkland_bush_reeds.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 177,
+        "bytes": 26326,
+        "sha256": "d8dbf0970c685cd13f4aae934df0edbc6236d2faf2702f0a9be2553b60099392",
+        "partialAlphaPixels": 2522,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 51,
+          "maxX": 123,
+          "maxY": 172
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 7330,
+          "minX": 4,
+          "minY": 51,
+          "maxX": 123,
+          "maxY": 172
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "parkland_bush_wildflowers",
+      "source": "src/assets/props/natural/parkland_bush_wildflowers.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 154,
+        "bytes": 34323,
+        "sha256": "a95452b57633ba240ba926101708275ea85fbcbd694e03ee467c7ba1935d7175",
+        "partialAlphaPixels": 3918,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 27,
+          "maxX": 123,
+          "maxY": 149
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 8650,
+          "minX": 4,
+          "minY": 27,
+          "maxX": 123,
+          "maxY": 149
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "rock",
+      "frame": "parkland_rock_stump",
+      "source": "src/assets/props/natural/parkland_rock_stump.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 174,
+        "bytes": 27682,
+        "sha256": "bf1e9f986e2146bd0e8633151f88128cf8310c20ae26a1dea45def161621c9a4",
+        "partialAlphaPixels": 737,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 41,
+          "maxX": 123,
+          "maxY": 169
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 8545,
+          "minX": 4,
+          "minY": 41,
+          "maxX": 123,
+          "maxY": 169
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
+      "previewIds": [
+        "nature:rock"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "rock",
+      "frame": "parkland_rock_granite",
+      "source": "src/assets/props/natural/parkland_rock_granite.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 157,
+        "bytes": 29128,
+        "sha256": "b9a354e7010a9acb90aeac44e2d1c61d69ad1abe6691f0f59482465c26ee4ee2",
+        "partialAlphaPixels": 401,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 51,
+          "maxX": 123,
+          "maxY": 152
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9284,
+          "minX": 4,
+          "minY": 51,
+          "maxX": 123,
+          "maxY": 152
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "rock",
+      "frame": "parkland_rock_angular",
+      "source": "src/assets/props/natural/parkland_rock_angular.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 174,
+        "bytes": 33434,
+        "sha256": "12e99341ba75fd046bbd4fcce7606d2d09f2b2fefecff9a5df72670b63d542fa",
+        "partialAlphaPixels": 512,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 41,
+          "maxX": 123,
+          "maxY": 169
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 10557,
+          "minX": 4,
+          "minY": 41,
+          "maxX": 123,
+          "maxY": 169
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-parkland-high.f63011462134.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "fence",
+      "frame": "parkland_fence",
+      "source": "src/assets/sprites/parkland_fence.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 97,
+        "bytes": 17986,
+        "sha256": "caf9b08cc7de50015337e21d9de12d3309e34c0fae1d462c975d012d1741a461",
+        "partialAlphaPixels": 1391,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 92
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 4581,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 92
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:fence"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "bench",
+      "frame": "parkland_bench",
+      "source": "src/assets/sprites/parkland_bench.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 113,
+        "bytes": 21728,
+        "sha256": "4f93dd8a37f08595d9b523b2185c8a38a6f7a132ab91fed543a4084aa3db025e",
+        "partialAlphaPixels": 1752,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 108
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 5875,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 108
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:bench"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "tee_sign",
+      "frame": "parkland_tee_sign",
+      "source": "src/assets/sprites/parkland_tee_sign.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 173,
+        "bytes": 34965,
+        "sha256": "801f9607861cd851601b1a5eba34867efac4a22e6334d952729c452388c38d4d",
+        "partialAlphaPixels": 1350,
+        "alphaBounds": {
+          "minX": 5,
+          "minY": 5,
+          "maxX": 122,
+          "maxY": 167
+        },
+        "bottomPadding": 5,
+        "mainComponent": {
+          "pixels": 12161,
+          "minX": 5,
+          "minY": 5,
+          "maxX": 122,
+          "maxY": 167
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:tee_sign"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "lamp",
+      "frame": "parkland_lamp",
+      "source": "src/assets/sprites/parkland_lamp.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 64,
+        "height": 192,
+        "bytes": 16504,
+        "sha256": "fa31aed68dd9e4431a7a5d287a9e14674e6fdba6884d459a17d304cc3a795692",
+        "partialAlphaPixels": 1362,
+        "alphaBounds": {
+          "minX": 5,
+          "minY": 5,
+          "maxX": 58,
+          "maxY": 185
+        },
+        "bottomPadding": 6,
+        "mainComponent": {
+          "pixels": 4520,
+          "minX": 5,
+          "minY": 5,
+          "maxX": 58,
+          "maxY": 185
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:lamp"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "bin",
+      "frame": "parkland_bin",
+      "source": "src/assets/sprites/parkland_bin.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 113,
+        "height": 192,
+        "bytes": 28913,
+        "sha256": "1f5ab7add0effa9d48fd8a7581f4dc493fe2a526cb3ed8edb16b110743203ed8",
+        "partialAlphaPixels": 1296,
+        "alphaBounds": {
+          "minX": 9,
+          "minY": 7,
+          "maxX": 104,
+          "maxY": 183
+        },
+        "bottomPadding": 8,
+        "mainComponent": {
+          "pixels": 14616,
+          "minX": 9,
+          "minY": 7,
+          "maxX": 103,
+          "maxY": 180
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:bin"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "parked_cart",
+      "frame": "parkland_parked_cart",
+      "source": "src/assets/sprites/parkland_parked_cart.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 129,
+        "bytes": 27761,
+        "sha256": "f0bae52fe27200c86ed964c55e67431086d6b3e2cb8f5cd2f82479313e2acc33",
+        "partialAlphaPixels": 1735,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 3,
+          "maxX": 122,
+          "maxY": 124
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9281,
+          "minX": 4,
+          "minY": 3,
+          "maxX": 122,
+          "maxY": 124
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:parked_cart"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "flower_bed",
+      "frame": "parkland_flower_bed",
+      "source": "src/assets/sprites/parkland_flower_bed.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 100,
+        "bytes": 22658,
+        "sha256": "ed20bb97cd93db0e559af86630901d2922da8d049f5e58a71dab13a3b7649756",
+        "partialAlphaPixels": 940,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 95
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 6657,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 95
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "plant:parkland-perennial-bed",
+        "plant:links-heather-bed",
+        "plant:desert-xeric-bed",
+        "decor:flower_bed"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "planter",
+      "frame": "parkland_planter",
+      "source": "src/assets/sprites/parkland_planter.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 137,
+        "bytes": 27991,
+        "sha256": "00422f26669f34d35f38354c8aec0c08e39dc3a0a4c2382fca8d10f7fd3e4d2d",
+        "partialAlphaPixels": 906,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 5,
+          "maxX": 121,
+          "maxY": 131
+        },
+        "bottomPadding": 5,
+        "mainComponent": {
+          "pixels": 8991,
+          "minX": 4,
+          "minY": 5,
+          "maxX": 121,
+          "maxY": 131
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "plant:parkland-annual-planter",
+        "plant:links-coastal-planter",
+        "plant:desert-succulent-planter",
+        "decor:planter"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "ornamental_feature",
+      "frame": "parkland_ornamental_feature",
+      "source": "src/assets/sprites/parkland_ornamental_feature.png",
+      "footprint": "1x1",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 131,
+        "bytes": 26539,
+        "sha256": "d15009ceab0a55f8f79c9c493f0d52e5bd76a32de829bfbe1dc8ae13eb27e5a8",
+        "partialAlphaPixels": 854,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 126
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 8351,
+          "minX": 4,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 126
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "plant:parkland-specimen-tree",
+        "plant:links-windbreak",
+        "plant:desert-sculptural-cactus",
+        "decor:ornamental_feature"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "bridge",
+      "frame": "parkland_bridge",
+      "source": "src/assets/sprites/parkland_bridge.png",
+      "footprint": "span",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 102,
+        "bytes": 20920,
+        "sha256": "38ba503fdd6467b63cf4007a3d6d9949809c1506a3f4ece243e61d5c3f5a489d",
+        "partialAlphaPixels": 1278,
+        "alphaBounds": {
+          "minX": 3,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 97
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 5856,
+          "minX": 3,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 97
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:bridge"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "boardwalk",
+      "frame": "parkland_boardwalk",
+      "source": "src/assets/sprites/parkland_boardwalk.png",
+      "footprint": "span",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 102,
+        "bytes": 18959,
+        "sha256": "cfd859562db27a87d884bdc32da97d485541218a81f2fab9a0c61766ee8f220f",
+        "partialAlphaPixels": 901,
+        "alphaBounds": {
+          "minX": 3,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 98
+        },
+        "bottomPadding": 3,
+        "mainComponent": {
+          "pixels": 5536,
+          "minX": 3,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 98
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:boardwalk"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "clubhouse",
+      "frame": "parkland_clubhouse_t1",
+      "source": "src/assets/sprites/parkland_clubhouse_t1.png",
+      "footprint": "3x3",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 256,
+        "height": 256,
+        "bytes": 130735,
+        "sha256": "f64c5606bf34f5ef7d892878b20e0272a5677c4e4f3f8e2ddfc0efd57220f965",
+        "partialAlphaPixels": 753,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 31,
+          "maxX": 255,
+          "maxY": 255
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 35190,
+          "minX": 16,
+          "minY": 31,
+          "maxX": 255,
+          "maxY": 255
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "pro_shop",
+      "frame": "parkland_pro_shop_t1",
+      "source": "src/assets/sprites/parkland_pro_shop_t1.png",
+      "footprint": "2x2",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 150,
+        "bytes": 62483,
+        "sha256": "6f69760c389d6a273dc43a749bb5221b431710c935d39c09514ff334d269fec2",
+        "partialAlphaPixels": 453,
+        "alphaBounds": {
+          "minX": 35,
+          "minY": 5,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 17050,
+          "minX": 35,
+          "minY": 7,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "pro_shop",
+      "frame": "parkland_pro_shop_t2",
+      "source": "src/assets/sprites/parkland_pro_shop_t2.png",
+      "footprint": "2x2",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 150,
+        "bytes": 62889,
+        "sha256": "b49848bd71936e10367dc52a9d26f78e7cae7330e4f32377421a8abea7f654d7",
+        "partialAlphaPixels": 453,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 5,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 17050,
+          "minX": 35,
+          "minY": 7,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "detachedAbove": [],
+        "detachedOutside": [
+          {
+            "pixels": 20,
+            "minX": 21,
+            "minY": 13,
+            "maxX": 25,
+            "maxY": 16
+          },
+          {
+            "pixels": 16,
+            "minX": 16,
+            "minY": 13,
+            "maxX": 19,
+            "maxY": 16
+          }
+        ]
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "pro_shop",
+      "frame": "parkland_pro_shop_t3",
+      "source": "src/assets/sprites/parkland_pro_shop_t3.png",
+      "footprint": "2x2",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 150,
+        "bytes": 63183,
+        "sha256": "5242a86acb42af842cbf0d557d2ba1585ac575f92ed0c12313540dcdef596c6c",
+        "partialAlphaPixels": 453,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 5,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 17050,
+          "minX": 35,
+          "minY": 7,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "detachedAbove": [],
+        "detachedOutside": [
+          {
+            "pixels": 20,
+            "minX": 21,
+            "minY": 13,
+            "maxX": 25,
+            "maxY": 16
+          },
+          {
+            "pixels": 16,
+            "minX": 16,
+            "minY": 13,
+            "maxX": 19,
+            "maxY": 16
+          }
+        ]
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "snack_bar",
+      "frame": "parkland_snack_bar_t1",
+      "source": "src/assets/sprites/parkland_snack_bar_t1.png",
+      "footprint": "2x2",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 146,
+        "bytes": 60474,
+        "sha256": "694f906e2f9b9d5bbc0d7f7d033bb36f1e5b7dab90e46fbb14de0406ee91c819",
+        "partialAlphaPixels": 564,
+        "alphaBounds": {
+          "minX": 28,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 16239,
+          "minX": 28,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "snack_bar",
+      "frame": "parkland_snack_bar_t2",
+      "source": "src/assets/sprites/parkland_snack_bar_t2.png",
+      "footprint": "2x2",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 146,
+        "bytes": 60529,
+        "sha256": "4cacb633c4cabfff7972f939757b8cb07ddfca9da8f0936b000db24841e348cf",
+        "partialAlphaPixels": 564,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 16239,
+          "minX": 28,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "detachedAbove": [],
+        "detachedOutside": [
+          {
+            "pixels": 16,
+            "minX": 16,
+            "minY": 12,
+            "maxX": 19,
+            "maxY": 15
+          }
+        ]
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "snack_bar",
+      "frame": "parkland_snack_bar_t3",
+      "source": "src/assets/sprites/parkland_snack_bar_t3.png",
+      "footprint": "2x2",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 146,
+        "bytes": 60761,
+        "sha256": "a05e851f957c2db9c0fc279cdbe40da873203a8ef0ba1492b8c06c68a7fcbf3e",
+        "partialAlphaPixels": 564,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 16239,
+          "minX": 28,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "detachedAbove": [],
+        "detachedOutside": [
+          {
+            "pixels": 16,
+            "minX": 16,
+            "minY": 12,
+            "maxX": 19,
+            "maxY": 15
+          }
+        ]
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "cart_rental",
+      "frame": "parkland_cart_rental_t1",
+      "source": "src/assets/sprites/parkland_cart_rental_t1.png",
+      "footprint": "2x2",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 160,
+        "bytes": 68788,
+        "sha256": "b519087c6637cd3040a54503b6b42973fdb23eca8bc941c3b24f1257b86046f3",
+        "partialAlphaPixels": 602,
+        "alphaBounds": {
+          "minX": 6,
+          "minY": 6,
+          "maxX": 186,
+          "maxY": 159
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 19980,
+          "minX": 6,
+          "minY": 6,
+          "maxX": 184,
+          "maxY": 159
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "cart_rental",
+      "frame": "parkland_cart_rental_t2",
+      "source": "src/assets/sprites/parkland_cart_rental_t2.png",
+      "footprint": "2x2",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 160,
+        "bytes": 69054,
+        "sha256": "0da0e1b6226430ce3877d96fdbe0b6410d86a0d8fe340e0840b8ecad8918df52",
+        "partialAlphaPixels": 602,
+        "alphaBounds": {
+          "minX": 6,
+          "minY": 6,
+          "maxX": 186,
+          "maxY": 159
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 19980,
+          "minX": 6,
+          "minY": 6,
+          "maxX": 184,
+          "maxY": 159
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "cart_rental",
+      "frame": "parkland_cart_rental_t3",
+      "source": "src/assets/sprites/parkland_cart_rental_t3.png",
+      "footprint": "2x2",
+      "theme": "parkland",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 160,
+        "bytes": 69359,
+        "sha256": "35b9b76e24b53eee5fd918a3e73ecf960aae80b321ebd3a7bb6c3ec4161a1efe",
+        "partialAlphaPixels": 602,
+        "alphaBounds": {
+          "minX": 6,
+          "minY": 6,
+          "maxX": 186,
+          "maxY": 159
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 19980,
+          "minX": 6,
+          "minY": 6,
+          "maxX": 184,
+          "maxY": 159
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-parkland-high.9acccf24999a.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "tree",
+      "frame": "links_tree_wind_pine",
+      "source": "src/assets/props/natural/links_tree_wind_pine.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 128,
+        "bytes": 21741,
+        "sha256": "aaf30d9885d57716257db4fd0f8f409c8260da24d9e50c7240dd4c70e2f90ef6",
+        "partialAlphaPixels": 1502,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 123
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 5634,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 123
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "tree",
+      "frame": "links_tree_hawthorn",
+      "source": "src/assets/props/natural/links_tree_hawthorn.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 83,
+        "bytes": 14660,
+        "sha256": "02f42df9657e60da658cca56e7d31c0cd0dabcf88d61a8390a1ba6434997c560",
+        "partialAlphaPixels": 1091,
+        "alphaBounds": {
+          "minX": 20,
+          "minY": 18,
+          "maxX": 123,
+          "maxY": 78
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 3552,
+          "minX": 20,
+          "minY": 18,
+          "maxX": 123,
+          "maxY": 78
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
+      "previewIds": [
+        "plant:parkland-oak",
+        "plant:links-hawthorn",
+        "plant:desert-mesquite"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "links_bush_golden_fescue",
+      "source": "src/assets/props/natural/links_bush_golden_fescue.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 149,
+        "bytes": 37495,
+        "sha256": "db19f5a504b583296abb6e0a304e7707a4383cc0526f095e8124a4ded1bfaf1a",
+        "partialAlphaPixels": 3784,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 144
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9238,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 144
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "links_bush_dune_grass",
+      "source": "src/assets/props/natural/links_bush_dune_grass.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 94,
+        "bytes": 24887,
+        "sha256": "4a941fb86086b3aaa53f3181d44a3490514a977dd22f6c8f794f8ba56968c66a",
+        "partialAlphaPixels": 2301,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 89
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 6046,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 89
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "links_bush_gorse",
+      "source": "src/assets/props/natural/links_bush_gorse.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 166,
+        "bytes": 32387,
+        "sha256": "224139538df192ebd3e01cb9b93ee1a13bc8ba6e929ebd59d91e8ded21f5a9d4",
+        "partialAlphaPixels": 2224,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 34,
+          "maxX": 123,
+          "maxY": 161
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 8743,
+          "minX": 4,
+          "minY": 34,
+          "maxX": 123,
+          "maxY": 161
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
+      "previewIds": [
+        "plant:parkland-wild-shrub",
+        "plant:links-gorse",
+        "plant:desert-agave"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "links_bush_heather",
+      "source": "src/assets/props/natural/links_bush_heather.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 145,
+        "bytes": 23676,
+        "sha256": "9dea1c0e68593e3e83dead41ed00cd01b0b821fe2603d3459b06684a816ffd0e",
+        "partialAlphaPixels": 3285,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 63,
+          "maxX": 123,
+          "maxY": 140
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 6109,
+          "minX": 4,
+          "minY": 63,
+          "maxX": 123,
+          "maxY": 140
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "links_bush_marram",
+      "source": "src/assets/props/natural/links_bush_marram.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 183,
+        "bytes": 39213,
+        "sha256": "4980b8648d4dea2865586c722f9b5302f79d359924f35a2993d7413ea7e57fba",
+        "partialAlphaPixels": 3766,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 36,
+          "maxX": 123,
+          "maxY": 178
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9869,
+          "minX": 4,
+          "minY": 36,
+          "maxX": 123,
+          "maxY": 178
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "links_bush_salt_shrub",
+      "source": "src/assets/props/natural/links_bush_salt_shrub.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 73,
+        "bytes": 19267,
+        "sha256": "c0f083e9581e33b07df0bb3171697ced8d06a63bacfbcf93090c7fa3bd8c7a7e",
+        "partialAlphaPixels": 1156,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 68
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 5194,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 68
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "rock",
+      "frame": "links_rock_driftwood",
+      "source": "src/assets/props/natural/links_rock_driftwood.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 163,
+        "bytes": 23136,
+        "sha256": "026034652d4da02665375b171f2e8226c4e3f96525eda798adbfe5e6e574dab8",
+        "partialAlphaPixels": 712,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 36,
+          "maxX": 123,
+          "maxY": 158
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 6585,
+          "minX": 4,
+          "minY": 36,
+          "maxX": 123,
+          "maxY": 158
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
+      "previewIds": [
+        "nature:rock"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "rock",
+      "frame": "links_rock_coastal_stone",
+      "source": "src/assets/props/natural/links_rock_coastal_stone.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 92,
+        "bytes": 23297,
+        "sha256": "7785a77a1f32440b50d63ac47b0e94bc373bdb84907352d2e7cb45a1c077c415",
+        "partialAlphaPixels": 383,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 87
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 7729,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 87
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "rock",
+      "frame": "links_rock_slate",
+      "source": "src/assets/props/natural/links_rock_slate.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 114,
+        "bytes": 29734,
+        "sha256": "57a2426c22b036438cecaae2b202edd8b42b262a9a5d807d90ccb4a90c5f5165",
+        "partialAlphaPixels": 506,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 109
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9204,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 109
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "rock",
+      "frame": "links_rock_dune_boulder",
+      "source": "src/assets/props/natural/links_rock_dune_boulder.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 106,
+        "bytes": 28054,
+        "sha256": "a91700eb6c2b9017142ef101ddb43e62c22d5dccd33685cad39f743078fad04c",
+        "partialAlphaPixels": 418,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 101
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 8949,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 101
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-links-high.2d0d77179791.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "fence",
+      "frame": "links_fence",
+      "source": "src/assets/sprites/links_fence.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 97,
+        "bytes": 18024,
+        "sha256": "21ae87df4f8a4c652a9653af26840f0aed913c722d977fe8c5013739a013a3e4",
+        "partialAlphaPixels": 1391,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 92
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 4581,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 92
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:fence"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "bench",
+      "frame": "links_bench",
+      "source": "src/assets/sprites/links_bench.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 113,
+        "bytes": 21779,
+        "sha256": "c040a91e5ccb2bbf1c07338b123215273d218fb1bb85c3dd3dae80a01f04c556",
+        "partialAlphaPixels": 1775,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 108
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 5885,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 108
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:bench"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "tee_sign",
+      "frame": "links_tee_sign",
+      "source": "src/assets/sprites/links_tee_sign.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 173,
+        "bytes": 35047,
+        "sha256": "4da4c98a929c54c4e666101e03988c52b1bdb28281963e10feed45bfd8854808",
+        "partialAlphaPixels": 1350,
+        "alphaBounds": {
+          "minX": 5,
+          "minY": 5,
+          "maxX": 122,
+          "maxY": 167
+        },
+        "bottomPadding": 5,
+        "mainComponent": {
+          "pixels": 12161,
+          "minX": 5,
+          "minY": 5,
+          "maxX": 122,
+          "maxY": 167
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:tee_sign"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "lamp",
+      "frame": "links_lamp",
+      "source": "src/assets/sprites/links_lamp.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 64,
+        "height": 192,
+        "bytes": 16596,
+        "sha256": "cdeee1c16a8009ba78c4bfb0a76131c5c4dc06cdff539377f9de3187c40df072",
+        "partialAlphaPixels": 1362,
+        "alphaBounds": {
+          "minX": 5,
+          "minY": 5,
+          "maxX": 58,
+          "maxY": 185
+        },
+        "bottomPadding": 6,
+        "mainComponent": {
+          "pixels": 4520,
+          "minX": 5,
+          "minY": 5,
+          "maxX": 58,
+          "maxY": 185
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:lamp"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "bin",
+      "frame": "links_bin",
+      "source": "src/assets/sprites/links_bin.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 113,
+        "height": 192,
+        "bytes": 28815,
+        "sha256": "17e825e04384d39abd3195bce61f32b5e659421dfe64c7f24e5fb0d4b7096330",
+        "partialAlphaPixels": 1296,
+        "alphaBounds": {
+          "minX": 9,
+          "minY": 7,
+          "maxX": 104,
+          "maxY": 183
+        },
+        "bottomPadding": 8,
+        "mainComponent": {
+          "pixels": 14616,
+          "minX": 9,
+          "minY": 7,
+          "maxX": 103,
+          "maxY": 180
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:bin"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "parked_cart",
+      "frame": "links_parked_cart",
+      "source": "src/assets/sprites/links_parked_cart.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 129,
+        "bytes": 27849,
+        "sha256": "3e29a4077b9a45e48b0e4930b961e79f46d5de953e8131f141183e63e7e80e20",
+        "partialAlphaPixels": 1735,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 3,
+          "maxX": 122,
+          "maxY": 124
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9281,
+          "minX": 4,
+          "minY": 3,
+          "maxX": 122,
+          "maxY": 124
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:parked_cart"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "flower_bed",
+      "frame": "links_flower_bed",
+      "source": "src/assets/sprites/links_flower_bed.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 100,
+        "bytes": 22800,
+        "sha256": "8939ca473b8be76cc431d2b37af3e78c5e5dbfb794096ea12bb4836ac9ce7157",
+        "partialAlphaPixels": 940,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 95
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 6657,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 95
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "plant:parkland-perennial-bed",
+        "plant:links-heather-bed",
+        "plant:desert-xeric-bed",
+        "decor:flower_bed"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "planter",
+      "frame": "links_planter",
+      "source": "src/assets/sprites/links_planter.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 137,
+        "bytes": 28097,
+        "sha256": "b9aeed53ade489a024c972235ca336e0d78b9f73396d2999734d8821a78e33cf",
+        "partialAlphaPixels": 906,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 5,
+          "maxX": 121,
+          "maxY": 131
+        },
+        "bottomPadding": 5,
+        "mainComponent": {
+          "pixels": 8991,
+          "minX": 4,
+          "minY": 5,
+          "maxX": 121,
+          "maxY": 131
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "plant:parkland-annual-planter",
+        "plant:links-coastal-planter",
+        "plant:desert-succulent-planter",
+        "decor:planter"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "ornamental_feature",
+      "frame": "links_ornamental_feature",
+      "source": "src/assets/sprites/links_ornamental_feature.png",
+      "footprint": "1x1",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 131,
+        "bytes": 26516,
+        "sha256": "2438d96ea98074da7e188c075d46ae6bd1877b7d6864d4d7fdfef406196a5081",
+        "partialAlphaPixels": 854,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 126
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 8351,
+          "minX": 4,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 126
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "plant:parkland-specimen-tree",
+        "plant:links-windbreak",
+        "plant:desert-sculptural-cactus",
+        "decor:ornamental_feature"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "bridge",
+      "frame": "links_bridge",
+      "source": "src/assets/sprites/links_bridge.png",
+      "footprint": "span",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 102,
+        "bytes": 20959,
+        "sha256": "0719f51e05e7ec934cf6487c743b996c19a37195f940f8d9a643fe714769435c",
+        "partialAlphaPixels": 1278,
+        "alphaBounds": {
+          "minX": 3,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 97
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 5856,
+          "minX": 3,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 97
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:bridge"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "boardwalk",
+      "frame": "links_boardwalk",
+      "source": "src/assets/sprites/links_boardwalk.png",
+      "footprint": "span",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 102,
+        "bytes": 18953,
+        "sha256": "7009b54c187d5c20349a4c1c51087e338310c40610e731af6c844943fcb3cb20",
+        "partialAlphaPixels": 901,
+        "alphaBounds": {
+          "minX": 3,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 98
+        },
+        "bottomPadding": 3,
+        "mainComponent": {
+          "pixels": 5536,
+          "minX": 3,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 98
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:boardwalk"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "clubhouse",
+      "frame": "links_clubhouse_t1",
+      "source": "src/assets/sprites/links_clubhouse_t1.png",
+      "footprint": "3x3",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 256,
+        "height": 256,
+        "bytes": 130937,
+        "sha256": "cd3c6e5b0994e9b2319373bb65d6a6c389d827b780cc9b5499c952a0633c8889",
+        "partialAlphaPixels": 753,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 31,
+          "maxX": 255,
+          "maxY": 255
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 35190,
+          "minX": 16,
+          "minY": 31,
+          "maxX": 255,
+          "maxY": 255
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "pro_shop",
+      "frame": "links_pro_shop_t1",
+      "source": "src/assets/sprites/links_pro_shop_t1.png",
+      "footprint": "2x2",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 150,
+        "bytes": 62616,
+        "sha256": "7ee6b2427becfbcc259669022f5475930a0d71b09d74f5a95563c0b0f166af98",
+        "partialAlphaPixels": 453,
+        "alphaBounds": {
+          "minX": 35,
+          "minY": 5,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 17050,
+          "minX": 35,
+          "minY": 7,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "pro_shop",
+      "frame": "links_pro_shop_t2",
+      "source": "src/assets/sprites/links_pro_shop_t2.png",
+      "footprint": "2x2",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 150,
+        "bytes": 63015,
+        "sha256": "97b90802478f372c659956fb5345b85506aa450a674ed0ebbe0a1fa9b31eb004",
+        "partialAlphaPixels": 453,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 5,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 17050,
+          "minX": 35,
+          "minY": 7,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "detachedAbove": [],
+        "detachedOutside": [
+          {
+            "pixels": 20,
+            "minX": 21,
+            "minY": 13,
+            "maxX": 25,
+            "maxY": 16
+          },
+          {
+            "pixels": 16,
+            "minX": 16,
+            "minY": 13,
+            "maxX": 19,
+            "maxY": 16
+          }
+        ]
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "pro_shop",
+      "frame": "links_pro_shop_t3",
+      "source": "src/assets/sprites/links_pro_shop_t3.png",
+      "footprint": "2x2",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 150,
+        "bytes": 63321,
+        "sha256": "b3ac2f13b476049bb938998541f5adde0e3f958459de73f1516a2beb4e238340",
+        "partialAlphaPixels": 453,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 5,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 17050,
+          "minX": 35,
+          "minY": 7,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "detachedAbove": [],
+        "detachedOutside": [
+          {
+            "pixels": 20,
+            "minX": 21,
+            "minY": 13,
+            "maxX": 25,
+            "maxY": 16
+          },
+          {
+            "pixels": 16,
+            "minX": 16,
+            "minY": 13,
+            "maxX": 19,
+            "maxY": 16
+          }
+        ]
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "snack_bar",
+      "frame": "links_snack_bar_t1",
+      "source": "src/assets/sprites/links_snack_bar_t1.png",
+      "footprint": "2x2",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 146,
+        "bytes": 60709,
+        "sha256": "e5751f0f880d83be83316802b68ad7f3e98bca796ffa0bfd8e65915f9b11a97a",
+        "partialAlphaPixels": 564,
+        "alphaBounds": {
+          "minX": 28,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 16239,
+          "minX": 28,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "snack_bar",
+      "frame": "links_snack_bar_t2",
+      "source": "src/assets/sprites/links_snack_bar_t2.png",
+      "footprint": "2x2",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 146,
+        "bytes": 61010,
+        "sha256": "af2a7639d2416e62ba98d79e8c5738c50aa2d9299254010e20565c557f4d1d16",
+        "partialAlphaPixels": 564,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 16239,
+          "minX": 28,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "detachedAbove": [],
+        "detachedOutside": [
+          {
+            "pixels": 16,
+            "minX": 16,
+            "minY": 12,
+            "maxX": 19,
+            "maxY": 15
+          }
+        ]
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "snack_bar",
+      "frame": "links_snack_bar_t3",
+      "source": "src/assets/sprites/links_snack_bar_t3.png",
+      "footprint": "2x2",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 146,
+        "bytes": 61259,
+        "sha256": "de2166d4f204a392620b260a8ccd07ab380761db7c3304bcb9b41c133e081e10",
+        "partialAlphaPixels": 564,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 16239,
+          "minX": 28,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "detachedAbove": [],
+        "detachedOutside": [
+          {
+            "pixels": 16,
+            "minX": 16,
+            "minY": 12,
+            "maxX": 19,
+            "maxY": 15
+          }
+        ]
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "cart_rental",
+      "frame": "links_cart_rental_t1",
+      "source": "src/assets/sprites/links_cart_rental_t1.png",
+      "footprint": "2x2",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 160,
+        "bytes": 68992,
+        "sha256": "31d31435a40deee9b023d66774a5473f11dc33ea3b2d1bc58382524ebb409b6c",
+        "partialAlphaPixels": 602,
+        "alphaBounds": {
+          "minX": 6,
+          "minY": 6,
+          "maxX": 186,
+          "maxY": 159
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 19980,
+          "minX": 6,
+          "minY": 6,
+          "maxX": 184,
+          "maxY": 159
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "cart_rental",
+      "frame": "links_cart_rental_t2",
+      "source": "src/assets/sprites/links_cart_rental_t2.png",
+      "footprint": "2x2",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 160,
+        "bytes": 69450,
+        "sha256": "c84cbef77b6ea627df3b331a44c8aa7664ae0210afdd0d25af3935cc2d425473",
+        "partialAlphaPixels": 602,
+        "alphaBounds": {
+          "minX": 6,
+          "minY": 6,
+          "maxX": 186,
+          "maxY": 159
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 19980,
+          "minX": 6,
+          "minY": 6,
+          "maxX": 184,
+          "maxY": 159
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "cart_rental",
+      "frame": "links_cart_rental_t3",
+      "source": "src/assets/sprites/links_cart_rental_t3.png",
+      "footprint": "2x2",
+      "theme": "links",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 160,
+        "bytes": 69839,
+        "sha256": "d3b33fad0d383039d7fe854316baae7f8d1a1dedb1e27643a6a4b1f7e27b8989",
+        "partialAlphaPixels": 602,
+        "alphaBounds": {
+          "minX": 6,
+          "minY": 6,
+          "maxX": 186,
+          "maxY": 159
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 19980,
+          "minX": 6,
+          "minY": 6,
+          "maxX": 184,
+          "maxY": 159
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-links-high.2d19459a6f93.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "tree",
+      "frame": "desert_tree_saguaro",
+      "source": "src/assets/props/natural/desert_tree_saguaro.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 96,
+        "height": 192,
+        "bytes": 29359,
+        "sha256": "92cfd2f2d8d9a4efcc051626ba8cb65b47db1088768a9ee657fe995b1ca15b85",
+        "partialAlphaPixels": 1142,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 91,
+          "maxY": 187
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9691,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 91,
+          "maxY": 187
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "tree",
+      "frame": "desert_tree_palo_verde",
+      "source": "src/assets/props/natural/desert_tree_palo_verde.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 124,
+        "bytes": 27535,
+        "sha256": "3d93906f4ff3cdc821beb18774a4160f57fc026cd3a0702dcdf717a22f73a8df",
+        "partialAlphaPixels": 3151,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 119
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 6185,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 119
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "tree",
+      "frame": "desert_tree_mesquite",
+      "source": "src/assets/props/natural/desert_tree_mesquite.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 138,
+        "bytes": 23350,
+        "sha256": "abdf5e4d062daacc59508c8be1f4788ed5af598d87d18a43b2416544ec5fb22a",
+        "partialAlphaPixels": 2561,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 25,
+          "maxX": 123,
+          "maxY": 133
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 5452,
+          "minX": 4,
+          "minY": 25,
+          "maxX": 123,
+          "maxY": 133
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
+      "previewIds": [
+        "plant:parkland-oak",
+        "plant:links-hawthorn",
+        "plant:desert-mesquite"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "tree",
+      "frame": "desert_tree_palm",
+      "source": "src/assets/props/natural/desert_tree_palm.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 145,
+        "bytes": 24512,
+        "sha256": "1b7841d479eeaa21086c132599985fb8b8cedf56b2a761f7b70c0ade22a3cd34",
+        "partialAlphaPixels": 1490,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 16,
+          "maxX": 123,
+          "maxY": 140
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 6163,
+          "minX": 19,
+          "minY": 16,
+          "maxX": 123,
+          "maxY": 140
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "desert_bush_prickly_pear",
+      "source": "src/assets/props/natural/desert_bush_prickly_pear.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 147,
+        "bytes": 30127,
+        "sha256": "e3047216ba555f25d34c116f145866a2b514d367a04880239774d65855f41308",
+        "partialAlphaPixels": 1709,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 142
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 8877,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 142
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "desert_bush_barrel_cactus",
+      "source": "src/assets/props/natural/desert_bush_barrel_cactus.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 97,
+        "bytes": 21674,
+        "sha256": "5501f237f4ed038487594a6403c981e31afd965eb7b05a9dc643e901b5296366",
+        "partialAlphaPixels": 518,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 100,
+          "maxY": 92
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 6294,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 100,
+          "maxY": 92
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "desert_bush_creosote",
+      "source": "src/assets/props/natural/desert_bush_creosote.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 156,
+        "bytes": 31749,
+        "sha256": "37b230f015142cb4b613ab44a8d673410c6397493ad56e02b712a1d51571d00a",
+        "partialAlphaPixels": 3452,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 37,
+          "maxX": 123,
+          "maxY": 151
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 7546,
+          "minX": 4,
+          "minY": 37,
+          "maxX": 123,
+          "maxY": 151
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "desert_bush_agave",
+      "source": "src/assets/props/natural/desert_bush_agave.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 155,
+        "bytes": 24833,
+        "sha256": "8a550dfe48ea1fb8a40e0e072832b9107e6514ca13b2dfb2af794b92539084ee",
+        "partialAlphaPixels": 956,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 37,
+          "maxX": 123,
+          "maxY": 150
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 7579,
+          "minX": 4,
+          "minY": 37,
+          "maxX": 123,
+          "maxY": 150
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
+      "previewIds": [
+        "plant:parkland-wild-shrub",
+        "plant:links-gorse",
+        "plant:desert-agave"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "bush",
+      "frame": "desert_bush_dry_grass",
+      "source": "src/assets/props/natural/desert_bush_dry_grass.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 127,
+        "bytes": 28182,
+        "sha256": "e474f720d15988bdbe7249cf03fabb898d4f2986100825e5300c5a88e921a6f8",
+        "partialAlphaPixels": 2605,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 121
+        },
+        "bottomPadding": 5,
+        "mainComponent": {
+          "pixels": 6721,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 121
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "rock",
+      "frame": "desert_rock_sandstone",
+      "source": "src/assets/props/natural/desert_rock_sandstone.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 114,
+        "bytes": 29707,
+        "sha256": "41c140f031b9ff6223bc0f6e0f4ee26e75f1548b38cb04b7551173721cc86da3",
+        "partialAlphaPixels": 434,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 109
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9911,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 109
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
+      "previewIds": [
+        "nature:rock"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "rock",
+      "frame": "desert_rock_red_outcrop",
+      "source": "src/assets/props/natural/desert_rock_red_outcrop.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 118,
+        "bytes": 28318,
+        "sha256": "a58942ed1e30c5922536c24a218fc56209b84dedc501e64f8c1cec07e267fc6a",
+        "partialAlphaPixels": 420,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 113
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9229,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 113
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "natural",
+      "kind": "rock",
+      "frame": "desert_rock_volcanic",
+      "source": "src/assets/props/natural/desert_rock_volcanic.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 112,
+        "bytes": 24633,
+        "sha256": "63dcc45a5e1bdf1f894947d312a47ec80cb9d65cb918dddcabce128e2b6f2b3d",
+        "partialAlphaPixels": 360,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 107
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 7974,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 107
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
+      "frames": {
+        "high": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "natural-props-desert-high.3e0888cc8a11.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": null,
+          "present": false,
+          "fallback": true,
+          "dimensionsMatch": false,
+          "pixelMatch": null
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "fence",
+      "frame": "desert_fence",
+      "source": "src/assets/sprites/desert_fence.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 97,
+        "bytes": 17995,
+        "sha256": "f6ea93c123ef8515e5b91bad79004e1f858b2b7dfefdbea5bd6507f170f06b63",
+        "partialAlphaPixels": 1391,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 92
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 4581,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 92
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:fence"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "bench",
+      "frame": "desert_bench",
+      "source": "src/assets/sprites/desert_bench.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 113,
+        "bytes": 21670,
+        "sha256": "d74bf229f662515973fe31b512379f00388423ed6627421e976079b975cdd642",
+        "partialAlphaPixels": 1742,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 108
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 5887,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 108
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:bench"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "tee_sign",
+      "frame": "desert_tee_sign",
+      "source": "src/assets/sprites/desert_tee_sign.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 173,
+        "bytes": 34960,
+        "sha256": "39a22813fefdbf879756d1e70fcdcfad8cceffac4671b62de368cafd4a8f2f13",
+        "partialAlphaPixels": 1350,
+        "alphaBounds": {
+          "minX": 5,
+          "minY": 5,
+          "maxX": 122,
+          "maxY": 167
+        },
+        "bottomPadding": 5,
+        "mainComponent": {
+          "pixels": 12161,
+          "minX": 5,
+          "minY": 5,
+          "maxX": 122,
+          "maxY": 167
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:tee_sign"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "lamp",
+      "frame": "desert_lamp",
+      "source": "src/assets/sprites/desert_lamp.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 64,
+        "height": 192,
+        "bytes": 16547,
+        "sha256": "afad7fa4c9d89310f0b55f3bce6fb7e3fcda14a0637ca6af1191bd72e096ef24",
+        "partialAlphaPixels": 1362,
+        "alphaBounds": {
+          "minX": 5,
+          "minY": 5,
+          "maxX": 58,
+          "maxY": 185
+        },
+        "bottomPadding": 6,
+        "mainComponent": {
+          "pixels": 4520,
+          "minX": 5,
+          "minY": 5,
+          "maxX": 58,
+          "maxY": 185
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:lamp"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "bin",
+      "frame": "desert_bin",
+      "source": "src/assets/sprites/desert_bin.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 113,
+        "height": 192,
+        "bytes": 28802,
+        "sha256": "058c1ad456bd14f514c73194b6055f005bbe71356816738e07fba3cc75c0d966",
+        "partialAlphaPixels": 1296,
+        "alphaBounds": {
+          "minX": 9,
+          "minY": 7,
+          "maxX": 104,
+          "maxY": 183
+        },
+        "bottomPadding": 8,
+        "mainComponent": {
+          "pixels": 14616,
+          "minX": 9,
+          "minY": 7,
+          "maxX": 103,
+          "maxY": 180
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:bin"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "parked_cart",
+      "frame": "desert_parked_cart",
+      "source": "src/assets/sprites/desert_parked_cart.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 129,
+        "bytes": 27428,
+        "sha256": "68e1e0f386265b494dce29018b50e8a6a8e5e2455afd1a25d483ce3365e96675",
+        "partialAlphaPixels": 1735,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 3,
+          "maxX": 122,
+          "maxY": 124
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 9281,
+          "minX": 4,
+          "minY": 3,
+          "maxX": 122,
+          "maxY": 124
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:parked_cart"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "flower_bed",
+      "frame": "desert_flower_bed",
+      "source": "src/assets/sprites/desert_flower_bed.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 100,
+        "bytes": 22684,
+        "sha256": "5ce90494977eabac48598cedee211a8688ccc0b33d250d5dbb7d6a1b490536d9",
+        "partialAlphaPixels": 940,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 95
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 6657,
+          "minX": 4,
+          "minY": 4,
+          "maxX": 123,
+          "maxY": 95
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "plant:parkland-perennial-bed",
+        "plant:links-heather-bed",
+        "plant:desert-xeric-bed",
+        "decor:flower_bed"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "planter",
+      "frame": "desert_planter",
+      "source": "src/assets/sprites/desert_planter.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 137,
+        "bytes": 27939,
+        "sha256": "8f022208d7e42215b5ff2198a33ad83288de0d6e920536828cd7f4ad6ea5ef17",
+        "partialAlphaPixels": 906,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 5,
+          "maxX": 121,
+          "maxY": 131
+        },
+        "bottomPadding": 5,
+        "mainComponent": {
+          "pixels": 8991,
+          "minX": 4,
+          "minY": 5,
+          "maxX": 121,
+          "maxY": 131
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "plant:parkland-annual-planter",
+        "plant:links-coastal-planter",
+        "plant:desert-succulent-planter",
+        "decor:planter"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "ornamental_feature",
+      "frame": "desert_ornamental_feature",
+      "source": "src/assets/sprites/desert_ornamental_feature.png",
+      "footprint": "1x1",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 131,
+        "bytes": 26437,
+        "sha256": "2e090772b9d4d06a98f0e08e912ae9e394e8f7f534fb175243d51092e28cd46f",
+        "partialAlphaPixels": 854,
+        "alphaBounds": {
+          "minX": 4,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 126
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 8351,
+          "minX": 4,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 126
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "plant:parkland-specimen-tree",
+        "plant:links-windbreak",
+        "plant:desert-sculptural-cactus",
+        "decor:ornamental_feature"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "bridge",
+      "frame": "desert_bridge",
+      "source": "src/assets/sprites/desert_bridge.png",
+      "footprint": "span",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 102,
+        "bytes": 20953,
+        "sha256": "ea0219dca0b5a945dd7f0b03172c97d3d97300acd0c1b156c943ef1791c438a5",
+        "partialAlphaPixels": 1278,
+        "alphaBounds": {
+          "minX": 3,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 97
+        },
+        "bottomPadding": 4,
+        "mainComponent": {
+          "pixels": 5856,
+          "minX": 3,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 97
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:bridge"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "decor",
+      "kind": "boardwalk",
+      "frame": "desert_boardwalk",
+      "source": "src/assets/sprites/desert_boardwalk.png",
+      "footprint": "span",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 128,
+        "height": 102,
+        "bytes": 18952,
+        "sha256": "90f6f475e3cf3d39a14bf923cc3a627e4f3ce2a87f1425ac4c91bb00d15e7fdd",
+        "partialAlphaPixels": 901,
+        "alphaBounds": {
+          "minX": 3,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 98
+        },
+        "bottomPadding": 3,
+        "mainComponent": {
+          "pixels": 5536,
+          "minX": 3,
+          "minY": 3,
+          "maxX": 123,
+          "maxY": 98
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [
+        "decor:boardwalk"
+      ],
+      "previewRoute": "design-dock",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "clubhouse",
+      "frame": "desert_clubhouse_t1",
+      "source": "src/assets/sprites/desert_clubhouse_t1.png",
+      "footprint": "3x3",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 256,
+        "height": 256,
+        "bytes": 130307,
+        "sha256": "8ab76beadef777cb076d22ef5b47beb6df358f32a5e8f3d4948e1af87144d18e",
+        "partialAlphaPixels": 753,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 31,
+          "maxX": 255,
+          "maxY": 255
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 35190,
+          "minX": 16,
+          "minY": 31,
+          "maxX": 255,
+          "maxY": 255
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "pro_shop",
+      "frame": "desert_pro_shop_t1",
+      "source": "src/assets/sprites/desert_pro_shop_t1.png",
+      "footprint": "2x2",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 150,
+        "bytes": 62431,
+        "sha256": "61fd1dfc3124193487d9e593da427a38cfb8e38cfe8a2a9455eee311c03066e4",
+        "partialAlphaPixels": 453,
+        "alphaBounds": {
+          "minX": 35,
+          "minY": 5,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 17050,
+          "minX": 35,
+          "minY": 7,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "pro_shop",
+      "frame": "desert_pro_shop_t2",
+      "source": "src/assets/sprites/desert_pro_shop_t2.png",
+      "footprint": "2x2",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 150,
+        "bytes": 62746,
+        "sha256": "0b69675c66ee52aa70a307cf604f84e43e62251f1487783c70c2d8572fa0f2f5",
+        "partialAlphaPixels": 453,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 5,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 17050,
+          "minX": 35,
+          "minY": 7,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "detachedAbove": [],
+        "detachedOutside": [
+          {
+            "pixels": 20,
+            "minX": 21,
+            "minY": 13,
+            "maxX": 25,
+            "maxY": 16
+          },
+          {
+            "pixels": 16,
+            "minX": 16,
+            "minY": 13,
+            "maxX": 19,
+            "maxY": 16
+          }
+        ]
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "pro_shop",
+      "frame": "desert_pro_shop_t3",
+      "source": "src/assets/sprites/desert_pro_shop_t3.png",
+      "footprint": "2x2",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 150,
+        "bytes": 63034,
+        "sha256": "00facdc79a3d3b285513017ffc830c82dbadb88b25ff3b310c32f96a2d8ce4d9",
+        "partialAlphaPixels": 453,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 5,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 17050,
+          "minX": 35,
+          "minY": 7,
+          "maxX": 191,
+          "maxY": 149
+        },
+        "detachedAbove": [],
+        "detachedOutside": [
+          {
+            "pixels": 20,
+            "minX": 21,
+            "minY": 13,
+            "maxX": 25,
+            "maxY": 16
+          },
+          {
+            "pixels": 16,
+            "minX": 16,
+            "minY": 13,
+            "maxX": 19,
+            "maxY": 16
+          }
+        ]
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "snack_bar",
+      "frame": "desert_snack_bar_t1",
+      "source": "src/assets/sprites/desert_snack_bar_t1.png",
+      "footprint": "2x2",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 146,
+        "bytes": 60208,
+        "sha256": "20573bc4752f657e264aa0cca05195efa0fda4b2d78a3e21feddf43e57485c20",
+        "partialAlphaPixels": 564,
+        "alphaBounds": {
+          "minX": 28,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 16239,
+          "minX": 28,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "snack_bar",
+      "frame": "desert_snack_bar_t2",
+      "source": "src/assets/sprites/desert_snack_bar_t2.png",
+      "footprint": "2x2",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 146,
+        "bytes": 60422,
+        "sha256": "d91bb8e4a3f639621c8ede93e95136bea50cd2bdd31834a73c01a398760a801b",
+        "partialAlphaPixels": 564,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 16239,
+          "minX": 28,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "detachedAbove": [],
+        "detachedOutside": [
+          {
+            "pixels": 16,
+            "minX": 16,
+            "minY": 12,
+            "maxX": 19,
+            "maxY": 15
+          }
+        ]
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "snack_bar",
+      "frame": "desert_snack_bar_t3",
+      "source": "src/assets/sprites/desert_snack_bar_t3.png",
+      "footprint": "2x2",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 146,
+        "bytes": 60544,
+        "sha256": "556c77bb5f62127266bd219ab029f1199d35c0677a899819d8bf765d01d521fc",
+        "partialAlphaPixels": 564,
+        "alphaBounds": {
+          "minX": 16,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 16239,
+          "minX": 28,
+          "minY": 6,
+          "maxX": 187,
+          "maxY": 145
+        },
+        "detachedAbove": [],
+        "detachedOutside": [
+          {
+            "pixels": 16,
+            "minX": 16,
+            "minY": 12,
+            "maxX": 19,
+            "maxY": 15
+          }
+        ]
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "cart_rental",
+      "frame": "desert_cart_rental_t1",
+      "source": "src/assets/sprites/desert_cart_rental_t1.png",
+      "footprint": "2x2",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 160,
+        "bytes": 68596,
+        "sha256": "e9aacc9e362fabe1657f440bc7d45b53012207f984cda4ff72a9365d6b8808ad",
+        "partialAlphaPixels": 602,
+        "alphaBounds": {
+          "minX": 6,
+          "minY": 6,
+          "maxX": 186,
+          "maxY": 159
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 19980,
+          "minX": 6,
+          "minY": 6,
+          "maxX": 184,
+          "maxY": 159
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "cart_rental",
+      "frame": "desert_cart_rental_t2",
+      "source": "src/assets/sprites/desert_cart_rental_t2.png",
+      "footprint": "2x2",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 160,
+        "bytes": 68889,
+        "sha256": "bc6092d28ff5fe6fb9543f12823eb328ef1ea3982b9355840fad529a668acfc6",
+        "partialAlphaPixels": 602,
+        "alphaBounds": {
+          "minX": 6,
+          "minY": 6,
+          "maxX": 186,
+          "maxY": 159
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 19980,
+          "minX": 6,
+          "minY": 6,
+          "maxX": 184,
+          "maxY": 159
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    },
+    {
+      "family": "building",
+      "kind": "cart_rental",
+      "frame": "desert_cart_rental_t3",
+      "source": "src/assets/sprites/desert_cart_rental_t3.png",
+      "footprint": "2x2",
+      "theme": "desert",
+      "sourceMetrics": {
+        "width": 192,
+        "height": 160,
+        "bytes": 69156,
+        "sha256": "66459e6e76470fb6129ce0dd76e2bdb6fa4402d02a5fd74428dabfbfd2ffa4da",
+        "partialAlphaPixels": 602,
+        "alphaBounds": {
+          "minX": 6,
+          "minY": 6,
+          "maxX": 186,
+          "maxY": 159
+        },
+        "bottomPadding": 0,
+        "mainComponent": {
+          "pixels": 19980,
+          "minX": 6,
+          "minY": 6,
+          "maxX": 184,
+          "maxY": 159
+        },
+        "detachedAbove": [],
+        "detachedOutside": []
+      },
+      "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
+      "previewIds": [],
+      "previewRoute": "facility-controls",
+      "frames": {
+        "high": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "medium": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        },
+        "low": {
+          "atlas": "buildings-decor-desert-high.070f0701da0c.json",
+          "present": true,
+          "fallback": false,
+          "dimensionsMatch": true,
+          "pixelMatch": true
+        }
+      }
+    }
+  ],
+  "failures": []
+}

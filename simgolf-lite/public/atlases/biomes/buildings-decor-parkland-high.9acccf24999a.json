@@ -20,7 +20,7 @@
         "h": 150
       }
     },
-    "desert_bench": {
+    "parkland_bench": {
       "frame": {
         "x": 196,
         "y": 2,
@@ -40,7 +40,7 @@
         "h": 113
       }
     },
-    "desert_bin": {
+    "parkland_bin": {
       "frame": {
         "x": 326,
         "y": 2,
@@ -60,7 +60,7 @@
         "h": 192
       }
     },
-    "desert_boardwalk": {
+    "parkland_boardwalk": {
       "frame": {
         "x": 441,
         "y": 2,
@@ -80,7 +80,7 @@
         "h": 102
       }
     },
-    "desert_bridge": {
+    "parkland_bridge": {
       "frame": {
         "x": 571,
         "y": 2,
@@ -100,7 +100,7 @@
         "h": 102
       }
     },
-    "desert_bridge_approach": {
+    "parkland_bridge_approach": {
       "frame": {
         "x": 701,
         "y": 2,
@@ -120,7 +120,7 @@
         "h": 106
       }
     },
-    "desert_cart_rental_t1": {
+    "parkland_cart_rental_t1": {
       "frame": {
         "x": 2,
         "y": 196,
@@ -140,7 +140,7 @@
         "h": 160
       }
     },
-    "desert_cart_rental_t2": {
+    "parkland_cart_rental_t2": {
       "frame": {
         "x": 196,
         "y": 196,
@@ -160,7 +160,7 @@
         "h": 160
       }
     },
-    "desert_cart_rental_t3": {
+    "parkland_cart_rental_t3": {
       "frame": {
         "x": 390,
         "y": 196,
@@ -180,7 +180,7 @@
         "h": 160
       }
     },
-    "desert_clubhouse_t1": {
+    "parkland_clubhouse_t1": {
       "frame": {
         "x": 584,
         "y": 196,
@@ -200,7 +200,7 @@
         "h": 256
       }
     },
-    "desert_fence": {
+    "parkland_fence": {
       "frame": {
         "x": 842,
         "y": 196,
@@ -220,7 +220,7 @@
         "h": 97
       }
     },
-    "desert_flower_bed": {
+    "parkland_flower_bed": {
       "frame": {
         "x": 2,
         "y": 454,
@@ -240,7 +240,7 @@
         "h": 100
       }
     },
-    "desert_lamp": {
+    "parkland_lamp": {
       "frame": {
         "x": 132,
         "y": 454,
@@ -260,7 +260,7 @@
         "h": 192
       }
     },
-    "desert_ornamental_feature": {
+    "parkland_ornamental_feature": {
       "frame": {
         "x": 198,
         "y": 454,
@@ -280,7 +280,7 @@
         "h": 131
       }
     },
-    "desert_parked_cart": {
+    "parkland_parked_cart": {
       "frame": {
         "x": 328,
         "y": 454,
@@ -300,7 +300,7 @@
         "h": 129
       }
     },
-    "desert_planter": {
+    "parkland_planter": {
       "frame": {
         "x": 458,
         "y": 454,
@@ -320,7 +320,7 @@
         "h": 137
       }
     },
-    "desert_pro_shop_t1": {
+    "parkland_pro_shop_t1": {
       "frame": {
         "x": 588,
         "y": 454,
@@ -340,7 +340,7 @@
         "h": 150
       }
     },
-    "desert_pro_shop_t2": {
+    "parkland_pro_shop_t2": {
       "frame": {
         "x": 782,
         "y": 454,
@@ -360,7 +360,7 @@
         "h": 150
       }
     },
-    "desert_pro_shop_t3": {
+    "parkland_pro_shop_t3": {
       "frame": {
         "x": 2,
         "y": 648,
@@ -380,7 +380,7 @@
         "h": 150
       }
     },
-    "desert_snack_bar_t1": {
+    "parkland_snack_bar_t1": {
       "frame": {
         "x": 196,
         "y": 648,
@@ -400,7 +400,7 @@
         "h": 146
       }
     },
-    "desert_snack_bar_t2": {
+    "parkland_snack_bar_t2": {
       "frame": {
         "x": 390,
         "y": 648,
@@ -420,7 +420,7 @@
         "h": 146
       }
     },
-    "desert_snack_bar_t3": {
+    "parkland_snack_bar_t3": {
       "frame": {
         "x": 584,
         "y": 648,
@@ -440,7 +440,7 @@
         "h": 146
       }
     },
-    "desert_tee_sign": {
+    "parkland_tee_sign": {
       "frame": {
         "x": 778,
         "y": 648,
@@ -463,7 +463,7 @@
   },
   "meta": {
     "app": "simgolf-lite build-atlas",
-    "image": "buildings-decor-desert-high.3ed3113bf659.png",
+    "image": "buildings-decor-parkland-high.d3a397dc4edb.png",
     "format": "RGBA8888",
     "size": {
       "w": 976,

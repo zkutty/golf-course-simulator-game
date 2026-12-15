@@ -1,11 +1,11 @@
 {
   "frames": {
-    "parkland_bush_hedge": {
+    "links_bush_dune_grass": {
       "frame": {
         "x": 2,
         "y": 2,
         "w": 128,
-        "h": 177
+        "h": 94
       },
       "rotated": false,
       "trimmed": false,
@@ -13,19 +13,19 @@
         "x": 0,
         "y": 0,
         "w": 128,
-        "h": 177
+        "h": 94
       },
       "sourceSize": {
         "w": 128,
-        "h": 177
+        "h": 94
       }
     },
-    "parkland_bush_reeds": {
+    "links_bush_golden_fescue": {
       "frame": {
         "x": 132,
         "y": 2,
         "w": 128,
-        "h": 177
+        "h": 149
       },
       "rotated": false,
       "trimmed": false,
@@ -33,19 +33,19 @@
         "x": 0,
         "y": 0,
         "w": 128,
-        "h": 177
+        "h": 149
       },
       "sourceSize": {
         "w": 128,
-        "h": 177
+        "h": 149
       }
     },
-    "parkland_bush_wild_shrub": {
+    "links_bush_gorse": {
       "frame": {
         "x": 262,
         "y": 2,
         "w": 128,
-        "h": 159
+        "h": 166
       },
       "rotated": false,
       "trimmed": false,
@@ -53,19 +53,19 @@
         "x": 0,
         "y": 0,
         "w": 128,
-        "h": 159
+        "h": 166
       },
       "sourceSize": {
         "w": 128,
-        "h": 159
+        "h": 166
       }
     },
-    "parkland_bush_wildflowers": {
+    "links_bush_heather": {
       "frame": {
         "x": 392,
         "y": 2,
         "w": 128,
-        "h": 154
+        "h": 145
       },
       "rotated": false,
       "trimmed": false,
@@ -73,19 +73,19 @@
         "x": 0,
         "y": 0,
         "w": 128,
-        "h": 154
+        "h": 145
       },
       "sourceSize": {
         "w": 128,
-        "h": 154
+        "h": 145
       }
     },
-    "parkland_rock_angular": {
+    "links_bush_marram": {
       "frame": {
         "x": 522,
         "y": 2,
         "w": 128,
-        "h": 174
+        "h": 183
       },
       "rotated": false,
       "trimmed": false,
@@ -93,19 +93,19 @@
         "x": 0,
         "y": 0,
         "w": 128,
-        "h": 174
+        "h": 183
       },
       "sourceSize": {
         "w": 128,
-        "h": 174
+        "h": 183
       }
     },
-    "parkland_rock_granite": {
+    "links_bush_salt_shrub": {
       "frame": {
         "x": 652,
         "y": 2,
         "w": 128,
-        "h": 157
+        "h": 73
       },
       "rotated": false,
       "trimmed": false,
@@ -113,19 +113,19 @@
         "x": 0,
         "y": 0,
         "w": 128,
-        "h": 157
+        "h": 73
       },
       "sourceSize": {
         "w": 128,
-        "h": 157
+        "h": 73
       }
     },
-    "parkland_rock_stump": {
+    "links_rock_coastal_stone": {
       "frame": {
         "x": 782,
         "y": 2,
         "w": 128,
-        "h": 174
+        "h": 92
       },
       "rotated": false,
       "trimmed": false,
@@ -133,19 +133,19 @@
         "x": 0,
         "y": 0,
         "w": 128,
-        "h": 174
+        "h": 92
       },
       "sourceSize": {
         "w": 128,
-        "h": 174
+        "h": 92
       }
     },
-    "parkland_tree_birch": {
+    "links_rock_driftwood": {
       "frame": {
         "x": 2,
-        "y": 181,
+        "y": 187,
         "w": 128,
-        "h": 150
+        "h": 163
       },
       "rotated": false,
       "trimmed": false,
@@ -153,19 +153,19 @@
         "x": 0,
         "y": 0,
         "w": 128,
-        "h": 150
+        "h": 163
       },
       "sourceSize": {
         "w": 128,
-        "h": 150
+        "h": 163
       }
     },
-    "parkland_tree_dogwood": {
+    "links_rock_dune_boulder": {
       "frame": {
         "x": 132,
-        "y": 181,
+        "y": 187,
         "w": 128,
-        "h": 165
+        "h": 106
       },
       "rotated": false,
       "trimmed": false,
@@ -173,19 +173,19 @@
         "x": 0,
         "y": 0,
         "w": 128,
-        "h": 165
+        "h": 106
       },
       "sourceSize": {
         "w": 128,
-        "h": 165
+        "h": 106
       }
     },
-    "parkland_tree_fir": {
+    "links_rock_slate": {
       "frame": {
         "x": 262,
-        "y": 181,
+        "y": 187,
         "w": 128,
-        "h": 156
+        "h": 114
       },
       "rotated": false,
       "trimmed": false,
@@ -193,19 +193,19 @@
         "x": 0,
         "y": 0,
         "w": 128,
-        "h": 156
+        "h": 114
       },
       "sourceSize": {
         "w": 128,
-        "h": 156
+        "h": 114
       }
     },
-    "parkland_tree_oak": {
+    "links_tree_hawthorn": {
       "frame": {
         "x": 392,
-        "y": 181,
+        "y": 187,
         "w": 128,
-        "h": 125
+        "h": 83
       },
       "rotated": false,
       "trimmed": false,
@@ -213,19 +213,19 @@
         "x": 0,
         "y": 0,
         "w": 128,
-        "h": 125
+        "h": 83
       },
       "sourceSize": {
         "w": 128,
-        "h": 125
+        "h": 83
       }
     },
-    "parkland_tree_pine": {
+    "links_tree_wind_pine": {
       "frame": {
         "x": 522,
-        "y": 181,
+        "y": 187,
         "w": 128,
-        "h": 188
+        "h": 128
       },
       "rotated": false,
       "trimmed": false,
@@ -233,21 +233,21 @@
         "x": 0,
         "y": 0,
         "w": 128,
-        "h": 188
+        "h": 128
       },
       "sourceSize": {
         "w": 128,
-        "h": 188
+        "h": 128
       }
     }
   },
   "meta": {
     "app": "simgolf-lite build-atlas",
-    "image": "natural-props-parkland-high.5f53ac5c0850.png",
+    "image": "natural-props-links-high.722c21320384.png",
     "format": "RGBA8888",
     "size": {
       "w": 912,
-      "h": 371
+      "h": 352
     },
     "scale": "1"
   }
