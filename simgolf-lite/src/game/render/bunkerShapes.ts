@@ -148,8 +148,8 @@ function connectedBunkerRing(
       : visualType === "pot"
         ? 0.18
         : visualType === "greenside"
-          ? cellCount <= 4 ? 0.145 : 0.125
-          : cellCount <= 4 ? 0.095 : 0.075;
+          ? cellCount <= 4 ? 0.16 : 0.145
+          : cellCount <= 4 ? 0.14 : 0.12;
   const waveStrength = terrain === "water"
     ? 1.28
     : terrain === "wetland"
@@ -166,7 +166,7 @@ function connectedBunkerRing(
   const secondaryLength = (terrain === "water" ? 0.88 : 0.68)
     + random01(seed, 3) * 0.28;
 
-  return samples.map((point, index) => {
+  const insetRing = samples.map((point, index) => {
     const previous = samples[(index - 1 + samples.length) % samples.length];
     const next = samples[(index + 1) % samples.length];
     const tangentX = next.x - previous.x;
@@ -181,7 +181,7 @@ function connectedBunkerRing(
       point.distance / secondaryLength * Math.PI * 2 + phaseB,
     ) * 0.018 * waveStrength;
     const grain = (random01(seed, index + 11) - 0.5) * 0.006 * waveStrength;
-    const inset = Math.max(terrain === "water" ? 0.045 : 0.07, Math.min(
+    const inset = Math.max(terrain === "water" ? 0.045 : terrain === "sand" ? 0.105 : 0.07, Math.min(
       terrain === "water" ? 0.2 : terrain === "wetland" ? 0.23 : 0.205,
       (
       baseInset + slowWave + secondaryWave + grain
@@ -191,6 +191,26 @@ function connectedBunkerRing(
       x: point.x + normalX * inset,
       y: point.y + normalY * inset,
     };
+  });
+  if (terrain !== "sand") return insetRing;
+
+  // Round the joined bank at the scale of a tile, after deriving its seeded
+  // scallops. Convex turns can ease farther inward. At a concave turn the
+  // retained inset limits how far the smoothed point approaches the turf.
+  return insetRing.map((point, index) => {
+    const count = insetRing.length;
+    const a = insetRing[(index + count - 2) % count];
+    const b = insetRing[(index + count - 1) % count];
+    const c = insetRing[(index + 1) % count];
+    const d = insetRing[(index + 2) % count];
+    const moveX = (a.x + 4 * b.x + 4 * c.x + d.x - 10 * point.x) / 16;
+    const moveY = (a.y + 4 * b.y + 4 * c.y + d.y - 10 * point.y) / 16;
+    const insetX = point.x - samples[index].x;
+    const insetY = point.y - samples[index].y;
+    const movesInward = moveX * insetX + moveY * insetY >= 0;
+    const maxMove = movesInward ? 0.22 : Math.hypot(insetX, insetY) * 0.5;
+    const scale = Math.min(1, maxMove / Math.max(1e-6, Math.hypot(moveX, moveY)));
+    return { x: point.x + moveX * scale, y: point.y + moveY * scale };
   });
 }
 

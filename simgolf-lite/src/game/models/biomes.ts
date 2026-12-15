@@ -340,7 +340,7 @@ export const BIOME_DEFINITIONS = defineBiomes({
     },
     seasonalArt: { profile: "temperate-four-season", contractVersion: 1 },
     presentation: {
-      tileTints: {},
+      tileTints: { path: 0x94877a },
       cliffFaces: { sw: 0x6b4f33, se: 0x8a6844 },
       preview: {
         icon: "🌳",
