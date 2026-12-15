@@ -53,7 +53,7 @@ export function composeArrivalGarden(
     const ground = course.tiles[cell(tile)];
     if (ground !== "rough" && ground !== "deep_rough") return;
     reserve(tile);
-    accents.push({ source, tile, frame: `parkland_bush_${kind}`, scale });
+    accents.push({ source, tile, frame: `parkland_bush_${kind}`, scale, cultivated: true });
   };
   // Keep the center opening free, then wrap each low bed around a corner.
   for (const side of [-1, 1]) {

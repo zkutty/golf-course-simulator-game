@@ -31,7 +31,8 @@ export function drawFirstFairwayArrival(
 
   // Small groups of loose aggregate. Stable across camera rotation and edits.
   for (let i = 0; i < 72; i++) {
-    const p = project(0.2 + (width - 0.4) * (i * 37 % 73) / 73, 0.2 + (height - 0.4) * (i * 53 % 79) / 79);
+    const grain = Math.imul(i * i + 31 * i + 1, 0x45d9f3b) >>> 0;
+    const p = project(0.2 + (width - 0.4) * (grain & 255) / 255, 0.2 + (height - 0.4) * ((grain >>> 16) & 255) / 255);
     graphic.rect(p.x, p.y, 1 + i % 3, 1);
   }
   graphic.fill({ color: 0x675337, alpha: 0.36 });
@@ -50,10 +51,15 @@ export function drawFirstFairwayArrival(
     }
     graphic.stroke({ width: 1.5, color: 0xffe8b6, alpha: 0.76 });
     const colors = [0xe1ce99, 0x7a9aa3, 0xa74b3a, 0x416554, 0xc3984c];
-    for (let i = 0; i < Math.min(7, asset.tier + 2); i++) {
-      const u = 0.32 + step * ([1, 5, 6, 0, 3, 7, 2][i] + 0.5);
-      const v = i % 2 === 0 ? 0.92 : height - 0.92;
-      const color = colors[i % colors.length];
+    const walk = asset.pedestrianRoute?.points[0];
+    const drive = snapshot.course.property?.assets.find((item) => item.id === "property-road-starter")?.route?.points.at(-1);
+    let parked = 0;
+    for (const stall of [1, 13, 6, 8, 3, 15, 2, 11, 4, 9, 7, 10, 0, 12, 5, 14]) {
+      if (parked >= Math.min(7, asset.tier + 2)) break;
+      const u = 0.32 + step * (stall % 8 + 0.5);
+      const v = stall < 8 ? 0.92 : height - 0.92;
+      if ([walk, drive].some((p) => p && Math.hypot(x + u - p.x - 0.5, y + v - p.y - 0.5) < 1.04)) continue;
+      const color = colors[parked++ % colors.length];
       box(u - 0.2, v - 0.4, 0.4, 0.8, -2, 0x473d30, 0.55);
       box(u - 0.17, v - 0.38, 0.34, 0.76, 0, 0x393b37);
       box(u - 0.17, v - 0.38, 0.34, 0.76, 3, color);

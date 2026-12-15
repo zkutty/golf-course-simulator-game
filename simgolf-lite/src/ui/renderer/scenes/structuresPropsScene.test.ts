@@ -187,6 +187,27 @@ function fixture(overrides: {
 }
 
 describe("structures and authored props scene ownership", () => {
+  it("casts Parkland foundations to the southeast and retains the original placement anchors", () => {
+    const authored = course("parkland", decorations.slice(0, 1));
+    authored.buildings = [{ id: "club", type: "clubhouse", x: 12, y: 5 }];
+    for (const rotation of [0, 90, 180, 270] as const) {
+      const scene = fixture();
+      const frame = snapshot(1, { course: authored, rotation });
+      scene.system.create!(frame);
+      const original = scene.sprites.map((sprite) => [sprite.position.x, sprite.position.y, sprite.width, sprite.zIndex]);
+      scene.system.update!({ ...frame, firstFairway: true });
+      expect(scene.sprites.slice(2).map((sprite) => [sprite.position.x, sprite.position.y, sprite.width, sprite.zIndex])).toEqual(original);
+      const shadow = scene.graphics[3];
+      expect(shadow.ellipse).not.toHaveBeenCalled();
+      expect(shadow.poly).toHaveBeenCalledTimes(2);
+      const [outer, inner] = vi.mocked(shadow.poly).mock.calls.map(([points]) => points as number[]);
+      expect(outer[0]).toBeGreaterThan(inner[0]);
+      expect(outer[1]).toBeGreaterThan(inner[1]);
+      expect(scene.graphics[5].ellipse).toHaveBeenCalledTimes(2);
+      scene.system.destroy?.();
+    }
+  });
+
   it.each([
     ["parkland", "high", 0],
     ["links", "medium", 90],

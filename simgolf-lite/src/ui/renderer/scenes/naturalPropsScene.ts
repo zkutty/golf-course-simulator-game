@@ -4,7 +4,7 @@ import {
   plantDefinition,
   resolvedObstaclePlantId,
 } from "../../../game/models/plantRegistry";
-import type { Obstacle, Terrain } from "../../../game/models/types";
+import type { Obstacle, Point, Terrain } from "../../../game/models/types";
 import {
   isCultivatedNaturalProp,
   pickNaturalProp,
@@ -866,7 +866,7 @@ export function createNaturalPropsSceneSystem(
         snapshot.rotation,
       );
       const sprite = createSprite(firstFairway ? firstFairwayPropTexture(texture, selected.variant.frame) : texture);
-      sprite.eventMode = "none";
+      if (firstFairway) sprite.eventMode = "none";
       sprite.label = `structure-prop:natural:${key}`;
       sprite.anchor.set(selected.variant.anchor[0], selected.variant.anchor[1]);
       sprite.position.set(placement.position.x, placement.position.y);
@@ -931,6 +931,7 @@ export function createNaturalPropsSceneSystem(
         baseAlpha: seasonal?.alpha ?? 1,
       });
     }
+    const beds = new Map<number, Point>();
     for (const accent of grove?.accents.slice(0, HABITAT_COMPOSITION_CAPS[snapshot.graphicsQuality]) ?? []) {
       const fallbackKey = `bush:${accent.frame}`;
       const atlasTexture = getAtlasTexture(course.theme, snapshot.graphicsQuality, accent.frame);
@@ -957,7 +958,7 @@ export function createNaturalPropsSceneSystem(
       const seasonal = seasonalPlantPresentation({
         identity: accent.frame, profile: flower ? "flowering" : accent.frame === "parkland_bush_hedge" ? "evergreen" : "deciduous",
         form: flower ? "flower" : "shrub",
-        x: accent.tile.x, y: accent.tile.y, cultivated: false,
+        x: accent.tile.x, y: accent.tile.y, cultivated: Boolean(accent.cultivated),
         elevation: course.elevations[accent.tile.y * course.width + accent.tile.x] ?? 0,
         nearWater: terrainNearWater(accent.tile.x, accent.tile.y), ecologicalFit: "native", climate: seasonalClimate,
       });
@@ -974,10 +975,26 @@ export function createNaturalPropsSceneSystem(
           gardenShadows.eventMode = "none";
           terrainDecals.addChild(gardenShadows);
         }
+        if (accent.cultivated) beds.set(accent.tile.y * course.width + accent.tile.x, placement.position);
         gardenShadows.ellipse(placement.position.x + 2, placement.position.y - 1, sprite.width * 0.45, sprite.width * 0.17);
       }
     }
     gardenShadows?.fill({ color: 0x203420, alpha: 0.36 });
+    if (gardenShadows && beds.size) {
+      // Connect the planted border only between adjacent, accepted cells.
+      // Painting or placing an object breaks that run on the next revision.
+      for (const [width, color, alpha] of [[17, 0x3f4726, 0.7], [13, 0x835934, 0.81]]) {
+        for (const [id, a] of beds) {
+          const right = id % course.width < course.width - 1 ? beds.get(id + 1) : undefined;
+          for (const b of [right, beds.get(id + course.width)]) {
+            if (!b) continue;
+            gardenShadows.moveTo(a.x, a.y - 3);
+            gardenShadows.lineTo(b.x, b.y - 3);
+          }
+        }
+        gardenShadows.stroke({ color, alpha, width, cap: "round", join: "round" });
+      }
+    }
     onContentCount(entries.size + groveAccents.size);
   };
 

@@ -171,6 +171,7 @@ export type RenderRevisionDependencies = Readonly<
 >;
 
 export interface StructuresPropsRevisionInput {
+  readonly firstFairway?: boolean;
   readonly atlasRevision: number;
   readonly course: Pick<
     Course,
@@ -514,6 +515,7 @@ export function structuresPropsRevisionDependencies(
     input.atlasRevision,
     course.buildings,
     course.decorations,
+    Boolean(input.firstFairway),
     course.elevations,
     course.height,
     course.property?.assets,

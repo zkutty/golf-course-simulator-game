@@ -7,6 +7,7 @@ export interface GroveAccent {
   readonly tile: Point;
   readonly frame: NaturalPropFrame;
   readonly scale: number;
+  readonly cultivated?: boolean;
 }
 
 /** Presentation only: real trees retain their one-to-one identity and anchor.
