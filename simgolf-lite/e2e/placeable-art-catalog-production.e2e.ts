@@ -63,20 +63,32 @@ for (const theme of themes) test(`certify approved catalog art in ${theme}`, asy
         await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").camera?.rotation),
           { timeout: 10_000 }).toBe(rotation);
         for (const zoom of rotation === 0 ? [0.5, 1, 2] : [1]) {
-          await page.evaluate(({ x, y, zoom: desired }) => {
-            window.__coursecraftPixiTest!.focusTileForTest(x, y, desired);
+          // Let Pixi paint the new focus before checking both values in one trip.
+          const focused = await page.evaluate(async ({ x, y, zoom: desired }) => {
+            const pixi = window.__coursecraftPixiTest!;
+            pixi.focusTileForTest(x, y, desired);
+            await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+            const { camera, rendered } = pixi.rendererAtlasState();
+            return { zoom: camera.zoom, quality: rendered.quality };
           }, { ...target, zoom });
-          await expect.poll(() => page.evaluate(() => window.__coursecraftPixiTest!.rendererAtlasState().camera.zoom),
-            { timeout: 10_000 }).toBeCloseTo(zoom, 2);
-          await expect.poll(() => page.evaluate(() => window.__coursecraftPixiTest!.rendererAtlasState().rendered.quality),
-            { timeout: 30_000 }).toBe("high");
+          if (focused.zoom !== zoom) {
+            await expect.poll(() => page.evaluate(() => window.__coursecraftPixiTest!.rendererAtlasState().camera.zoom),
+              { timeout: 10_000 }).toBeCloseTo(zoom, 2);
+          }
+          if (focused.quality !== "high" || focused.zoom !== zoom) {
+            await expect.poll(() => page.evaluate(() => window.__coursecraftPixiTest!.rendererAtlasState().rendered.quality),
+              { timeout: 30_000 }).toBe("high");
+          }
           const bytes = await canvas.screenshot();
           const filename = `${target.name}-${zoom * 100}-r${rotation}.png`;
           await writeFile(resolve(output, filename), bytes);
-          const state = await page.evaluate(() => ({
-            camera: window.__coursecraftPixiTest!.cameraTransform().camera,
-            atlas: window.__coursecraftPixiTest!.rendererAtlasState().rendered,
-          }));
+          const state = await page.evaluate(() => {
+            const pixi = window.__coursecraftPixiTest!;
+            const transform = pixi.cameraTransform();
+            if (!transform) throw new Error("Missing camera transform after catalog capture");
+            return { camera: transform.camera, atlas: pixi.rendererAtlasState().rendered };
+          });
+          expect(state.camera.zoom).toBeCloseTo(zoom, 2);
           expect(state.atlas.quality).toBe("high");
           captures.push({ target: target.name, focus: { x: target.x, y: target.y },
             rotation, zoom, filename,
