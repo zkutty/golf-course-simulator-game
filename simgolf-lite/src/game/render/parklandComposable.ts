@@ -407,59 +407,74 @@ export function buildParklandComposableMeshGeometry<T>(
   reuseVertices: ParklandVertexReuse,
   uvAt?: (entry: T, x: number, y: number) => readonly [number, number],
 ): ParklandComposableMeshGeometry {
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  const vertexIndexes = reuseVertices === true ? new Map<number, number>() : null;
+  // A 220×140 High meadow has nearly half a million shared vertices.
+  // Write directly into the typed buffers Pixi consumes, keeping the original
+  // triangle order and first-owner rule for projected vertices at shared edges.
+  const stride = subdivisions + 1;
   const subWidth = courseWidth * subdivisions + 1;
+  const quads = entries.length * subdivisions * subdivisions;
+  const capacity = reuseVertices ? entries.length * stride * stride : 4 * quads;
+  const positions = new Float32Array(capacity * 2);
+  const uvs = new Float32Array(capacity * 2);
+  const indices = new Uint32Array(quads * 6);
+  // Dense fields use a direct lookup. Sparse or far-away pieces stay bounded
+  // by their own entry count instead of allocating a full course grid.
+  const dense = reuseVertices === true && entries.length >= 1024
+    ? new Uint32Array(capacity) : null;
+  const sparse = reuseVertices === true ? new Map<number, number>() : null;
+  let vertexCount = 0, next = 0;
   const vertexAt = (entry: T, sx: number, sy: number) => {
     const key = sy * subWidth + sx;
-    const cached = vertexIndexes?.get(key);
-    if (cached != null) return cached;
+    const inGrid = dense && key >= 0 && key < dense.length;
+    const cached = inGrid ? dense[key] : sparse?.get(key);
+    if (cached) return cached - 1;
     const x = sx / subdivisions;
     const y = sy / subdivisions;
     const point = project(entry, x, y);
-    const index = positions.length / 2;
-    positions.push(point.x, point.y);
-    if (uvAt) uvs.push(...uvAt(entry, x, y));
-    else uvs.push(x / PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES, y / PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES);
-    vertexIndexes?.set(key, index);
+    const index = vertexCount++;
+    positions[index * 2] = point.x;
+    positions[index * 2 + 1] = point.y;
+    const uv = uvAt?.(entry, x, y);
+    uvs[index * 2] = uv ? uv[0] : x / PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES;
+    uvs[index * 2 + 1] = uv ? uv[1] : y / PARKLAND_COMPOSABLE_WORLD_PERIOD_TILES;
+    if (inGrid) dense[key] = index + 1;
+    else sparse?.set(key, index + 1);
     return index;
+  };
+  const quad = (topLeft: number, topRight: number, bottomRight: number, bottomLeft: number) => {
+    indices[next++] = topLeft;
+    indices[next++] = topRight;
+    indices[next++] = bottomRight;
+    indices[next++] = topLeft;
+    indices[next++] = bottomRight;
+    indices[next++] = bottomLeft;
   };
   for (const entry of entries) {
     const cell = cellIndex(entry);
     const x = cell % courseWidth;
     const y = Math.floor(cell / courseWidth);
     if (reuseVertices === "within-cell") {
-      // Every projection within this lattice has the same entry/component.
-      const stride = subdivisions + 1;
-      const first = positions.length / 2;
+      const first = vertexCount;
       for (let dy = 0; dy < stride; dy++) for (let dx = 0; dx < stride; dx++) {
         vertexAt(entry, x * subdivisions + dx, y * subdivisions + dy);
       }
       for (let dy = 0; dy < subdivisions; dy++) for (let dx = 0; dx < subdivisions; dx++) {
-        const topLeft = first + dy * stride + dx;
-        const topRight = topLeft + 1;
-        const bottomLeft = topLeft + stride;
-        const bottomRight = bottomLeft + 1;
-        indices.push(topLeft, topRight, bottomRight, topLeft, bottomRight, bottomLeft);
+        const tl = first + dy * stride + dx;
+        quad(tl, tl + 1, tl + stride + 1, tl + stride);
       }
       continue;
     }
     for (let dy = 0; dy < subdivisions; dy++) for (let dx = 0; dx < subdivisions; dx++) {
       const sx = x * subdivisions + dx;
       const sy = y * subdivisions + dy;
-      const topLeft = vertexAt(entry, sx, sy);
-      const topRight = vertexAt(entry, sx + 1, sy);
-      const bottomRight = vertexAt(entry, sx + 1, sy + 1);
-      const bottomLeft = vertexAt(entry, sx, sy + 1);
-      indices.push(topLeft, topRight, bottomRight, topLeft, bottomRight, bottomLeft);
+      quad(vertexAt(entry, sx, sy), vertexAt(entry, sx + 1, sy),
+        vertexAt(entry, sx + 1, sy + 1), vertexAt(entry, sx, sy + 1));
     }
   }
   return {
-    positions: new Float32Array(positions),
-    uvs: new Float32Array(uvs),
-    indices: new Uint32Array(indices),
+    positions: positions.subarray(0, vertexCount * 2),
+    uvs: uvs.subarray(0, vertexCount * 2),
+    indices,
   };
 }
 
@@ -731,7 +746,7 @@ function appendParklandMeadowFinish(
   rotation: IsoRotation,
 ) {
   const cells = components.filter(({ terrain }) =>
-    terrain === "rough" || terrain === "deep_rough" || terrain === "water" || terrain === "wetland" || terrain === "sand"
+    terrain === "rough" || terrain === "deep_rough" || terrain === "water" || terrain === "wetland" || terrain === "sand" || terrain === "waste_area"
   ).flatMap(({ cells }) => cells);
   if (!cells.length) return;
   if (!meadowFinishTexture || meadowFinishTexture.destroyed) {
@@ -943,7 +958,7 @@ export function appendParklandComposablePresentation(
   // The recessed floor is narrower than the authoritative cell footprint.
   // Leaving the legacy chunk exposed there reveals square backing corners.
   if (semanticFields || sources.quality === "low") {
-    const backing = components.filter(c => c.terrain === "sand" || c.terrain === "water" || c.terrain === "wetland")
+    const backing = components.filter(c => c.terrain === "sand" || c.terrain === "water" || c.terrain === "wetland" || c.terrain === "waste_area")
       .flatMap(c => c.cells);
     if (backing.length) {
       const turf = createParklandComposableMesh(

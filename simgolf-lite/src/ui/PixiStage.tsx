@@ -102,6 +102,7 @@ import {
   shouldRenderLegacyElevationFace,
   type LandscapeComponent,
 } from "../game/render/landscapeGeometry";
+import { buildWasteAreaField } from "../game/render/wasteAreaField";
 import { createBankRamp, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
 import { buildHazardBankFacePlan, hazardChunkUnderlay, hazardDepthProfile, isInteriorBankFacingViewer } from "../game/render/hazardDepth";
 import { buildLandscapeBoundaryRuns } from "../game/render/landscapeEdges";
@@ -110,7 +111,7 @@ import {
   buildHazardVisualRings,
   classifyBunkerVisualType,
 } from "../game/render/bunkerShapes";
-import { buildMacroLandformRaster } from "../game/render/macroLandform";
+import { createLandformLightingCache } from "../game/render/macroLandform";
 import { buildMacroLandformMeshData } from "../game/render/macroLandformMesh";
 import { buildLandformLevels } from "../game/render/landformGeometry";
 import { isMaintained } from "../game/render/materialFields";
@@ -3100,6 +3101,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     presentationRuntime,
   ]);
 
+  const buildMacroLandformRaster = useMemo(createLandformLightingCache, []);
+
   // Connected landscape presentation. Gameplay remains whole-tile. The
   // original chunk renderer remains the failure fallback, while Low receives
   // the same common turf field without creating connected-surface owners.
@@ -3375,6 +3378,29 @@ export function PixiStage(requestedProps: PixiStageProps) {
       )
       : layer;
     if (presentationLayer !== layer) terrainScene.lowPresentationLayer = presentationLayer;
+    // Dry waste follows the surrounding grade. A single sparse mesh keeps
+    // its gravel continuous across painted cells and feathers into the turf.
+    const waste = composableActive
+      ? buildWasteAreaField(presentationTiles, course.width, quality, themedColors.waste_area, props.terrainPatterns)
+      : null;
+    let wasteTexture: PIXI.Texture | null = null;
+    if (waste) {
+      const source = new PIXI.BufferImageSource({
+        resource: waste.pixels, width: waste.width, height: waste.height,
+        format: "rgba8unorm", alphaMode: "premultiplied-alpha",
+      });
+      source.style.scaleMode = "linear";
+      wasteTexture = terrainScene.ownGeneratedTexture(new PIXI.Texture({ source }));
+      const geometry = composableRuntime!.buildParklandComposableMeshGeometry(
+        waste.entries, course.width, subdivisions, entry => entry.cell,
+        (_, x, y) => project({ x, y }), "within-cell", waste.uv,
+      );
+      const gravel = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture: wasteTexture });
+      gravel.tint = seasonalByTerrain.waste_area?.textureTint ?? 0xffffff;
+      gravel.label = "parkland-waste-gravel";
+      gravel.eventMode = "none";
+      presentationLayer.addChild(gravel);
+    }
     // Low keeps its economical turf/hazard renderer. The shared path meshes
     // are installed above that presentation at every quality tier.
     if (quality === "low" && composableActive) {
@@ -3475,9 +3501,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
       stampAtlasGeneration(rendererLayers.terrain, atlasRevision);
       stampAtlasGeneration(layer, atlasRevision);
       recordM35Metric("connectedRebuild", performance.now() - rebuildStartedAt);
-      return;
+      return () => terrainScene.releaseGeneratedTexture(wasteTexture);
     }
     for (const component of sortedComponents) {
+      if (waste && component.terrain === "waste_area") continue;
       const presentationTerrain = component.terrain;
       // Canonical seams may displace slightly beyond authoritative ownership.
       // The render-only halo guarantees that the accepted mask always has
@@ -3814,7 +3841,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     // The masked water planes sit above this grade and below their banks.
     const macroRaster = buildMacroLandformRaster(
       heightfield,
-      effectiveTiles.map(terrain => terrain === "water" || terrain === "wetland" ? "rough" : terrain),
+      effectiveTiles.map(terrain => terrain === "water" || terrain === "wetland" || (waste && terrain === "waste_area") ? "rough" : terrain),
       course.theme,
       quality === "high" ? 6 : 4,
       "parkland-daylight",
@@ -3913,10 +3940,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
       orderedSelection?.dispose();
       if (parklandOrderedSelectionRef.current === orderedSelection) parklandOrderedSelectionRef.current = null;
       for (const texture of generatedMacroTextures) terrainScene.releaseGeneratedTexture(texture);
+      terrainScene.releaseGeneratedTexture(wasteTexture);
     };
     });
   }, [
     atlasContext,
+    buildMacroLandformRaster,
     appReady,
     atlasRevision,
     effectiveTiles,
@@ -4483,10 +4512,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
               })}
             </div>
           )}
-          <div style={{ fontWeight: 700 }}>
+          <div className="cc-stroke-summary__net" style={{ fontWeight: 700 }}>
             {t("terrainStroke.net", { net: terrainStrokePreview.net >= 0 ? formatCurrency(terrainStrokePreview.net) : t("terrainStroke.refund", { amount: formatCurrency(-terrainStrokePreview.net) }) })}
           </div>
-          <div>{t("terrainStroke.cash", { cash: formatCurrency(terrainStrokePreview.cash), projected: formatCurrency(terrainStrokePreview.projectedCash) })}</div>
+          <div className="cc-stroke-summary__cash">{t("terrainStroke.cash", { cash: formatCurrency(terrainStrokePreview.cash), projected: formatCurrency(terrainStrokePreview.projectedCash) })}</div>
           {(terrainStrokePreview.excludedCount > 0 || terrainStrokePreview.unchangedCount > 0 || terrainStrokePreview.duplicateCount > 0) && (
             <div style={{ opacity: 0.88 }}>
               {t("terrainStroke.exclusionsDetailed", {

@@ -380,7 +380,7 @@ import {
   resolveStoryChoice,
   setReturnToDesignContext,
 } from "./game/livingClub/livingClub";
-import { absoluteDayFor, advanceSeasonalDay, applySeasonCommand, createSeasonalState, seasonalState } from "./game/seasons/seasons";
+import { WEEKS_PER_SEASON, absoluteDayFor, advanceSeasonalDay, applySeasonCommand, createSeasonalState, seasonalState } from "./game/seasons/seasons";
 import { SEASONS, type SeasonCommand, type SeasonName } from "./game/seasons/types";
 import { createSystemControlState, systemControlEnvelope, type AdvancedSystemId } from "./game/experience/systemControl";
 import {
@@ -3783,13 +3783,17 @@ export default function App() {
           },
         });
       },
-      setRendererSeasonFixture: (season) => {
+      setRendererSeasonFixture: (season, phase) => {
         if (!(["spring", "summer", "autumn", "winter"] as const).includes(season)) {
           throw new Error(`Unsupported renderer season fixture: ${season}`);
         }
         const current = gameSession.getState();
         const theme = isLandTheme(current.course.theme) ? current.course.theme : BIOME_KEYS[0];
-        const absoluteDay = M53_SEVERE_WEATHER_FIXTURES[theme][season].absoluteDay;
+        // The visual review needs a settled week, away from season blending.
+        // Existing fixtures still use the pinned severe-weather calendar.
+        const absoluteDay = phase === "settled"
+          ? absoluteDayFor(SEASONS.indexOf(season) * WEEKS_PER_SEASON + Math.ceil(WEEKS_PER_SEASON / 2), 0)
+          : M53_SEVERE_WEATHER_FIXTURES[theme][season].absoluteDay;
         const week = Math.floor(absoluteDay / 7) + 1;
         const day = absoluteDay % 7;
         dispatch({

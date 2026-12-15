@@ -647,3 +647,21 @@ describe("cell-local Parkland mesh vertices", () => {
     }
   }, 15_000);
 });
+
+describe("direct terrain buffers", () => {
+  it.each([1, 2, 4])("preserves ordered triangles and custom UVs on dense and distant cells at %sx", subdivisions => {
+    const entries = [...Array.from({ length: 1100 }, (_, i) => i), 30000, 30001, 30000, 0];
+    const build = (reuse: boolean | "within-cell") => buildParklandComposableMeshGeometry(
+      entries, 220, subdivisions, cell => cell,
+      (_, x, y) => ({ x: x === 0 ? -0 : x - y, y: y + x * .375 }),
+      reuse, (_, x, y) => [y / 64, x / 64],
+    );
+    const old = build(false);
+    const shared = build(true);
+    expectOrderedGeometry(old, shared);
+    expectOrderedGeometry(old, build("within-cell"));
+    expect(shared.positions.length).toBeLessThan(old.positions.length);
+    expect(shared.indices[0]).toBe(0);
+    expect(shared.indices[shared.indices.length - subdivisions ** 2 * 6]).toBe(0);
+  });
+});
