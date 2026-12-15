@@ -37,7 +37,7 @@ jobs:
       - name: Run full browser suite shard
         run: >-
           npx playwright test
-          --grep-invert 'ZK-765 reference overlays remain populated: (parkland-summer-drought-r[0-3]-high|links-summer-storm-r[0-3]-high|desert-summer-drought-r[0-3]-high)$|ZK-571 publishes a versioned machine-only screenshot/state matrix$|M27 reports architecture for a live 36-hole, two-course estate$|M27 report remains usable with pseudo locale, text scaling, reduced motion, and color-safe terrain$|M43 packages a course locally and test plays an isolated copy$|manual reporter sends only the previewed, consented payload$|React crash boundary hands bounded crash context to an opt-in report$|terrain strokes preview and commit atomically, cancel safely, and reject unaffordable work$|M30 pace history exposes identity, local bottlenecks, and multi-course reports$|Classic completes three-hole public operations through weekly results and graduation$|single-cell bunker and natural detail render as organic landscape$|M35 click spline and post-commit node/tangent editing stay atomic$|painting water automatically commits a flat excavated basin$|M36-M37 Player Pro aims, resolves, progresses, and returns to design$|manual reporter sends only required fields when optional evidence is off$|diagnostics and renderer screenshot require separate explicit consent$|keyboard close restores focus to the launcher$|canceling an in-flight submission keeps one report ID for a safe retry$|ZK-1205 exact 144-row real-pointer placement matrix$|ZK-674 keeps (parkland|links|desert) atlas generations atomic through tier and zoom reversals$'
+          --grep-invert 'ZK-765 reference overlays remain populated: (parkland-summer-drought-r[0-3]-high|links-summer-storm-r[0-3]-high|desert-summer-drought-r[0-3]-high)$|ZK-571 publishes a versioned machine-only screenshot/state matrix$|M27 reports architecture for a live 36-hole, two-course estate$|M27 report remains usable with pseudo locale, text scaling, reduced motion, and color-safe terrain$|M43 packages a course locally and test plays an isolated copy$|manual reporter sends only the previewed, consented payload$|React crash boundary hands bounded crash context to an opt-in report$|terrain strokes preview and commit atomically, cancel safely, and reject unaffordable work$|M30 pace history exposes identity, local bottlenecks, and multi-course reports$|Classic completes three-hole public operations through weekly results and graduation$|single-cell bunker and natural detail render as organic landscape$|M35 click spline and post-commit node/tangent editing stay atomic$|painting water automatically commits a flat excavated basin$|M36-M37 Player Pro aims, resolves, progresses, and returns to design$|manual reporter sends only required fields when optional evidence is off$|diagnostics and renderer screenshot require separate explicit consent$|keyboard close restores focus to the launcher$|canceling an in-flight submission keeps one report ID for a safe retry$|ZK-1205 exact 144-row real-pointer placement matrix$|ZK-674 keeps (parkland|links|desert) atlas generations atomic through tier and zoom reversals$|P714 \[visual-matrix\]'
           --shard=${{ matrix.shard }}/20
           --workers=1
           --trace retain-on-failure-and-retries
@@ -114,6 +114,53 @@ jobs:
             simgolf-lite/playwright-report
             simgolf-lite/test-results
           if-no-files-found: ignore
+          retention-days: 14
+
+  zk714_visual_matrix:
+    name: ZK-714 visual matrix (${{ matrix.group }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { group: rotations-0-90, title: rotations 0/90 }
+          - { group: rotations-180-270, title: rotations 180/270 }
+          - { group: biomes-elevation, title: "remaining biomes, qualities, and elevation" }
+    env:
+      ZK714_MATRIX_TITLE: ${{ matrix.title }}
+      ZK714_EVIDENCE_DIR: artifacts/zk714-visual-matrix
+      PLAYWRIGHT_JSON_OUTPUT_FILE: nightly-evidence/zk714-visual-matrix-results.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: simgolf-lite/package-lock.json
+      - run: npm ci
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+      - name: Run isolated ZK-714 visual matrix group
+        timeout-minutes: 35
+        run: >-
+          npx playwright test e2e/zk714-continuous-paths.e2e.ts
+          --grep "P714 \\[visual-matrix\\] .* ${ZK714_MATRIX_TITLE}$"
+          --workers=1
+          --trace retain-on-failure-and-retries
+          --reporter=github,html,json | tee zk714-visual-matrix.log
+      - name: Upload visual matrix evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-zk714-visual-matrix-${{ matrix.group }}
+          path: |
+            simgolf-lite/zk714-visual-matrix.log
+            simgolf-lite/nightly-evidence/zk714-visual-matrix-results.json
+            simgolf-lite/artifacts/zk714-visual-matrix
+            simgolf-lite/playwright-report
+            simgolf-lite/test-results
+          if-no-files-found: error
           retention-days: 14
 
   zk1205_pointer_matrix:
@@ -797,6 +844,7 @@ jobs:
     if: always()
     needs:
       - browser
+      - zk714_visual_matrix
       - zk1205_pointer_matrix
       - zk674_biome_zoom_cache
       - m27_architecture
@@ -818,6 +866,7 @@ jobs:
         working-directory: .
         env:
           BROWSER_RESULT: ${{ needs.browser.result }}
+          ZK714_VISUAL_MATRIX_RESULT: ${{ needs.zk714_visual_matrix.result }}
           ZK1205_POINTER_MATRIX_RESULT: ${{ needs.zk1205_pointer_matrix.result }}
           ZK674_BIOME_ZOOM_CACHE_RESULT: ${{ needs.zk674_biome_zoom_cache.result }}
           M27_ARCHITECTURE_RESULT: ${{ needs.m27_architecture.result }}
@@ -834,6 +883,7 @@ jobs:
           SIMULATION_SOAK_RESULT: ${{ needs.simulation_soak.result }}
         run: |
           echo "Browser suite result: $BROWSER_RESULT"
+          echo "ZK-714 visual matrix result: $ZK714_VISUAL_MATRIX_RESULT"
           echo "ZK-1205 pointer-matrix result: $ZK1205_POINTER_MATRIX_RESULT"
           echo "ZK-674 biome/zoom-cache result: $ZK674_BIOME_ZOOM_CACHE_RESULT"
           echo "M27 architecture result: $M27_ARCHITECTURE_RESULT"
@@ -849,6 +899,9 @@ jobs:
           echo "Renderer performance result: $RENDERER_PERFORMANCE_RESULT"
           echo "Simulation soak result: $SIMULATION_SOAK_RESULT"
           if [[ "$BROWSER_RESULT" != "success" ]]; then
+            exit 1
+          fi
+          if [[ "$ZK714_VISUAL_MATRIX_RESULT" != "success" ]]; then
             exit 1
           fi
           if [[ "$ZK1205_POINTER_MATRIX_RESULT" != "success" ]]; then

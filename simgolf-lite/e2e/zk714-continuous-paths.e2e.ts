@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -404,23 +404,70 @@ test("P714 [pilot] parkland high saved-S and cross close rotation0", async ({ pa
   await capture(page, info, file, buildContinuousPathPlan(file.course), "close-bank0-r0", banks[0], 2.25, 0, "high");
 });
 
-// A 34-capture case exceeded its 30-minute limit on Linux. Keep the same
-// ordered views while allowing each bounded group to finish with a result.
-test.describe("P714 [visual-matrix] 34 desktop biome and elevation captures at actual normal1 and close2.25", () => {
-  test.describe.configure({ retries: 0 });
+type MatrixProgressEvent =
+  | { event: "group-started" }
+  | { event: "view-started" | "view-captured" | "view-reused"; label: string }
+  | { event: "group-finished"; outcome: TestInfo["status"]; activeLabel: string | null; firstError: string | null };
+
+type MatrixProgress = {
+  view: (label: string, captureView: () => Promise<void>, completion?: "view-captured" | "view-reused") => Promise<void>;
+  finish: () => void;
+};
+
+const matrixTest = test.extend<{ matrixProgress: MatrixProgress }>({
+  matrixProgress: async ({ browserName }, runTest, info) => {
+    const output = info.outputPath("zk714-progress.ndjson");
+    let activeLabel: string | null = null;
+    function record(event: MatrixProgressEvent) {
+      const line = JSON.stringify({
+        schema: "zk714-visual-matrix-progress/v1", candidate, group: info.title, browserName, timestamp: new Date().toISOString(), ...event,
+      });
+      appendFileSync(output, `${line}\n`);
+      console.log(line);
+    }
+    record({ event: "group-started" });
+    await runTest({
+      async view(label, captureView, completion = "view-captured") {
+        activeLabel = label;
+        record({ event: "view-started", label });
+        await test.step(label, captureView);
+        record({ event: completion, label });
+        activeLabel = null;
+      },
+      finish() {
+        record({ event: "group-finished", outcome: info.status, activeLabel, firstError: info.error?.message ?? info.error?.value ?? null });
+      },
+    });
+  },
+});
+
+// Nightly runs the three bounded groups in separate jobs to leave time for failure evidence.
+matrixTest.describe("P714 [visual-matrix] 34 desktop biome and elevation captures at actual normal1 and close2.25", () => {
+  matrixTest.describe.configure({ retries: 0, timeout: 1_500_000 });
+  matrixTest.afterEach(({ matrixProgress }) => matrixProgress.finish());
 
   for (const group of [[rotations[0], rotations[1]], [rotations[2], rotations[3]]] as const) {
-    test(`rotations ${group.join("/")}`, async ({ page }, info) => {
-      test.setTimeout(1_500_000); await page.setViewportSize({ width: 2560, height: 1440 }); await boot(page);
+    matrixTest(`rotations ${group.join("/")}`, async ({ matrixProgress, page }, info) => {
+      await page.setViewportSize({ width: 2560, height: 1440 }); await boot(page);
       const file = normalizedFixture(fixture()); const loaded = await publicLoad(page, file); const plan = buildContinuousPathPlan(file.course);
       let captures = 0;
       for (const rotation of group) {
-        for (let bank = 0; bank < 2; bank++) { await capture(page, info, file, plan, `normal-bank${bank}-r${rotation}`, union(banks[bank * 2], banks[bank * 2 + 1]), 1, rotation, "high"); captures++; }
+        for (let bank = 0; bank < 2; bank++) {
+          const label = `normal-bank${bank}-r${rotation}`;
+          await matrixProgress.view(label, () => capture(page, info, file, plan, label, union(banks[bank * 2], banks[bank * 2 + 1]), 1, rotation, "high"));
+          captures++;
+        }
         for (let bank = 0; bank < 4; bank++) {
+          const label = `close-bank${bank}-r${rotation}`;
           if (bank === 0 && rotation === 0 && process.env.ZK714_PILOT_CAPTURE_ACCEPTED === "1") {
-            const prior = JSON.parse(await readFile(resolve(evidence, "close-bank0-r0.json"), "utf8"));
-            expect(prior).toMatchObject({ candidate, sourceHashes, fixtureHash: hash(file), zoom: 2.25, rotation: 0, quality: "high" });
-          } else { await capture(page, info, file, plan, `close-bank${bank}-r${rotation}`, banks[bank], 2.25, rotation, "high"); captures++; }
+            await matrixProgress.view(label, async () => {
+              const prior = JSON.parse(await readFile(resolve(evidence, `${label}.json`), "utf8"));
+              expect(prior).toMatchObject({ candidate, sourceHashes, fixtureHash: hash(file), zoom: 2.25, rotation: 0, quality: "high" });
+            }, "view-reused");
+          } else {
+            await matrixProgress.view(label, () => capture(page, info, file, plan, label, banks[bank], 2.25, rotation, "high"));
+            captures++;
+          }
         }
       }
       expect(await surface(page)).toEqual(loaded);
@@ -428,18 +475,26 @@ test.describe("P714 [visual-matrix] 34 desktop biome and elevation captures at a
     });
   }
 
-  test("remaining biomes, qualities, and elevation", async ({ page }, info) => {
-    test.setTimeout(1_500_000); await page.setViewportSize({ width: 2560, height: 1440 }); await boot(page);
+  matrixTest("remaining biomes, qualities, and elevation", async ({ matrixProgress, page }, info) => {
+    await page.setViewportSize({ width: 2560, height: 1440 }); await boot(page);
     const file = normalizedFixture(fixture());
     let captures = 0;
     for (const theme of ["parkland", "links", "desert"] as const) for (const quality of ["low", "medium", "high"] as const) {
       if (theme === "parkland" && quality === "high") continue;
-      const themed = normalizedFixture(fixture("matrix", theme)); await publicLoad(page, themed);
-      await capture(page, info, themed, buildContinuousPathPlan(themed.course), `representative-${theme}-${quality}`, banks[0], 2.25, 0, quality); captures++;
+      const label = `representative-${theme}-${quality}`;
+      await matrixProgress.view(label, async () => {
+        const themed = normalizedFixture(fixture("matrix", theme)); await publicLoad(page, themed);
+        await capture(page, info, themed, buildContinuousPathPlan(themed.course), label, banks[0], 2.25, 0, quality);
+      });
+      captures++;
     }
     await publicLoad(page, file);
     const elevated = normalizedFixture(fixture("elevation")); await publicLoad(page, elevated); const elevatedPlan = buildContinuousPathPlan(elevated.course);
-    for (const rotation of [0, 90] as const) { await capture(page, info, elevated, elevatedPlan, `elevation-chunk-entrance-r${rotation}`, union(banks[0], banks[1]), 1, rotation, "high"); captures++; }
+    for (const rotation of [0, 90] as const) {
+      const label = `elevation-chunk-entrance-r${rotation}`;
+      await matrixProgress.view(label, () => capture(page, info, elevated, elevatedPlan, label, union(banks[0], banks[1]), 1, rotation, "high"));
+      captures++;
+    }
     expect(captures).toBe(10);
   });
 });
