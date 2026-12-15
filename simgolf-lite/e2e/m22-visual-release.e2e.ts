@@ -24,7 +24,7 @@ test("M22 structures, furniture, crossings, rotations, and editor controls", asy
     for (const rotation of [0, 90, 180, 270]) {
       if (rotation > 0) await page.keyboard.press("e");
       await expect(page.getByLabel(`View bearing ${rotation} degrees`)).toHaveCount(1);
-      const shot = await canvas.screenshot({ path: `artifacts/m22-${theme}-${rotation}.png` });
+      const shot = await canvas.screenshot({ path: testInfo.outputPath(`m22-${theme}-${rotation}.png`) });
       await testInfo.attach(`${theme}-${rotation}`, { body: shot, contentType: "image/png" });
       if (rotation === 0) themeCaptures.push(shot);
     }
