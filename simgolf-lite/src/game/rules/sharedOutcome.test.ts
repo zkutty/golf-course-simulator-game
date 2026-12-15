@@ -6,6 +6,124 @@ import {
 import { calculateShotEffects } from "./shotEffects";
 import { createSharedShotOutcome, resolveSharedRules } from "./sharedOutcome";
 import { isValidSharedShotOutcome } from "./contracts";
+import { BIVARIATE_DISPERSION_MODEL_VERSION } from "./dispersionRegistry";
+import { resolveBivariateDispersionShot } from "./dispersionRuntime";
+
+function outcomeWithDispersion(requestedDispersionTiles: number) {
+  const seed = 3195363487;
+  const appliedWind = {
+    version: 1 as const,
+    sourceMode: "directional" as const,
+    headwindMph: -7.646061379787964,
+    crosswindMph: -2.353241461583352,
+    carryMultiplier: 0.9723177123557482,
+    lateralCenterlineTiles: -0.022526,
+  };
+  const dispersion = resolveBivariateDispersionShot({
+    clubId: "five_iron",
+    effectiveDispersionTiles: requestedDispersionTiles,
+    accuracy: 41.80866556,
+    consistency: 45.83442017,
+    appliedWind,
+  }, seed);
+  const effects = calculateShotEffects({
+    clubId: "five_iron", lie: "fairway", recoverySkill: 50,
+    technique: "normal", flightProfile: "high",
+  });
+  if (!dispersion || !effects.ok) throw new Error("Expected a valid bivariate shot fixture");
+  const { resolvedFrom, centerline, sample, appliedWindLateralTiles } = dispersion;
+  const rest = { x: 14, y: 9 };
+  const appliedDispersion = {
+    version: 1 as const,
+    mode: "bivariate_v1" as const,
+    modelVersion: BIVARIATE_DISPERSION_MODEL_VERSION,
+    clubId: "five_iron" as const,
+    seed,
+    effectiveDispersionTiles: resolvedFrom.effectiveDispersionTiles,
+    accuracy: resolvedFrom.accuracy,
+    consistency: resolvedFrom.consistency,
+    centerlineLongitudinalTiles: centerline.longitudinalTiles,
+    centerlineLateralInputTiles: resolvedFrom.centerlineLateralTiles,
+    centerlineLateralTiles: centerline.lateralTiles,
+    appliedWindLateralTiles,
+    sample: {
+      isTail: sample.isTail,
+      mahalanobisRadius: sample.mahalanobisRadius,
+      longitudinalTiles: sample.offset.longitudinalTiles,
+      lateralTiles: sample.offset.lateralTiles,
+    },
+  };
+  const outcome = createSharedShotOutcome({
+    trace: {
+      id: "shot-player-pro-hole-1-3",
+      holeId: "hole-1",
+      shotNumber: 3,
+      club: "5 Iron",
+      technique: "normal",
+      power: 1,
+      from: { x: 1, y: 9 },
+      aim: rest,
+      landing: rest,
+      rest,
+      carryYards: 130,
+      rollYards: 0,
+      lieBefore: "fairway",
+      lieAfter: "fairway",
+      penaltyStrokes: 0,
+      holed: false,
+      seed,
+      evidence: [],
+    },
+    effects: effects.value,
+    requestedCarryYards: 130,
+    requestedDispersionTiles,
+    appliedWind,
+    appliedDispersion,
+  });
+  return { outcome, appliedDispersion, appliedWind };
+}
+
+describe("persisted bivariate dispersion rounding", () => {
+  it.each([
+    { raw: 2.9325 * 1.0626, requested: 3.116075, retained: 3.1160745, rerounded: 3.116074 },
+    { raw: 2.0000014999, requested: 2.000001, retained: 2.0000015, rerounded: 2.000002 },
+  ])("accepts writer output from overlapping precision bins at $retained", ({ raw, requested, retained, rerounded }) => {
+    const { outcome, appliedDispersion } = outcomeWithDispersion(raw);
+    expect(outcome.requestedDispersionTiles).toBe(requested);
+    expect(appliedDispersion.effectiveDispersionTiles).toBe(retained);
+    expect(Number(retained.toFixed(6))).toBe(rerounded);
+    expect(isValidSharedShotOutcome(JSON.parse(JSON.stringify(outcome)))).toBe(true);
+  });
+
+  it("preserves exact matches and rejects mismatches next to a six-place boundary", () => {
+    // These are one nine-place unit away from the exact boundary on either side.
+    for (const [raw, incorrectRequest] of [[3.116074499, 3.116075], [3.116074501, 3.116074]]) {
+      const { outcome } = outcomeWithDispersion(raw);
+      expect(isValidSharedShotOutcome(outcome)).toBe(true);
+      expect(isValidSharedShotOutcome({ ...outcome, requestedDispersionTiles: incorrectRequest })).toBe(false);
+    }
+    const exact = outcomeWithDispersion(3.1160745);
+    expect(isValidSharedShotOutcome(exact.outcome)).toBe(true);
+    const noncanonical = { ...exact.appliedDispersion, effectiveDispersionTiles: 3.1160744999 };
+    expect(isValidSharedShotOutcome({ ...exact.outcome, appliedDispersion: noncanonical })).toBe(true);
+    expect(isValidSharedShotOutcome({ ...exact.outcome, requestedDispersionTiles: 3.116075, appliedDispersion: noncanonical })).toBe(false);
+  });
+
+  it("preserves seeded and wind checks when the two rounded values differ", () => {
+    const { outcome, appliedDispersion, appliedWind } = outcomeWithDispersion(2.9325 * 1.0626);
+    expect(appliedDispersion.sample).toEqual({
+      isTail: false, mahalanobisRadius: 1.88801878, longitudinalTiles: 0.975526158, lateralTiles: 1.248250958,
+    });
+    expect(isValidSharedShotOutcome(outcome)).toBe(true);
+    expect(isValidSharedShotOutcome({ ...outcome, requestedDispersionTiles: 3.1160749999 })).toBe(false);
+    expect(isValidSharedShotOutcome({ ...outcome, requestedDispersionTiles: 3.116076 })).toBe(false);
+    expect(isValidSharedShotOutcome({ ...outcome, appliedDispersion: { ...appliedDispersion, seed: appliedDispersion.seed + 1 } })).toBe(false);
+    expect(isValidSharedShotOutcome({
+      ...outcome, appliedDispersion: { ...appliedDispersion, sample: { ...appliedDispersion.sample, lateralTiles: 1.248250959 } },
+    })).toBe(false);
+    expect(isValidSharedShotOutcome({ ...outcome, appliedWind: { ...appliedWind, lateralCenterlineTiles: -0.022525 } })).toBe(false);
+  });
+});
 
 function snapshotFor(classification: "red" | "yellow") {
   const width = 10;

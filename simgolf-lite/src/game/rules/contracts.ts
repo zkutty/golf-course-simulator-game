@@ -6,6 +6,7 @@ import { BIVARIATE_DISPERSION_MODEL_VERSION, dispersionClub, type ShotClubId } f
 import {
   isValidAppliedShotWindV1,
   resolveBivariateDispersionShot,
+  roundBivariateValue,
 } from "./dispersionRuntime";
 
 export const SHOT_RULES_CONTRACT_VERSION = 1 as const;
@@ -146,7 +147,7 @@ export interface AppliedDispersionV1 {
   modelVersion: typeof BIVARIATE_DISPERSION_MODEL_VERSION;
   clubId: ShotClubId;
   seed: number;
-  /** Canonical nine-decimal bivariate input; rounds to owning requestedDispersionTiles. */
+  /** Nine-decimal bivariate input. The owner rounds the original input independently to six decimals. */
   effectiveDispersionTiles: number;
   accuracy: number;
   consistency: number;
@@ -210,6 +211,20 @@ export function isValidAppliedDispersionV1(value: unknown): value is AppliedDisp
     || !boundedFinite(value.sample.lateralTiles, -32, 32)
   ) return false;
   return true;
+}
+
+function matchesRequestedDispersion(requested: number, applied: number): boolean {
+  if (Number(applied.toFixed(6)) === requested) return true;
+  if (roundBivariateValue(applied) !== applied) return false;
+
+  // A nine-place rounding bin can cross a six-place midpoint only when
+  // its center is exactly that midpoint. Either adjacent value can then
+  // come from the writer's independently rounded original input.
+  const billionthsPerTile = 1_000_000_000;
+  const billionths = Math.round(applied * billionthsPerTile);
+  if (billionths % 1_000 !== 500) return false;
+  return requested === (billionths - 500) / billionthsPerTile
+    || requested === (billionths + 500) / billionthsPerTile;
 }
 
 /**
@@ -402,7 +417,7 @@ export function isValidSharedShotOutcome(value: unknown): value is SharedShotOut
   if (appliedWind !== undefined && !isValidAppliedShotWindV1(appliedWind)) return false;
   const appliedDispersion = value.appliedDispersion;
   if (appliedDispersion != null && (!isValidAppliedDispersionV1(appliedDispersion)
-    || Number(appliedDispersion.effectiveDispersionTiles.toFixed(6)) !== value.requestedDispersionTiles
+    || !matchesRequestedDispersion(value.requestedDispersionTiles, appliedDispersion.effectiveDispersionTiles)
     || !isCoherentAppliedDispersionV1(appliedDispersion, appliedWind))) return false;
   if (appliedDispersion != null && appliedWind == null
     && appliedDispersion.appliedWindLateralTiles !== 0) return false;
