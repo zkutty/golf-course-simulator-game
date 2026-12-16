@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { dismissReachableAchievementToast } from "./achievement-toast";
 
 type SurfaceSnapshot = ReturnType<NonNullable<Window["__coursecraftTest"]>["terrainSurfaceState"]>;
 
@@ -128,15 +129,10 @@ test("ZK-446 Area brush commits one connected filled mask and round-trips it exa
   const announcement = page.locator('.sr-only[role="status"]');
   await expect(announcement).toHaveCount(1);
   const advisorLiveRegion = page.getByTestId("advisor-card").locator('[aria-live="polite"]');
-  const achievementToast = page.getByTestId("achievement-toast").first();
   // The fixture's cash earns a higher-priority achievement. Dismiss only a
   // reachable toast so the advisor can share the screen with quick-save status.
   await expect.poll(async () => {
-    await achievementToast.evaluateAll(([toast]) => {
-      if (!(toast instanceof HTMLElement) || !toast.checkVisibility({ checkVisibilityCSS: true })) return;
-      const { left, top, width, height } = toast.getBoundingClientRect();
-      if (toast.contains(document.elementFromPoint(left + width / 2, top + height / 2))) toast.click();
-    });
+    await dismissReachableAchievementToast(page);
     return advisorLiveRegion.count();
   }, { timeout: 5_000, intervals: [100], message: "the advisor's live region returns after queued achievements" }).toBe(1);
   const advisorText = (await advisorLiveRegion.innerText()).trim();
