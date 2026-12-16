@@ -3,7 +3,7 @@ import { courseNotice, pendingCourseMilestone } from "./courseNotice";
 
 describe("course notice order", () => {
   const crowded = {
-    blocked: false, inspecting: false, milestone: 9 as const, achievement: true, teeOffer: true, advisor: "ordinary" as const,
+    blocked: false, inspecting: false, milestone: 9 as const, achievement: true, teeOffer: true, placingMarker: false, advisor: "ordinary" as const,
   };
 
   it("first acknowledges the ninth hole, then releases the existing optional notices", () => {
@@ -11,6 +11,13 @@ describe("course notice order", () => {
     expect(courseNotice({ ...crowded, milestone: undefined })).toBe("achievement");
     expect(courseNotice({ ...crowded, milestone: undefined, achievement: false })).toBe("tee");
     expect(courseNotice({ ...crowded, milestone: undefined, achievement: false, teeOffer: false })).toBe("advisor");
+  });
+
+  it("holds the optional tee offer through marker placement without hiding milestones", () => {
+    const afterMilestone = { ...crowded, milestone: undefined, achievement: false };
+    expect(courseNotice({ ...crowded, placingMarker: true })).toBe("milestone");
+    expect(courseNotice({ ...afterMilestone, placingMarker: true })).toBe("advisor");
+    expect(courseNotice(afterMilestone)).toBe("tee");
   });
 
   it("gives a blocking surface precedence and keeps warnings available during inspection", () => {

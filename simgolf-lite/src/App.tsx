@@ -5502,7 +5502,9 @@ export default function App() {
     dispatch({ type: "PLACE_GREEN", holeIndex: activeHoleIndex, position: green });
     void audio.playSfx("confirm");
 
-    if (!activeTutorial && course.holes.filter((hole) => hole.tee && hole.green).length < 8) setTeeSetupPrompt({ holeIndex: activeHoleIndex });
+    if (!activeTutorial && course.holes.filter((hole) => hole.tee && hole.green).length < 8) {
+      setTeeSetupPrompt((pending) => pending ?? { holeIndex: activeHoleIndex });
+    }
     setSelectedTeeSet("member");
     if (activeTutorial?.stage === "place-hole") {
       // Keep the completed invited route authoritative and visible through
@@ -6023,6 +6025,7 @@ export default function App() {
     milestone: upcomingMilestone,
     achievement: Boolean(nextAchievement),
     teeOffer: Boolean(teeSetupPrompt),
+    placingMarker: editorMode === "HOLE_WIZARD" && wizardStep !== "TEE",
     advisor: advisorAvailable ? advisorMessage.priority === "warning" ? "warning" : "ordinary" : null,
   });
   const celebration = primaryNotice === "milestone" && upcomingMilestone ? `milestone-${upcomingMilestone}`

@@ -174,6 +174,20 @@ async function dismissPostOperationOverlays(page: Page, freezeLive = false) {
       closedLayer = true;
       await pause();
     }
+    // A milestone or achievement can hide an outstanding tee offer until
+    // acknowledged. Clear them in display order before using the canvas.
+    const milestone = page.getByTestId("tutorial-milestone-toast");
+    if (await milestone.isVisible()) {
+      await milestone.getByRole("button", { name: "Dismiss milestone", exact: true }).click();
+      closedLayer = true;
+      await pause();
+    }
+    const achievement = page.getByTestId("achievement-toast").first();
+    if (await achievement.isVisible()) {
+      await achievement.click();
+      closedLayer = true;
+      await pause();
+    }
     const teeSetupOffer = page.getByTestId("tee-setup-offer");
     if (await teeSetupOffer.isVisible().catch(() => false)) {
       await teeSetupOffer.getByRole("button", { name: "Not now", exact: true }).click();
@@ -316,14 +330,19 @@ async function buildFirstHole(page: Page, operatorDemo = false) {
   await expectStep(page, "invite-group");
 }
 
-async function buildAdditionalHole(page: Page, freezeLive = false) {
-  await dismissPostOperationOverlays(page, freezeLive);
+async function prepareAdditionalHole(page: Page) {
   await page.evaluate(() => window.__coursecraftPixiTest!.fitWholeCourse());
   const surface = await page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState());
   const [start, end] = candidateRoute(surface);
   await page.locator('[data-tutorial-target="editor-tools"]').getByRole("button", { name: "Design", exact: true }).click();
   await dragRoute(page, await canvas(page), start, end);
   await page.getByRole("button", { name: "Hole Wizard" }).click();
+  return [start, end] as const;
+}
+
+async function buildAdditionalHole(page: Page, freezeLive = false) {
+  await dismissPostOperationOverlays(page, freezeLive);
+  const [start, end] = await prepareAdditionalHole(page);
   await clickTile(page, await canvas(page), start);
   await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
   await clickTile(page, await canvas(page), end);
@@ -1216,6 +1235,38 @@ test("Classic completes three-hole public operations through weekly results and 
     validHoles: 9,
   });
   await page.screenshot({ path: path.join(evidenceDir, "03-classic-nine-hole-management-cycle.png"), fullPage: true });
+});
+
+test("an optional tee offer waits for the next hole's draft to finish or reset", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Quick Start", exact: true }).click();
+  await page.getByRole("dialog", { name: "First-launch tutorial" }).getByRole("button", { name: "Skip tutorial", exact: true }).click();
+  await canvas(page);
+  await buildAdditionalHole(page, true);
+  await dismissAchievementToasts(page);
+  const offer = page.getByTestId("tee-setup-offer");
+  await expect(offer).toBeVisible();
+
+  const [tee, green] = await prepareAdditionalHole(page);
+  const placeTee = async () => {
+    await clickTile(page, await canvas(page), tee);
+    await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
+    await expect(offer).toBeHidden();
+  };
+  await placeTee();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(offer).toBeVisible();
+
+  await placeTee();
+  await clickTile(page, await canvas(page), green);
+  await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState().holes.filter(hole => hole.valid).length)).toBe(2);
+  await dismissAchievementToasts(page);
+  await expect(offer).toBeVisible();
+  await offer.getByTestId("offer-forward-tee").click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor)).toMatchObject({
+    activeHole: 1,
+    setupPlacement: { kind: "tee", key: "forward" },
+  });
 });
 
 test("week-close report owns pointer and keyboard input across supported viewports", async ({ page }, testInfo) => {

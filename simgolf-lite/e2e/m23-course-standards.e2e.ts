@@ -75,7 +75,13 @@ test("M23 tee sets, pin rotations, ratings, editor, and daily operations", async
 test("offers optional point-and-click tee construction immediately after a hole", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?m23Fixture=1&teeOfferFixture=1");
-  await expect(page.getByTestId("tee-setup-offer")).toBeVisible();
+  const offer = page.getByTestId("tee-setup-offer");
+  const award = page.getByTestId("achievement-toast").first();
+  // The fixture can earn achievements before the optional offer gets its turn.
+  await expect.poll(async () => {
+    if (await award.isVisible()) await award.click();
+    return offer.isVisible();
+  }).toBe(true);
   await expect(page.getByTestId("offer-forward-tee")).toContainText("from $");
   await page.getByTestId("offer-forward-tee").click();
   await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").editor?.selectedTeeSet)).toBe("forward");
