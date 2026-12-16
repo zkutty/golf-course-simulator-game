@@ -1971,7 +1971,7 @@ export default function App() {
     }
   }, [gameSession, live, setWorld]);
 
-  const bookTournament = useCallback(async (tier: TournamentTier, daysAhead: number): Promise<string | null> => {
+  async function bookTournament(tier: TournamentTier, daysAhead: number): Promise<string | null> {
     const { createTournamentEvent, scheduleTournament } = await import("./game/tournaments/tournamentScheduling");
     const current = gameSession.getState();
     const created = createTournamentEvent({
@@ -1987,7 +1987,7 @@ export default function App() {
     setA11yMessage(t("tournament.booked"));
     if (soundEnabled) void audio.playSfx("cash");
     return null;
-  }, [audio, gameSession, live.status.dayIndex, setWorld, soundEnabled, t]);
+  }
 
   useEffect(() => {
     if ((!import.meta.env.DEV && !(import.meta.env.MODE === "e2e" && import.meta.env.VITE_ZK682_STABILITY_FIXTURE === "1")) || perfFixtureLoadedRef.current) return;
