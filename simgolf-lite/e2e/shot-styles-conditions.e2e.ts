@@ -223,12 +223,13 @@ async function setup(page: Page, scenario: "obstacle" | "water" | "slopes", rota
   if (controlledInfo) await captureClock(page).holdQuiescent("player");
   return errors;
 }
-async function commit(page: Page, club: string, target: { x: number; y: number }, firstProgress: number, requireWaterAim = false) {
+async function commit(page: Page, club: string, target: { x: number; y: number }, firstProgress: number, requireWaterAim = false, power = 25) {
   await page.getByTestId("player-shot-club").selectOption(club);
   await page.getByTestId("player-shot-style").selectOption("straight_run");
   await page.getByTestId("player-shot-power").focus();
   await page.keyboard.press("Home");
-  await expect(page.getByTestId("player-shot-power")).toHaveValue("25");
+  for (let value = 25; value < power; value++) await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("player-shot-power")).toHaveValue(String(power));
   const bounds = await page.locator(".cc-pixi-stage canvas").boundingBox();
   if (!bounds) throw new Error("Missing native canvas bounds.");
   const pointerExit = { x: bounds.x + bounds.width * .35, y: bounds.y + bounds.height * .45 };
@@ -253,9 +254,12 @@ async function commit(page: Page, club: string, target: { x: number; y: number }
   const readCommitted = () => committed ??= verifyCommittedShot(page);
   return { readCommitted, firstPhase };
 }
-async function pixelEvidence(page: Page, info: TestInfo, name: string, point: { x: number; y: number }, heightYards: number, marker: "ball" | "relief" | "penalty-rest" = "ball", requireWaterClearance = false, pausedOverlay?: Awaited<ReturnType<ReturnType<typeof captureClock>["clearView"]>>) {
+async function pixelEvidence(page: Page, info: TestInfo, name: string, point: { x: number; y: number }, heightYards: number, marker: "ball" | "relief" | "penalty-rest" = "ball", requireWaterClearance = false, pausedOverlay?: Awaited<ReturnType<ReturnType<typeof captureClock>["clearView"]>>, reboundYards = 0) {
   const camera = (await state(page)).camera;
-  const iso = worldToIso(point.x + .5, point.y + .5, heightYards / 2.5, camera.rotation as IsoRotation);
+  const iso = worldToIso(point.x + .5, point.y + .5, (heightYards - reboundYards) / 2.5, camera.rotation as IsoRotation);
+  // A short hop is drawn above the ground with the legible 14px lift curve.
+  // Compute its projection from the saved motion independently of Pixi.
+  if (reboundYards > 0) iso.y -= 14 * Math.sqrt(reboundYards / (1 + reboundYards));
   const transform = await page.evaluate(() => window.__coursecraftPixiTest!.cameraTransform());
   const canvas = page.locator(".cc-pixi-stage canvas");
   const bounds = await canvas.boundingBox();
@@ -297,12 +301,13 @@ async function capture(page: Page, info: TestInfo, readCommitted: ReadCommittedS
   expect(frozen.shotId).toBe(motion.identity.shotId);
   expect(frozen.motionProgress).toBeGreaterThanOrEqual(progress);
   const expected = sampleRetainedShotMotion(motion, frozen.motionProgress)!;
+  expect(expected.phase).toBe(phase);
   expect(frozen.phase).toBe(phase);
   expect(frozen.point.x).toBeCloseTo(expected.point.x, 7);
   expect(frozen.point.y).toBeCloseTo(expected.point.y, 7);
   expect(frozen.heightYards).toBeCloseTo(expected.heightYards, 7);
   const pausedOverlay = await captureClock(page).clearView(name, pauseProof);
-  const visible = await pixelEvidence(page, info, name, expected.point, expected.heightYards, "ball", requireWaterClearance, pausedOverlay);
+  const visible = await pixelEvidence(page, info, name, expected.point, expected.heightYards, "ball", requireWaterClearance, pausedOverlay, expected.reboundYards);
   expect(frozen.ball.x).toBeCloseTo(visible.iso.x, 6);
   expect(frozen.ball.y).toBeCloseTo(visible.iso.y, 6);
   return { frozen, expected, visible, pausedOverlay };
@@ -344,7 +349,11 @@ test("obstacle collision and vertical drop use committed motion before static re
   expect(motion.postCollisionPath.length).toBeGreaterThanOrEqual(2);
   const collision = motion.events.find((event) => event.kind === "collision")!;
   expect(collision.heightYards).toBeGreaterThan(motion.physicalRest.heightYards);
-  const drop = await capture(page, info, readCommitted, .62, "obstacle-drop", "post_collision");
+  const landing = motion.groundPath[0]!.time;
+  expect(collision.time).toBeLessThan(landing);
+  const drop = await capture(page, info, readCommitted, (collision.time + landing) / 2, "obstacle-drop", "post_collision");
+  expect(drop.frozen.motionProgress).toBeGreaterThan(collision.time);
+  expect(drop.frozen.motionProgress).toBeLessThan(landing);
   expect(drop.expected.heightYards).toBeLessThan(collision.heightYards);
   const saved = await finish(page, motion);
   const rest = await pixelEvidence(page, info, "obstacle-rest", motion.physicalRest.point, motion.physicalRest.heightYards);
@@ -354,16 +363,35 @@ test("obstacle collision and vertical drop use committed motion before static re
   await captureClock(page).finalize();
 });
 
-test("water physical rest and static legal relief remain distinct with one penalty", async ({ page }, info) => {
+for (const direct of [true, false]) test(direct
+  ? "direct water impact stops at first contact with one penalty"
+  : "water physical rest and static legal relief remain distinct with one penalty", async ({ page }, info) => {
   const errors = await setup(page, "water", 0, info);
-  const { readCommitted, firstPhase } = await commit(page, "Driver", { x: 18, y: 8 }, .25, true);
+  const { readCommitted, firstPhase } = await commit(page, direct ? "Driver" : "Pitching Wedge", { x: 18, y: 8 }, .25, true, direct ? 25 : 30);
   const airborne = await capture(page, info, readCommitted, .25, "water-airborne", "airborne", firstPhase, true);
   const { motion, shot } = await readCommitted();
   expect(shot.penaltyStrokes).toBe(1);
   expect(shot.sharedOutcome!.ruling.penaltyKind).toBe("penalty_area");
   expect(motion.reliefPosition).not.toBeNull();
   expect(motion.reliefPosition).not.toEqual(motion.physicalRest.point);
-  const contact = await capture(page, info, readCommitted, .8, "water-ground-contact", "rollout", undefined, true);
+  // Direct water entry has no roll interval. Keep the original driver shot
+  // and exercise a real fairway-to-water roll with a second native swing.
+  const contact = direct
+    ? await capture(page, info, readCommitted, .8, "water-descent", "airborne", undefined, true)
+    : await capture(page, info, readCommitted, .8, "water-ground-contact", "rollout", undefined, true);
+  if (direct) {
+    expect(shot.rollYards).toBe(0);
+    expect(motion.groundTiming?.steps).toEqual([0]);
+    expect(motion.landing).toEqual(motion.physicalRest);
+    expect(motion.events.find(event => event.kind === "first_contact")!.time).toBe(1);
+    expect(contact.expected.heightYards).toBeGreaterThan(motion.physicalRest.heightYards);
+  } else {
+    expect(shot.rollYards).toBeGreaterThan(0);
+    expect(motion.landing.point.x).toBeLessThan(8);
+    expect(motion.physicalRest.point.x).toBeGreaterThanOrEqual(8);
+    expect(contact.expected.reboundYards).toBeGreaterThan(0);
+    expect(contact.frozen.ball.y).toBeLessThan(contact.frozen.shadow.y);
+  }
   expect(contact.expected.point).not.toEqual(motion.reliefPosition);
   const saved = await finish(page, motion);
   expect(saved.penalties).toBe(1);
