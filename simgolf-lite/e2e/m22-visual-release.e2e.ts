@@ -44,6 +44,11 @@ test("M22 structures, furniture, crossings, rotations, and editor controls", asy
   await page.keyboard.press("Enter");
   await designDock.getByTestId("design-card-decor-boardwalk").focus();
   await page.keyboard.press("Enter");
+  const inspector = designDock.getByTestId("design-inspector");
+  await expect(inspector).toBeHidden();
+  await designDock.getByRole("button", { name: "Open details", exact: true }).click();
+  await expect(inspector).toBeVisible();
+  await expect(inspector.getByLabel("Decoration span")).toBeVisible();
   const decorationActions = designDock.getByRole("group", { name: "Decoration action" });
   await decorationActions.getByRole("button", { name: "Rotate" }).click();
   await decorationActions.getByRole("button", { name: "Remove" }).click();
