@@ -28,20 +28,11 @@ const isShadedLand = (terrain: Terrain) => (
   terrain !== "water" && terrain !== "wetland" && terrain !== "path"
 );
 
-function sampleTerrain(
-  tiles: readonly Terrain[],
-  width: number,
-  height: number,
-  x: number,
-  y: number,
-): Terrain {
-  const cx = Math.max(0, Math.min(width - 1, Math.floor(x)));
-  const cy = Math.max(0, Math.min(height - 1, Math.floor(y)));
-  return tiles[cy * width + cx];
-}
-
 const TENT_RADIUS = 1.2;
 const SURROUND_RADIUS = 2.4;
+// Store lighting summaries for short runs of each row so a localized edit
+// need only resample the filters near its changed cells.
+const SUMMARY_TILES = 8;
 const AXIS_SAMPLES_PER_PIXEL = 5 * 3;
 const AXIS_VALUES_PER_PIXEL = AXIS_SAMPLES_PER_PIXEL * 3;
 // The furthest vertical taps are center +/- (2.4 + 1.2). Include the
@@ -178,37 +169,46 @@ export function buildMacroLandformRaster(
   const previous = prior && prior.raster.width === width && prior.raster.height === height
     && prior.density === density && prior.theme === theme && prior.style === style ? prior : undefined;
   const shaded = cache ? Uint8Array.from(tiles, t => Number(isShadedLand(t))) : undefined;
-  let first = 0, end = height;
+  const blockWidth = SUMMARY_TILES * density;
+  const blocksPerRow = Math.ceil(width / blockWidth);
+  let firstRow = 0, endRow = height, firstBlock = 0, endBlock = blocksPerRow;
   if (previous && shaded) {
-    first = height;
-    end = 0;
+    firstRow = height;
+    endRow = 0;
+    firstBlock = blocksPerRow;
+    endBlock = 0;
+    const include = (left: number, top: number, right: number, bottom: number) => {
+      firstRow = Math.min(firstRow, top * density);
+      endRow = Math.max(endRow, bottom * density);
+      firstBlock = Math.min(firstBlock, Math.floor(left / SUMMARY_TILES));
+      endBlock = Math.max(endBlock, Math.ceil(right / SUMMARY_TILES));
+    };
     // Every changed vertex influences the tent filter up to 3.6 tiles
     // away, plus one bilinear interval. Include both sides of that halo.
     const radius = Math.ceil(SURROUND_RADIUS + TENT_RADIUS + 1);
+    const vertexStride = field.width + 1;
     for (let i = 0; i < field.vertices.length; i++) {
       if (field.vertices[i] === previous.vertices[i]) continue;
-      const y = Math.floor(i / (field.width + 1));
-      first = Math.min(first, (y - radius) * density);
-      end = Math.max(end, (y + radius) * density);
+      const x = i % vertexStride;
+      const y = Math.floor(i / vertexStride);
+      include(x - radius, y - radius, x + radius, y + radius);
     }
     for (let i = 0; i < shaded.length; i++) {
       if (shaded[i] === previous.shaded[i]) continue;
+      const x = i % field.width;
       const y = Math.floor(i / field.width);
-      first = Math.min(first, y * density);
-      end = Math.max(end, (y + 1) * density);
+      include(x, y, x + 1, y + 1);
     }
-    if (first >= end) return previous.raster;
-    first = Math.max(0, first);
-    end = Math.min(height, end);
+    if (firstRow >= endRow || firstBlock >= endBlock) return previous.raster;
+    firstRow = Math.max(0, firstRow);
+    endRow = Math.min(height, endRow);
+    firstBlock = Math.max(0, firstBlock);
+    endBlock = Math.min(blocksPerRow, endBlock);
   }
   const shadow = previous ? previous.raster.shadow.slice() : new Uint8ClampedArray(width * height * 4);
   const highlight = previous ? previous.raster.highlight.slice() : new Uint8ClampedArray(width * height * 4);
-  if (previous) {
-    shadow.fill(0, first * width * 4, end * width * 4);
-    highlight.fill(0, first * width * 4, end * width * 4);
-  }
-  const grades = previous ? previous.grades.slice() : new Float64Array(height);
-  const counts = previous ? previous.counts.slice() : new Uint32Array(height);
+  const grades = previous ? previous.grades.slice() : new Float64Array(height * blocksPerRow);
+  const counts = previous ? previous.counts.slice() : new Uint32Array(height * blocksPerRow);
   const owner = getBiomeDefinition(theme).content.materials.terrain;
   const profile = SHADE_PROFILES[owner];
   // Softer sky light preserves the grade gradient without covering the turf
@@ -225,68 +225,79 @@ export function buildMacroLandformRaster(
   let maximumGrade = 0;
   let shadedSamples = 0;
 
-  for (let py = first; py < end; py++) {
-    let rowGrade = 0, rowCount = 0;
+  for (let py = firstRow; py < endRow; py++) {
     const y = (py + 0.5) / density;
-    let firstRow = Infinity;
-    let lastRow = -1;
-    for (let px = 0; px < width; px++) {
-      const x = (px + 0.5) / density;
-      const terrain = sampleTerrain(tiles, field.width, field.height, x, y);
-      if (!isShadedLand(terrain)) continue;
-      const offset = (py * width + px) * 4;
-
-      const xOffset = px * AXIS_VALUES_PER_PIXEL;
-      if (preparedUntil[px] === -1) prepareAxis(columns, xOffset, x, field.width);
-      if (lastRow === -1) {
-        prepareAxis(rows, yOffset, y, field.height);
-        for (let axis = yOffset; axis < yOffset + AXIS_VALUES_PER_PIXEL; axis += 3) {
-          const lower = rows[axis];
-          const upper = rows[axis + 1];
-          firstRow = Math.min(firstRow, lower);
-          lastRow = Math.max(lastRow, upper);
-          rows[axis] = (lower % HORIZONTAL_CACHE_ROWS) * horizontalStride;
-          rows[axis + 1] = (upper % HORIZONTAL_CACHE_ROWS) * horizontalStride;
+    const tileRow = Math.floor(py / density) * field.width;
+    let firstVertexRow = Infinity;
+    let lastVertexRow = -1;
+    for (let block = firstBlock; block < endBlock; block++) {
+      let blockGrade = 0, blockCount = 0;
+      const lastColumn = Math.min(width, (block + 1) * blockWidth);
+      for (let px = block * blockWidth; px < lastColumn; px++) {
+        const x = (px + 0.5) / density;
+        const terrain = tiles[tileRow + Math.floor(px / density)];
+        const offset = (py * width + px) * 4;
+        if (!isShadedLand(terrain)) {
+          if (previous) {
+            shadow[offset + 3] = 0;
+            highlight.fill(0, offset, offset + 4);
+          }
+          continue;
         }
-      }
-      if (preparedUntil[px] < lastRow) {
-        // Both ends advance monotonically with y. A column can skip entirely
-        // unshaded intervals, so begin at the first row the new window needs.
-        prepareHorizontalColumn(field, samples, xOffset, Math.max(firstRow, preparedUntil[px] + 1), lastRow);
-        preparedUntil[px] = lastRow;
-      }
-      const column = px * AXIS_SAMPLES_PER_PIXEL;
-      const { dx, dy } = filteredGradient(samples, column, yOffset);
-      rowGrade = Math.max(rowGrade, Math.hypot(dx, dy));
 
-      // Diffuse exposure is a two-dimensional surface property, not a stroke
-      // following an elevation boundary. Broad normals carry the shoulder and
-      // local sky occlusion carries its foot. Flat summits remain flat, with no
-      // manufactured vertical face on the reverse bearing.
-      const center = filteredHeight(samples, column, yOffset);
-      const surround = (filteredHeight(samples, column + 9, yOffset) +
-        filteredHeight(samples, column + 12, yOffset) +
-        filteredHeight(samples, column, yOffset + 27) +
-        filteredHeight(samples, column, yOffset + 36)) / 4;
-      const exposure = (1 - 2.8 * (dx * .82 + dy * .57)) /
-        Math.sqrt(1 + 7.84 * (dx * dx + dy * dy)) - 1;
-      const shadowAlpha = Math.round(shadowGain * Math.min(100,
-        Math.max(0, -exposure) * profile.shadow + Math.max(0, surround - center) * profile.ambientGrade,
-      ));
-      const highlightAlpha = Math.round(Math.min(22, Math.max(0, exposure) * profile.highlight * .45));
-      if (shadowAlpha || highlightAlpha) rowCount++;
-      shadow[offset + 3] = shadowAlpha;
-      highlight[offset] = 255;
-      highlight[offset + 1] = 255;
-      highlight[offset + 2] = 255;
-      highlight[offset + 3] = highlightAlpha;
+        const xOffset = px * AXIS_VALUES_PER_PIXEL;
+        if (preparedUntil[px] === -1) prepareAxis(columns, xOffset, x, field.width);
+        if (lastVertexRow === -1) {
+          prepareAxis(rows, yOffset, y, field.height);
+          for (let axis = yOffset; axis < yOffset + AXIS_VALUES_PER_PIXEL; axis += 3) {
+            const lower = rows[axis];
+            const upper = rows[axis + 1];
+            firstVertexRow = Math.min(firstVertexRow, lower);
+            lastVertexRow = Math.max(lastVertexRow, upper);
+            rows[axis] = (lower % HORIZONTAL_CACHE_ROWS) * horizontalStride;
+            rows[axis + 1] = (upper % HORIZONTAL_CACHE_ROWS) * horizontalStride;
+          }
+        }
+        if (preparedUntil[px] < lastVertexRow) {
+          // Both ends advance monotonically with y. A column can skip entirely
+          // unshaded intervals, so begin at the first row the new window needs.
+          prepareHorizontalColumn(field, samples, xOffset, Math.max(firstVertexRow, preparedUntil[px] + 1), lastVertexRow);
+          preparedUntil[px] = lastVertexRow;
+        }
+        const column = px * AXIS_SAMPLES_PER_PIXEL;
+        const { dx, dy } = filteredGradient(samples, column, yOffset);
+        blockGrade = Math.max(blockGrade, Math.hypot(dx, dy));
+
+        // Diffuse exposure is a two-dimensional surface property, not a stroke
+        // following an elevation boundary. Broad normals carry the shoulder and
+        // local sky occlusion carries its foot. Flat summits remain flat, with no
+        // manufactured vertical face on the reverse bearing.
+        const center = filteredHeight(samples, column, yOffset);
+        const surround = (filteredHeight(samples, column + 9, yOffset) +
+          filteredHeight(samples, column + 12, yOffset) +
+          filteredHeight(samples, column, yOffset + 27) +
+          filteredHeight(samples, column, yOffset + 36)) / 4;
+        const exposure = (1 - 2.8 * (dx * .82 + dy * .57)) /
+          Math.sqrt(1 + 7.84 * (dx * dx + dy * dy)) - 1;
+        const shadowAlpha = Math.round(shadowGain * Math.min(100,
+          Math.max(0, -exposure) * profile.shadow + Math.max(0, surround - center) * profile.ambientGrade,
+        ));
+        const highlightAlpha = Math.round(Math.min(22, Math.max(0, exposure) * profile.highlight * .45));
+        if (shadowAlpha || highlightAlpha) blockCount++;
+        shadow[offset + 3] = shadowAlpha;
+        highlight[offset] = 255;
+        highlight[offset + 1] = 255;
+        highlight[offset + 2] = 255;
+        highlight[offset + 3] = highlightAlpha;
+      }
+      const summary = py * blocksPerRow + block;
+      grades[summary] = blockGrade;
+      counts[summary] = blockCount;
     }
-    grades[py] = rowGrade;
-    counts[py] = rowCount;
   }
-  for (let row = 0; row < height; row++) {
-    maximumGrade = Math.max(maximumGrade, grades[row]);
-    shadedSamples += counts[row];
+  for (let summary = 0; summary < grades.length; summary++) {
+    maximumGrade = Math.max(maximumGrade, grades[summary]);
+    shadedSamples += counts[summary];
   }
   const raster = { width, height, shadow, highlight, maximumGrade, shadedSamples };
   if (cache && shaded) {

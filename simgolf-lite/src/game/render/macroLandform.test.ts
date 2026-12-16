@@ -179,8 +179,10 @@ describe("editor lighting reuse", () => {
     const oldAlpha = initial.shadow.slice();
     course.tiles[19 * course.width + 6] = "fairway";
     expect(check()).toBe(initial);
-    for (const row of [0, 10, 18, 36, 37]) {
-      const id = row * (course.width + 1) + 7;
+    const corners = [[0, 0], [course.width, 0], [0, course.height], [course.width, course.height]];
+    const columnBlockEdges = [[7, 10], [8, 18], [16, 36]];
+    for (const [column, row] of [...corners, ...columnBlockEdges]) {
+      const id = row * (course.width + 1) + column;
       const value = field.vertices[id];
       field.vertices[id] += 2;
       check();
