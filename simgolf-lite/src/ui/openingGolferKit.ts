@@ -1,0 +1,11 @@
+// Contrast comes from both shirt and trouser value. Cap and shoes stay the
+// same size as the two players exchange roles, with no active-player halo.
+const looks = [
+  { shirt: 0x226b81, light: 0x69c3d8, shade: 0x123f55, pants: 0xe6d2a7, crease: 0x917d63, skin: 0xf6c397, cap: 0xfff4dc },
+  { shirt: 0xd75b28, light: 0xffb35c, shade: 0x88351c, pants: 0x425569, crease: 0x243441, skin: 0xc9865c, cap: 0xfee199 },
+];
+
+/** The same shirt identifies each guest on the course and in playback. */
+export function openingGolferKit(golferId: string) {
+  return looks[golferId.charCodeAt(golferId.length - 1) & 1];
+}

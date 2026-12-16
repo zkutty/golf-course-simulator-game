@@ -103,6 +103,39 @@ describe("opening pair", () => {
     expect(pose({}, true)).toEqual(pose({ addressProgress: .72 }, true));
     expect(pose(receipt)).toEqual(pose(receipt));
   });
+
+  it("lets the waiting golfer turn with the ball, then acknowledge a green or sympathize with a miss once at rest", () => {
+    const shot = { ...marker.shot, lieAfter: "green" };
+    const frame = { ...marker, shot, ball: rest, resultReaction: "pleased" as const };
+    const partner = (patch: Partial<OpeningPlaybackFrame>, reduced = false) =>
+      openingGolferPose({ ...frame, ...patch }, ground, "partner", reduced, 4);
+    const address = partner({ progress: 0 });
+    const watching = partner({ progress: .8 });
+    expect(watching.look).not.toEqual(address.look);
+    expect(watching.reaction).toBeNull();
+    const responding = partner({ progress: 1, transferProgress: .18 });
+    expect(responding.reaction).toBe("pleased");
+    expect(responding.arms[1].hand.y).toBeLessThan(responding.arms[1].shoulder.y - 5);
+    expect(responding.arms[0].hand.y).toBeGreaterThan(responding.arms[0].shoulder.y + 5);
+    expect(partner({ progress: 1, transferProgress: .41 }).reaction).toBeNull();
+    expect(partner({ progress: 1, transferProgress: .18, resultReaction: undefined }).reaction).toBeNull();
+    expect(partner({ progress: .99, transferProgress: .18 }).reaction).toBeNull();
+    const miss = partner({ progress: 1, transferProgress: .18, shot: { ...shot, penaltyStrokes: 1 } });
+    expect(miss.reaction).toBe("disappointed");
+    expect(miss.head.y - miss.center.y).toBeGreaterThan(responding.head.y - responding.center.y);
+    expect(partner({ progress: 1, transferProgress: .18 }, true).reaction).toBeNull();
+    expect(partner({ progress: .8 })).toEqual(watching);
+  });
+
+  it("gives a physical sink a cap acknowledgement without celebrating an automatic-putt leave", () => {
+    const sunk = { ...marker, shot: { ...marker.shot, club: "Putter", lieAfter: "cup" }, progress: 1, transferProgress: .16 };
+    const golfer = pose(sunk);
+    expect(golfer.reaction).toBe("pleased");
+    expect(golfer.arms[0].hand.y).toBeLessThan(golfer.arms[0].shoulder.y + 2);
+    expect(pose({ ...sunk, shot: { ...sunk.shot, lieAfter: "green" } }).reaction).toBeNull();
+    expect(pose({ ...sunk, transferProgress: .6 }).reaction).toBeNull();
+    expect(pose(sunk, true).reaction).toBeNull();
+  });
 });
 
 describe("opening transfers on the shared walk router", () => {

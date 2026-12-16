@@ -10,6 +10,7 @@ import {
   __resetHoleScoreCacheForTests,
   scoreCourseHoles,
   scoreSelectedCourseHole,
+  scoreHole,
 } from "./holes";
 
 let estate: Course;
@@ -106,4 +107,20 @@ it("uses the existing search config snapshot to refresh a selected score", () =>
   } finally {
     Object.defineProperty(config, "minHoleDistanceYards", descriptor);
   }
+});
+
+it("keeps unfinished holes cheap without reusing a draft after a marker is restored", () => {
+  const course = memberView();
+  const hole = course.holes[0];
+  const pin = hole.green;
+  hole.green = null;
+  hole.parMode = "MANUAL";
+  hole.parManual = 5;
+  const draft = scoreSelectedCourseHole(course, 0);
+  expect(draft).toMatchObject({ par: 5, isComplete: false, isValid: false, shotPlan: [] });
+  expect(scoreHole(course, hole, 0)).toEqual(draft);
+  expect(__getHoleScoreCacheStatsForTests()).toEqual({ hits: 0, misses: 0 });
+  hole.green = pin;
+  expect(scoreSelectedCourseHole(course, 0)?.isComplete).toBe(true);
+  expect(__getHoleScoreCacheStatsForTests().misses).toBe(1);
 });

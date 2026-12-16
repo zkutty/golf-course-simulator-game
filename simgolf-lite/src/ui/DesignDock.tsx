@@ -54,6 +54,8 @@ interface DesignDockProps {
   reputation: number;
   terrainTool: TerrainAuthoringTool;
   onTerrainTool: (tool: TerrainAuthoringTool) => void;
+  fullPaintQuote?: boolean;
+  onFullPaintQuote?: (show: boolean) => void;
   terrainBrushWidth: number;
   onTerrainBrushWidth: (width: number) => void;
   pathEditWidth?: number | null;
@@ -673,6 +675,13 @@ export function DesignDock(props: DesignDockProps) {
               <div className="cc-design-inspector__fallback">
                 <b>{t("designDock.safeFallback")}</b> {inspected.fallbackReason}
               </div>
+            )}
+            {inspected.category === "terrain" && props.onFullPaintQuote && (
+              <label className="cc-design-quote-toggle">
+                <input type="checkbox" checked={!!props.fullPaintQuote}
+                  onChange={event => props.onFullPaintQuote?.(event.currentTarget.checked)} />
+                {t("terrainStroke.showCosts")}
+              </label>
             )}
             {inspected.category === "terrain" && inspected.terrain && (
               <button

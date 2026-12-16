@@ -457,6 +457,9 @@ export function scoreHole(
   course: Course, hole: Hole, holeIndex: number, preparedDomain?: ShotSearchDomain, mode?: ScoreProjection, matchingSourceHole?: Hole,
 ): OverviewHoleScore | RatingHoleScore {
   course = courseWithEffectiveSurfaces(course);
+  // A draft has no shot search. The missing-marker result only reads par
+  // and the marker pair, so avoid scanning both map arrays on every edit.
+  if (!preparedDomain && (!hole.tee || !hole.green)) return scoreHoleUncached(course, hole, holeIndex);
   const searchDomain = preparedDomain ?? prepareShotSearchDomain(course, hole);
   const projection = searchDomain.eligible ? mode : undefined;
   const elevations = course.elevations ?? [];
@@ -568,6 +571,7 @@ export function scoreSelectedCourseHole(course: Course, holeIndex: number): Hole
   const effectiveCourse = courseWithEffectiveSurfaces(course);
   const hole = effectiveCourse.holes[holeIndex];
   if (!hole) return;
+  if (!hole.tee || !hole.green) return scoreHoleUncached(effectiveCourse, hole, holeIndex);
   // Match the full summary's eligibility even when another hole affects it.
   return scoreHole(effectiveCourse, hole, holeIndex, prepareShotSearchDomain(effectiveCourse));
 }

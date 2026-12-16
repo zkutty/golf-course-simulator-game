@@ -1,0 +1,182 @@
+/* The recorded visit owns the course until it hands back to the guide. */
+.cc-app:has(.cc-watch) :is(.cc-sidebar-frame, .cc-live-controls, .cc-design-dock, .cc-news) {
+  /* LiveControls sets display inline. */
+  display: none !important;
+}
+
+body:has(.cc-watch) .cc-bug-report-launcher {
+  top: 30px;
+  bottom: auto;
+  right: 30px;
+}
+
+.cc-app:has(.cc-watch) .cc-main {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100%;
+}
+
+.cc-app:has(.cc-watch) .cc-main .cc-course-frame {
+  height: auto;
+}
+
+.cc-watch {
+  position: fixed;
+  inset-inline: 0;
+  bottom: max(30px, env(safe-area-inset-bottom));
+  width: min(920px, calc(100% - 64px));
+  margin: auto;
+  pointer-events: auto;
+  box-sizing: border-box;
+  font-family: var(--font-body);
+  color: #fff9e4;
+}
+
+.cc-watch .cc-watch-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 2px solid #e2c479;
+  border-radius: 10px;
+  background: #193b31;
+  box-shadow: 0 0 0 2px #233127, inset 0 0 0 1px #44644a, 0 6px 16px #16281555;
+}
+
+.cc-watch-readout {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 7px;
+  flex: 1 1 250px;
+  min-width: 0;
+}
+
+.cc-watch-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: .8em;
+  color: #c4d7c6;
+  font-size: .72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-watch-meta > :first-child {
+  font-weight: 850;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #f4d687;
+}
+
+.cc-watch .cc-watch-strip [data-testid="opening-current-shot"] {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font: 800 1rem/1.3 var(--font-body);
+}
+
+.cc-watch-controls, .cc-watch-rates {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.cc-watch-rates {
+  border-radius: 6px;
+  background: #0e2d24;
+}
+
+.cc-watch-strip .cc-watch-focus,
+.cc-watch-strip :is(.cc-watch-controls, .cc-watch-rates) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  min-width: 40px;
+  gap: 4px;
+  padding: 5px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #fff9e4;
+  font: 800 .85rem/1.2 var(--font-body);
+  cursor: pointer;
+}
+
+.cc-watch-strip .cc-watch-focus:hover,
+.cc-watch-strip :is(.cc-watch-controls, .cc-watch-rates) button:hover,
+.cc-watch-strip .cc-opening-disclosure > summary:hover {
+  background: #365748;
+}
+
+.cc-watch-strip :is(.cc-watch-controls, .cc-watch-rates) button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px #dfca8e;
+  color: #ffe4a0;
+  background: #385446;
+}
+
+.cc-watch-strip .cc-watch-controls button:first-child {
+  color: #233c30;
+  background: #f5d784;
+  box-shadow: inset 0 -3px #b7964f;
+}
+
+.cc-watch-strip :is(button, summary):focus-visible {
+  outline: 3px solid #f8bd44;
+  outline-offset: 2px;
+}
+
+.cc-watch-strip .cc-opening-disclosure > summary {
+  line-height: 28px;
+  padding: 8px 6px;
+  border-radius: 6px;
+}
+
+.cc-watch-strip .cc-opening-disclosure > div {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + 10px);
+  max-height: min(48dvh, 390px);
+  width: min(100%, 490px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+  border: 2px solid #463b23;
+  border-radius: 8px;
+  color: #233c30;
+  background: #fffae9;
+  box-shadow: 0 4px 14px #142b2440;
+}
+
+@media (max-width: 900px) {
+  .cc-watch {
+    width: min(580px, calc(100% - 40px));
+    bottom: max(22px, env(safe-area-inset-bottom));
+  }
+  .cc-watch .cc-watch-strip {
+    gap: 3px 6px;
+    padding: 8px 10px;
+    justify-content: space-between;
+  }
+  .cc-watch-readout { flex-basis: 100%; }
+  .cc-watch-strip .cc-watch-focus,
+  .cc-watch-strip :is(.cc-watch-controls, .cc-watch-rates) button {
+    min-width: 36px;
+    min-height: 40px;
+    padding: 5px 6px;
+  }
+  .cc-watch-controls { justify-content: space-between; }
+}
+
+@media (max-width: 560px) {
+  .cc-watch-controls { width: 100%; gap: 0; }
+  .cc-watch .cc-watch-strip { gap: 2px; padding-inline: 8px; }
+  .cc-watch-meta { justify-content: space-between; }
+  .cc-watch-strip .cc-opening-disclosure > div { max-height: calc(90dvh - 180px); }
+}

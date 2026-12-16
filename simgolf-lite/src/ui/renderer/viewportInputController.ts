@@ -447,6 +447,8 @@ export class ViewportInputController {
     if (watch?.id !== this.watchId && this.camera.initialized) {
       this.watchId = watch?.id;
       if (watch) {
+        this.handlePointerLeave();
+        this.config.updateCursor?.(null);
         this.watchReturn ??= { center: { x: this.camera.tcx, y: this.camera.tcy }, zoom: this.camera.tzoom };
         this.frameWatch();
       } else if (this.watchReturn) {
@@ -1009,7 +1011,7 @@ export class ViewportInputController {
     if (this.watchReturn && !this.openingSaved) this.frameWatch();
   };
 
-  /** Project the entire retained visit once. Leave room for the guide and clock. */
+  /** Fit the retained visit above the playback strip, including its wrapped phone controls. */
   private frameWatch(): void {
     const watch = this.config.openingWatch;
     if (!watch?.points.length) return;
@@ -1018,9 +1020,10 @@ export class ViewportInputController {
       getElevation(this.config.course, Math.floor(x), Math.floor(y)), this.rotation));
     const left = Math.min(...projected.map(p => p.x)), right = Math.max(...projected.map(p => p.x));
     const top = Math.min(...projected.map(p => p.y)), bottom = Math.max(...projected.map(p => p.y));
-    const zoom = Math.min(1.55, Math.max(80, width - 128) / Math.max(1, right - left),
-      Math.max(70, height - 245) / Math.max(1, bottom - top));
-    const center = isoToWorld((left + right) / 2 + 12 / zoom, (top + bottom) / 2 + 20 / zoom, this.rotation);
+    const strip = width <= 560 ? 152 : width < 920 ? 110 : 80;
+    const zoom = Math.min(1.95, Math.max(80, width - 132) / Math.max(1, right - left),
+      Math.max(70, height - strip - 148) / Math.max(1, bottom - top));
+    const center = isoToWorld((left + right) / 2, (top + bottom) / 2 + (strip / 2 - 14) / zoom, this.rotation);
     this.setFrame({ center, zoom }, true, true);
   }
 
@@ -1480,6 +1483,8 @@ export class ViewportInputController {
   };
 
   private handleStagePointerMove = (event: PIXI.FederatedPointerEvent): void => {
+    // Recorded play is read-only. Keep the editor diamond off the shot.
+    if (this.config.openingWatch) return;
     const tile = this.screenToTile(event.global.x, event.global.y);
     this.hover = tile;
     const changed = this.ports.overlay()?.setHover(tile) ?? true;

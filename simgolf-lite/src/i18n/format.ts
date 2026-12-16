@@ -8,13 +8,19 @@ export function formatNumber(value: number, locale: Locale = "en", options: Intl
   return new Intl.NumberFormat(intlLocale(locale), options).format(value);
 }
 
-export function formatCurrency(value: number, locale: Locale = "en", options: Intl.NumberFormatOptions = {}): string {
+// Reuse the default brush/HUD formatter across pointer samples. Custom
+// currency and rounding options still get an independent formatter.
+const defaultCurrency = new Intl.NumberFormat(intlLocale("en"), {
+  style: "currency", currency: "USD", maximumFractionDigits: 0,
+});
+export function formatCurrency(value: number, locale: Locale = "en", options?: Intl.NumberFormatOptions): string {
+  if (!options && intlLocale(locale) === intlLocale("en")) return defaultCurrency.format(Math.round(value));
   return new Intl.NumberFormat(intlLocale(locale), {
     style: "currency",
     currency: "USD",
     maximumFractionDigits: 0,
     ...options,
-  }).format(options.maximumFractionDigits === 0 || options.maximumFractionDigits == null ? Math.round(value) : value);
+  }).format(options?.maximumFractionDigits === 0 || options?.maximumFractionDigits == null ? Math.round(value) : value);
 }
 
 export function formatWeekLabel(week: number, locale: Locale = "en", prefix = "Week"): string {

@@ -355,20 +355,32 @@ export function openingGolferPose(
   const follow = waiting || reduced ? 0 : ease(progress / (stroke === "putt" ? .12 : .095)) * (1 - (walk?.departure ?? 0));
   const watch = waiting ? 1 : reduced ? Number(progress > 0) :
     ease((progress - (stroke === "putt" ? .26 : .2)) / .23) * (marker.walkAim ? 1 - (walk?.arrival ?? 0) : 1);
-  const reaction = waiting || !transfer || marker.complete ? null :
-    shot.penaltyStrokes > 0 ? "disappointed" : marker.resultReaction ?? null;
-  const reactionEnd = marker.walkTo || paired ? .2 : .54;
-  const pulse = reaction && transfer < reactionEnd ? Math.sin(Math.PI * transfer / reactionEnd) : 0;
+  // A physical sink owns the acknowledgement, including a chip-in. Automatic
+  // putts in a score receipt must never manufacture a celebration.
+  const holed = !shot.penaltyStrokes && (shot.motion
+    ? shot.motion.events.at(-1)?.kind === "hole_out" : shot.lieAfter === "cup");
+  const observed = shot.penaltyStrokes > 0 ? "disappointed" : holed ? "pleased" : marker.resultReaction;
+  // The partner saves the bigger gesture for a green found or a real miss;
+  // routine fairway shots retain their quiet ball-following pose.
+  const shared = observed === "disappointed" || holed || (stroke !== "putt" && shot.lieAfter === "green");
+  const reaction = !transfer || marker.complete || (waiting && !shared) ? null : observed ?? null;
+  const reactionEnd = waiting ? Math.min(paired?.start ?? .4, .4) : marker.walkTo || paired ? .2 : .54;
+  const responseTime = transfer / reactionEnd;
+  // A short held gesture reads at normal zoom without a repeated wave cycle.
+  const pulse = reaction ? ease(responseTime / .25) * (1 - ease((responseTime - .65) / .35)) : 0;
   const lift = reaction === "pleased" ? pulse : 0;
   const drop = reaction === "disappointed" ? pulse : 0;
-  const forward = walk?.forward ?? (waiting ? bearing(foot, shot.from) : turn(target));
+  const partnerAddress = bearing(foot, shot.from);
+  const partnerWatch = bearing(foot, marker.ball ?? destination);
+  const partnerTurn = faceBetween(partnerAddress, partnerWatch, reduced ? 0 : ease((progress - .04) / .32));
+  const forward = walk?.forward ?? (waiting ? faceBetween(partnerTurn, partnerAddress, pulse) : turn(target));
   const stepTo = move(move(foot, target, .19), forward, .13);
   const step = waiting || paired || marker.walkTo || shot.penaltyStrokes || !transfer ||
     !supported(ground, foot, stepTo, .14) ? 0 : ease((transfer - .54) / .46);
   const base = move(move(foot, target, .095 * step), forward, .065 * step);
   const side = { x: forward.y, y: -forward.x };
   const face = waiting ? (reduced ? 0 : ease((progress - .035) / .3)) : watch;
-  const facing = waiting ? walk?.forward ?? bearing(foot, marker.pair ? marker.ball ?? shot.rest : move(shot.from, target, face * 3)) : walk ? faceBetween(target, forward, walk.departure) : target;
+  const facing = waiting ? walk?.forward ?? (marker.pair ? forward : bearing(foot, move(shot.from, target, face * 3))) : walk ? faceBetween(target, forward, walk.departure) : target;
   const project = (p: Point) => tileCenterIso(p.x, p.y, ground.surfaceHeightAt(p.x + .5, p.y + .5), ground.rotation);
   const center = project(base);
   // Vertical dimensions in logical pixels. Only the soles and ball sample the
@@ -389,7 +401,7 @@ export function openingGolferPose(
   } : null;
   const waist = joint(.02 * wind, 0, 18.6);
   const chest = joint(.032 * wind, bend, shoulderHeight);
-  const head = joint(.035 * wind, bend * 1.3 + .026, shoulderHeight + 4.7 - drop * 1.9);
+  const head = joint(.035 * wind, bend * 1.3 + .026, shoulderHeight + 4.7 - drop * 1.9 - (holed && !waiting ? pulse * 1.5 : 0));
   const look = worldToIso(mix(forward.x, facing.x, waiting ? 1 : watch), mix(forward.y, facing.y, waiting ? 1 : watch), 0, ground.rotation);
   const feet = [-1, 1].map(sign => {
     const trail = sign < 0;
@@ -428,7 +440,12 @@ export function openingGolferPose(
   }
   const arms = [-1, 1].map(sign => {
     const shoulder = joint(sign * .119 * Math.cos(twist), bend - sign * .119 * Math.sin(twist), shoulderHeight + sign * wind * .85);
-    const relaxed = joint(sign * .135, .05 + lift * .08 + sign * stride * .102, 18.2 + lift * 7 + (sign < 0 ? step * .9 : 0));
+    const gesture = waiting && sign > 0 ? pulse : !waiting && holed && sign < 0 ? pulse : 0;
+    // One free hand: an open salute to a good leave, a hand to the cap on a
+    // miss, or the striker's small cap acknowledgement after the ball sinks.
+    const relaxed = joint(sign * mix(.135, waiting && !drop ? .22 : .045, gesture),
+      .05 + lift * .08 + sign * stride * .102,
+      mix(18.2 + (waiting ? 0 : lift * 7) + (sign < 0 ? step * .9 : 0), waiting && !drop ? 38 : 34, gesture));
     const release = waiting ? 1 : sign < 0 ? watch : 0;
     const hand = {
       x: mix(grip.x, relaxed.x, release), y: mix(grip.y + sign * .52, relaxed.y, release),

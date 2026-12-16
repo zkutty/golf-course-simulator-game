@@ -58,6 +58,7 @@ export function TutorialOverlay(props: {
   const skipDialogRef = useFocusTrap<HTMLDivElement>(skipConfirmationOpen, () => setSkipConfirmationOpen(false));
   const evidence = props.progress.receipts.preview.evidence;
   const inviting = !!props.onClassicWatch;
+  const watching = !!(props.progress.opening && evidence && (props.step.id === "observe-play" || props.step.id === "retest-play"));
   const showEvidence = evidence && (
     (props.step.id === "observe-play" && !inviting && !props.progress.opening?.returnTo)
     || props.step.id === "review-reaction" || props.step.id === "creative-reward"
@@ -85,7 +86,15 @@ export function TutorialOverlay(props: {
       target.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [props.step.id, inviting]);
+  }, [props.step.id, inviting, watching]);
+
+  useEffect(() => {
+    // The transport disappears when the last shot finishes. Keep keyboard
+    // focus on the new action unless the player is reading the disclosure.
+    if (watching && props.canAdvance && document.activeElement === document.body) {
+      cardRef.current?.querySelector<HTMLButtonElement>('[data-testid="tutorial-primary-action"]')?.focus({ preventScroll: true });
+    }
+  }, [watching, props.canAdvance]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -157,6 +166,7 @@ export function TutorialOverlay(props: {
   };
 
   useEffect(() => {
+    if (watching) return;
     const update = () => {
       const targets = props.step.allowedTargets ?? [props.step.target];
       const elements = targets.flatMap((target) => Array.from(document.querySelectorAll(`[data-tutorial-target="${target}"]`)));
@@ -181,7 +191,7 @@ export function TutorialOverlay(props: {
       window.removeEventListener("scroll", update, true);
       observer.disconnect();
     };
-  }, [props.step]);
+  }, [props.step, watching]);
 
   const cardPosition = useMemo(() => {
     const bottom = launcherRect ? Math.max(20, window.innerHeight - launcherRect.top + 12) : 20;
@@ -225,12 +235,68 @@ export function TutorialOverlay(props: {
         : t(props.step.bodyKey)
     : t(props.step.bodyKey);
 
+  const restart = (
+    <button onClick={props.onRestart} style={{ ...presenterButtonStyle, background: "transparent", color: "#465349", borderColor: "rgba(39,54,43,.35)" }}>
+      {t("tutorial.preview.restart")}
+    </button>
+  );
+  const skip = (
+    <button
+      type="button"
+      data-testid="tutorial-skip-trigger"
+      onClick={openSkipConfirmation}
+      style={{ ...presenterButtonStyle, background: "transparent", color: "#465349", borderColor: "rgba(39,54,43,.35)" }}
+    >
+      <T id="auto.ui.onboarding.tutorialoverlay.skip.tutorial" /></button>
+  );
+  const scorecard = (
+    showEvidence ? (
+      <div data-testid="invited-preview-evidence">
+        <InvitedPreviewScorecard key={`${evidence.id}:${props.step.id}`} evidence={evidence} showReactions={props.step.id === "review-reaction"} />
+        {props.progress.receipts.preview.rewardReceipt && <b data-testid="invited-preview-reward-receipt">{t("tutorial.preview.rewardReceipt")}</b>}
+      </div>
+    ) : null
+  );
+  const openingDetails = (
+    props.progress.opening && <Suspense fallback={<span role="status" aria-live="polite">{t("deferredSurface.loading", { surface: t(props.step.titleKey) })}</span>}>
+      <OpeningDemoDetails
+        progress={props.progress}
+        width={props.courseWidth}
+        currentFingerprint={props.openingFingerprint}
+        comparisonAction={props.openingComparisonAction}
+        onWatchAgain={props.onOpeningWatchAgain}
+        playback={props.openingPlayback}
+        playing={props.openingPlaying}
+        playbackSpeed={props.openingPlaybackSpeed}
+        following={props.openingFollowing}
+        reducedMotion={props.reducedMotion}
+        onCursor={props.onOpeningCursor}
+        onRetry={props.onOpeningRetry}
+        onFocus={props.onOpeningFocus}
+        onTogglePlaying={props.onOpeningTogglePlaying}
+        onSpeed={props.onOpeningSpeed}
+        onToggleFollow={props.onOpeningToggleFollow}
+        watchStatus={t(props.saveStatus === "saved" ? "tutorial.preview.progressSaved" : "tutorial.preview.progressSaving")}
+        watchDetails={watching && <>
+          <p>{body}</p>
+          {scorecard}
+          <div className="cc-opening-actions">{restart}{skip}</div>
+        </>}
+        watchNext={watching && props.canAdvance && (
+          <button type="button" data-testid="tutorial-primary-action" onClick={props.onAdvance}>
+            {t(props.step.actionLabelKey ?? "tutorial.continue")}
+          </button>
+        )}
+      />
+    </Suspense>
+  );
+
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 99990, pointerEvents: "none" }} data-rich-tooltip data-testid="tutorial-overlay" data-step-id={props.step.id}>
-      {blockers.map((style, index) => (
+      {!watching && blockers.map((style, index) => (
         <div key={index} style={{ position: "fixed", background: "rgba(18, 25, 18, .62)", pointerEvents: "auto", ...style }} />
       ))}
-      {paddedRects.map((rect, index) => (
+      {!watching && paddedRects.map((rect, index) => (
         <div
           key={index}
           aria-hidden
@@ -256,7 +322,8 @@ export function TutorialOverlay(props: {
         tabIndex={-1}
         data-testid="tutorial-card"
         data-opening-treatment={props.progress.opening ? "true" : undefined}
-        style={{
+        className={watching ? "cc-watch" : undefined}
+        style={watching ? undefined : {
           position: "fixed",
           pointerEvents: "auto",
           maxHeight: `calc(100vh - ${cardPosition.bottom + 12}px)`,
@@ -265,7 +332,7 @@ export function TutorialOverlay(props: {
           ...cardPosition,
         }}
       >
-        <AdvisorPresenter
+        {watching ? openingDetails : <AdvisorPresenter
           eyebrow={t(props.step.eyebrowKey)}
           title={t(props.step.titleKey)}
           body={inviting && evidence
@@ -273,57 +340,25 @@ export function TutorialOverlay(props: {
             : body}
           expression={props.step.expression}
           details={<>
-            {props.progress.opening && <Suspense fallback={<span role="status" aria-live="polite">{t("deferredSurface.loading", { surface: t(props.step.titleKey) })}</span>}>
-              <OpeningDemoDetails
-                progress={props.progress}
-                width={props.courseWidth}
-                currentFingerprint={props.openingFingerprint}
-                comparisonAction={props.openingComparisonAction}
-                onWatchAgain={props.onOpeningWatchAgain}
-                playback={props.openingPlayback}
-                playing={props.openingPlaying}
-                playbackSpeed={props.openingPlaybackSpeed}
-                following={props.openingFollowing}
-                reducedMotion={props.reducedMotion}
-                onCursor={props.onOpeningCursor}
-                onRetry={props.onOpeningRetry}
-                onFocus={props.onOpeningFocus}
-                onTogglePlaying={props.onOpeningTogglePlaying}
-                onSpeed={props.onOpeningSpeed}
-                onToggleFollow={props.onOpeningToggleFollow}
-              />
-            </Suspense>}
+            {openingDetails}
             {props.progress.opening && props.step.id === "improve-hole" && props.openingPaintRecovery && (
               <div role="status" data-testid="opening-paint-recovery" style={{ padding: 8, borderRadius: 8, background: "#fff1ed", color: "#8c2f1f", fontWeight: 700 }}>
                 {props.openingPaintRecovery}
               </div>
             )}
-            {showEvidence ? (
-            <div data-testid="invited-preview-evidence">
-              <InvitedPreviewScorecard key={`${evidence.id}:${props.step.id}`} evidence={evidence} showReactions={props.step.id === "review-reaction"} />
-              {props.progress.receipts.preview.rewardReceipt && <b data-testid="invited-preview-reward-receipt">{t("tutorial.preview.rewardReceipt")}</b>}
-            </div>
-          ) : null}</>}
+            {scorecard}</>}
           actions={
             <>
               <span role="status" style={{ alignSelf: "center", marginRight: "auto", fontSize: 11, color: "#647067" }}>
                 {t(props.saveStatus === "saved" ? "tutorial.preview.progressSaved" : "tutorial.preview.progressSaving")}
               </span>
-              <button onClick={props.onRestart} style={{ ...presenterButtonStyle, background: "transparent", color: "#465349", borderColor: "rgba(39,54,43,.35)" }}>
-                {t("tutorial.preview.restart")}
-              </button>
+              {restart}
               {props.progress.profile === "classic" && props.step.id === "public-three" && (
                 <button onClick={props.onSkipModule} style={{ ...presenterButtonStyle, background: "transparent", color: "#465349", borderColor: "rgba(39,54,43,.35)" }}>
                   {t("tutorial.preview.skipModule")}
                 </button>
               )}
-              <button
-                type="button"
-                data-testid="tutorial-skip-trigger"
-                onClick={openSkipConfirmation}
-                style={{ ...presenterButtonStyle, background: "transparent", color: "#465349", borderColor: "rgba(39,54,43,.35)" }}
-              >
-                <T id="auto.ui.onboarding.tutorialoverlay.skip.tutorial" /></button>
+              {skip}
               {props.step.id === "validate-hole" && props.canShowFixOverlay && props.onShowFixOverlay && (
                 <button data-testid="tutorial-show-fix-overlay" onClick={props.onShowFixOverlay} style={presenterButtonStyle}>
                   {t("tutorial.preview.validate.showFix")}
@@ -344,7 +379,7 @@ export function TutorialOverlay(props: {
               </button>
             </>
           }
-          />
+          />}
       </div>
       {skipConfirmationOpen && (
         <div

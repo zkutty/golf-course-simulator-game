@@ -45,7 +45,17 @@ test("a painted Parkland bend keeps its tile picks, price and undo history throu
     const distance = Math.hypot(x - points[i - 1].x, y - points[i - 1].y);
     await page.mouse.move(x, y, { steps: Math.ceil(distance / 12) });
   }
-  await expect(page.getByTestId("terrain-stroke-preview")).toBeVisible();
+  const card = page.getByTestId("terrain-stroke-preview");
+  await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute("data-breakdown", "false");
+  const compactHeight = (await card.boundingBox())!.height;
+  const cash = await card.locator(".cc-stroke-summary__cash").innerText();
+  await page.keyboard.down("Shift");
+  await expect(card).toHaveAttribute("data-breakdown", "true");
+  expect((await card.boundingBox())!.height).toBeGreaterThan(compactHeight + 30);
+  await expect(card.locator(".cc-stroke-summary__cash")).toHaveText(cash);
+  await page.keyboard.up("Shift");
+  await expect(card).toHaveAttribute("data-breakdown", "false");
   await expect.poll(curve).toMatchObject({
     changedCells: 21, acceptedCells: 21, excludedCells: 0, affordable: true, hover: false,
   });
@@ -69,9 +79,15 @@ test("a painted Parkland bend keeps its tile picks, price and undo history throu
   await page.mouse.move(tip.x, tip.y, { steps: 18 });
   const quote = page.getByTestId("terrain-stroke-preview");
   await expect(quote).toContainText("Release to apply");
+  // The short quote fits above this stroke. Its full breakdown would
+  // cover the end of the same stroke, so it must move to the clear side.
+  const small = await quote.boundingBox();
+  expect(small!.y + small!.height).toBeLessThan(tip.y);
+  await page.keyboard.down("Shift");
   await expect(quote).toHaveAttribute("data-side", "left");
   const box = await quote.boundingBox();
   expect(box!.x + box!.width).toBeLessThan(tip.x);
+  await page.keyboard.up("Shift");
   expect(await course() === after).toBe(true);
   await page.keyboard.press("Escape");
   await page.mouse.up();
@@ -110,12 +126,16 @@ test("a painted Parkland bend keeps its tile picks, price and undo history throu
   await expect.poll(async () => await course() === after).toBe(true);
   await expect(feedback).toHaveAttribute("role", "status");
   await expect(feedback).toHaveText("Terrain edit restored.");
+  await expand.click();
+  await dock.getByRole("checkbox", { name: "Show full cost breakdown" }).check();
+  await dock.getByRole("button", { name: "Collapse design dock" }).click();
   await page.evaluate(() => window.__coursecraftTest!.setPaintCash(1));
   const blocked = await course();
   const [target] = await screenPoints([[87, 55]]);
   await page.mouse.move(target.x, target.y);
   await page.mouse.down();
   await expect.poll(curve).toMatchObject({ affordable: false, changedCells: 1 });
+  await expect(quote).toHaveAttribute("data-breakdown", "true");
   await expect(quote).toContainText("Release without changes");
   await expect(quote).not.toContainText("Release to apply");
   await page.mouse.up();

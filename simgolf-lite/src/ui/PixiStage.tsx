@@ -651,6 +651,7 @@ export interface PixiStageProps {
   draftGreen: Point | null;
   onClickTile: (x: number, y: number) => void;
   onPreviewTerrainStroke?: (points: Point[]) => SurfaceEditorTerrainPreview;
+  fullPaintQuote?: boolean;
   onCommitTerrainStroke?: (points: Point[]) => void;
   terrainTool?: TerrainAuthoringTool;
   onPreviewSurfaceFeatureEdit?: (feature: SurfaceFeature) => SurfaceEditorTerrainPreview | null;
@@ -4351,6 +4352,25 @@ export function PixiStage(requestedProps: PixiStageProps) {
   // Keep the quote on its current side until it covers the cut and the
   // other side is clear. Measure only on a changed quote, never per frame.
   const quoteRef = useRef<HTMLDivElement>(null);
+  const [inspectCosts, setInspectCosts] = useState(false);
+  const quoting = !!terrainStrokePreview;
+  useEffect(() => {
+    if (!quoting) return;
+    const shift = (event: KeyboardEvent) => {
+      if (event.key === "Shift") setInspectCosts(event.shiftKey);
+    };
+    const clear = () => setInspectCosts(false);
+    window.addEventListener("keydown", shift);
+    window.addEventListener("keyup", shift);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("keydown", shift);
+      window.removeEventListener("keyup", shift);
+      window.removeEventListener("blur", clear);
+      clear();
+    };
+  }, [quoting]);
+  const fullQuote = props.fullPaintQuote || inspectCosts || terrainStrokePreview?.previewKind === "surface-edit";
   useLayoutEffect(() => {
     const quote = quoteRef.current, screen = appRef.current?.screen;
     if (!quote || !screen || !terrainStrokePreview) return;
@@ -4375,7 +4395,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     }
     if (right) quote.dataset.side = "left";
     else if (left) delete quote.dataset.side;
-  }, [course, rotation, selectedTerrain, terrainStrokePreview, worldPointToScreen]);
+  }, [course, fullQuote, rotation, selectedTerrain, terrainStrokePreview, worldPointToScreen]);
 
   // Camera and editor input listeners are owned by ViewportInputController.
 
@@ -4439,6 +4459,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           role="status"
           aria-live="polite"
           data-affordable={terrainStrokePreview.affordable}
+          data-breakdown={fullQuote}
           style={{
             position: "absolute",
             top: 14,
@@ -4457,7 +4478,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
             zIndex: 20,
           }}
         >
-          <div style={{ opacity: 0.72, fontSize: 10, fontWeight: 900, letterSpacing: ".08em", textTransform: "uppercase" }}>
+          <div className="cc-quote-detail" style={{ opacity: 0.72, fontSize: 10, fontWeight: 900, letterSpacing: ".08em", textTransform: "uppercase" }}>
             {t("terrainStroke.precommit")}
           </div>
           <div style={{ fontWeight: 800, fontSize: 14, textTransform: "capitalize" }}>
@@ -4471,14 +4492,14 @@ export function PixiStage(requestedProps: PixiStageProps) {
                 count: terrainStrokePreview.changedCount,
               })}
           </div>
-          <div>
+          <div className="cc-quote-detail">
             {t("terrainStroke.constructionDetail", {
               construction: formatCurrency(terrainStrokePreview.constructionCost),
               salvage: formatCurrency(terrainStrokePreview.terrainSalvage),
             })}
           </div>
           {(terrainStrokePreview.naturalClearingCost > 0 || terrainStrokePreview.naturalSalvage > 0) && (
-            <div>
+            <div className="cc-quote-detail">
               {t("terrainStroke.naturalDetail", {
                 clearing: formatCurrency(terrainStrokePreview.naturalClearingCost),
                 salvage: formatCurrency(terrainStrokePreview.naturalSalvage),
@@ -4500,13 +4521,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
               })}
             </div>
           )}
-          <div>
+          <div className="cc-quote-detail">
             {t("terrainStroke.operationsDetail", {
               upkeep: `${terrainStrokePreview.weeklyUpkeepWeightDelta >= 0 ? "+" : ""}${terrainStrokePreview.weeklyUpkeepWeightDelta.toFixed(2)}`,
               demand: `${terrainStrokePreview.irrigationDemandDelta >= 0 ? "+" : ""}${terrainStrokePreview.irrigationDemandDelta.toFixed(2)}`,
             })}
           </div>
-          <div>
+          <div className="cc-quote-detail">
             {t("terrainStroke.irrigationDetail", {
               cost: `${terrainStrokePreview.weeklyIrrigationCostDelta >= 0 ? "+" : "-"}${formatCurrency(Math.abs(terrainStrokePreview.weeklyIrrigationCostDelta))}`,
               season: terrainStrokePreview.irrigationMultipliers.seasonal.toFixed(2),
@@ -4515,7 +4536,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
               policy: terrainStrokePreview.irrigationMultipliers.policy.toFixed(2),
             })}
           </div>
-          <div>
+          <div className="cc-quote-detail">
             {t("terrainStroke.plantCareDetail", {
               cost: `${terrainStrokePreview.weeklyPlantCareCostDelta >= 0 ? "+" : "-"}${formatCurrency(Math.abs(terrainStrokePreview.weeklyPlantCareCostDelta))}`,
             })}
@@ -4549,7 +4570,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           </div>
           <div className="cc-stroke-summary__cash">{t("terrainStroke.cash", { cash: formatCurrency(terrainStrokePreview.cash), projected: formatCurrency(terrainStrokePreview.projectedCash) })}</div>
           {(terrainStrokePreview.excludedCount > 0 || terrainStrokePreview.unchangedCount > 0 || terrainStrokePreview.duplicateCount > 0) && (
-            <div style={{ opacity: 0.88 }}>
+            <div className={terrainStrokePreview.excludedCount ? undefined : "cc-quote-detail"} style={{ opacity: 0.88 }}>
               {t("terrainStroke.exclusionsDetailed", {
                 count: terrainStrokePreview.excludedCount,
                 protected: terrainStrokePreview.excluded.protected,
@@ -4561,6 +4582,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
               })}
             </div>
           )}
+          {!fullQuote && !terrainStrokePreview.excludedCount && terrainStrokePreview.unchangedCount > 0 && (
+            <div>{t("terrainStroke.kept", { count: terrainStrokePreview.unchangedCount })}</div>
+          )}
           {!terrainStrokePreview.affordable && (
             <div style={{ marginTop: 4, fontWeight: 800 }}>
               {t("terrainStroke.insufficient", { shortfall: formatCurrency(terrainStrokePreview.shortfall) })}
@@ -4570,6 +4594,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
             {terrainStrokePreview.affordable && terrainStrokePreview.changedCount > 0
               ? t("terrainStroke.instructions")
               : t("terrainStroke.noChangeInstructions")}
+            {!fullQuote && <span className="cc-quote-hint">{t("terrainStroke.hold")}</span>}
           </div>
         </div>
       )}

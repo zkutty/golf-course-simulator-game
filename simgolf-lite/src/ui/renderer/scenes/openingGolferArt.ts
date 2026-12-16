@@ -4,19 +4,14 @@ import { walkPathAuthority } from "../../../game/live/walkPath";
 import { isWalkableTerrain } from "../../../game/models/terrainRules";
 import { openingGolferPose, openingPairRoutes, openingWalkRoute, type OpeningWalk, type OpeningGolferPose, type OpeningGround } from "../../../game/render/openingGolfers";
 import type { RenderSnapshot } from "../../../game/render/renderSnapshot";
+import { openingGolferKit } from "../../openingGolferKit";
 
-// Contrast comes from both shirt and trouser value. Cap and shoes stay the
-// same size as the two players exchange roles, with no active-player halo.
-const looks = [
-  { shirt: 0x226b81, light: 0x69c3d8, shade: 0x123f55, pants: 0xe6d2a7, crease: 0x917d63, skin: 0xf6c397, cap: 0xfff4dc },
-  { shirt: 0xd75b28, light: 0xffb35c, shade: 0x88351c, pants: 0x425569, crease: 0x243441, skin: 0xc9865c, cap: 0xfee199 },
-];
 const edge = 0x172e30;
 
 function drawBody(g: Graphics, actor: OpeningGolferPose) {
   const { feet, waist, chest, head, arms, look, club, grip, bag } = actor;
   const alpha = actor.opacity;
-  const colors = looks[actor.golferId.charCodeAt(actor.golferId.length - 1) & 1];
+  const colors = openingGolferKit(actor.golferId);
   const line = (a: Point, b: Point, width: number, color: number) => {
     g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width, color, alpha, cap: "round" });
   };
@@ -51,6 +46,9 @@ function drawBody(g: Graphics, actor: OpeningGolferPose) {
     const sleeve = { x: (shoulder.x + elbow.x) / 2, y: (shoulder.y + elbow.y) / 2 };
     limb(shoulder, sleeve, 3.25, colors.shirt, colors.shade);
     line(shoulder, sleeve, .85, colors.light);
+    if (actor.reaction && hand.y < shoulder.y + 2) {
+      g.circle(hand.x, hand.y, 1.65).fill({ color: colors.skin, alpha }).stroke({ color: edge, width: .65, alpha });
+    }
   };
   for (const arm of arms) if (arm.shoulder.depth < chest.depth) drawArm(arm);
   // Broad shoulders, tucked-in polo, contrasting belt and folded collar.

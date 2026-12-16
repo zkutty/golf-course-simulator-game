@@ -58,6 +58,21 @@ function previewMarkup(
 }
 
 describe("OpeningDemoDetails retained comparison truth", () => {
+  it("keeps the player and transport visible while grouping the guide and evidence in Details", () => {
+    const fixture = previewFixture();
+    const { visible, html } = previewMarkup(fixture, { stage: "observe-play" });
+    expect(visible).toContain(fixture.baseline.group[0].name);
+    expect(visible).toContain("cc-watch-shirt");
+    expect(visible).toContain('aria-label="Resume playback"');
+    expect(visible).toContain('aria-label="Next recorded shot"');
+    expect(visible).toContain('aria-label="Focus on preview hole"');
+    expect(visible).toContain('data-testid="opening-speed-1" aria-pressed="true"');
+    expect(visible).not.toContain("opening-evidence-context");
+    expect(visible).not.toContain("The gold square");
+    expect(html).toContain("opening-evidence-context");
+    expect(html).toContain("The gold square");
+  });
+
   it("shows the current result and only usable controls during static playback", () => {
     const { visible } = previewMarkup(previewFixture(), { stage: "observe-play", reducedMotion: true });
     expect(visible).toContain("Shots: 1/");

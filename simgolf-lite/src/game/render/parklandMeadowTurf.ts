@@ -29,8 +29,11 @@ function noise(x: number, y: number, frequency: number): number {
 export function parklandMeadowField(x: number, y: number): number {
   const warpX = 3.6 * (noise(x + 9, y - 7, 4) - 0.5);
   const warpY = 3.6 * (noise(x - 5, y + 11, 4) - 0.5);
-  return 0.7 * noise(x + warpX, y + warpY, 9)
-    + 0.3 * noise(x - warpY, y + warpX, 23);
+  // The larger swath survives the playing camera's reduction. Broken edges
+  // stay subordinate to the grass mass instead of becoming little islands.
+  return 0.52 * noise(x + warpX, y + warpY, 5)
+    + 0.34 * noise(x - warpY, y + warpX, 11)
+    + 0.14 * noise(x + warpY, y - warpX, 23);
 }
 
 export function parklandMeadowUv(x: number, y: number): readonly [number, number] {
@@ -42,12 +45,15 @@ export function buildParklandMeadowPixels(size = PARKLAND_MEADOW_TEXTURE_SIZE): 
   const pixels = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const field = parklandMeadowField(x * PARKLAND_MEADOW_PERIOD_TILES / size, y * PARKLAND_MEADOW_PERIOD_TILES / size);
-    const light = field > 0.5;
-    const strength = Math.min(1, Math.abs(field - 0.5) * 3.8);
+    const light = field > 0.43;
+    const strength = Math.min(1, Math.abs(field - 0.43) * 4.4);
     // Fine variation stays visible where the broad patch crosses neutral.
-    const grain = (random(x, y) - 0.5) * 13;
-    const alpha = Math.max(0, Math.round(strength * (light ? 88 : 56) + grain));
-    const color = light ? [160, 174, 84] : [37, 77, 40];
+    const grain = (random(x, y) - 0.5) * 8;
+    const alpha = Math.max(0, Math.round(strength * (light ? 106 : 65) + grain));
+    // Warm, long grass catches light beside cooler, denser green pockets.
+    // This is translucent pigment over the existing rough, so its material
+    // detail and the contrast with the maintained fairway remain legible.
+    const color = light ? [163, 161, 77] : [35, 74, 42];
     const offset = (y * size + x) * 4;
     pixels[offset] = Math.round(color[0] * alpha / 255);
     pixels[offset + 1] = Math.round(color[1] * alpha / 255);
@@ -100,7 +106,7 @@ export function buildParklandMeadowPixels(size = PARKLAND_MEADOW_TEXTURE_SIZE): 
     pixels[offset + 2] = Math.round(b * a / 255);
     pixels[offset + 3] = a;
   };
-  for (let seed = 0; seed < 110; seed++) {
+  for (let seed = 0; seed < 36; seed++) {
     const x = random(seed, 353) * size, y = random(seed, 367) * size;
     if (parklandMeadowField(x / scale, y / scale) < .44) continue;
     const angle = random(seed, 379) * Math.PI * 2;
@@ -112,8 +118,8 @@ export function buildParklandMeadowPixels(size = PARKLAND_MEADOW_TEXTURE_SIZE): 
       const px = x + u * dx - v * dy, py = y + u * dy + v * dx;
       dab(px, py + 1, 49, 75, 31, 118);
       dab(px - 1, py, 157, 179, 68, 92);
-      if (i % 3 === 0) dab(px, py, 241, 223, 155, 143);
-      else dab(px, py, 194, 185, 74, 122);
+      if (i % 3 === 0) dab(px, py, 209, 202, 135, 112);
+      else dab(px, py, 181, 177, 77, 96);
     }
   }
   return pixels;

@@ -31,6 +31,30 @@ describe("Parkland meadow finish", () => {
     expect(maximum).toBeGreaterThan(50);
     expect(maximum).toBeLessThan(210);
   });
+
+  it("retains broad warm and cool grass variation after reduction to playing scale", () => {
+    const size = 256;
+    const pixels = buildParklandMeadowPixels(size);
+    const patches: number[][] = [];
+    // Average four-tile patches over representative rough. A few bright
+    // blades or flowers cannot provide the contrast this check requires.
+    for (let y = 0; y < size; y += 16) for (let x = 0; x < size; x += 16) {
+      const channels = [0, 0, 0];
+      for (let dy = 0; dy < 16; dy++) for (let dx = 0; dx < 16; dx++) {
+        const at = ((y + dy) * size + x + dx) * 4;
+        const remaining = 1 - pixels[at + 3] / 255;
+        for (let c = 0; c < 3; c++) channels[c] += pixels[at + c] + [49, 117, 59][c] * remaining;
+      }
+      patches.push(channels.map(value => value / 256));
+    }
+    const reds = patches.map(([red]) => red);
+    const greens = patches.map(([, green]) => green);
+    expect(Math.max(...reds) - Math.min(...reds)).toBeGreaterThan(35);
+    expect(Math.max(...greens) - Math.min(...greens)).toBeGreaterThan(18);
+    const warm = patches.filter(([red]) => red > 62).length / patches.length;
+    expect(warm).toBeGreaterThan(.25);
+    expect(warm).toBeLessThan(.65);
+  });
 });
 
 it("fades through the shared rough boundary without wrapping adjacent map rows", async () => {

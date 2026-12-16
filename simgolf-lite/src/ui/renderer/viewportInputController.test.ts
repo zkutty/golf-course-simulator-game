@@ -656,6 +656,23 @@ describe("committed rotation projection authority", () => {
 });
 
 describe("first fairway camera ownership", () => {
+  it("clears the paint diamond during Watch and restores hover after leaving it", () => {
+    const { controller, config, stageListeners, overlay } = harness();
+    controller.initializeDefault();
+    const move = () => stageListeners.get("pointermove")?.({ global: { x: 400, y: 300 } } as never);
+    move();
+    expect(controller.snapshot().input.hover).not.toBeNull();
+    controller.update({ ...config, openingWatch: { id: "visit", points: [{ x: 15, y: 15 }] } });
+    move();
+    expect(overlay.setHover).toHaveBeenLastCalledWith(null);
+    expect(controller.snapshot().input.hover).toBeNull();
+    controller.update(config);
+    move();
+    expect(controller.snapshot().input.hover).not.toBeNull();
+    controller.destroy();
+  });
+
+
   it.each([0, 90, 180, 270] as const)("frames retained play at %i°, tolerates resize and restores the editor", (rotation) => {
     const { config, controller, resize } = harness({ rotation });
     controller.autoFit("builder");

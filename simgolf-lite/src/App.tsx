@@ -595,6 +595,7 @@ export default function App() {
   const [editorMode, setEditorMode] = useState<EditorMode>("PAINT");
   const [terrainTool, setTerrainTool] = useState<TerrainAuthoringTool>("curve");
   const [terrainBrushWidth, setTerrainBrushWidth] = useState(1);
+  const [fullPaintQuote, setFullPaintQuote] = useState(false);
   const [selectedSurfaceFeatureId, setSelectedSurfaceFeatureId] = useState<string | null>(null);
   const [pathWidthDraft, setPathWidthDraft] = useState<number | null>(null);
   const [activeHoleIndex, setActiveHoleIndex] = useState(0); // 0..8
@@ -6532,6 +6533,7 @@ export default function App() {
           <div ref={canvasPaneRef} className="cc-course-pane" data-tutorial-target="course">
             <Suspense fallback={<div style={{ width: "100%", height: "100%" }}><DeferredSurfaceLoading label={course.name} /></div>}>
             <PixiStage
+                fullPaintQuote={fullPaintQuote}
                 firstFairway={course.theme === "parkland" && world.mode === "sandbox" && !fixtureGraphicsQuality && !m52ReferenceCamera}
                 placement={placement}
                 placementReceipt={placementReceipt}
@@ -6674,6 +6676,8 @@ export default function App() {
             )}
             {designDockVisible && (
                 <DesignDock
+                  fullPaintQuote={fullPaintQuote}
+                  onFullPaintQuote={setFullPaintQuote}
                   theme={course.theme ?? BIOME_KEYS[0]}
                   quality={resolvedGraphicsQuality}
                   catalog={designCatalog}
