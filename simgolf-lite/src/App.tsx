@@ -207,7 +207,8 @@ import { hashCanonicalValue } from "./utils/canonical";
 import { loadAppProfile, saveAppProfile, updateAppProfile, type AppProfile } from "./game/onboarding/profile";
 import { advisorMessages, allowsMessage, type AdvisorMessage } from "./game/advisor/advisor";
 import { INITIAL_SCREEN_FLOW, reduceScreenFlow } from "./app/screenFlow";
-const PauseOverlay = lazy(() => import("./ui/appShell/PauseOverlay").then(({ PauseOverlay }) => ({ default: PauseOverlay })));
+// Pause must be available immediately, even when playback timers are suspended.
+import { PauseOverlay } from "./ui/appShell/PauseOverlay";
 import { LoadingCard } from "./ui/appShell/LoadingCard";
 import { LIVE, type SpeedName } from "./game/live/liveConfig";
 import { courseForCourseSetup, dailyPinFallbacks, getParSetting, getPinPosition, getTeeBox, TEE_SETS, validateHoleCourseSetup, withNormalizedHoleSetup } from "./game/models/courseSetup";
@@ -7378,7 +7379,7 @@ export default function App() {
             });
           }} /></DeferredSurface>}
         {flow.paused && (
-          <DeferredSurface label={t("pause.title")}><PauseOverlay
+          <PauseOverlay
             career={world.mode === "career"}
             dirty={dirty}
             onResume={resumeFromPause}
@@ -7387,7 +7388,7 @@ export default function App() {
             onOptions={() => flowDispatch({ type: "OPEN_MODAL", modal: "options" })}
             onRestart={restartCurrentScenario}
             onQuit={quitToTitle}
-          /></DeferredSurface>
+          />
         )}
         {flow.modal === "options" && <DeferredSurface label={t("deferredSurface.settings")}><SettingsModal
           open={flow.modal === "options"}
