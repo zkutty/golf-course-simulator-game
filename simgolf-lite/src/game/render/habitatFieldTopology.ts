@@ -434,10 +434,7 @@ function frameMetadataError(
   return null;
 }
 
-function atlasDiagnostics(
-  atlas: ParklandHabitatAtlasCatalog,
-  family: ParklandHabitatFamily,
-): { readonly diagnostics: readonly HabitatFieldDiagnostic[]; readonly index: AtlasIndex } {
+function atlasDiagnostics(atlas: ParklandHabitatAtlasCatalog) {
   const messages: string[] = [];
   const byFamily = new Map<ParklandHabitatFamily, Map<string, ParklandHabitatAtlasFrame[]>>(
     PARKLAND_HABITAT_FAMILIES.map((candidate) => [candidate, new Map()]),
@@ -539,19 +536,19 @@ function atlasDiagnostics(
     }
   }
 
-  const sortedIndex = new Map<string, readonly ParklandHabitatAtlasFrame[]>();
-  for (const [key, frames] of byFamily.get(family) as Map<string, ParklandHabitatAtlasFrame[]>) {
-    sortedIndex.set(key, frames.slice().sort((left, right) => left.variant - right.variant || left.id.localeCompare(right.id)));
+  const indices = new Map<ParklandHabitatFamily, AtlasIndex>();
+  const compareFrames = (left: ParklandHabitatAtlasFrame, right: ParklandHabitatAtlasFrame) =>
+    left.variant - right.variant || left.id.localeCompare(right.id);
+  for (const family of PARKLAND_HABITAT_FAMILIES) {
+    const bySemantic = byFamily.get(family)!;
+    const byCanonicalMask = byMaskFamily.get(family)!;
+    // These lists belong to this validation pass, never to the source atlas.
+    for (const frames of bySemantic.values()) frames.sort(compareFrames);
+    for (const frames of byCanonicalMask.values()) frames.sort(compareFrames);
+    indices.set(family, { bySemantic, byCanonicalMask });
   }
-  const sortedMaskIndex = new Map<number, readonly ParklandHabitatAtlasFrame[]>();
-  for (const [mask, frames] of byMaskFamily.get(family) as Map<number, ParklandHabitatAtlasFrame[]>) {
-    sortedMaskIndex.set(mask, frames.slice().sort((left, right) => left.variant - right.variant || left.id.localeCompare(right.id)));
-  }
-
-  return {
-    diagnostics: [...new Set(messages)].sort().map((message) => ({ code: "invalid_atlas", message })),
-    index: { bySemantic: sortedIndex, byCanonicalMask: sortedMaskIndex },
-  };
+  const diagnostics: HabitatFieldDiagnostic[] = [...new Set(messages)].sort().map((message) => ({ code: "invalid_atlas", message }));
+  return { diagnostics, indices };
 }
 
 function occupancyDiagnostics(occupancy: BoundedHabitatOccupancy): readonly HabitatFieldDiagnostic[] {
@@ -668,6 +665,28 @@ function selectFrame(
 export function resolveHabitatFieldTopology(
   request: HabitatFieldTopologyRequest,
 ): HabitatFieldTopologyResult {
+  return resolveField(request, atlasDiagnostics);
+}
+
+/** A course plan may resolve many patches against one catalog. Keep its index
+ * local to that synchronous plan so subsequent edits are always revalidated. */
+export function createHabitatPlanResolver() {
+  let source: ParklandHabitatAtlasCatalog | undefined;
+  let prepared: ReturnType<typeof atlasDiagnostics> | undefined;
+  function validate(atlas: ParklandHabitatAtlasCatalog) {
+    if (!prepared || source !== atlas) {
+      prepared = atlasDiagnostics(atlas);
+      source = atlas;
+    }
+    return prepared;
+  }
+  return (request: HabitatFieldTopologyRequest) => resolveField(request, validate);
+}
+
+function resolveField(
+  request: HabitatFieldTopologyRequest,
+  validate: typeof atlasDiagnostics,
+): HabitatFieldTopologyResult {
   const invalidOccupancy = occupancyDiagnostics(request.occupancy);
   if (invalidOccupancy.length > 0) return { ok: false, diagnostics: invalidOccupancy };
   if (!isFiniteInteger(request.seed)) {
@@ -677,9 +696,10 @@ export function resolveHabitatFieldTopology(
     };
   }
 
-  const validatedAtlas = atlasDiagnostics(request.atlas, request.family);
+  const validatedAtlas = validate(request.atlas);
   if (validatedAtlas.diagnostics.length > 0) return { ok: false, diagnostics: validatedAtlas.diagnostics };
 
+  const index = validatedAtlas.indices.get(request.family)!;
   const tiles = request.occupancy.occupied
     .map((tile) => ({ x: tile.x, y: tile.y }))
     .sort((left, right) => left.y - right.y || left.x - right.x);
@@ -701,7 +721,7 @@ export function resolveHabitatFieldTopology(
   const placements = classified.map(({ tile, mask }) => {
     if (denseMaskFamily) {
       const canonical = canonicalHabitatMaskTransform(mask.normalizedMask);
-      const matches = validatedAtlas.index.byCanonicalMask.get(canonical.canonicalMask) as readonly ParklandHabitatAtlasFrame[];
+      const matches = index.byCanonicalMask.get(canonical.canonicalMask) as readonly ParklandHabitatAtlasFrame[];
       const frame = selectFrame(matches, request.seed, request.family, tile);
       return {
         frameId: frame.id,
@@ -723,7 +743,7 @@ export function resolveHabitatFieldTopology(
       } satisfies HabitatFieldPlacement;
     }
     const topology = mask.topology as HabitatMaskTopology;
-    const matches = validatedAtlas.index.bySemantic.get(
+    const matches = index.bySemantic.get(
       semanticKey(topology.role, topology.direction, topology.corner),
     ) as readonly ParklandHabitatAtlasFrame[];
     const frame = selectFrame(matches, request.seed, request.family, tile);

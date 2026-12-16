@@ -575,6 +575,21 @@ describe("CourseSceneCompositionPlanV1", () => {
     expect(plan.exclusions.authoredMarkers.owners[0].sourcePoints).toHaveLength(3);
   });
 
+  it("validates a shared atlas once per plan and observes later edits", () => {
+    const course = createParklandVisualReferenceCourse();
+    let reads = 0;
+    const atlas = { ...HIGH_ATLAS, get schema() { reads++; return HIGH_ATLAS.schema; } };
+    const plan = deriveCourseSceneComposition({ course, seed: 1202, atlas });
+    expect(plan.habitatZones.length).toBeGreaterThan(1);
+    expect(reads).toBe(1);
+    expect(plan).toEqual(deriveCourseSceneComposition({ course, seed: 1202, topologyResolver: resolveHabitatFieldTopology }));
+    atlas.frameCount--;
+    const invalid = deriveCourseSceneComposition({ course, seed: 1202, atlas });
+    expect(reads).toBe(2);
+    expect(invalid.habitatZones).toEqual([]);
+    expect(invalid.rejectedCandidates[0].diagnostics[0].code).toBe("invalid_atlas");
+  });
+
   it("skips unsupported candidates transactionally and propagates real atlas corruption", () => {
     const course = evidenceCourse();
     let calls = 0;

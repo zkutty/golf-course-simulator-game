@@ -4,7 +4,7 @@ import { buildingTiles } from "../models/buildings";
 import { PIN_ROTATIONS, TEE_SETS } from "../models/types";
 import type { Building, Course, Hole, Obstacle, Point, Terrain } from "../models/types";
 import {
-  resolveHabitatFieldTopology,
+  createHabitatPlanResolver,
   type HabitatFieldDiagnostic,
   type HabitatFieldPlacement,
   type HabitatFieldTopologyRequest,
@@ -325,9 +325,9 @@ function canonicalObstacleEntries(obstacles: readonly Obstacle[]): readonly Obst
     || String(left.origin ?? "").localeCompare(String(right.origin ?? "")));
 }
 
-function obstacleOwners(course: Course): readonly SceneExclusionOwnerV1[] {
+function obstacleOwners(course: Course, obstacles: readonly Obstacle[]): readonly SceneExclusionOwnerV1[] {
   const occurrences = new Map<string, number>();
-  return canonicalObstacleEntries(course.obstacles).map((obstacle) => {
+  return obstacles.map((obstacle) => {
     const base = `obstacle:${obstacle.type}:${obstacle.x},${obstacle.y}:${obstacle.plantId ?? "-"}:${obstacle.origin ?? "-"}`;
     const count = (occurrences.get(base) ?? 0) + 1;
     occurrences.set(base, count);
@@ -475,8 +475,8 @@ function takeCardinalComponents(course: Course, remaining: Set<number>): readonl
   return components.sort((left, right) => left[0] - right[0]);
 }
 
-function treeGroveEvidence(course: Course): readonly { points: readonly Point[]; label: EvidenceLabel }[] {
-  const trees = canonicalObstacleEntries(course.obstacles)
+function treeGroveEvidence(course: Course, obstacles: readonly Obstacle[]): readonly { points: readonly Point[]; label: EvidenceLabel }[] {
+  const trees = obstacles
     .filter((obstacle) => obstacle.type === "tree" && inside(course, obstacle));
   const remaining = new Set(trees.map((_, index) => index));
   const groups: Point[][] = [];
@@ -520,7 +520,7 @@ function treeGroveEvidence(course: Course): readonly { points: readonly Point[];
   });
 }
 
-function evidenceLabels(course: Course, staticallyExcluded: ReadonlySet<number>): ReadonlyMap<number, EvidenceLabel> {
+function evidenceLabels(course: Course, staticallyExcluded: ReadonlySet<number>, obstacles: readonly Obstacle[]): ReadonlyMap<number, EvidenceLabel> {
   const labels = new Map<number, EvidenceLabel>();
   const habitatCell = (point: Point) => inside(course, point)
     && HABITAT_TERRAINS.has(course.tiles[cell(course, point.x, point.y)])
@@ -530,7 +530,7 @@ function evidenceLabels(course: Course, staticallyExcluded: ReadonlySet<number>)
     if (habitatCell(point) && !labels.has(cell(course, point.x, point.y))) labels.set(cell(course, point.x, point.y), label);
   };
 
-  for (const rock of canonicalObstacleEntries(course.obstacles).filter((obstacle) => obstacle.type === "rock")) {
+  for (const rock of obstacles.filter((obstacle) => obstacle.type === "rock")) {
     const ownerId = `rock:${rock.x},${rock.y}`;
     const label: EvidenceLabel = {
       family: "rock_leaf_transition",
@@ -578,13 +578,14 @@ function evidenceLabels(course: Course, staticallyExcluded: ReadonlySet<number>)
 function treeGroveCandidates(
   course: Course,
   hardExcluded: ReadonlySet<number>,
+  sortedObstacles: readonly Obstacle[],
 ): readonly HabitatCandidate[] {
   const obstaclesByCell = new Map<number, Obstacle[]>();
-  for (const obstacle of canonicalObstacleEntries(course.obstacles)) {
+  for (const obstacle of sortedObstacles) {
     const value = cell(course, obstacle.x, obstacle.y);
     obstaclesByCell.set(value, [...(obstaclesByCell.get(value) ?? []), obstacle]);
   }
-  return treeGroveEvidence(course).flatMap((grove) => {
+  return treeGroveEvidence(course, sortedObstacles).flatMap((grove) => {
     const minimumSourceSupport = grove.label.family === "woodland_floor" ? 3 : 2;
     const sourceCells = new Set(grove.points.map((point) => cell(course, point.x, point.y)));
     const occupied = new Map<number, HabitatTileCoordinate>();
@@ -870,14 +871,13 @@ function textSalt(value: string): number {
   return hash >>> 0;
 }
 
-function canonicalCourseHash(course: Course): string {
-  const cloned = structuredClone(course);
-  const { activePinRotation: _setupSelector, ...semanticCourse } = cloned;
+function canonicalCourseHash(course: Course, obstacles: readonly Obstacle[]): string {
+  const { activePinRotation: _setupSelector, ...semanticCourse } = course;
   const semantic = {
     ...semanticCourse,
-    obstacles: [...canonicalObstacleEntries(cloned.obstacles)],
-    buildings: [...canonicalBuildings(cloned.buildings ?? [])],
-    holes: cloned.holes.map((hole) => {
+    obstacles,
+    buildings: [...canonicalBuildings(course.buildings ?? [])],
+    holes: course.holes.map((hole) => {
     const authoredTees = uniquePoints(TEE_SETS.map((set) => hole.teeBoxes?.[set]));
     const authoredPins = uniquePoints(PIN_ROTATIONS.map((rotation) => hole.pinPositions?.[rotation]));
     const omitTee = hole.tee && authoredTees.some((point) => pointKey(point) === pointKey(hole.tee as Point));
@@ -911,14 +911,15 @@ export function deriveCourseSceneComposition(input: CourseSceneCompositionInput)
   const course = input.course;
   const semanticSeed = Number.isSafeInteger(input.seed) ? input.seed : 0;
   const atlas = input.atlas ?? HIGH_ATLAS;
-  const resolver = input.topologyResolver ?? resolveHabitatFieldTopology;
+  const resolver = input.topologyResolver ?? createHabitatPlanResolver();
   const holes = stableHoles(course.holes);
   const composition = holeComposition(course, holes);
 
   const maintainedTerrain = exclusionGeometry(connectedTerrainOwners(course), 2);
   const routedCorridor = exclusionGeometry(routeOwners(course, holes), 2);
   const authoredMarkerGeometry = exclusionGeometry(markerOwners(course, holes), 3);
-  const obstacleGeometry = exclusionGeometry(obstacleOwners(course), 2);
+  const obstacles = canonicalObstacleEntries(course.obstacles);
+  const obstacleGeometry = exclusionGeometry(obstacleOwners(course, obstacles), 2);
   const buildingGeometry = exclusionGeometry(buildingOwners(course), 2);
   const hardExcluded = new Set([
     ...maintainedTerrain.cells,
@@ -943,8 +944,8 @@ export function deriveCourseSceneComposition(input: CourseSceneCompositionInput)
     ...course.obstacles.filter((obstacle) => inside(course, obstacle)).map((obstacle) => cell(course, obstacle.x, obstacle.y)),
   ]);
 
-  const labels = evidenceLabels(course, staticallyExcluded);
-  const treeCandidates = mergeAdjacentTreeGroveCandidates(treeGroveCandidates(course, treeSourceExcluded));
+  const labels = evidenceLabels(course, staticallyExcluded, obstacles);
+  const treeCandidates = mergeAdjacentTreeGroveCandidates(treeGroveCandidates(course, treeSourceExcluded, obstacles));
   const authoredCandidates = authoredHabitatCandidates(course, authoredAbsoluteExclusions);
   const ecologicalCandidates = [...treeCandidates, ...shapeCandidates(course, labels)]
     .sort((left, right) => right.occupied.length - left.occupied.length
@@ -1030,8 +1031,8 @@ export function deriveCourseSceneComposition(input: CourseSceneCompositionInput)
     semantics: COURSE_SCENE_COMPOSITION_SEMANTICS,
     semanticSeed,
     sceneBounds: { minX: 0, minY: 0, maxX: Math.max(0, course.width - 1), maxY: Math.max(0, course.height - 1) },
-    courseHash: canonicalCourseHash(course),
-    obstacleHash: hashCanonicalValue(canonicalObstacleEntries(course.obstacles)),
+    courseHash: canonicalCourseHash(course, obstacles),
+    obstacleHash: hashCanonicalValue(obstacles),
     holeEnvelopes: composition.envelopes,
     landmarks: composition.landmarks,
     exclusions: {
