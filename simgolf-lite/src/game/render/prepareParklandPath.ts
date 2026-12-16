@@ -1,6 +1,10 @@
 import type { AtlasQuality } from "../../render/atlasManifest";
 import { compactedPathSize } from "./compactedPathMaterial";
 
+import type { LandTheme, Terrain } from "../models/types";
+import type { VisualHeightfield } from "./landscapeGeometry";
+import type { LightingPass } from "./macroLandform";
+
 // A quality tier has one immutable standard Parkland texture. Together the
 // three possible entries consume less than 1.32 MiB of RGBA source data.
 const prepared = new Map<AtlasQuality, Uint8ClampedArray<ArrayBuffer>>();
@@ -42,4 +46,29 @@ export function prepareParklandPath(quality: AtlasQuality): Promise<void> {
   }).finally(() => { pending.delete(quality); });
   pending.set(quality, work);
   return work;
+}
+
+/** Speculatively build the same initial lighting pass while the atlas loads. */
+export function prepareParklandLighting(
+  field: VisualHeightfield, tiles: Terrain[], theme: LandTheme, density: number,
+): Promise<LightingPass | undefined> {
+  return new Promise<LightingPass | undefined>((resolve) => {
+    const worker = new Worker(new URL("./parklandMeadow.worker.ts", import.meta.url), {
+      type: "module", name: "coursecraft-parkland-lighting",
+    });
+    const release = (pass?: LightingPass) => {
+      clearTimeout(timeout);
+      worker.terminate();
+      resolve(pass);
+    };
+    const timeout = setTimeout(release, 4000);
+    worker.onmessage = ({ data }: MessageEvent<LightingPass>) => release(data);
+    const fail = (event: Event) => {
+      event.preventDefault();
+      release();
+    };
+    worker.onerror = fail;
+    worker.onmessageerror = fail;
+    worker.postMessage({ kind: "lighting", field, tiles, theme, density });
+  }).catch(() => undefined);
 }

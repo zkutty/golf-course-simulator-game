@@ -6,9 +6,9 @@ export interface MacroLandformRaster {
   width: number;
   height: number;
   /** Black RGBA veil used with multiply blending. */
-  shadow: Uint8ClampedArray;
+  shadow: Uint8ClampedArray<ArrayBuffer>;
   /** White RGBA veil used with screen blending. */
-  highlight: Uint8ClampedArray;
+  highlight: Uint8ClampedArray<ArrayBuffer>;
   maximumGrade: number;
   shadedSamples: number;
 }
@@ -135,7 +135,7 @@ function filteredGradient(samples: HeightSamples, column: number, yOffset: numbe
 /** One previous lighting pass per mounted stage. No renderer resources or
  * course references are retained. The two pixel buffers are read-only once
  * published, even when an edit arrives before the next frame. */
-interface LightingPass {
+export interface LightingPass {
   theme: LandTheme | undefined;
   style: string;
   density: number;
@@ -146,11 +146,15 @@ interface LightingPass {
   raster: MacroLandformRaster;
 }
 
-export function createLandformLightingCache() {
-  const cache: { previous?: LightingPass } = {};
+export function createLandformLightingCache(cache: { previous?: LightingPass } = {}) {
   return (field: VisualHeightfield, tiles: readonly Terrain[], theme: LandTheme | undefined,
     samplesPerTile: number, style: "default" | "parkland-daylight") =>
     buildMacroLandformRaster(field, tiles, theme, samplesPerTile, style, cache);
+}
+
+export function macroLandformTiles(tiles: readonly Terrain[], grassBacksWaste: boolean): Terrain[] {
+  return tiles.map(terrain => terrain === "water" || terrain === "wetland" || (grassBacksWaste && terrain === "waste_area")
+    ? "rough" : terrain);
 }
 
 /**
