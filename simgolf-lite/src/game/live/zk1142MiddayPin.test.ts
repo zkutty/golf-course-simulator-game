@@ -198,4 +198,66 @@ describe("individual strokes in the live itinerary", () => {
     expect(departures[0].start).toBeCloseTo(departures[1].start, 7);
     expect(restoreLiveSimulation(JSON.parse(JSON.stringify(snapshot(live))))).not.toBeNull();
   });
+
+  it("keeps group turns and receipts in order when one golfer stops for refreshments", () => {
+    const initial = course();
+    initial.holes.forEach((hole, index) => { hole.id = `hole-${index + 1}`; });
+    const step = 0.025;
+    const playPair = (refreshments: boolean) => {
+      const world = { ...DEFAULT_WORLD, runSeed: 495782 };
+      const live = createLiveState(initial, world, 0);
+      live.arrivals = [{ atMinute: 0, archetype: "casual", groupId: "pair" },
+        { atMinute: 0, archetype: "lowHandicap", groupId: "pair" }];
+      live.nextArrivalIdx = 0;
+      live.nextTeeFreeAt = 0;
+      stepLive(live, initial, step);
+      const group = [...live.golfers];
+      expect(group).toHaveLength(2);
+      const courseId = group[0].courseId!;
+      const operations = live.operationsByCourse![courseId];
+      operations.beverage = { menu: "refreshments", passes: 3, alcoholLimit: 1, price: 9 };
+      live.beverageCoverageByCourse![courseId] = Number(refreshments);
+      group[0].wallet = 0;
+      group[1].wallet = operations.beverage.price;
+      const overlaps: { hole: number; shots: number[] }[] = [];
+      const teeTimes = new Map<string, number>();
+      while (!group.every(golfer => golfer.finished) && live.dayMinute < 240) {
+        stepLive(live, initial, step);
+        const flights = group.flatMap(golfer => {
+          const segment = golfer.segments[golfer.segIndex];
+          if (golfer.finished || !segment?.motion) return [];
+          const shot = segment.motion.identity.shotNumber;
+          if (shot === 1) {
+            const key = `${golfer.id}/${segment.holeIndex}`;
+            if (!teeTimes.has(key)) teeTimes.set(key, live.dayMinute - golfer.segElapsed);
+          }
+          return [{ hole: segment.holeIndex, shot }];
+        });
+        if (flights.length === 2 && flights[0].hole === flights[1].hole &&
+          !overlaps.some(overlap => overlap.hole === flights[0].hole)) {
+          overlaps.push({ hole: flights[0].hole, shots: flights.map(flight => flight.shot) });
+        }
+      }
+      expect(group.every(golfer => golfer.finished)).toBe(true);
+      return {
+        overlaps,
+        teeTimes,
+        transactions: live.concessionTransactions,
+        scores: group.map(golfer => ({ strokes: golfer.strokes, receipts: golfer.shotOutcomes })),
+      };
+    };
+
+    const ordinary = playPair(false);
+    const serviced = playPair(true);
+    expect(ordinary.overlaps).toEqual([]);
+    expect(serviced.overlaps).toEqual([]);
+    expect(ordinary.transactions).toEqual([]);
+    expect(serviced.transactions).toMatchObject([{ golferId: 2, item: "Refreshment", amount: 9 }]);
+    expect(serviced.transactions).toHaveLength(1);
+    expect(serviced.scores).toEqual(ordinary.scores);
+    expect(serviced.teeTimes.size).toBe(6);
+    for (const [tee, time] of ordinary.teeTimes) {
+      expect(serviced.teeTimes.get(tee)! - time).toBeCloseTo(tee.endsWith("/0") ? 0 : 2, 1);
+    }
+  });
 });

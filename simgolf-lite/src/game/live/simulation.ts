@@ -529,10 +529,17 @@ export function stepLive(
 
   // Advance every golfer; retire finished ones.
   const activeByGroup = new Map<string, Golfer[]>();
+  const groupsAtBeverageStop = new Set<string>();
   for (const golfer of state.golfers) {
     const id = golfer.groupId ?? `${golfer.courseId}-solo-${golfer.id}`;
     const list = activeByGroup.get(id) ?? [];
     list.push(golfer); activeByGroup.set(id, list);
+    // Pause a staged group on the same tick so its existing turns stay in
+    // sync when only one golfer is served between holes.
+    if (!golfer.finished && golfer.groupId && (golfer.hospitalityDelay ?? 0) > 0 &&
+      golfer.segments.some((segment, index) => index >= golfer.segIndex && segment.motion)) {
+      groupsAtBeverageStop.add(golfer.groupId);
+    }
   }
   const blockedGroups = new Set<string>();
   for (const courseId of new Set(state.golfers.map((golfer) => golfer.courseId).filter(Boolean) as string[])) {
@@ -593,6 +600,7 @@ export function stepLive(
     const group = state.groups?.find((candidate) => candidate.id === g.groupId);
     const operations = state.operationsByCourse?.[g.courseId ?? ""] ?? courseOperations(course, g.courseId);
     const blocked = !!g.groupId && blockedGroups.has(g.groupId);
+    const atBeverageStop = !!g.groupId && groupsAtBeverageStop.has(g.groupId);
     if (!g.finished && state.dayMinute >= LIVE.day.closeMinute && operations.daylightPolicy === "strict_sunset") {
       g.completionStatus = "daylight";
       g.finished = true;
@@ -613,7 +621,7 @@ export function stepLive(
         g.thought = "The group left after an excessive wait";
         g.thoughtUntil = state.dayMinute + 25;
       }
-    } else if ((g.hospitalityDelay ?? 0) > 0) {
+    } else if (atBeverageStop || (g.hospitalityDelay ?? 0) > 0) {
       g.hospitalityDelay = Math.max(0, (g.hospitalityDelay ?? 0) - dtMin);
     } else {
       let paceDt = dtMin;
