@@ -807,6 +807,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     theme: getBiomeDefinition(requestedProps.course.theme).key,
     graphicsQuality: requestedProps.graphicsQuality,
     standardPath,
+    resumingPlayerFlight: requestedProps.playerRound?.phase === "flight",
     season: requestedProps.season,
     seasonalVisualState: requestedProps.seasonalVisualState,
   });
@@ -1945,6 +1946,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     const app = new PIXI.Application();
     const m27Phases = import.meta.env.DEV ? startM27PhaseObservation(app) : null;
     let firstCourseRender: FirstCourseRender | null = null;
+    let resumeAtlasRequestId: number | undefined;
     setRendererPresented(false);
     setRendererError(false);
 
@@ -1952,7 +1954,23 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const width = Math.max(container.clientWidth || 800, 100);
       const height = Math.max(container.clientHeight || 600, 100);
 
-      const { theme, graphicsQuality, season, standardPath } = initialRendererConfigRef.current;
+      const { theme, graphicsQuality, season, standardPath, resumingPlayerFlight } = initialRendererConfigRef.current;
+      const loadScenes = () => Promise.all([
+        import("./renderer/scenes/deferredWorldScenes"),
+        import("./renderer/scenes/terrainWaterScene"),
+        import("../game/render/courseSceneComposition"),
+        import("../game/render/courseSceneCamera"),
+        import("./renderer/viewportInputController"),
+      ]);
+      // A restored flight is already in motion. Start the mounted course's
+      // required scene and asset loading while its renderer initializes.
+      const resumeScenes = resumingPlayerFlight ? loadScenes() : undefined;
+      const resumeAtlases = resumingPlayerFlight ? loadAtlases(theme, graphicsQuality, season) : undefined;
+      const resumePath = resumingPlayerFlight && standardPath ? prepareParklandPath(graphicsQuality) : undefined;
+      if (resumeAtlases) resumeAtlasRequestId = atlasActivationSnapshot().pending?.requestId;
+      // Init can fail or be cancelled before reaching either await.
+      void resumeScenes?.catch(() => {});
+      void resumeAtlases?.catch(() => {});
       m27Phases?.stamp("appInitStart");
       await app.init({
         width,
@@ -1973,13 +1991,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         return;
       }
       m27Phases?.stamp("deferredStart");
-      const [deferredWorldScenes, terrainWaterScenes, compositionModule, cameraModule, viewportInputControllerModule] = await Promise.all([
-        import("./renderer/scenes/deferredWorldScenes"),
-        import("./renderer/scenes/terrainWaterScene"),
-        import("../game/render/courseSceneComposition"),
-        import("../game/render/courseSceneCamera"),
-        import("./renderer/viewportInputController"),
-      ]);
+      const [deferredWorldScenes, terrainWaterScenes, compositionModule, cameraModule, viewportInputControllerModule] = await (resumeScenes ?? loadScenes());
       m27Phases?.stamp("deferredEnd");
       if (cancelled) {
         app.stage.removeChildren().forEach(destroySceneSubtree);
@@ -1990,8 +2002,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
 
       m27Phases?.stamp("atlasStart");
       const [activation] = await Promise.all([
-        loadAtlases(theme, graphicsQuality, season),
-        standardPath ? prepareParklandPath(graphicsQuality) : undefined,
+        resumeAtlases ?? loadAtlases(theme, graphicsQuality, season),
+        resumePath ?? (standardPath ? prepareParklandPath(graphicsQuality) : undefined),
       ]);
       m27Phases?.stamp("atlasEnd");
       if (cancelled) {
@@ -2099,6 +2111,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
         return;
       }
       console.error("[PixiStage] Course renderer initialization failed", error);
+      if (resumeAtlasRequestId !== undefined && atlasActivationSnapshot().pending?.requestId === resumeAtlasRequestId) {
+        supersedePendingAtlasLoad();
+      }
       deferredWorldScenesRef.current = null;
       viewportInputControllerModuleRef.current = null;
       sceneCameraDeriversRef.current = null;
