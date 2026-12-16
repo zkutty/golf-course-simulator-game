@@ -5,7 +5,8 @@ import type { Course, LandTheme } from "../../src/game/models/types";
 import { seasonalVisualState } from "../../src/game/presentation/seasonalVisualState";
 import { createStructuresPropsSceneSystem } from "../../src/ui/renderer/scenes/structuresPropsScene";
 import type { RenderSnapshot } from "../../src/ui/renderer/RenderSnapshot";
-import { loadAtlases } from "../../src/render/atlas";
+import { crossingCapture, crossingMask } from "./zk1159-crossing";
+import { getPropFrame, loadAtlases } from "../../src/render/atlas";
 
 const params = new URLSearchParams(location.search);
 const resolution = Number(params.get("dpr") ?? 1);
@@ -17,7 +18,8 @@ const cells = DECORATION_KINDS.map((kind, index) => {
   cell.position.set(125 + index % 4 * 250, 200 + Math.floor(index / 4) * 250);
   const decals = new PIXI.Container(), objects = new PIXI.Container();
   cell.addChild(decals, objects);app.stage.addChild(cell);
-  return { kind, cell, objects, decals, system: createStructuresPropsSceneSystem(objects, decals) };
+  const crossing = kind === "bridge" || kind === "boardwalk" ? crossingCapture() : undefined;
+  return { kind, cell, objects, decals, crossing, system: createStructuresPropsSceneSystem(objects, decals, undefined, crossing) };
 });
 const images = new Map<string, HTMLCanvasElement>();
 async function sourceMask(frame: string) {
@@ -28,6 +30,37 @@ async function sourceMask(frame: string) {
   }
   return images.get(frame)!;
 }
+function checkAlpha(kind: string, raster: HTMLCanvasElement, mask: HTMLCanvasElement, expected: Uint8ClampedArray) {
+  let outsidePixels = 0, opaquePixels = 0;
+  const actual = (raster as HTMLCanvasElement).getContext("2d")!.getImageData(0,0,mask.width,mask.height).data;
+  for(let y=0;y<mask.height;y++)for(let x=0;x<mask.width;x++) {
+    if(actual[(y*mask.width+x)*4+3] < 8)continue;
+    opaquePixels++;
+    let supported=false;
+    // Two device pixels account for GPU/Canvas filter and raster rounding.
+    for(let dy=-2;dy<=2&&!supported;dy++)for(let dx=-2;dx<=2&&!supported;dx++){
+      const xx=x+dx, yy=y+dy;
+      supported=xx>=0&&xx<mask.width&&yy>=0&&yy<mask.height&&expected[(yy*mask.width+xx)*4+3]>0;
+    }
+    if(!supported)outsidePixels++;
+  }
+  if(outsidePixels || !opaquePixels)throw new Error(`${kind}: ${outsidePixels} GPU pixels outside independent alpha, ${opaquePixels} opaque`);
+  return { outsidePixels, opaquePixels };
+}
+async function spritePixels(sprite: PIXI.Sprite, objects: PIXI.Container, zoom: number, frame: string) {
+  const nativeScale = {x:sprite.scale.x,y:sprite.scale.y};
+  sprite.scale.set(nativeScale.x * zoom, nativeScale.y * zoom);
+  const raster = app.renderer.extract.canvas({target: objects, resolution});
+  sprite.scale.set(nativeScale.x, nativeScale.y);
+  const mask = document.createElement("canvas");mask.width = raster.width;mask.height = raster.height;
+  const context = mask.getContext("2d")!;
+  context.imageSmoothingEnabled = sprite.texture.source.style.scaleMode !== "nearest";
+  if(sprite.scale.x < 0) {context.translate(mask.width, 0);context.scale(-1, 1);}
+  context.drawImage(await sourceMask(frame), 0, 0, mask.width, mask.height);
+  const expected = context.getImageData(0,0,mask.width,mask.height).data;
+  return checkAlpha(frame, raster as HTMLCanvasElement, mask, expected);
+}
+
 let revision = 0;
 async function run(theme: LandTheme, quality: "high" | "medium" | "low", seasonIndex: number, rotation: 0 | 90 | 180 | 270, zoom = 1, pixelCheck = false) {
   const courseBase: Course = { ...DEFAULT_STATE.course, theme, buildings: [], obstacles: [], decorations: [] };
@@ -36,7 +69,7 @@ async function run(theme: LandTheme, quality: "high" | "medium" | "low", seasonI
   const loaded = await loadAtlases(theme, quality, seasonal.climate.calendar.season);
   if (loaded.status !== "activated") throw new Error(`Native atlas activation failed: ${loaded.status}`);
   const records = [];
-  for (const {kind, cell, objects, decals, system} of cells) {
+  for (const {kind, cell, objects, decals, crossing, system} of cells) {
     const previous = [...objects.children, ...decals.children];
     const course: Course = { ...courseBase, decorations: [{kind, x: 8, y: 8, rotation: (rotation / 90) as 0 | 1 | 2 | 3, span: 3, origin: "player"}] };
     const snapshot: RenderSnapshot = {
@@ -47,6 +80,39 @@ async function run(theme: LandTheme, quality: "high" | "medium" | "low", seasonI
     };
     system.update!(snapshot);
     if(objects.children.length !== 1 || decals.children.length !== 1 || !previous.every(p => p.destroyed && p.parent === null)) throw new Error(`${kind}: native scene ownership failure`);
+    if (kind === "bridge" || kind === "boardwalk") {
+      const { deck, shadow, commands, digest } = await crossing!.verify(kind, rotation, objects, decals);
+      const bounds = deck.getLocalBounds();
+      const cx = bounds.x + bounds.width / 2, cy = bounds.y + bounds.height / 2;
+      objects.position.set(-cx, -cy); decals.position.copyFrom(objects.position);
+      cell.scale.set(zoom);
+      let pixels, atlasPixels;
+      if (pixelCheck) {
+        // The packed billboard is still shipped. Preserve its independent
+        // PNG comparison alongside the live vector deck proof.
+        const texture = getPropFrame(theme, quality, `${theme}_${kind}`);
+        if (!texture) throw new Error(kind + ": missing atlas frame");
+        const legacy = new PIXI.Container();
+        const sprite = legacy.addChild(new PIXI.Sprite(texture));
+        sprite.anchor.set(.5, 1);
+        sprite.scale.set(5 * .72 * 64 / texture.width);
+        try {
+          atlasPixels = await spritePixels(sprite, legacy, zoom, `${theme}_${kind}`);
+        } finally {
+          legacy.destroy({ children: true });
+        }
+        deck.scale.set(zoom);
+        const raster = app.renderer.extract.canvas({ target: objects, resolution }) as HTMLCanvasElement;
+        deck.scale.set(1);
+        const mask = document.createElement("canvas");
+        mask.width = raster.width; mask.height = raster.height;
+        const context = mask.getContext("2d")!;
+        crossingMask(context, commands, bounds, zoom, resolution);
+        pixels = checkAlpha(kind, raster, mask, context.getImageData(0, 0, mask.width, mask.height).data);
+      }
+      records.push({ kind, anchor: { x: cx, y: cy }, shadow: { x: shadow.x, y: shadow.y }, digest, atlasPixels, ...pixels });
+      continue;
+    }
     const sprite = objects.children[0] as PIXI.Sprite;
     const shadow = decals.children[0];
     if(sprite.anchor.x !== 0.5 || sprite.anchor.y !== 1 || shadow.x !== sprite.x + 3 || shadow.y !== sprite.y - 14) throw new Error(`${kind}: native ground anchor or shadow failure`);
@@ -55,29 +121,7 @@ async function run(theme: LandTheme, quality: "high" | "medium" | "low", seasonI
     cell.scale.set(zoom);
     let outsidePixels = 0, opaquePixels = 0;
     if(pixelCheck) {
-      const nativeScale = {x:sprite.scale.x,y:sprite.scale.y};
-      sprite.scale.set(nativeScale.x * zoom, nativeScale.y * zoom);
-      const raster = app.renderer.extract.canvas({target: objects, resolution});
-      sprite.scale.set(nativeScale.x, nativeScale.y);
-      const mask = document.createElement("canvas");mask.width = raster.width;mask.height = raster.height;
-      const context = mask.getContext("2d")!;
-      context.imageSmoothingEnabled = sprite.texture.source.style.scaleMode !== "nearest";
-      if(sprite.scale.x < 0) {context.translate(mask.width, 0);context.scale(-1, 1);}
-      context.drawImage(await sourceMask(`${theme}_${kind}`), 0, 0, mask.width, mask.height);
-      const expected = context.getImageData(0,0,mask.width,mask.height).data;
-      const actual = (raster as HTMLCanvasElement).getContext("2d")!.getImageData(0,0,mask.width,mask.height).data;
-      for(let y=0;y<mask.height;y++)for(let x=0;x<mask.width;x++) {
-        if(actual[(y*mask.width+x)*4+3] < 8)continue;
-        opaquePixels++;
-        let supported=false;
-        // Two device pixels account for GPU/Canvas filter and raster rounding.
-        for(let dy=-2;dy<=2&&!supported;dy++)for(let dx=-2;dx<=2&&!supported;dx++){
-          const xx=x+dx, yy=y+dy;
-          supported=xx>=0&&xx<mask.width&&yy>=0&&yy<mask.height&&expected[(yy*mask.width+xx)*4+3]>0;
-        }
-        if(!supported)outsidePixels++;
-      }
-      if(outsidePixels || !opaquePixels)throw new Error(`${kind}: ${outsidePixels} GPU pixels outside independently decoded source alpha`);
+      ({ outsidePixels, opaquePixels } = await spritePixels(sprite, objects, zoom, `${theme}_${kind}`));
     }
     records.push({kind,anchor:{x:sprite.x,y:sprite.y},shadow:{x:shadow.x,y:shadow.y},frame:sprite.texture.frame,orig:sprite.texture.orig,trim:sprite.texture.trim,opaquePixels,outsidePixels});
   }
@@ -85,5 +129,8 @@ async function run(theme: LandTheme, quality: "high" | "medium" | "low", seasonI
   document.getElementById("status")!.textContent = `${theme} / ${quality} / ${seasonal.climate.calendar.season} / ${rotation}° / ${zoom}× / DPR ${resolution}`;
   return {theme,quality,season:seasonal.climate.calendar.season,rotation,zoom,resolution,records};
 }
-await run("parkland", "high", 1, 0);
-Object.assign(window, { zk1159Gallery: {run} });
+const ready = run("parkland", "high", 1, 0);
+Object.assign(window, { zk1159Gallery: { run: async (...args: Parameters<typeof run>) => {
+  await ready;
+  return run(...args);
+} } });
