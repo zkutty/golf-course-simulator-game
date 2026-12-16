@@ -394,7 +394,6 @@ import {
 } from "./game/campaign/campaign";
 import { CAMPAIGN_CHAPTER_BY_ID } from "./game/campaign/content";
 import { CampaignSceneModal } from "./ui/CampaignSceneModal";
-import { CampaignPanel } from "./ui/CampaignPanel";
 import { WorkspaceNav, type WorkspaceActionId, type WorkspaceId } from "./ui/WorkspaceNav";
 import { DeferredSurface, DeferredSurfaceLoading } from "./app/DeferredSurface";
 import { DeferredHudSurface } from "./app/DeferredHudSurface";
@@ -427,6 +426,7 @@ const StartMenu = lazy(() => import("./ui/StartMenu").then(({ StartMenu }) => ({
 const NewGameWizard = lazy(() => import("./ui/NewGameWizard").then(({ NewGameWizard }) => ({ default: NewGameWizard })));
 const SaveLoadModal = lazy(() => import("./ui/SaveLoadModal").then(({ SaveLoadModal }) => ({ default: SaveLoadModal })));
 const SettingsModal = lazy(() => import("./ui/SettingsModal").then(({ SettingsModal }) => ({ default: SettingsModal })));
+const CampaignPanel = lazy(() => import("./ui/CampaignPanel").then(({ CampaignPanel }) => ({ default: CampaignPanel })));
 const RetentionHub = lazy(() => import("./ui/retention/RetentionHub").then(({ RetentionHub }) => ({ default: RetentionHub })));
 const GolfopediaModal = lazy(() => import("./ui/help/GolfopediaModal").then(({ GolfopediaModal }) => ({ default: GolfopediaModal })));
 const GolferInspector = lazy(() => import("./ui/GolferInspector").then(({ GolferInspector }) => ({ default: GolferInspector })));
@@ -6911,7 +6911,7 @@ export default function App() {
               onClose={() => { setShowSeasonsLegacy(false); setOperationsFocus(undefined); }}
               biomeContext={contextualUiTheme}
             /></DeferredSurface>}
-            {showCampaign && world.campaign && !activeTutorial && <CampaignPanel
+            {showCampaign && world.campaign && !activeTutorial && <DeferredSurface label={t("campaign.panel.title")}><CampaignPanel
               course={course}
               world={world}
               onStartMatch={startCampaignMatch}
@@ -6919,7 +6919,7 @@ export default function App() {
               onNavigateSystem={(system) => { setShowCampaign(false); navigateSimulationSystem(system); }}
               onAcknowledgeLegacyRecovery={acknowledgeCampaignLegacyRecovery}
               onClose={() => setShowCampaign(false)}
-            />}
+            /></DeferredSurface>}
             {activeCampaignScene && world.campaign && !activeTutorial && <CampaignSceneModal
               campaign={world.campaign}
               scene={activeCampaignScene}
