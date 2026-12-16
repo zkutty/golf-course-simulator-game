@@ -14,20 +14,66 @@ function grain(x: number, y: number) {
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
 
+function wasteAtlasUv(resolution: number, width: number, height: number) {
+  return ({ x: sx, y: sy, ox, oy }: WasteAreaSample, x: number, y: number): readonly [number, number] => [
+    (ox + 0.5 + (x - sx) * resolution) / width, (oy + 0.5 + (y - sy) * resolution) / height,
+  ];
+}
+
+function wasteCells(tiles: readonly Terrain[]): number[] {
+  const cells: number[] = [];
+  for (let i = 0; i < tiles.length; i++) if (tiles[i] === "waste_area") cells.push(i);
+  return cells;
+}
+
+/** The gravel pixels are independent of grade and other terrain. Retain one
+ * immutable field per renderer so unrelated edits never regenerate its art. */
+export function createWasteAreaFieldCache() {
+  let previous: {
+    cells: readonly number[];
+    width: number;
+    quality: WasteQuality;
+    color: number;
+    stripes: boolean;
+    field: NonNullable<ReturnType<typeof buildWasteField>>;
+  } | null = null;
+  return (tiles: readonly Terrain[], width: number, quality: WasteQuality, color: number, stripes: boolean) => {
+    const cells = wasteCells(tiles);
+    const prior = previous;
+    if (prior && width === prior.width && quality === prior.quality
+      && color === prior.color && stripes === prior.stripes && cells.length === prior.cells.length
+      && cells.every((cell, index) => cell === prior.cells[index])) return prior.field;
+    const field = buildWasteField(cells, tiles, width, quality, color, stripes);
+    previous = field ? { cells, width, quality, color, stripes, field } : null;
+    return field;
+  };
+}
+
+type WasteQuality = "low" | "medium" | "high";
+
+export function buildWasteAreaField(
+  tiles: readonly Terrain[],
+  width: number,
+  quality: WasteQuality,
+  color: number,
+  stripes: boolean,
+) {
+  return buildWasteField(wasteCells(tiles), tiles, width, quality, color, stripes);
+}
+
 /**
  * Sparse, premultiplied gravel field. Measure to the exposed sides and
  * corners of the tile union, never to an interior seam. Shared endpoints
  * sample identical world coordinates even when the atlas packs cells apart.
  */
-export function buildWasteAreaField(
+function buildWasteField(
+  cells: readonly number[],
   tiles: readonly Terrain[],
   width: number,
-  quality: "low" | "medium" | "high",
+  quality: WasteQuality,
   color: number,
   stripes: boolean,
 ) {
-  const cells: number[] = [];
-  for (let i = 0; i < tiles.length; i++) if (tiles[i] === "waste_area") cells.push(i);
   if (!cells.length) return null;
   const columns = Math.ceil(Math.sqrt(cells.length));
   const density = quality === "high" ? 32 : quality === "medium" ? 22 : 12;
@@ -69,8 +115,5 @@ export function buildWasteAreaField(
       pixels[offset + 3] = alpha;
     }
   }
-  function uv({ x: sx, y: sy, ox, oy }: WasteAreaSample, x: number, y: number): readonly [number, number] {
-    return [(ox + 0.5 + (x - sx) * resolution) / w, (oy + 0.5 + (y - sy) * resolution) / h];
-  }
-  return { entries, pixels, width: w, height: h, uv };
+  return { entries, pixels, width: w, height: h, uv: wasteAtlasUv(resolution, w, h) };
 }

@@ -25,6 +25,7 @@ test("painting water automatically commits a flat excavated basin", async ({ pag
   const beforeVersion = await page.evaluate(() => window.__coursecraftTest!.state().terrainVersion);
   const canvas = page.locator(".cc-pixi-stage canvas");
   await expect(canvas).toBeVisible();
+  await expect(page.getByTestId("course-renderer-loading")).toBeHidden({ timeout: 120_000 });
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   if (!box) return;

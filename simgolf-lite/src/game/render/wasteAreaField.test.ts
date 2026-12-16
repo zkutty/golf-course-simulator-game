@@ -4,7 +4,7 @@ import { landingBehavior } from "./ballFlight";
 import { hazardChunkUnderlay } from "./hazardDepth";
 import { ISO_ROTATIONS, worldToIso } from "./iso";
 import { buildParklandComposableMeshGeometry } from "./parklandComposable";
-import { buildWasteAreaField } from "./wasteAreaField";
+import { buildWasteAreaField, createWasteAreaFieldCache } from "./wasteAreaField";
 
 type Field = NonNullable<ReturnType<typeof buildWasteAreaField>>;
 
@@ -54,6 +54,33 @@ describe("dry waste gravel", () => {
     expect(pixel(field, 6, 1, 0)[3]).toBe(0);
     expect(pixel(field, 6, 0, 0.5)[3]).toBe(0);
     expect(buildWasteAreaField([rough, "water"], 2, "high", 0, false)).toBeNull();
+  });
+
+  it("reuses exact pixels across unrelated edits and invalidates on every gravel input", () => {
+    const read = createWasteAreaFieldCache();
+    const cells: Terrain[] = [waste, waste, rough, rough, rough, rough];
+    const original = read(cells, 3, "medium", 0x9f8153, false)!;
+    const edited = [...cells];
+    edited[4] = "sand";
+    expect(read(edited, 3, "medium", 0x9f8153, false)).toBe(original);
+    edited[1] = rough;
+    edited[3] = waste;
+    const configurations: readonly [number, "medium" | "high", number, boolean][] = [
+      [3, "medium", 0x9f8153, false],
+      [2, "medium", 0x9f8153, false],
+      [2, "high", 0x9f8153, false],
+      [2, "high", 0x9d7153, false],
+      [2, "high", 0x9d7153, true],
+    ] as const;
+    let last = original;
+    for (const args of configurations) {
+      const field = read(edited, ...args)!;
+      expect(field).not.toBe(last);
+      expect(field.pixels).toEqual(buildWasteAreaField(edited, ...args)!.pixels);
+      expect(read(edited, ...args)).toBe(field);
+      last = field;
+    }
+    expect(read([rough], 1, "high", 0x9d7153, true)).toBeNull();
   });
 
   it("drapes one world-anchored texture over the sloped floor at all four bearings", () => {
