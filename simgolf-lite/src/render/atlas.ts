@@ -276,6 +276,83 @@ async function loadOptionalOverlay(
   loadedSeasonalOverlays.add(overlayKey);
 }
 
+async function loadBaseAtlasPrerequisites() {
+  const manifest = await loadManifest();
+  const [, runtime] = await Promise.all([
+    loadCore(manifest),
+    import("../game/render/parklandComposable"),
+  ]);
+  return { manifest, runtime };
+}
+
+async function loadBaseAtlasBundle(manifest: AtlasManifest, theme: LandTheme, quality: AtlasQuality): Promise<void> {
+  const key = `${theme}:${quality}`;
+  const content = getBiomeDefinition(theme).content;
+  let promise = bundlePromises.get(key);
+  if (!promise) {
+    promise = (async () => {
+      const buildingsBundle = manifest.biomes[content.structures.buildings]?.[quality]?.base;
+      const terrainBundle = manifest.biomes[content.materials.terrain]?.[quality]?.base;
+      const detailsBundle = manifest.biomes[content.materials.details]?.[quality]?.base;
+      const propsBundle = manifest.biomes[content.props.natural]?.[quality]?.base;
+      const fieldsBundle = manifest.biomes[content.materials.fields]?.[quality]?.base;
+      if (!buildingsBundle || !terrainBundle || !detailsBundle || !propsBundle || !fieldsBundle) {
+        throw new Error(`manifest has no complete "${theme}" ${quality} content-owner route`);
+      }
+      const [buildings, terrain, details, props, fields, pathMaterials] = await Promise.all([
+        loadRequiredSheetUrl(`${bundleRoot()}${buildingsBundle.buildings.json}`),
+        loadRequiredSheetUrl(`${bundleRoot()}${terrainBundle.terrain.json}`),
+        detailsBundle.details
+          ? loadRequiredSheetUrl(`${bundleRoot()}${detailsBundle.details.json}`)
+          : Promise.resolve(null),
+        propsBundle.props
+          ? loadRequiredSheetUrl(`${bundleRoot()}${propsBundle.props.json}`)
+          : Promise.resolve(null),
+        quality === "low"
+          ? Promise.resolve([])
+          : loadFields(fieldsBundle.fields),
+        quality === "low" || !fieldsBundle.pathMaterials
+          ? Promise.resolve([])
+          : loadPathMaterialFields(fieldsBundle.pathMaterials),
+        theme === "parkland"
+          ? import("./parklandComposableLoader").then((loader) => (
+            loader.loadParklandComposableFields(quality, key, parklandComposableFields)
+          ))
+          : Promise.resolve(),
+      ]);
+      if (buildings) buildingsSheets.set(key, buildings);
+      if (terrain) terrainSheets.set(key, terrain);
+      if (details) terrainDetailsSheets.set(key, details);
+      if (props) naturalPropsSheets.set(key, props);
+      for (const [terrainName, field] of fields) {
+        landscapeFields.set(`${key}:${terrainName}`, field);
+      }
+      for (const [role, texture] of pathMaterials) {
+        pathMaterialFields.set(`${key}:${role}`, texture);
+      }
+      loadedBiomeBundles.add(key);
+    })();
+    bundlePromises.set(key, promise);
+  }
+  try {
+    await promise;
+  } catch (error) {
+    // A transient network/offline failure must not poison this key forever;
+    // the next theme/quality request should be able to retry the bundle.
+    if (bundlePromises.get(key) === promise) bundlePromises.delete(key);
+    throw error;
+  }
+}
+
+/** Starts the exact base bundle for a confirmed course load. Only the
+ * mounted renderer's normal load request can activate it or choose a season. */
+export async function prefetchCourseBaseAtlas(
+  theme: LandTheme | undefined, quality: AtlasQuality,
+): Promise<void> {
+  const { manifest } = await loadBaseAtlasPrerequisites();
+  await loadBaseAtlasBundle(manifest, getBiomeDefinition(theme).key, quality);
+}
+
 /**
  * Loads only the selected biome/tier and, when available, the requested
  * season's incremental overlay. Base and overlay promises have separate cache
@@ -297,68 +374,10 @@ export async function loadAtlases(
     return { status: "superseded", requestId, context: null };
   };
   try {
-    const manifest = await loadManifest();
-    const [, runtime] = await Promise.all([
-      loadCore(manifest),
-      import("../game/render/parklandComposable"),
-    ]);
+    const { manifest, runtime } = await loadBaseAtlasPrerequisites();
     parklandComposableRuntime = runtime;
     const key = bundleKey;
-    const content = getBiomeDefinition(theme).content;
-    let promise = bundlePromises.get(key);
-    if (!promise) {
-      promise = (async () => {
-        const buildingsBundle = manifest.biomes[content.structures.buildings]?.[quality]?.base;
-        const terrainBundle = manifest.biomes[content.materials.terrain]?.[quality]?.base;
-        const detailsBundle = manifest.biomes[content.materials.details]?.[quality]?.base;
-        const propsBundle = manifest.biomes[content.props.natural]?.[quality]?.base;
-        const fieldsBundle = manifest.biomes[content.materials.fields]?.[quality]?.base;
-        if (!buildingsBundle || !terrainBundle || !detailsBundle || !propsBundle || !fieldsBundle) {
-          throw new Error(`manifest has no complete "${theme}" ${quality} content-owner route`);
-        }
-        const [buildings, terrain, details, props, fields, pathMaterials] = await Promise.all([
-          loadRequiredSheetUrl(`${bundleRoot()}${buildingsBundle.buildings.json}`),
-          loadRequiredSheetUrl(`${bundleRoot()}${terrainBundle.terrain.json}`),
-          detailsBundle.details
-            ? loadRequiredSheetUrl(`${bundleRoot()}${detailsBundle.details.json}`)
-            : Promise.resolve(null),
-          propsBundle.props
-            ? loadRequiredSheetUrl(`${bundleRoot()}${propsBundle.props.json}`)
-            : Promise.resolve(null),
-          quality === "low"
-            ? Promise.resolve([])
-            : loadFields(fieldsBundle.fields),
-          quality === "low" || !fieldsBundle.pathMaterials
-            ? Promise.resolve([])
-            : loadPathMaterialFields(fieldsBundle.pathMaterials),
-          theme === "parkland"
-            ? import("./parklandComposableLoader").then((loader) => (
-              loader.loadParklandComposableFields(quality, key, parklandComposableFields)
-            ))
-            : Promise.resolve(),
-        ]);
-        if (buildings) buildingsSheets.set(key, buildings);
-        if (terrain) terrainSheets.set(key, terrain);
-        if (details) terrainDetailsSheets.set(key, details);
-        if (props) naturalPropsSheets.set(key, props);
-        for (const [terrainName, field] of fields) {
-          landscapeFields.set(`${key}:${terrainName}`, field);
-        }
-        for (const [role, texture] of pathMaterials) {
-          pathMaterialFields.set(`${key}:${role}`, texture);
-        }
-        loadedBiomeBundles.add(key);
-      })();
-      bundlePromises.set(key, promise);
-    }
-    try {
-      await promise;
-    } catch (error) {
-      // A transient network/offline failure must not poison this key forever;
-      // the next theme/quality request should be able to retry the bundle.
-      if (bundlePromises.get(key) === promise) bundlePromises.delete(key);
-      throw error;
-    }
+    await loadBaseAtlasBundle(manifest, theme, quality);
     // A theme/quality/season transition may have started while this base was
     // loading. Keep the completed bundle cached, but never let an older
     // request activate its base or begin downloading a now-stale overlay.

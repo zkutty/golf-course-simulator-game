@@ -4961,10 +4961,15 @@ export default function App() {
   }
 
   function finishSaveRestore(payload: SavePayload, announce = false) {
-    // Fetch the renderer and its scene code for an accepted flight while the
-    // loading screen paints. React mounts it after the saved course is restored.
+    // Prepare the accepted flight's renderer, scene code, and base atlas while
+    // the loading screen paints. Only the mounted renderer activates the atlas.
     if (payload.world.playerPro?.activeRound?.phase === "flight" && saveAvailableInEdition(payload)) {
-      void Promise.all([loadPixiStage(), loadCourseSceneModules()]).catch(() => {});
+      const theme = payload.course.theme;
+      void Promise.all([
+        loadPixiStage(),
+        loadCourseSceneModules(),
+        import("./render/atlas").then(({ prefetchCourseBaseAtlas }) => prefetchCourseBaseAtlas(theme, resolvedGraphicsQuality)),
+      ]).catch(() => {});
     }
     window.requestAnimationFrame(() => {
       window.setTimeout(() => {

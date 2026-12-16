@@ -45,6 +45,7 @@ import {
   loadAtlases,
   loadedBiomeBundle,
   loadedSeasonalOverlay,
+  prefetchCourseBaseAtlas,
   supersedePendingAtlasLoad,
 } from "./atlas";
 
@@ -125,6 +126,45 @@ beforeEach(() => {
 });
 
 describe("incremental biome atlas loading", () => {
+  it("shares the exact prefetched base with activation while leaving season selection to the renderer", async () => {
+    const before = atlasActivationSnapshot();
+    let resolveTerrain!: (sheet: { textures: object }) => void;
+    const terrain = new Promise<{ textures: object }>((resolve) => { resolveTerrain = resolve; });
+    assetsLoad.mockImplementation(async (url: string) => {
+      if (url.includes("terrain-parkland-high.")) return terrain;
+      return url.endsWith(".png") ? { source: { style: {} } } : { textures: {} };
+    });
+    const base = prefetchCourseBaseAtlas("parkland", "high");
+    await vi.waitFor(() => {
+      expect(assetsLoad.mock.calls.some(([url]) => String(url).includes("terrain-parkland-high."))).toBe(true);
+    });
+    expect(atlasActivationSnapshot()).toEqual(before);
+    expect(assetsLoad.mock.calls.some(([url]) => /autumn-|parkland-medium|parkland-low/.test(String(url)))).toBe(false);
+
+    const activation = loadAtlases("parkland", "high", "autumn");
+    expect(atlasActivationSnapshot().pending).toMatchObject({ bundleKey: "parkland:high", season: "autumn" });
+    resolveTerrain({ textures: {} });
+    await base;
+    expect(await activation).toMatchObject({ status: "activated", context: { overlayKey: "parkland:high:autumn" } });
+    expect(assetsLoad.mock.calls.filter(([url]) => String(url).includes("terrain-parkland-high."))).toHaveLength(1);
+  });
+
+  it("retries the exact base on mount after a failed prefetch", async () => {
+    let failures = 1;
+    assetsLoad.mockImplementation(async (url: string) => {
+      if (url.includes("terrain-links-medium.") && failures-- > 0) throw new Error("transient base failure");
+      return url.endsWith(".png") ? { source: { style: {} } } : { textures: {} };
+    });
+    const before = atlasActivationSnapshot();
+    await expect(prefetchCourseBaseAtlas("links", "medium")).rejects.toThrow("transient base failure");
+    expect(atlasActivationSnapshot()).toEqual(before);
+    expect(atlasFallbackDiagnostics()).toEqual([]);
+    expect(await loadAtlases("links", "medium")).toMatchObject({
+      status: "activated", context: { bundleKey: "links:medium" },
+    });
+    expect(assetsLoad.mock.calls.filter(([url]) => String(url).includes("terrain-links-medium."))).toHaveLength(2);
+  });
+
   it("loads only the selected base and current seasonal overlay", async () => {
     await loadAtlases("parkland", "high", "autumn");
 
