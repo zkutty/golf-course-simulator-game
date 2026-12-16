@@ -5,6 +5,9 @@ test("ZK-1113 selected-preview flight remains bounded across display settings", 
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // The renderer is lazy. Keep its real Vite module URL even after the
+  // title's dependency graph fills Chromium's default resource timing buffer.
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(4096));
   await page.goto("/");
   await expect(page.getByRole("button", { name: /quick start/i })).toBeVisible();
 
