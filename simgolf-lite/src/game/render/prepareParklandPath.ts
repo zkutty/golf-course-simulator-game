@@ -1,6 +1,6 @@
 import type { AtlasQuality } from "../../render/atlasManifest";
-import type { LandTheme, Terrain } from "../models/types";
 import { compactedPathSize } from "./compactedPathMaterial";
+
 type Preparation = { kind: "path"; quality: AtlasQuality };
 
 function prepareResource<T>(request: Preparation, read: (data: unknown) => T | undefined): Promise<T | undefined> {
