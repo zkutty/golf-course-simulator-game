@@ -3138,6 +3138,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     pathMaterialLayer.eventMode = "none";
     pathMaterialLayer.label = "path-material-cross-section";
     let pathCoreTexture: PIXI.Texture | null = null;
+    let pathCoreData: ReturnType<typeof pathMaterialLayerMesh> | null = null;
     const pathTextureIds: string[] = [];
     for (const pathLayer of pathScenePlan.layers) {
       if (!pathLayer.indices.length) continue;
@@ -3148,6 +3149,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const texture = hasAuthored ? terrainScene.borrowTexture(authored!) : (pathCoreTexture ??= textureFor("path", true));
       const data = pathMaterialLayerMesh(pathLayer, project);
       if (!data.indices.length) continue;
+      if (pathLayer.role === "core") pathCoreData = data;
       const mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry({ positions: data.positions, uvs: data.uvs, indices: data.indices }), texture });
       mesh.eventMode = "none";
       mesh.label = `continuous-path:${pathLayer.role}:${pathScenePlan.key}`;
@@ -3802,18 +3804,25 @@ export function PixiStage(requestedProps: PixiStageProps) {
     };
     const macroData = buildMacroLandformMeshData(course.width, course.height, project);
     // Separate Buffer wrappers own their lifetimes; immutable typed data is
-    // shared just like the existing paired pathMacroData relief below.
+    // shared just like the paired path relief below.
     const macroGeometry = () => new PIXI.MeshGeometry(macroData);
     // The opaque narrow core is above turf boundary motifs. Restore the
     // existing macro relief field on that exact clipped geometry, without
     // shading the underlying turf twice or changing structure layer order.
+    // The core material already projected this geometry. Relief only needs
+    // a different UV stream over the same accepted triangles.
     const pathCoreLayer = pathScenePlan.layers.find((entry) => entry.role === "core");
-    const pathMacroData = pathCoreLayer?.indices.length
-      ? pathMaterialLayerMesh(pathCoreLayer, project, { x: course.width, y: course.height })
-      : null;
+    const pathReliefUvs = pathCoreData && pathCoreLayer ? new Float32Array(pathCoreLayer.positions.length) : null;
+    if (pathReliefUvs && pathCoreLayer) {
+      for (let index = 0; index < pathReliefUvs.length; index += 2) {
+        pathReliefUvs[index] = pathCoreLayer.positions[index] / course.width;
+        pathReliefUvs[index + 1] = pathCoreLayer.positions[index + 1] / course.height;
+      }
+    }
     const appendPathRelief = (texture: PIXI.Texture, blendMode: "multiply" | "screen", label: string) => {
-      if (!pathMacroData) return;
-      const mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry({ positions: pathMacroData.positions, uvs: pathMacroData.uvs, indices: pathMacroData.indices }), texture });
+      if (!pathCoreData || !pathReliefUvs) return;
+      const geometry = new PIXI.MeshGeometry({ positions: pathCoreData.positions, uvs: pathReliefUvs, indices: pathCoreData.indices });
+      const mesh = new PIXI.Mesh({ geometry, texture });
       mesh.eventMode = "none"; mesh.blendMode = blendMode; mesh.label = label; pathMaterialLayer.addChild(mesh);
       observePathRelief?.(mesh);
     };
