@@ -177,7 +177,7 @@ import { TooltipSurface } from "./ui/help/TooltipSurface";
 import { AdvisorCard } from "./ui/onboarding/AdvisorCard";
 import { CourseMilestoneNotice } from "./ui/onboarding/CourseMilestoneNotice";
 import { courseNotice, pendingCourseMilestone } from "./game/onboarding/courseNotice";
-import { recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview, type WeekCloseHoleReview } from "./game/m49/weekCloseReview";
+import { directTreeYards, recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview, type WeekCloseHoleReview } from "./game/m49/weekCloseReview";
 const TutorialOverlay = lazy(() => import("./ui/onboarding/TutorialOverlay").then((module) => ({ default: module.TutorialOverlay })));
 const OpeningKeepsakeAction = lazy(() => import("./ui/onboarding/OpeningKeepsakeAction").then(({ OpeningKeepsakeAction }) => ({ default: OpeningKeepsakeAction })));
 import { TutorialOffer } from "./ui/onboarding/TutorialOffer";
@@ -6244,6 +6244,7 @@ export default function App() {
   const visitReview = reviewedVisits && reviewedVisits.scope.courseId === activeLayout.id
     && weekCloseReviewTarget(reviewedVisits, course, world.runSeed, world.week - 1)?.holeIndex === activeHoleIndex
     ? reviewedVisits : null;
+  const treeYards = visitReview && wizardHole ? directTreeYards(course, wizardHole) : null;
   const finishPlacement = () => {
     if (activeTutorial) finishTutorial(skipTutorial(activeTutorial));
     if (wizardHole?.tee && wizardHole.green) {
@@ -6630,22 +6631,6 @@ export default function App() {
           {...biomeContextAttributes(contextualUiTheme, "course-frame")}
         >
           <div ref={canvasPaneRef} className="cc-course-pane" data-tutorial-target="course">
-            {watchGroup?.target && workspace === "operate" && <aside className="cc-practice" role="status">
-              {t("localHole.waitFor", { hole: course.holes.findIndex(h => h.id === watchGroup.target?.holeId) + 1 })}
-              <button onClick={() => setWatchGroup(null)}>{t("localHole.stopWaiting")}</button>
-            </aside>}
-            {live.localPlay && (live.canOpenLocalHole || live.localPlay.playing) && !activeTutorial && !photoMode && !showLiveOverview && !showLandOffice
-              && !live.status.selected && !showLivingClub && !pendingWeekReport && !activePlayerRound
-              && editorMode !== "HOLE_WIZARD" && holeEditMode !== "hole" && workspace === "design" &&
-              <LocalScore session={live.localPlay} onClose={live.closeLocalHole}
-                onReview={() => enterHoleEditMode(live.localPlay!.holeIndex, "member")}
-                onInvite={tutorialProgress?.completion === "skipped" && !tutorialProgress.receipts.preview.rewardReceipt
-                  && localHoleEligibility(course, live.localPlay.holeIndex).canOpen ? () => {
-                    setActiveHoleIndex(live.localPlay!.holeIndex);
-                    const next = { ...tutorialProgress, active: true, completion: "none" as const, stage: "invite-group" as const };
-                    setTutorialProgress(next);
-                    saveTutorialProgress(next);
-                  } : undefined} />}
             <Suspense fallback={<div style={{ width: "100%", height: "100%" }}><DeferredSurfaceLoading label={course.name} /></div>}>
             <PixiStage
                 fullPaintQuote={fullPaintQuote}
@@ -7094,6 +7079,22 @@ export default function App() {
               onClose={() => { live.selectGolfer(null); setFollowSelected(false); }}
             /></Suspense>}
           </div>
+            {watchGroup?.target && workspace === "operate" && <aside className="cc-practice" role="status">
+              {t("localHole.waitFor", { hole: course.holes.findIndex(h => h.id === watchGroup.target?.holeId) + 1 })}
+              <button onClick={() => setWatchGroup(null)}>{t("localHole.stopWaiting")}</button>
+            </aside>}
+            {live.localPlay && (live.canOpenLocalHole || live.localPlay.playing) && !activeTutorial && !photoMode && !showLiveOverview && !showLandOffice
+              && !live.status.selected && !showLivingClub && !pendingWeekReport && !activePlayerRound
+              && editorMode !== "HOLE_WIZARD" && holeEditMode !== "hole" && workspace === "design" &&
+              <LocalScore session={live.localPlay} onClose={live.closeLocalHole}
+                onReview={() => enterHoleEditMode(live.localPlay!.holeIndex, "member")}
+                onInvite={tutorialProgress?.completion === "skipped" && !tutorialProgress.receipts.preview.rewardReceipt
+                  && localHoleEligibility(course, live.localPlay.holeIndex).canOpen ? () => {
+                    setActiveHoleIndex(live.localPlay!.holeIndex);
+                    const next = { ...tutorialProgress, active: true, completion: "none" as const, stage: "invite-group" as const };
+                    setTutorialProgress(next);
+                    saveTutorialProgress(next);
+                  } : undefined} />}
         </div>
 
         <div className="cc-sidebar-frame">
@@ -7156,6 +7157,7 @@ export default function App() {
                     {visitReview && <section className="cc-guest-review" data-testid="guest-review">
                       <strong>{t("localHole.review")}</strong>
                       <p>{t("localHole.reviewDetail", { count: visitReview.frustrated, visits: visitReview.visits })}</p>
+                      {treeYards != null && <p>{t("localHole.treeSightline", { yards: treeYards })}</p>}
                       <button onClick={() => {
                         exitHoleEditMode();
                         selectWorkspace("operate");

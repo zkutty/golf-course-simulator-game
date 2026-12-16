@@ -12,6 +12,7 @@ export const en = {
   "localHole.direct": "Place tee and flag",
   "localHole.review": "Last week’s guests",
   "localHole.reviewDetail": "{count} of {visits} public visits felt frustrating or unfair. Watch a group to see where trouble starts.",
+  "localHole.treeSightline": "A tree stands about {yards} yd from the member tee on the line to today’s pin. See how players get past it.",
   "localHole.watch": "Watch a group",
   "localHole.waitFor": "Waiting for a group on Hole {hole}",
   "localHole.stopWaiting": "Cancel",

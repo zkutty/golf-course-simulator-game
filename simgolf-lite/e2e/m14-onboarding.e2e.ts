@@ -1499,6 +1499,13 @@ test.describe("ZK-1649 · tee and flag from New Game", () => {
       await overlay(page).getByText("Open hole", { exact: true }).click();
       await expect(page.getByTestId("live-stat-on-course")).toContainText("2");
       await expect(page.getByLabel("Local practice", { exact: true })).toContainText(/\w+ [A-Z]\./);
+      if (input === "touch") {
+        const row = page.getByLabel("Local practice", { exact: true });
+        const [pane, score] = await Promise.all([stage.boundingBox(), row.boundingBox()]);
+        expect(score!.y).toBeGreaterThanOrEqual(pane!.y + pane!.height);
+        await expect(row.locator("small")).toBeInViewport({ ratio: 1 });
+        await expect(button("Close hole")).toBeInViewport({ ratio: 1 });
+      }
       await button("Close hole").click();
       await expect(page.getByLabel("Local practice", { exact: true })).toContainText("Finishing");
       await button("Hole Wizard").click();

@@ -29,8 +29,8 @@
 .cc-local-hole button:disabled { opacity: .55; cursor: default; }
 .cc-practice {
   position: absolute;
-  top: 68px;
-  left: 10px;
+  top: 80px;
+  left: 22px;
   z-index: 12;
   display: flex;
   align-items: center;
@@ -46,3 +46,34 @@
 }
 .cc-practice button { white-space: nowrap; }
 .cc-practice button:first-child { background: transparent; color: inherit; border: none; }
+
+/* The dock and minimap share the top of a compact canvas. Give the pair a
+   separate row so it cannot intercept shots or sit behind either tool. */
+@media (max-width: 980px) {
+  .cc-course-frame:has(> .cc-practice) {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .cc-course-frame:has(> .cc-practice) > .cc-course-pane {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+  .cc-course-frame > .cc-practice {
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    width: 100%;
+    max-width: none;
+    box-sizing: border-box;
+    gap: 1px 5px;
+  }
+  .cc-practice > button:first-child {
+    text-align: left;
+    padding: 2px 5px;
+    white-space: normal;
+  }
+  .cc-practice > small { grid-column: 1; padding: 0 5px; overflow-wrap: anywhere; }
+  .cc-practice > button:not(:first-child) { grid-column: 2; grid-row: 1 / span 2; min-height: 40px; }
+}

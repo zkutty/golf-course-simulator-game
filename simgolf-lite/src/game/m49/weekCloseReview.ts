@@ -1,5 +1,6 @@
 import { activeCourseLayout, layoutById } from "../models/courseLayouts";
-import type { Course } from "../models/types";
+import { resolveCourseSetup } from "../models/courseSetup";
+import type { Course, Hole } from "../models/types";
 import type { CompletedRound } from "../retention/types";
 
 type ReviewCourse = Pick<Course, "tiles" | "elevations" | "obstacles">;
@@ -25,6 +26,27 @@ export interface WeekCloseHoleReview {
   readonly holeId: string;
   readonly visits: number;
   readonly frustrated: number;
+}
+
+/** A sight line to check while watching, never an inferred collision or complaint. */
+export function directTreeYards(course: Course, hole: Hole): number | null {
+  if (hole.waypoints?.length) return null;
+  const { tee, pin, teeSet } = resolveCourseSetup(hole, "member", course.activePinRotation);
+  if (!tee || !pin || teeSet !== "member") return null;
+  const dx = pin.x - tee.x, dy = pin.y - tee.y;
+  const length = Math.hypot(dx, dy);
+  if (!length) return null;
+  let nearest = Infinity;
+  for (const tree of course.obstacles ?? []) {
+    if (tree.type !== "tree") continue;
+    const x = tree.x - tee.x, y = tree.y - tee.y;
+    const along = (x * dx + y * dy) / length;
+    // Only flag a trunk within half a tile of the open tee-to-pin segment.
+    if (along > 0 && along < length && Math.abs(x * dy - y * dx) < length / 2) {
+      nearest = Math.min(nearest, Math.hypot(x, y));
+    }
+  }
+  return Number.isFinite(nearest) ? Math.round(nearest * (course.yardsPerTile ?? 10)) : null;
 }
 
 function routeIdentity(course: Course, courseId: string): string | null {

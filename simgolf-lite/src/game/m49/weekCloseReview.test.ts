@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_COURSE } from "../models/defaults";
 import type { Course } from "../models/types";
 import type { CompletedRound } from "../retention/types";
-import { recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview } from "./weekCloseReview";
+import { directTreeYards, recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview } from "./weekCloseReview";
 
 const fixture: Course = {
   ...DEFAULT_COURSE,
@@ -62,5 +62,30 @@ describe("closed public week drill-down", () => {
     expect(selectWeekCloseHoleReview(review, edited, 1, 2)).toBeNull();
     const mixedRevision = recordPublicWeekReview(review, edited, 1, 2, 6, completed(6));
     expect(selectWeekCloseHoleReview(mixedRevision, fixture, 1, 2)).toBeNull();
+  });
+});
+
+describe("guest review sight line", () => {
+  const hole = { ...fixture.holes[1], tee: { x: 102, y: 73 }, green: { x: 102, y: 56 } };
+  const tree = { x: 102, y: 69, type: "tree" as const };
+  const course = { ...fixture, yardsPerTile: 10, obstacles: [{ ...tree, y: 61 }, tree] };
+
+  it("locates the nearest tree on the replayed Hole 2 and respects scale and pin rotation", () => {
+    expect(directTreeYards(course, hole)).toBe(40);
+    expect(directTreeYards({ ...course, yardsPerTile: 8 }, hole)).toBe(32);
+    const rotated = { ...course, activePinRotation: "B" as const };
+    expect(directTreeYards(rotated, hole)).toBe(40);
+    expect(directTreeYards(rotated, { ...hole, pinPositions: { B: { x: 119, y: 56 } } })).toBeNull();
+    expect(directTreeYards({ ...course, obstacles: [{ ...tree, x: 106 }] },
+      { ...hole, green: { x: 119, y: 56 } })).toBe(57);
+  });
+
+  it("omits bushes, offline trees, extended lines, doglegs and missing markers", () => {
+    expect(directTreeYards({ ...course, obstacles: [
+      { ...tree, type: "bush" }, { ...tree, x: 103 }, { ...tree, y: 74 }, { ...tree, y: 55 },
+    ] }, hole)).toBeNull();
+    expect(directTreeYards(course, { ...hole, waypoints: [{ x: 96, y: 66 }] })).toBeNull();
+    expect(directTreeYards(course, { ...hole, tee: null })).toBeNull();
+    expect(directTreeYards(course, { ...hole, green: null })).toBeNull();
   });
 });
