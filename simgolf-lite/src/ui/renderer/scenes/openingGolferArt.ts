@@ -64,17 +64,36 @@ function drawBody(g: Graphics, actor: OpeningGolferPose) {
   if (club) {
     limb(grip, club, .78, 0xe8ede1);
     line(club, { x: club.x + (club.x < grip.x ? -1.85 : 1.85), y: club.y - .55 }, 1.85, edge);
-    g.circle(grip.x, grip.y, 1.15).fill({ color: 0xfffaea, alpha });
+    const glove = arms[1].hand;
+    const trail = arms[0].hand;
+    g.circle(trail.x, trail.y, 1.15).fill({ color: colors.skin, alpha });
+    g.circle(glove.x, glove.y, 1.32).fill({ color: 0xfffaea, alpha }).stroke({ width: .45, color: edge, alpha });
   }
   const px = look.x / 44;
   const front = look.y > -5;
-  g.ellipse(head.x, head.y, 2.84, 3.38).fill({ color: front ? colors.skin : 0x5e4032, alpha }).stroke({ width: .74, alpha, color: edge });
+  const hair = colors.pants === 0x425569 ? 0x412829 : 0x653623;
+  g.ellipse(head.x, head.y, 3.68, 3.94).fill({ color: hair, alpha }).stroke({ width: .82, alpha, color: edge });
   if (front) {
-    g.ellipse(head.x + px * 2.15, head.y + .4, .87, .97).fill({ color: colors.skin, alpha });
-    g.circle(head.x + px * 1.95, head.y - .26, .46).fill({ color: edge, alpha });
+    const x = head.x + px * 1.2;
+    g.ellipse(x, head.y + .6, 3.23, 3.24).fill({ color: colors.skin, alpha });
+    g.ellipse(x - px * 3, head.y + .52, .86, 1.03).fill({ color: colors.skin, alpha });
+    for (const sign of [-1, 1]) {
+      if (Math.abs(px) > .72 && sign === Math.sign(px)) continue;
+      const eyeX = x + px * 1.68 + sign * (Math.abs(px) > .72 ? 0 : 1.28);
+      g.ellipse(eyeX, head.y + .55, .52, .79).fill({ color: edge, alpha });
+    }
+    const mouth = { x: x + px * 1.44, y: head.y + 2.2 };
+    line({ x: mouth.x - .6, y: mouth.y }, { x: mouth.x + .65, y: mouth.y - .24 }, .43, 0x753727);
   }
-  g.ellipse(head.x, head.y - 2, 3.28, 1.97).fill({ color: colors.cap, alpha }).stroke({ width: .76, alpha, color: edge });
-  line({ x: head.x, y: head.y - 1.14 }, { x: head.x + px * 4.65, y: head.y - 1.14 + look.y * .043 }, 1.37, colors.cap);
+  g.ellipse(head.x, head.y - 2.46, 4, 2.7).fill({ color: colors.cap, alpha }).stroke({ width: .76, alpha, color: edge });
+  g.ellipse(head.x - 1, head.y - 3.6, 1.85, .87).fill({ color: 0xfff9e7, alpha });
+  if (front) {
+    const brim = { x: head.x + px * 5.35, y: head.y - 1.03 + look.y * .025 };
+    limb({ x: head.x - px, y: head.y - 1.08 }, brim, 1.12, colors.cap);
+    g.circle(head.x + px * 2.9, head.y - 2.15, .79).fill({ color: colors.shirt, alpha });
+  } else {
+    line({ x: head.x - 1.5, y: head.y }, { x: head.x + 1.5, y: head.y }, .89, colors.shade);
+  }
 }
 
 /** One two-person draw in the existing retained graphics, below the ball.

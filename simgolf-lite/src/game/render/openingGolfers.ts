@@ -438,6 +438,11 @@ export function openingGolferPose(
     club.x = mix(club.x, carry.x, gait);
     club.y = mix(club.y, carry.y, gait);
   }
+  // The positive side is the player's left, toward the target. Keep the
+  // gloved hand above the trail hand along the shaft as it changes angle.
+  const shaftX = (club?.x ?? grip.x) - grip.x;
+  const shaftY = (club?.y ?? grip.y) - grip.y;
+  const shaftLength = Math.max(1, Math.hypot(shaftX, shaftY));
   const arms = [-1, 1].map(sign => {
     const shoulder = joint(sign * .119 * Math.cos(twist), bend - sign * .119 * Math.sin(twist), shoulderHeight + sign * wind * .85);
     const gesture = waiting && sign > 0 ? pulse : !waiting && holed && sign < 0 ? pulse : 0;
@@ -448,7 +453,8 @@ export function openingGolferPose(
       mix(18.2 + (waiting ? 0 : lift * 7) + (sign < 0 ? step * .9 : 0), waiting && !drop ? 38 : 34, gesture));
     const release = waiting ? 1 : sign < 0 ? watch : 0;
     const hand = {
-      x: mix(grip.x, relaxed.x, release), y: mix(grip.y + sign * .52, relaxed.y, release),
+      x: mix(grip.x - sign * .86 * shaftX / shaftLength, relaxed.x, release),
+      y: mix(grip.y - sign * .86 * shaftY / shaftLength, relaxed.y, release),
       depth: mix(grip.depth, relaxed.depth, release),
     };
     const elbow = joint(sign * .145, bend + .068, shoulderHeight - 6.6);

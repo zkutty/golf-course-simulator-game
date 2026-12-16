@@ -947,14 +947,24 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = []): 
       && !["water", "wetland", "out_of_bounds", "out_of_play"].includes(motion.groundRestTerrain ?? "")
       ? motion.physicalRest.point : null;
     const mobility = mobilityRiders.get(g.id);
+    const stroke = seg?.kind === "pause" ? g.segments[g.segIndex + 1] : seg;
+    // Show the real ball during address, including the first tee where no
+    // previous rest exists. Never infer one for aggregate or legacy strokes.
+    const address = seg?.kind === "pause" && stroke?.kind === "flight" ? stroke.motion?.from.point : null;
+    const shortWalk = seg?.kind === "walk" && ((mobility?.mode ?? g.mobilityMode) === "pushcart"
+      || motion?.identity.club === "Putter" && motionSegment?.holeIndex === seg.holeIndex
+      || Math.hypot(seg.to.x - seg.from.x, seg.to.y - seg.from.y) <= 1.5);
     const next: GolferRenderData = {
       id: g.id,
       personId: g.personId,
       x: g.pos.x,
       y: g.pos.y,
-      ballX: g.ball?.x ?? stationary?.x ?? null,
-      ballY: g.ball?.y ?? stationary?.y ?? null,
-      ...(seg?.kind === "pause" && g.segments[g.segIndex + 1]?.motion?.identity.club === "Putter" ? { addressingPutt: true } : {}),
+      ballX: g.ball?.x ?? address?.x ?? stationary?.x ?? null,
+      ballY: g.ball?.y ?? address?.y ?? stationary?.y ?? null,
+      // The render slot is reused. Always overwrite prior shot and walk flags.
+      addressingPutt: seg?.kind === "pause" && stroke?.kind === "flight" && stroke.motion?.identity.club === "Putter",
+      compactSwing: stroke?.kind === "flight" && stroke.motion?.identity.club === "Chip",
+      shortWalk,
       ballMotion: motion && motionPose ? { identity: motion.identity, pose: motionPose, events: motion.events,
         contactTerrain: motionSegment!.motionContactTerrain ?? "unknown",
         collisionTerrain: motion.flight?.collision.kind === "terrain" ? motion.flight.collision.terrain : null,

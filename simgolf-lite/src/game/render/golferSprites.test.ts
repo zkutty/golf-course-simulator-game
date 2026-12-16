@@ -195,3 +195,45 @@ describe("retained stroke / quiet score cue priority", () => {
     }
   });
 });
+
+describe("live golfer gestures", () => {
+  it("keeps a chip below the top of the backswing, contacts at launch and watches the leave", () => {
+    for (let facingOct = 0; facingOct < 8; facingOct++) {
+      const pose = (segKind: "pause" | "flight", segT: number) =>
+        golferPose({ ...base, segKind, segT, shot: "swing", facingOct, compactSwing: true });
+      expect([0, .5, .8, .94, 1].map(t => pose("pause", t).col)).toEqual([0, 1, 2, 1, 5]);
+      expect(pose("flight", .04)).toMatchObject({ anim: "swing", col: 5, row: (facingOct + 6) % 8, mirror: false });
+      expect(pose("flight", .55).col).toBe(6);
+      expect(pose("flight", .9).anim).toBe("idle");
+    }
+  });
+
+  it("advances the unladen walk with distance and the quiet cue only once", () => {
+    for (const [i, t] of [0, .3, .6, .92].entries()) {
+      expect(golferPose({ ...base, segKind: "walk", shortWalk: true, walkPhase: t })).toMatchObject({ anim: "step", col: i });
+      for (const reaction of ["mad", "cheer"] as const) {
+        expect(golferPose({ ...base, reaction, reactionProgress: t })).toMatchObject({ anim: reaction, col: i });
+      }
+    }
+  });
+});
+
+describe("right-handed stroke directions", () => {
+  it.each(["swing", "putt"] as const)("uses eight distinct unreflected %s rows through the entire stroke", shot => {
+    for (const rotation of ISO_ROTATIONS) {
+      const rows = new Set<number>();
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        const facingOct = facingOctant(Math.cos(a), Math.sin(a), rotation);
+        for (const segKind of ["pause", "flight"] as const) {
+          for (const segT of [0, .05, .34, .58, .73, .8]) {
+            const pose = golferPose({ ...base, shot, facingOct, segKind, segT });
+            expect(pose).toMatchObject({ anim: shot, mirror: false, row: [6, 7, 0, 1, 2, 3, 4, 5][facingOct] });
+            rows.add(pose.row);
+          }
+        }
+      }
+      expect(rows.size).toBe(8);
+    }
+  });
+});

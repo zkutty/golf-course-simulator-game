@@ -45,7 +45,7 @@ export type AtlasFrame = PropFrame | BuildingFrame | DecorationFrame;
  * clothing layer that gets the palette-swap tint at runtime. Row/column
  * semantics live in src/game/render/golferSprites.ts.
  */
-export type GolferAnimName = "walk" | "idle" | "swing" | "putt" | "cheer" | "mad";
+export type GolferAnimName = import("../game/render/golferSprites").GolferAnim;
 export type GolferFrame = `golfer${number}_${GolferAnimName}${"" | "_t"}_${number}_${number}`;
 
 const terrainSheets = new Map<string, Spritesheet>();

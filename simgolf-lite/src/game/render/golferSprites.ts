@@ -4,16 +4,10 @@ import { rotateWorld, type IsoRotation } from "./iso";
 /**
  * Golfer character animation state (ZKU-153) — pure math, no PIXI.
  *
- * The golfer atlas (scripts/gen-golfer-sprites.mjs) authors five direction
- * ROWS per animation and the renderer mirrors them for the remaining three
- * screen octants:
- *
- *   row 0..4 = [s, sw, w, nw, n];  se/e/ne = mirror of sw/w/nw
- *
- * walk/idle rows are FACING octants; swing/putt rows are ball TARGET
- * octants (the authored stance already faces 90° off-target, like a real
- * golfer). Every frame has a grayscale clothing twin (`_t` suffix) that the
- * renderer tints with the golfer's color.
+ * Locomotion uses five facing rows plus mirrors. Strokes have eight
+ * right-handed target rows in screen order S, SW, W, NW, N, NE, E, SE.
+ * The upper hand is always the left glove. Reflecting the sprite would
+ * reverse the stance, so only locomotion is allowed to mirror.
  *
  * Clip timing contract: the pause segment before a flight is the
  * address/windup, so swing frames 0..CONTACT are driven by pause progress —
@@ -30,10 +24,11 @@ export const GOLFER_DISPLAY_W = 26;
 
 export const GOLFER_VARIANTS = 3;
 
-export type GolferAnim = "walk" | "idle" | "swing" | "putt" | "cheer" | "mad";
+export type GolferAnim = "walk" | "step" | "idle" | "swing" | "putt" | "cheer" | "mad";
 
 export const GOLFER_ANIM_COLS: Record<GolferAnim, number> = {
   walk: 6,
+  step: 4,
   idle: 2,
   swing: 8,
   putt: 4,
@@ -131,6 +126,10 @@ export interface GolferPoseInput {
   /** Progress through the current segment, 0..1. */
   segT: number;
   shot: "swing" | "putt" | null;
+  compactSwing?: boolean;
+  shortWalk?: boolean;
+  /** Elapsed fraction of a newly witnessed score cue. */
+  reactionProgress?: number;
   /** Screen octant the golfer faces (walk dir / shot target, pre-resolved). */
   facingOct: number;
   /** Accumulated stride phase in cycles (renderer integrates distance). */
@@ -153,36 +152,42 @@ export function golferPose(input: GolferPoseInput): GolferPose {
   const { segKind, segT, shot, facingOct, walkPhase, timeSec, reaction } = input;
 
   if (reaction && !shot) {
-    // Use the grounded lift or lowered shoulders only. The other columns
-    // include a jump and club slam that are too strong for a score cue.
-    const col = reaction === "cheer" ? 0 : 3;
+    // A single, grounded fist lift or sigh. Never loop on the idle clock.
+    const progress = input.reactionProgress;
+    const col = progress == null ? (reaction === "cheer" ? 0 : 3)
+      : Math.min(3, Math.floor(Math.max(0, progress) * 4));
     return { anim: reaction, row: 0, col, mirror: false };
   }
 
   if (shot) {
     // swing/putt rows are keyed by TARGET octant; facingOct carries it here.
-    const { row, mirror } = octantRow(facingOct);
+    const row = (facingOct + 6) % 8;
+    const mirror = false;
     if (segKind === "pause") {
       // Hold the address, build up to the top, then accelerate down. The
       // final pose is reserved for the shared pause/launch boundary.
       const col = shot === "putt"
         ? segT < .61 ? 0 : segT < 1 ? 1 : PUTT_CONTACT_FRAME
-        : segT < .34 ? 0 : segT < .49 ? 1 : segT < .67 ? 2 : segT < .87 ? 3 : segT < 1 ? 4 : SWING_CONTACT_FRAME;
+        : input.compactSwing
+          ? segT < .43 ? 0 : segT < .65 ? 1 : segT < .88 ? 2 : segT < 1 ? 1 : SWING_CONTACT_FRAME
+          : segT < .34 ? 0 : segT < .49 ? 1 : segT < .67 ? 2 : segT < .87 ? 3 : segT < 1 ? 4 : SWING_CONTACT_FRAME;
       return { anim: shot, row, col, mirror };
     }
     if (segKind === "flight") {
-      if (segT <= .025) return { anim: shot, row, col: shot === "putt" ? PUTT_CONTACT_FRAME : SWING_CONTACT_FRAME, mirror };
-      if (segT >= .83) return { anim: "idle", row, col: 0, mirror };
+      if (segT <= .08) return { anim: shot, row, col: shot === "putt" ? PUTT_CONTACT_FRAME : SWING_CONTACT_FRAME, mirror };
+      if (segT >= .83) return { anim: "idle", col: 0, ...octantRow(facingOct) };
       if (shot === "putt") return { anim: "putt", row, col: PUTT_HOLD_FRAME, mirror };
-      const col = segT < 0.25 ? SWING_FOLLOW_FRAME : SWING_FINISH_FRAME;
+      const col = input.compactSwing || segT < 0.25 ? SWING_FOLLOW_FRAME : SWING_FINISH_FRAME;
       return { anim: "swing", row, col, mirror };
     }
   }
 
   if (segKind === "walk") {
     const { row, mirror } = octantRow(facingOct);
-    const col = Math.floor(walkPhase * GOLFER_ANIM_COLS.walk) % GOLFER_ANIM_COLS.walk;
-    return { anim: "walk", row, col, mirror };
+    const anim = input.shortWalk ? "step" : "walk";
+    const cols = GOLFER_ANIM_COLS[anim];
+    const col = Math.floor(walkPhase * cols) % cols;
+    return { anim, row, col, mirror };
   }
 
   const { row, mirror } = octantRow(facingOct);

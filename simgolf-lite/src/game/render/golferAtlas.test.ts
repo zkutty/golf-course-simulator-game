@@ -1,0 +1,49 @@
+import { readFileSync } from "node:fs";
+import { PNG } from "pngjs";
+import { expect, it } from "vitest";
+import {
+  GOLFER_ANIM_COLS, GOLFER_FRAME_H, GOLFER_FRAME_W, GOLFER_VARIANTS,
+  golferFrameName, type GolferAnim,
+} from "./golferSprites";
+
+it("packs every pose and tint in the live and fallback golfer atlases without clipped or empty frames", () => {
+  const root = new URL("../../../public/atlases/", import.meta.url);
+  const read = (file: string) => readFileSync(new URL(file, root));
+  const sheet = JSON.parse(read("biomes/manifest.json").toString()).core.golfers;
+  const { frames } = JSON.parse(read("biomes/" + sheet.json).toString());
+  expect(frames).toEqual(JSON.parse(read("golfers.json").toString()).frames);
+  const bytes = read("biomes/" + sheet.image);
+  expect(bytes.equals(read("golfers.png"))).toBe(true);
+  const atlas = PNG.sync.read(bytes);
+  expect(Math.max(atlas.width, atlas.height)).toBeLessThanOrEqual(4096);
+  let count = 0;
+  for (let variant = 0; variant < GOLFER_VARIANTS; variant++) {
+    for (const anim of Object.keys(GOLFER_ANIM_COLS) as GolferAnim[]) {
+      const rows = anim === "cheer" || anim === "mad" ? 1 : anim === "swing" || anim === "putt" ? 8 : 5;
+      for (let row = 0; row < rows; row++) for (let col = 0; col < GOLFER_ANIM_COLS[anim]; col++) {
+        const pose = { anim, row, col, mirror: false };
+        const [base, tint] = [false, true].map(layer => frames[golferFrameName(variant, pose, layer)].frame);
+        const offset = (x: number, y: number) => 4 * (y * atlas.width + x);
+        let body = 0, shirt = 0, bottom = 0, invalid = 0;
+        for (const frame of [base, tint]) {
+          expect([frame.w, frame.h]).toEqual([GOLFER_FRAME_W, GOLFER_FRAME_H]);
+          count++;
+        }
+        for (let y = 0; y < base.h; y++) for (let x = 0; x < base.w; x++) {
+          const b = offset(base.x + x, base.y + y);
+          const t = offset(tint.x + x, tint.y + y);
+          const alpha = atlas.data[b + 3], mask = atlas.data[t + 3];
+          if (!alpha && !mask) continue;
+          if (alpha + mask !== 255 || x === 0 || x === base.w - 1 || y === 0 || y === base.h - 1) invalid++;
+          if (mask && (atlas.data[t] !== atlas.data[t + 1] || atlas.data[t] !== atlas.data[t + 2])) invalid++;
+          bottom = y;
+          body += Number(!!alpha);
+          shirt += Number(!!mask);
+        }
+        expect({ pose, invalid, visible: body > 0 && shirt > 0, grounded: bottom >= 65 })
+          .toEqual({ pose, invalid: 0, visible: true, grounded: true });
+      }
+    }
+  }
+  expect(count).toBe(Object.keys(frames).length);
+});

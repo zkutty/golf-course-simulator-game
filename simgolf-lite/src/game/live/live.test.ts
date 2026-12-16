@@ -751,6 +751,41 @@ describe("live retained motion adoption", () => {
     expect(liveRenderData(state, out)[0].leavingCourse).toBe(false);
   });
 
+  it("clears chip, putt and short-walk cues on a reused slot", () => {
+    const course = makeTestCourse();
+    const g = freshGolfer(course);
+    const state = createLiveState(course, DEFAULT_WORLD, 1);
+    state.golfers = [g];
+    const from = { x: 4, y: 4 }, to = { x: 5, y: 4 };
+    const at = (point: typeof from) => ({ point, heightYards: 0 });
+    const motion = createRetainedShotMotion({
+      identity: { shotId: "chip", holeId: "one", shotNumber: 1, seed: 41, club: "Chip", style: "chip", modelVersion: "club_styles_v1" },
+      yardsPerTile: 10, from: at(from), landing: at(from), physicalRest: at(to),
+      flight: null, rollPath: [at(from), at(to)], holed: false,
+    })!;
+    const leg = { from, to, dur: 1, holeIndex: 0 };
+    g.segments = [
+      { ...leg, kind: "pause" },
+      { ...leg, kind: "flight", shot: "swing", motion },
+      { ...leg, kind: "walk" },
+      { ...leg, kind: "pause" },
+      { ...leg, kind: "flight", shot: "putt", motion: { ...motion, identity: { ...motion.identity, club: "Putter", style: "putt" } } },
+      { ...leg, kind: "walk", to: { x: 16, y: 4 } },
+      { ...leg, kind: "walk", holeIndex: -1, to: { x: 16, y: 4 } },
+    ];
+    g.segIndex = 0;
+    const out = liveRenderData(state);
+    const slot = out[0];
+    expect(slot).toMatchObject({ ballX: from.x, ballY: from.y, ballMotion: null });
+    expect(g.ball).toBeNull();
+    for (let i = 0; i < g.segments.length; i++) {
+      g.segIndex = i;
+      g.lastMotionSegmentIndex = i > 4 ? 4 : i > 1 ? 1 : undefined;
+      expect(liveRenderData(state, out)[0]).toBe(slot);
+      expect(slot).toMatchObject({ compactSwing: i < 2, shortWalk: i === 2 || i === 5, addressingPutt: i === 3 });
+    }
+  });
+
   it("samples retained ground geometry and leaves physical results unchanged across time steps", () => {
     const at = (x: number, y: number) => ({ point: { x, y }, heightYards: 7.5 });
     const motion = createRetainedShotMotion({ identity: { shotId: "retained-1", holeId: "one", shotNumber: 1, seed: 11, club: "Putter", style: "putt", modelVersion: "club_styles_v1" },

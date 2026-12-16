@@ -739,7 +739,9 @@ describe("live golfer pose authority", () => {
       expect(sample({ segKind: "walk", x: 20.1 }).walkPhase).toBe(moving.walkPhase);
       sample({ scoredHoles: 1, lastHoleDelta: -2 }, false);
       expect(sample({ scoredHoles: 1, lastHoleDelta: -2 }).frame).toContain("_idle_");
-      expect(sample({ scoredHoles: 2, lastHoleDelta: 1 }).frame).toContain("_mad_0_3");
+      expect(sample({ scoredHoles: 2, lastHoleDelta: 1 }).frame).toContain("_mad_0_0");
+      expect(sample({ scoredHoles: 2, lastHoleDelta: 1 }).frame).toContain("_mad_0_0");
+      expect(sample({ scoredHoles: 2, lastHoleDelta: 1 }).frame).toContain("_mad_0_1");
       expect(sample({ scoredHoles: 2, lastHoleDelta: 1, shot: "swing", segT: .7 }).frame).toContain("_swing_");
       expect(sample({ scoredHoles: 2, lastHoleDelta: 1 }).frame).toContain("_idle_");
       expect(sample({ scoredHoles: 3, lastHoleDelta: -1 }, true, false).frame).toContain("_idle_");

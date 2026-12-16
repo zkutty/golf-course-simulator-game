@@ -305,6 +305,10 @@ export interface GolferRenderData {
   ballLandingY?: number | null;
   ballMotion?: LiveBallMotionV1 | null;
   addressingPutt?: boolean;
+  /** Upcoming / active retained chip, independent of the previous ball at rest. */
+  compactSwing?: boolean;
+  /** Walk without a carry bag near the cup or alongside a push cart. */
+  shortWalk?: boolean;
   ballUsesResolvedRollout?: boolean;
   ballRolloutStartT?: number | null;
   color: string;

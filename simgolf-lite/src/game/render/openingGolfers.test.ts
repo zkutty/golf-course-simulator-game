@@ -33,6 +33,12 @@ describe("opening pair", () => {
           openingGolferPose({ ...frame, addressProgress, progress }, { ...ground, rotation }, "striker", false, 4);
         const impact = sample(1);
         const ball = tileCenterIso(from.x, from.y, ground.surfaceHeightAt(from.x + .5, from.y + .5), rotation);
+        for (const golfer of [sample(0), sample(.72), impact, sample(1, .06)]) {
+          const [right, left] = golfer.arms;
+          const dx = golfer.club!.x - golfer.grip.x;
+          const dy = golfer.club!.y - golfer.grip.y;
+          expect((right.hand.x - left.hand.x) * dx + (right.hand.y - left.hand.y) * dy).toBeGreaterThan(0);
+        }
         expect(impact.club?.x).toBeCloseTo(ball.x, 8);
         expect(impact.club?.y).toBeCloseTo(ball.y - 4, 8);
         for (const other of [sample(0), sample(.72), sample(1, .11), sample(1, .8)]) {

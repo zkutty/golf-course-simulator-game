@@ -582,7 +582,10 @@ export function createLiveEntitiesSceneSystem(
           facingOct: facingOctant(sprite.dirX, sprite.dirY, rotation),
           walkPhase: animationsEnabled ? sprite.walkPhase : 0,
           timeSec: animationsEnabled && !riding ? nowMs / 1000 + (golfer.id % 17) * .17 : 0,
+          compactSwing: golfer.compactSwing,
+          shortWalk: golfer.shortWalk,
           reaction: sprite.reaction,
+          reactionProgress: 1 - (sprite.reactionUntil - nowMs) / (REACTION_SEC * 1000),
         });
         const frame = golferFrameName(sprite.variant, pose, false);
         if (frame !== sprite.lastFrame) {
