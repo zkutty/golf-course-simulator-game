@@ -29,7 +29,29 @@ test("ZK-1113 selected-preview flight remains bounded across display settings", 
       flight: { profile: "high" as const, apexHeightYards: 8 }, rollPath: [{ x: 8, y: 4 }, { x: 11, y: 4 }],
     };
     const relief = { ...shot, id: "zk1113-relief", rest: { x: 1, y: 8 }, penaltyStrokes: 1 };
-    const canonical = JSON.stringify({ shot, relief });
+    // A tree beside a recorded landing cannot manufacture a hit. Resolve a
+    // real flight through a tree and keep its impact distinct from the ground.
+    const { resolveObstacleCollision, sampleAuthoritativeFlightGeometry } = await import("/src/game/rules/obstacleCollision.ts");
+    const { createRetainedShotMotion, isValidRetainedShotMotionV1 } = await import("/src/game/rules/shotMotion.ts");
+    const tree = { type: "tree" as const, x: 5, y: 2 };
+    const flight = resolveObstacleCollision({
+      from: shot.from, to: shot.landing, flight: shot.flight, obstacles: [tree],
+      width: 16, height: 16, elevations: new Array(256).fill(0), yardsPerTile: 10, retainGeometry: true,
+    }).retained;
+    if (flight?.collision.kind !== "obstacle") throw new Error("Expected a retained tree collision");
+    const sample = sampleAuthoritativeFlightGeometry(flight.geometry, flight.endSampleIndex / flight.sampleDivisions);
+    const impact = { point: sample.point, heightYards: sample.pathHeightYards };
+    const landing = { point: sample.point, heightYards: 0 };
+    const motion = createRetainedShotMotion({
+      identity: { shotId: shot.id, holeId: "hole-1", shotNumber: 1, seed: 1113, club: shot.club, style: "normal", modelVersion: "physical_shot_v1" },
+      yardsPerTile: 10, from: { point: shot.from, heightYards: 0 }, flight, landing,
+      postCollisionPath: [impact, landing], physicalRest: landing, rollPath: [landing], holed: false,
+    });
+    if (!isValidRetainedShotMotionV1(motion)) throw new Error("Invalid obstacle motion");
+    const collision = motion.events.find(event => event.kind === "collision");
+    if (!collision || collision.time > .8) throw new Error("Missing collision before the sampled frame");
+    const intercepted = { ...shot, motion, landing: landing.point, rest: landing.point, lieAfter: "rough", rollPath: [] };
+    const canonical = JSON.stringify({ shot, relief, intercepted });
     const poses = {
       launch: retainedPreviewShotPose(shot, 0),
       touchdown: retainedPreviewShotPose(shot, AIR_FRAC),
@@ -42,7 +64,7 @@ test("ZK-1113 selected-preview flight remains bounded across display settings", 
       tiles[Math.floor(activeShot.landing.y + .5) * DEFAULT_STATE.course.width + Math.floor(activeShot.landing.x + .5)] = cue === "water" ? "water" : cue === "sand" ? "sand" : "green";
       return {
         course: DEFAULT_STATE.course,
-        obstacles: cue === "obstacle" ? [...DEFAULT_STATE.course.obstacles, { x: activeShot.landing.x, y: activeShot.landing.y, type: "tree" }] : DEFAULT_STATE.course.obstacles,
+        obstacles: activeShot === intercepted ? [tree] : cue === "obstacle" ? [...DEFAULT_STATE.course.obstacles, { x: activeShot.landing.x, y: activeShot.landing.y, type: "tree" }] : DEFAULT_STATE.course.obstacles,
         effectiveTiles: tiles, holes: DEFAULT_STATE.course.holes, draftTee: null, draftGreen: null, rotation,
         graphicsQuality, colorVision: "standard", reducedMotion, animationsEnabled: !reducedMotion,
         showObstacles: true, atlasRevision: 0, surveyMode: false, worldSeed: 1113, surfaceHeightAt: () => 2,
@@ -56,7 +78,21 @@ test("ZK-1113 selected-preview flight remains bounded across display settings", 
         for (const graphicsQuality of ["low", "medium", "high"] as const) {
           const layer = new PIXI.Container(); app.stage.addChild(layer);
           const system = createOpeningPreviewSceneSystem(layer);
-          system.render!(snapshotFor(shot, .8, cue, rotation, graphicsQuality, graphicsQuality === "low"));
+          const render = (active: typeof shot, progress: number) => {
+          system.render!(snapshotFor(active, progress, cue, rotation, graphicsQuality, graphicsQuality === "low"));
+          return (layer.children[0] as { __coursecraftOpeningPreview?: { impact?: { type?: string; x: number; y: number }; impactCount: number } }).__coursecraftOpeningPreview;
+        };
+        if (cue === "obstacle") {
+          const miss = render(shot, .8);
+          if (miss?.impact?.type !== "green" || miss.impactCount !== 1) throw new Error("Scenery invented a collision");
+          const before = render(intercepted, collision.time / 2);
+          if (before?.impactCount !== 0) throw new Error("Early obstacle impact");
+          const hit = render(intercepted, collision.time);
+          if (hit?.impact?.type !== "obstacle" || hit.impact.x !== collision.point.x || hit.impact.y !== collision.point.y) {
+            throw new Error("Impact disagrees with the committed contact");
+          }
+        }
+        render(cue === "obstacle" ? intercepted : shot, .8);
           app.renderer.render(app.stage);
           const debug = (layer.children[0] as { __coursecraftOpeningPreview?: { impact?: { type?: string }; impactCount?: number } }).__coursecraftOpeningPreview;
           if (!debug || debug.impactCount !== 1 || debug.impact?.type !== cue) throw new Error(`Missing single ${cue} impact at ${rotation}/${graphicsQuality}`);
@@ -77,7 +113,7 @@ test("ZK-1113 selected-preview flight remains bounded across display settings", 
     (window as unknown as { __zk1113RenderRelief?: () => unknown }).__zk1113RenderRelief = () => {
       captureLayer.position.set(380, 120); captureSystem.render!(snapshotFor(relief, 1, "water")); app.renderer.render(app.stage); return diagnostics();
     };
-    return { canonicalBefore: canonical, canonicalAfter: JSON.stringify({ shot, relief }), poses, impactTypes, diagnostics: diagnostics() };
+    return { canonicalBefore: canonical, canonicalAfter: JSON.stringify({ shot, relief, intercepted }), poses, impactTypes, diagnostics: diagnostics() };
   });
 
   expect(evidence.canonicalAfter).toBe(evidence.canonicalBefore);
