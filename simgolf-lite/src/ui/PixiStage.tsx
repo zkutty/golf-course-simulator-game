@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 // Workers deployments can retain a script-src policy without 'unsafe-eval'.
 import "pixi.js/unsafe-eval";
 import { LoadingCard } from "./appShell/LoadingCard";
+import { loadCourseSceneModules } from "./courseSceneModules";
 import { createRendererResourceSnapshots } from "./renderer/resourceSnapshot";
 import type { FirstCourseRender } from "../game/render/firstCourseRender";
 import { currentM27PhaseObservation, startM27PhaseObservation } from "../game/render/m27PhaseObservation.mjs";
@@ -1955,16 +1956,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const height = Math.max(container.clientHeight || 600, 100);
 
       const { theme, graphicsQuality, season, standardPath, resumingPlayerFlight } = initialRendererConfigRef.current;
-      const loadScenes = () => Promise.all([
-        import("./renderer/scenes/deferredWorldScenes"),
-        import("./renderer/scenes/terrainWaterScene"),
-        import("../game/render/courseSceneComposition"),
-        import("../game/render/courseSceneCamera"),
-        import("./renderer/viewportInputController"),
-      ]);
       // A restored flight is already in motion. Start the mounted course's
       // required scene and asset loading while its renderer initializes.
-      const resumeScenes = resumingPlayerFlight ? loadScenes() : undefined;
+      const resumeScenes = resumingPlayerFlight ? loadCourseSceneModules() : undefined;
       const resumeAtlases = resumingPlayerFlight ? loadAtlases(theme, graphicsQuality, season) : undefined;
       const resumePath = resumingPlayerFlight && standardPath ? prepareParklandPath(graphicsQuality) : undefined;
       if (resumeAtlases) resumeAtlasRequestId = atlasActivationSnapshot().pending?.requestId;
@@ -1991,7 +1985,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         return;
       }
       m27Phases?.stamp("deferredStart");
-      const [deferredWorldScenes, terrainWaterScenes, compositionModule, cameraModule, viewportInputControllerModule] = await (resumeScenes ?? loadScenes());
+      const [deferredWorldScenes, terrainWaterScenes, compositionModule, cameraModule, viewportInputControllerModule] = await (resumeScenes ?? loadCourseSceneModules());
       m27Phases?.stamp("deferredEnd");
       if (cancelled) {
         app.stage.removeChildren().forEach(destroySceneSubtree);

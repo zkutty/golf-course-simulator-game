@@ -397,6 +397,7 @@ import { DeferredSurface, DeferredSurfaceLoading } from "./app/DeferredSurface";
 import { DeferredHudSurface } from "./app/DeferredHudSurface";
 import { applyManualOperationsCommand } from "./game/operations/commands";
 import { ContentLibraryPanel } from "./ui/ContentLibraryPanel";
+import { loadCourseSceneModules } from "./ui/courseSceneModules";
 import { IS_DEMO, saveAvailableInEdition } from "./config/edition";
 import {
   recordBugAction,
@@ -412,7 +413,8 @@ function diagnosticCamera(view: IsoCameraSnapshot) {
   return { centerX: view.center.x, centerY: view.center.y, rotation: view.rotation, zoom: view.zoom };
 }
 
-const PixiStage = lazy(() => import("./ui/PixiStage").then(({ PixiStage }) => ({ default: PixiStage })));
+const loadPixiStage = () => import("./ui/PixiStage");
+const PixiStage = lazy(() => loadPixiStage().then(({ PixiStage }) => ({ default: PixiStage })));
 
 // Vision is a media-heavy title-menu surface. Keep the core play path eager and
 // load this optional route only when the user explicitly opens it.
@@ -4959,6 +4961,11 @@ export default function App() {
   }
 
   function finishSaveRestore(payload: SavePayload, announce = false) {
+    // Fetch the renderer and its scene code for an accepted flight while the
+    // loading screen paints. React mounts it after the saved course is restored.
+    if (payload.world.playerPro?.activeRound?.phase === "flight" && saveAvailableInEdition(payload)) {
+      void Promise.all([loadPixiStage(), loadCourseSceneModules()]).catch(() => {});
+    }
     window.requestAnimationFrame(() => {
       window.setTimeout(() => {
         // GameSession publishes to a synchronous store. Commit its new course
