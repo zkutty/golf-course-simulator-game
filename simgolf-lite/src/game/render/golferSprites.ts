@@ -1,4 +1,5 @@
 import type { GolferArchetypeName, SegmentKind } from "../live/types";
+import { FIXED_GAME_STEP_MINUTES } from "../live/clock";
 import { rotateWorld, type IsoRotation } from "./iso";
 
 /**
@@ -127,6 +128,8 @@ export interface GolferPoseInput {
   segKind: SegmentKind | null;
   /** Progress through the current segment, 0..1. */
   segT: number;
+  /** Live segment duration; guarantees contact survives a launch-crossing tick. */
+  segDurationMinutes?: number;
   shot: "swing" | "putt" | null;
   compactSwing?: boolean;
   shortWalk?: boolean;
@@ -172,15 +175,18 @@ export function golferPose(input: GolferPoseInput): GolferPose {
         ? segT < .61 ? 0 : segT < 1 ? 1 : PUTT_CONTACT_FRAME
         : input.compactSwing
           ? segT < .43 ? 0 : segT < .65 ? 1 : segT < .88 ? 2 : segT < 1 ? 1 : SWING_CONTACT_FRAME
-          : segT < .2 ? 0 : segT < .37 ? 1 : segT < .57 ? 2 : segT < .78 ? 3 : segT < 1 ? 4 : SWING_CONTACT_FRAME;
+          : segT < .14 ? 0 : segT < .32 ? 1 : segT < .52 ? 2 : segT < .78 ? 3 : segT < 1 ? 4 : SWING_CONTACT_FRAME;
       return { anim: shot, row, col, mirror };
     }
     if (segKind === "flight") {
-      if (segT <= .08) return { anim: shot, row, col: shot === "putt" ? PUTT_CONTACT_FRAME : SWING_CONTACT_FRAME, mirror };
-      if (segT >= .83) return { anim: "idle", col: 0, ...octantRow(facingOct) };
+      const compact = shot === "putt" || input.compactSwing;
+      const contactEnd = compact ? .08 : Math.max(.06,
+        input.segDurationMinutes && input.segDurationMinutes > 0 ? FIXED_GAME_STEP_MINUTES / input.segDurationMinutes + 1e-9 : 0);
+      if (segT <= contactEnd) return { anim: shot, row, col: shot === "putt" ? PUTT_CONTACT_FRAME : SWING_CONTACT_FRAME, mirror };
+      if (segT >= (compact ? .83 : .94)) return { anim: "idle", col: 0, ...octantRow(facingOct) };
       if (shot === "putt") return { anim: "putt", row, col: PUTT_HOLD_FRAME, mirror };
-      const col = input.compactSwing || segT < .14 ? SWING_FOLLOW_FRAME
-        : segT < .23 ? SWING_EXTENSION_FRAME : segT < .37 ? SWING_WRAP_FRAME : SWING_FINISH_FRAME;
+      const col = input.compactSwing || segT < .2 ? SWING_FOLLOW_FRAME
+        : segT < .36 ? SWING_EXTENSION_FRAME : segT < .47 ? SWING_WRAP_FRAME : SWING_FINISH_FRAME;
       return { anim: "swing", row, col, mirror };
     }
   }

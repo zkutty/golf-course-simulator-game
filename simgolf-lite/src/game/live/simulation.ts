@@ -986,6 +986,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = []): 
       currentHoleId: g.currentHoleId,
       segKind,
       segT,
+      segDurationMinutes: seg?.dur,
       shot,
       dirX,
       dirY,

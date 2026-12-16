@@ -324,6 +324,8 @@ export interface GolferRenderData {
   segKind: SegmentKind | null;
   /** Progress through the current segment, 0..1. */
   segT: number;
+  /** Current segment duration, for contact visibility at fixed world steps. */
+  segDurationMinutes?: number;
   /**
    * The stroke being addressed (pause before a flight) or in the air
    * (flight); null while walking or plain waiting.

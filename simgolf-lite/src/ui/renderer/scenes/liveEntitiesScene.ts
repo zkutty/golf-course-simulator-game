@@ -89,6 +89,7 @@ interface GolferEntry {
     tint: number;
     lastFrame: string;
     walkPhase: number;
+    lastStrideMs: number;
     lastPos: { x: number; y: number } | null;
     dirX: number;
     dirY: number;
@@ -485,6 +486,7 @@ export function createLiveEntitiesSceneSystem(
             tint: tintLayer.tint,
             lastFrame: "",
             walkPhase: 0,
+            lastStrideMs: nowMs,
             lastPos: null,
             dirX: golfer.dirX,
             dirY: golfer.dirY,
@@ -559,13 +561,19 @@ export function createLiveEntitiesSceneSystem(
         }
         if (!animationsEnabled || golfer.shot || golfer.segKind === "walk" || nowMs >= sprite.reactionUntil) sprite.reaction = null;
         const riding = golfer.mobilityUnitMode === "riding_cart" && golfer.segKind === "walk";
+        const previousPhase = sprite.walkPhase;
         sprite.walkPhase = advanceGroundedWalkPhase(
           sprite.walkPhase,
           sprite.lastPos,
           golfer,
           riding || !animationsEnabled ? null : golfer.segKind,
           WALK_STRIDES_PER_TILE,
+          nowMs - sprite.lastStrideMs,
         );
+        // The simulation publishes at a fixed rate. Frames between updates
+        // must not consume the next step's time on high-refresh displays.
+        if (sprite.walkPhase !== previousPhase || !sprite.lastPos || riding
+          || !animationsEnabled || golfer.segKind !== "walk") sprite.lastStrideMs = nowMs;
         sprite.lastPos = { x: golfer.x, y: golfer.y };
         if (golfer.dirX !== 0 || golfer.dirY !== 0) {
           sprite.dirX = golfer.dirX;
@@ -578,6 +586,7 @@ export function createLiveEntitiesSceneSystem(
         const pose = golferPose({
           segKind: riding || !animationsEnabled ? null : golfer.segKind,
           segT: golfer.segT,
+          segDurationMinutes: golfer.segDurationMinutes,
           shot: animationsEnabled ? shot : null,
           facingOct: facingOctant(sprite.dirX, sprite.dirY, rotation),
           walkPhase: animationsEnabled ? sprite.walkPhase : 0,

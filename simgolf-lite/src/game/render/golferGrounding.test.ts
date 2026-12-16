@@ -85,6 +85,17 @@ describe("ZK-330 grounded golfer traversal", () => {
     });
   });
 
+  it("bounds the first strides out of a swing without inventing travel", () => {
+    const step = (distance: number, ms: number) =>
+      advanceGroundedWalkPhase(0, { x: 0, y: 0 }, { x: distance, y: 0 }, "walk", 1.35, ms);
+    expect(step(0, 200)).toBe(0);
+    expect(step(.01, 20)).toBeCloseTo(.0135);
+    expect(step(1 / 3, 1_000 / 60) * 60).toBeCloseTo(2.4);
+    expect(step(2 / 3, 1_000 / 30) * 30).toBeCloseTo(2.4);
+    expect(step(8, 2_000)).toBeCloseTo(1 / 6);
+    expect(step(1, -1)).toBe(0);
+  });
+
   it("keeps the existing walker authority: bridge crossings are valid and a water bank is blocked", () => {
     const course = groundedCourse();
     for (let y = 0; y < course.height; y++) course.tiles[y * course.width + 4] = "water";

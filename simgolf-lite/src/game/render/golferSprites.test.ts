@@ -184,7 +184,7 @@ describe("retained stroke / quiet score cue priority", () => {
       const input = { ...base, shot, facingOct, reaction: "cheer" as const };
       expect(golferPose({ ...input, segKind: "pause", segT: .999 }).col).toBeLessThan(contact);
       expect(golferPose({ ...input, segKind: "flight", segT: .01 })).toMatchObject({ anim: shot, col: contact });
-      expect(golferPose({ ...input, segKind: "flight", segT: .9 })).toMatchObject({ anim: "idle", ...octantRow(facingOct) });
+      expect(golferPose({ ...input, segKind: "flight", segT: .97 })).toMatchObject({ anim: "idle", ...octantRow(facingOct) });
     }
   });
 
@@ -240,5 +240,5 @@ describe("right-handed stroke directions", () => {
 
 it("extends, turns and wraps after launch without bringing the club back down", () => {
   const sample = (segT: number) => golferPose({ ...base, shot: "swing", segKind: "flight", segT }).col;
-  expect([0, .1, .18, .3, .6].map(sample)).toEqual([5, 6, 8, 9, 7]);
+  expect([0, .1, .25, .43, .7].map(sample)).toEqual([5, 6, 8, 9, 7]);
 });

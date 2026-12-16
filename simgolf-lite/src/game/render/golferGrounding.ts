@@ -57,9 +57,15 @@ export function advanceGroundedWalkPhase(
   current: { readonly x: number; readonly y: number },
   segKind: SegmentKind | null,
   stridesPerTile: number,
+  elapsedMs?: number,
 ): number {
   if (segKind !== "walk" || !previous) return phase;
-  return phase + Math.hypot(current.x - previous.x, current.y - previous.y) * stridesPerTile;
+  const distancePhase = Math.hypot(current.x - previous.x, current.y - previous.y) * stridesPerTile;
+  if (elapsedMs == null) return phase + distancePhase;
+  // At 1×, compressed travel can cover a third of a tile per world tick.
+  // Keep the walk readable without changing the golfer's ground position.
+  // After a hitch, advance at most one of the six carry-walk frames.
+  return phase + Math.min(distancePhase, Math.max(0, elapsedMs) * 2.4 / 1_000, 1 / 6);
 }
 
 /**

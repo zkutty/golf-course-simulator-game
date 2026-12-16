@@ -30,6 +30,11 @@ export const LIVE = {
   // Segment pacing (game-minutes).
   pace: {
     swingPause: 0.4,
+    // Rebalance address and release within a bounded extra stroke budget.
+    // At 1x a long drive has 370 ms of windup and 291 ms of release;
+    // shorter strokes pay proportionally less. Walking is never compressed.
+    fullSwingExtraMax: 0.45,
+    fullSwingWindupFraction: 0.56,
     flightPerTile: 0.05,
     flightMin: 0.3,
     flightMax: 1.0,
