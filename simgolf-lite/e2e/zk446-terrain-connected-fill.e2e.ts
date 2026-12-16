@@ -41,10 +41,16 @@ test("ZK-446 Area brush commits one connected filled mask and round-trips it exa
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?m20Fixture=1");
-  await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").screen), {
+  const canvas = page.locator(".cc-pixi-stage canvas");
+  const rendererLoading = page.getByTestId("course-renderer-loading");
+  await expect.poll(async () => ({
+    screen: await page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").screen),
+    canvas: await canvas.isVisible(),
+    loading: await rendererLoading.isVisible(),
+  }), {
     timeout: 120_000,
-    message: "render hook did not reach game",
-  }).toBe("game");
+    message: "the course must finish its first visible render before drawing",
+  }).toEqual({ screen: "game", canvas: true, loading: false });
   await expect.poll(() => page.evaluate(() => (
     JSON.parse(window.render_game_to_text?.() ?? "{}").course?.name
   ))).toBe("M20 parkland Terrain Laboratory");
@@ -61,8 +67,6 @@ test("ZK-446 Area brush commits one connected filled mask and round-trips it exa
   await designDock.getByRole("tab", { name: "Terrain" }).click();
   await page.getByTestId("design-card-terrain-sand").click();
 
-  const canvas = page.locator(".cc-pixi-stage canvas");
-  await expect(canvas).toBeVisible();
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   if (!box) return;
@@ -77,7 +81,11 @@ test("ZK-446 Area brush commits one connected filled mask and round-trips it exa
     [0.32, 0.44],
     [0.39, 0.30],
   ];
-  await page.mouse.move(box.x + box.width * loop[0][0], box.y + box.height * loop[0][1]);
+  const start = { x: box.x + box.width * loop[0][0], y: box.y + box.height * loop[0][1] };
+  await expect.poll(() => page.evaluate(({ x, y }) => (
+    document.elementFromPoint(x, y) === document.querySelector(".cc-pixi-stage canvas")
+  ), start), { message: "the fill gesture must start on the course canvas" }).toBe(true);
+  await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   for (const [x, y] of loop.slice(1)) {
     await page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 5 });
@@ -120,7 +128,17 @@ test("ZK-446 Area brush commits one connected filled mask and round-trips it exa
   const announcement = page.locator('.sr-only[role="status"]');
   await expect(announcement).toHaveCount(1);
   const advisorLiveRegion = page.getByTestId("advisor-card").locator('[aria-live="polite"]');
-  await expect(advisorLiveRegion).toHaveCount(1);
+  const achievementToast = page.getByTestId("achievement-toast").first();
+  // The fixture's cash earns a higher-priority achievement. Dismiss only a
+  // reachable toast so the advisor can share the screen with quick-save status.
+  await expect.poll(async () => {
+    await achievementToast.evaluateAll(([toast]) => {
+      if (!(toast instanceof HTMLElement) || !toast.checkVisibility({ checkVisibilityCSS: true })) return;
+      const { left, top, width, height } = toast.getBoundingClientRect();
+      if (toast.contains(document.elementFromPoint(left + width / 2, top + height / 2))) toast.click();
+    });
+    return advisorLiveRegion.count();
+  }, { timeout: 5_000, intervals: [100], message: "the advisor's live region returns after queued achievements" }).toBe(1);
   const advisorText = (await advisorLiveRegion.innerText()).trim();
   expect(advisorText.length).toBeGreaterThan(0);
   await expect(announcement).toBeEmpty();
