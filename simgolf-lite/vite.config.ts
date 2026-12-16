@@ -64,7 +64,16 @@ export default defineConfig({
     __ZK682_STABILITY_BUILD_ID__: JSON.stringify(process.env.ZK682_STABILITY_BUILD_ID ?? ""),
   },
   // Workers keep one IIFE bundle; optional topology reuse is split only in the app.
-  worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
+  worker: {
+    // Vite builds workers separately. Give each bundle its own debug ID.
+    // The main plugin uploads all scripts and maps together in one release.
+    plugins: () => sentryBuildEnabled ? sentryVitePlugin({
+      telemetry: false,
+      release: { name: appRelease, create: false, finalize: false, inject: false },
+      sourcemaps: { disable: "disable-upload" },
+    }) : [],
+    rollupOptions: { output: { inlineDynamicImports: true } },
+  },
   test: {
     // Desktop shell tests use Node's built-in test runner so they can verify
     // fsync/rename behavior without Vitest transforming the Electron modules.
