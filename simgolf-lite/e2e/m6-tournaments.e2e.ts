@@ -30,9 +30,13 @@ test("M6 schedules events and presents live tournament standings", async ({ page
   const shot = await page.screenshot({ fullPage: true, path: "artifacts/m6-tournament-live.png" });
   await testInfo.attach("m6-tournament-live", { body: shot, contentType: "image/png" });
 
+  let advancedToResults = false;
   await expect.poll(
     async () => {
-      await advanceTournamentFixture(page);
+      if (!advancedToResults) {
+        await page.evaluate(() => window.__coursecraftTest!.finishTournamentFixture());
+        advancedToResults = true;
+      }
       return publicTournamentFieldEvidence(page);
     },
     { timeout: TOURNAMENT_FIXTURE_READY_TIMEOUT_MS },
@@ -41,7 +45,9 @@ test("M6 schedules events and presents live tournament standings", async ({ page
   await expect(page.getByText("Recent results")).toBeVisible();
   await expect(page.getByTestId("tournament-panel").locator("details")).toHaveCount(1);
   await page.getByTestId("tournament-panel").locator("summary").click();
-  await expect(page.getByTestId("tournament-panel").getByTestId("tournament-leaderboard").locator("li")).toHaveCount(8);
+  const results = page.getByTestId("tournament-panel").getByTestId("tournament-leaderboard");
+  await expect(results.locator("li")).toHaveCount(8);
+  await expect(results.locator('li[data-finished="true"]')).toHaveCount(8);
   const resultsShot = await page.screenshot({ fullPage: true, path: "artifacts/m6-tournament-results.png" });
   await testInfo.attach("m6-tournament-results", { body: resultsShot, contentType: "image/png" });
   expect(errors).toEqual([]);

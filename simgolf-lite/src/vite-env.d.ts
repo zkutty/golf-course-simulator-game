@@ -371,6 +371,7 @@ interface Window {
       | { ok: true; migratedFrom: number | null }
       | { ok: false; error: string }>;
     startTournamentFixture(): Promise<void>;
+    finishTournamentFixture(): void;
     invalidateAndCancelTournamentFixture(): void;
     setM53SeasonalFixture(season: "spring" | "summer" | "autumn" | "winter"): void;
     setM53SurfaceCareFixture(

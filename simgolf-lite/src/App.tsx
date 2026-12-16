@@ -4883,6 +4883,20 @@ export default function App() {
         }));
         live.setSpeed("4x");
       },
+      finishTournamentFixture: () => {
+        if (!live.status.tournament) return;
+        const tournamentDay = live.readLivePopulation().generation;
+        // Drive up to 1,008 game minutes at the fixture's 4x speed, using
+        // the same fixed-step clock and day settlement as ordinary play.
+        for (let advance = 0; advance < 45; advance++) {
+          live.advanceTime(2_000);
+          if (live.readLivePopulation().generation === tournamentDay) continue;
+          // Keep the next day's ordinary tee sheet out of the results capture.
+          live.setSpeed("paused");
+          return;
+        }
+        throw new Error("Tournament fixture did not settle within 45 clock advances.");
+      },
       invalidateAndCancelTournamentFixture: () => {
         const current = gameSession.getState();
         const editedCourse = { ...current.course, holes: current.course.holes.map((hole) => ({ ...hole, pinPositions: { ...hole.pinPositions, B: null, C: null } })) };
