@@ -71,9 +71,6 @@ test("M35 click spline and post-commit node/tangent editing stay atomic", async 
   await expect.poll(() => page.evaluate(() => (
     JSON.parse(window.render_game_to_text?.() ?? "{}").graphics?.quality
   ))).toBe("medium");
-  await page.evaluate(() => new Promise<void>((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  }));
   await page.evaluate(() => window.__coursecraftTest?.setPaintCash(1_000_000));
 
   await page.getByRole("button", { name: "Expand design dock" }).click();
@@ -85,6 +82,8 @@ test("M35 click spline and post-commit node/tangent editing stay atomic", async 
 
   const canvas = page.locator(".cc-pixi-stage canvas");
   await expect(canvas).toBeVisible();
+  // A mounted canvas can still be covered by the first-render loading screen.
+  await expect(page.getByTestId("course-renderer-loading")).toBeHidden({ timeout: 120_000 });
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   if (!box) return;
