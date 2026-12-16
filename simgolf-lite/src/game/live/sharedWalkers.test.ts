@@ -48,6 +48,44 @@ describe("room for playing partners", () => {
     for (const g of players) { g.segElapsed = walk.dur; g.pos = walk.to; }
     for (const r of liveRenderData(state, rows, course)) expect(r).toMatchObject(walk.to);
   });
+  it("opens an outside lane gradually when the foursome passes a bunker at the green", () => {
+    const { state, course, players } = party();
+    course.tiles[11 * course.width + 7] = "sand";
+    // Four different ball endpoints keep the approach on proximity lanes.
+    for (const g of players) g.segments = [{ ...walk, to: { x: 12 + g.id, y: 10 } }];
+    const samples = [7.24, 7.57, 7.9].map(x => {
+      for (const g of players) {
+        g.pos = { x, y: 10 };
+        g.segElapsed = walk.dur * (x - walk.from.x) / (g.segments[0].to.x - walk.from.x);
+      }
+      const row = liveRenderData(state, [], course)[3];
+      expect(companyGround(course, row, true)).toBe(true);
+      return row;
+    });
+    expect(samples[0].y).toBeLessThan(10.5);
+    expect(samples[2].y).toBeGreaterThan(11.3);
+    for (let i = 1; i < samples.length; i++) {
+      expect(Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y)).toBeLessThan(.8);
+    }
+  });
+
+  it("keeps a nearby follower in their lane as partners fork toward their balls", () => {
+    const { state, course, players } = party();
+    const follower = players[3];
+    const before = liveRenderData(state, [], course)[3];
+    for (const g of players.slice(0, 3)) {
+      g.segments = [{ ...walk, from: origin, to: { x: 10 + g.id, y: 10 + g.id } }];
+      g.pos = { x: 10.2, y: 10.2 };
+      g.segElapsed = .2 * walk.dur / g.id;
+    }
+    follower.pos = { x: 10.3, y: 10 };
+    follower.segElapsed += .05;
+    const next = liveRenderData(state, [], course)[3];
+    expect(Math.hypot(next.x - before.x, next.y - before.y)).toBeLessThan(.6);
+    expect(next.y).toBeGreaterThan(11);
+    expect(next.y).toBeLessThan(before.y);
+  });
+
   it("gives a blocked arrival room to wait without a jump when play resumes", () => {
     const { state, course, players } = party();
     state.groups = [{ id: "booked", courseId: "club", bookedAt: 0, startedAt: 0, golferIds: [1, 2, 3, 4],

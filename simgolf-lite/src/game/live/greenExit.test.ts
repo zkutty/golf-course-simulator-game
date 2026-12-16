@@ -50,6 +50,14 @@ function fixture(duration = 3.45, gate = true) {
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 describe("party company after the green", () => {
+  it("clears the cup with the first stride and settles smoothly at the fringe", () => {
+    const f = fixture();
+    const start = f.sample(.5)[0], first = f.sample(.55)[0], end = f.sample(.8)[0];
+    expect(distance(start, first)).toBeGreaterThan(.28);
+    expect(distance(f.sample(.79)[0], end)).toBeLessThan(.012);
+    expect(distance(end, f.sample(.82)[0])).toBeLessThan(.001);
+  });
+
   it("waits for an actual partner and visibly leaves the final gate walk as pairs", () => {
     const f = fixture();
     expect(f.sample(.6)[0].greenExit?.phase).toBe("clearing");

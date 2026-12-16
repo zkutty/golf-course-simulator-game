@@ -113,24 +113,60 @@ describe("M51 coordinated group mobility operations", () => {
     renters.forEach(g => { g.segElapsed = 0; });
     const initial = liveRenderData(state, [], course);
     applyRentalCompany(state, initial, course);
-    expect(initial.filter(row => row.id >= 3).every(row => row.x === 2 && row.y === 8)).toBe(true);
+    // Paid pickups open beside the vehicle. Do not start both bodies in
+    // the same seat, then walk them out into the queue and back again.
+    expect(initial.filter(row => row.id >= 3).map(r => [r.x, r.y])).toEqual(queued.map(r => [r.x, r.y]));
+    const sample = (elapsed: number) => {
+      renters.forEach(g => { g.segElapsed = elapsed; });
+      return liveRenderData(state, [], course).filter(row => row.id >= 3);
+    };
+    const approach = sample(1.5);
+    expect(approach[0].cartTransfer).toMatchObject({ seat: 0, side: -1 });
+    expect(approach[0].cartTransfer?.seated).toBeCloseTo(.5);
+    expect(approach[1].cartTransfer).toBeUndefined();
+    const ready = sample(1.8);
+    expect(ready[0].cartTransfer?.seated).toBe(1);
+    expect(ready[1].cartTransfer?.seated).toBeGreaterThan(0);
+    expect(ready[1].cartTransfer?.seated).toBeLessThan(1);
+    expect(mobilityRenderUnits(course, ready).find(unit => unit.id === "cart-1")).toMatchObject({ state: "parked", riderIds: [] });
+    expect(sample(2).every(row => row.x === 2 && row.y === 8 && row.cartTransfer?.seated === 1)).toBe(true);
     renters.forEach(g => { g.segElapsed = .11; });
-    const approach = liveRenderData(state, [], course);
-    applyRentalCompany(state, approach, course);
-    const approaching = approach.find(row => row.id === 4)!;
-    expect(approaching.steppingAside).toBe(true);
-    expect(Math.hypot(approaching.x - 2, approaching.y - 8)).toBeCloseTo(.475);
     const blocked = { ...course, tiles: [...course.tiles] };
     blocked.tiles[7 * course.width + 2] = "water";
     blocked.tiles[9 * course.width + 2] = "water";
     blocked.tiles[8 * course.width + 1] = "water";
     blocked.tiles[8 * course.width + 3] = "water";
-    const safeFallback = initial.map(row => ({ ...row }));
+    const safeFallback = liveRenderData(state, [], blocked);
     applyRentalCompany(state, safeFallback, blocked);
     expect(safeFallback.find(row => row.id === 4)).toMatchObject({ x: 2, y: 8 });
     const repeatState = live(course);
     const repeat = reserveGroupMobility(repeatState, course, [golfer(1, "walkers", 5), golfer(2, "walkers", 5)]);
     expect(repeat.selection).toEqual(walking.selection);
+  });
+
+  it("steps down only when the shared vehicle actually stops and releases each walker once", () => {
+    const course = rentalCourse(), state = live(course);
+    const pair = [golfer(3, "renters"), golfer(4, "renters")];
+    const booking = reserveGroupMobility(state, course, pair);
+    expect(booking.selection.mode).toBe("riding_cart");
+    state.golfers = pair;
+    for (const g of pair) {
+      const drive = g.segments.find(leg => leg.mobility?.resolvedMode === "riding_cart")!;
+      g.segments = [{ ...drive, from: { x: 2, y: 8 }, to: { x: 11, y: 8 }, dur: 2 },
+        { kind: "walk", from: { x: 11, y: 8 }, to: { x: 17, y: 8 }, holeIndex: 0, dur: 2,
+          mobility: { ...drive.mobility!, resolvedMode: "walk" } }];
+      g.segIndex = 1;
+      g.segElapsed = .05;
+      g.pos = { x: 11.15, y: 8 };
+    }
+    const rows = liveRenderData(state, [], course);
+    expect(rows.map(r => r.cartTransfer?.seat)).toEqual([0, 1]);
+    expect(rows.every(r => r.cartTransfer?.exiting && r.cartTransfer.seated > 0 && r.cartTransfer.seated < 1)).toBe(true);
+    pair[1].segIndex = 0;
+    expect(liveRenderData(state, rows, course).every(r => !r.cartTransfer)).toBe(true);
+    pair[1].segIndex = 1;
+    pair.forEach(g => { g.segElapsed = .14; });
+    expect(liveRenderData(state, rows, course).every(r => !r.cartTransfer)).toBe(true);
   });
 
   it("selects, reserves, assigns, and charges a group deterministically in golfer order", () => {

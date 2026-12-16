@@ -1,3 +1,4 @@
+import { preparePathStrokeCoverage } from "./pathStrokeCoverage";
 import { isOwnedTile } from "../estate/estate";
 import { isTerrainUnlocked } from "../progression/progression";
 import { clearsStarterTree, isWaterHazard, occupiedMarkerIndices } from "./terrainRules";
@@ -106,6 +107,8 @@ export interface TerrainBatchInput {
   costMult?: number;
   reputation: number;
   protectedTrees?: boolean;
+  /** New path strokes buy legal diagonal joins before preview and commitment. */
+  connectPathDiagonals?: boolean;
   season?: SeasonName;
   currentWeather?: DailyWeather;
   publishedForecast?: readonly DailyWeather[];
@@ -149,7 +152,9 @@ export function computeTerrainBatch(input: TerrainBatchInput): TerrainStrokePrev
   let naturalSalvage = 0;
   let weeklyUpkeepWeightDelta = 0;
 
-  for (const tile of input.tiles) {
+  const pathStroke = input.connectPathDiagonals && input.tiles.some(t => t.terrain === "path")
+    ? preparePathStrokeCoverage(course, input.tiles, input.protectedTrees) : null;
+  for (const tile of pathStroke?.tiles ?? input.tiles) {
     const key = `${tile.x},${tile.y}`;
     if (seen.has(key)) {
       duplicateCount++;
@@ -172,7 +177,8 @@ export function computeTerrainBatch(input: TerrainBatchInput): TerrainStrokePrev
       continue;
     }
     if (
-      (tile.terrain === "fairway" && markerIndices.has(tile.y * course.width + tile.x))
+      (tile.terrain === "path" && pathStroke?.protectedCells.has(tile.y * course.width + tile.x))
+      || (tile.terrain === "fairway" && markerIndices.has(tile.y * course.width + tile.x))
       || (protectedTreeIndices?.has(tile.y * course.width + tile.x)
         && isWaterHazard(tile.terrain))
     ) {
@@ -389,6 +395,7 @@ export function previewTerrainStroke(
     costMult,
     reputation,
     protectedTrees,
+    connectPathDiagonals: terrain === "path",
     ...options,
   });
 }

@@ -7,7 +7,8 @@ import { authoredPathFixture, continuousPathFixture, type ContinuousPathFixture 
 import reference from '../testing/continuousPathBoundaryReference.json';
 import { buildContinuousPathPlan, type ContinuousPathInput, type ContinuousPathLayer, type ContinuousPathPlan } from './continuousPathPlan';
 import { buildPathRibbon } from './continuousPathRibbon';
-import type { PathChain } from './continuousPathTopology';
+import { buildPathChains, pathGraph, type PathChain } from './continuousPathTopology';
+import { smoothPathStaircases } from './smoothPathStaircase';
 import { buildContinuousPathPlan as buildAcceptedPathPlan } from './continuousPathPlan.accepted-10c85b89.test-support';
 import { buildPathRibbon as buildAcceptedPathRibbon } from './continuousPathRibbon.accepted-10c85b89.test-support';
 
@@ -154,6 +155,8 @@ function freeze<T>(value: T): T {
 describe('accepted G boundary extraction exact equivalence', () => {
   const cases = continuousPathBoundaryCases();
   const immutableSources = [
+    // Reviewed diagonal geometry from the Course Life handover (380223d6).
+    ['./smoothPathStaircase.ts', 'e13fd61b264d8e2faaf6999ae2d353f2d4bb4ec7ff379d6a762c4380f631828c'],
     ['./continuousPathRibbon.accepted-10c85b89.test-support.ts', reference.sourceHashes['src/game/paths/continuousPathRibbon.ts']],
     ['./continuousPathTopology.ts', reference.sourceHashes['src/game/paths/continuousPathTopology.ts']],
     ['../testing/continuousPathFixtures.ts', reference.sourceHashes['src/game/testing/continuousPathFixtures.ts']],
@@ -188,7 +191,25 @@ describe('accepted G boundary extraction exact equivalence', () => {
     assertBoundaryFinite(acceptedOutput); assertIndependentRingPoints(acceptedOutput);
     expect(JSON.stringify(sample.input)).toBe(originalInput);
     expect(JSON.stringify(acceptedSample.input)).toBe(originalInput);
-    assertExactBoundaryOutput(output, acceptedOutput);
+    // New legacy staircase smoothing intentionally revises this one fixture.
+    // Keep every other accepted output and all immutable source receipts exact.
+    if (sample.name === 'tile-diagonal' && sample.kind === 'plan' && !Array.isArray(output) && !Array.isArray(acceptedOutput)) {
+      // Compare every point, ring, vertex and index using the pinned smoother
+      // and the original eager ribbon on this host, including native rounding.
+      const { width, height } = sample.input;
+      const { chains } = buildPathChains(sample.input, acceptedOutput.coverage, .6, .6);
+      const reviewed = smoothPathStaircases(chains, width, height);
+      assertExactBoundaryOutput(output, {
+        ...acceptedOutput,
+        ...pathGraph(reviewed),
+        layers: buildAcceptedPathRibbon(reviewed, acceptedOutput.coverage, width, height),
+      });
+      const withoutGeometry = (plan: ContinuousPathPlan) => ({ ...plan, layers: [], edges: plan.edges.map(({ points: _points, ...edge }) => edge) });
+      expect(withoutGeometry(output)).toEqual(withoutGeometry(acceptedOutput));
+      const length = (plan: ContinuousPathPlan) => plan.edges.reduce((sum, edge) => sum + edge.points.reduce((distance, point, index) => distance + (index ? Math.hypot(point.x - edge.points[index - 1].x, point.y - edge.points[index - 1].y) : 0), 0), 0);
+      expect(length(output)).toBeLessThan(length(acceptedOutput));
+      expect(output.edges.map(edge => [edge.points[0], edge.points.at(-1)])).toEqual(acceptedOutput.edges.map(edge => [edge.points[0], edge.points.at(-1)]));
+    } else assertExactBoundaryOutput(output, acceptedOutput);
     if (sample.kind === 'plan' && !Array.isArray(output)) expect(output.underlayTiles).not.toBe(sample.input.tiles);
   });
 

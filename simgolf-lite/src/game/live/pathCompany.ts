@@ -5,30 +5,40 @@ import { walkPathAuthority } from "./walkPath";
 
 const smooth = (t: number) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-type WalkRun = { start: number; end: number; points: Point[]; distances: number[]; length: number; key: string };
+export type WalkRun = { start: number; end: number; points: Point[]; distances: number[]; length: number; key: string };
 const runs = new WeakMap<Segment[], Map<number, WalkRun>>();
 
 /** One continuous walk, including real corners and itinerary-only splits. */
-export function companyWalkRun(g: Golfer, index = g.segIndex): WalkRun | undefined {
+export function companyWalkRun(g: Pick<Golfer, "segments" | "segIndex">, index = g.segIndex): WalkRun | undefined {
   if (g.segments[index]?.kind !== "walk") return;
   let indexed = runs.get(g.segments);
   if (!indexed) runs.set(g.segments, indexed = new Map());
   const cached = indexed.get(index);
   if (cached) return cached;
+  // A paid ride and its walking connection have different speeds and
+  // clearance rules, even when the itinerary shares a parking waypoint.
+  const driving = (i: number) => g.segments[i].mobility?.resolvedMode === "riding_cart";
+  const cart = driving(index);
   let start = index, end = start;
-  while (start > 0 && g.segments[start - 1].kind === "walk"
+  while (start > 0 && g.segments[start - 1].kind === "walk" && driving(start - 1) === cart
     && distance(g.segments[start - 1].to, g.segments[start].from) < .001) start--;
-  while (g.segments[end + 1]?.kind === "walk"
+  while (g.segments[end + 1]?.kind === "walk" && driving(end + 1) === cart
     && distance(g.segments[end].to, g.segments[end + 1].from) < .001) end++;
   const points = [g.segments[start].from, ...g.segments.slice(start, end + 1).map(s => s.to)];
   const distances = [0];
   for (let i = 1; i < points.length; i++) distances.push(distances[i - 1] + distance(points[i - 1], points[i]));
-  const run = { start, end, points, distances, length: distances.at(-1)!, key: JSON.stringify(points) };
+  // Two cart legs can touch the shared tile centre and immediately double
+  // back to the same point on the curve. Ignore this tiny steering spur,
+  // retaining its distance and time in the itinerary.
+  if (cart) for (let i = 1; i + 1 < points.length; i++) {
+    if (distance(points[i - 1], points[i + 1]) < .001 && distance(points[i - 1], points[i]) < .25) points[i] = points[i - 1];
+  }
+  const run = { start, end, points, distances, length: distances.at(-1)!, key: (cart ? "cart:" : "") + JSON.stringify(points) };
   for (let i = start; i <= end; i++) indexed.set(i, run);
   return run;
 }
 
-function center(run: WalkRun, at: number): Point {
+export function companyRoutePoint(run: WalkRun, at: number): Point {
   at = Math.max(0, Math.min(run.length, at));
   for (let i = 1; i < run.points.length; i++) {
     if (at > run.distances[i] && i < run.points.length - 1) continue;
@@ -38,8 +48,8 @@ function center(run: WalkRun, at: number): Point {
   }
   return run.points.at(-1)!;
 }
-function tangent(run: WalkRun, at: number): Point {
-  const a = center(run, at - .65), b = center(run, at + .65);
+export function companyRouteDirection(run: WalkRun, at: number, reach = .65): Point {
+  const a = companyRoutePoint(run, at - reach), b = companyRoutePoint(run, at + reach);
   const length = distance(a, b) || 1;
   return { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
 }
@@ -83,7 +93,7 @@ function clearance(course: Course, run: WalkRun, extent: number): Clearance {
   const count = Math.max(1, Math.ceil(run.length / .2)), step = run.length / count;
   const raw: number[] = [];
   for (let i = 0; i <= count; i++) {
-    const p = center(run, i * step), dir = tangent(run, i * step);
+    const p = companyRoutePoint(run, i * step), dir = companyRouteDirection(run, i * step);
     let width = 0;
     if (companyGround(course, p, true)) {
       // Require the whole lateral step to be clear, not only its endpoint.
@@ -126,25 +136,25 @@ export function needsCompanyQueue(course: Course, g: Golfer, size: number): bool
 
 /** Display-only arclength spacing. A single-file queue stays on the real
  * routed deck, and never takes a straight chord across a turn or pond. */
-export function sampleCompanyWalker(course: Course, g: Golfer, rank: number, size: number): { point: Point; direction: Point } | undefined {
+export function sampleCompanyWalker(course: Course, g: Golfer, rank: number, size: number, distanceOverride?: number, queueOverride = 0): { point: Point; direction: Point } | undefined {
   const run = companyWalkRun(g);
   if (!run || run.length < 2) return;
   const authority = authorityFor(course), gx = Math.round(g.pos.x), gy = Math.round(g.pos.y);
   if (!authority.isWalkable(gx, gy) || !authority.bridges.has(gy * course.width + gx) && !companyGround(course, g.pos, true)) return;
   const s = g.segments[g.segIndex];
-  const base = run.distances[g.segIndex - run.start] + distance(s.from, g.pos);
+  const base = distanceOverride ?? run.distances[g.segIndex - run.start] + distance(s.from, g.pos);
   const ends = smooth(Math.min(run.start === 0 ? Infinity : base, run.length - base) / 2.5);
   const slot = rank - (size - 1) / 2;
   const profile = clearance(course, run, (size - 1) / 2 * .77);
   const widthAt = (at: number) => {
     const index = at / Math.max(.000001, profile.step), lo = Math.min(profile.widths.length - 1, Math.floor(index));
-    return profile.widths[lo] + ((profile.widths[lo + 1] ?? profile.widths[lo]) - profile.widths[lo]) * (index - lo);
+    return (profile.widths[lo] + ((profile.widths[lo + 1] ?? profile.widths[lo]) - profile.widths[lo]) * (index - lo)) * (1 - queueOverride);
   };
   const narrow = 1 - widthAt(base);
   const broadStagger = (rank % 2 === 0 ? -.18 : .18) + slot * .04;
   const along = broadStagger * (1 - narrow) - slot * 1.2 * narrow;
   const at = Math.max(0, Math.min(run.length, base + along * ends));
-  const p = center(run, at), dir = tangent(run, at), width = widthAt(at);
+  const p = companyRoutePoint(run, at), dir = companyRouteDirection(run, at), width = widthAt(at);
   // Finish folding into line before the first plank, even when the
   // walkability mask contains only the interior water cells.
   const lateral = slot * .77 * Math.max(0, (width - .035) / .965) * ends;

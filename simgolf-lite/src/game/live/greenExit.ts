@@ -217,8 +217,11 @@ export function applyGreenExit(state: LiveState, display: GolferRenderData[], co
       // their itinerary stride at the next tee without a last-second sprint.
       const shift = Math.max(-.25, Math.min(.25,
         (member.start - (batch.members[0].start + batch.members.at(-1)!.start) / 2) / leg.duration));
+      // Carry the first stride away from the cup as the next golfer takes
+      // address. Ease to a stop at the fringe without lingering on the line.
+      const stride = Math.max(0, elapsed / batch.clear);
       const progress = flowing ? individual + shift * Math.sin(Math.PI * individual) ** 2
-        : clearing ? batch.stop * ease(elapsed / batch.clear) : waiting ? batch.stop : batch.stop + (1 - batch.stop) * individual;
+        : clearing ? batch.stop * stride * (1 + stride * (1 - stride) + .5 * (1 - stride) ** 3) : waiting ? batch.stop : batch.stop + (1 - batch.stop) * individual;
       const current = { g: golfer, r: row, leg, start: member.start, end: member.end };
       const point = sample(current, progress, member.lane);
       const ahead = sample(current, Math.min(1, progress + .001), member.lane);
