@@ -67,7 +67,7 @@ import type { Keybindings } from "../accessibility/keybindings";
 import { buildFlyoverKeys } from "../game/render/flyover";
 import { colorCss, mixColor, terrainMaterialSeed } from "../game/render/terrainMaterialColors";
 import { compactedPathSize, paintCompactedPath, PARKLAND_PATH_COLOR } from "../game/render/compactedPathMaterial";
-import { prepareParklandLighting, prepareParklandPath, preparedParklandPath } from "../game/render/prepareParklandPath";
+import { prepareParklandPath, preparedParklandPath } from "../game/render/prepareParklandPath";
 import { recordM35Metric } from "../game/render/m35Telemetry";
 import { computeAutoPar, computeHoleDistanceTiles } from "../game/sim/holeMetrics";
 import { getBiomeDefinition } from "../game/models/biomes";
@@ -115,7 +115,7 @@ import {
   buildHazardVisualRings,
   classifyBunkerVisualType,
 } from "../game/render/bunkerShapes";
-import { createLandformLightingCache, macroLandformTiles, type LightingPass } from "../game/render/macroLandform";
+import { createLandformLightingCache, macroLandformTiles } from "../game/render/macroLandform";
 import { buildMacroLandformMeshData } from "../game/render/macroLandformMesh";
 import { buildLandformLevels } from "../game/render/landformGeometry";
 import { isMaintained } from "../game/render/materialFields";
@@ -1034,13 +1034,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
     course.tiles,
     course.width,
   ]);
-  const lightingCacheRef = useRef<{ previous?: LightingPass }>({});
-  const initialLightingRef = useRef<{ field: typeof visualHeightfield; tiles: readonly Terrain[] } | null>({
-    field: visualHeightfield, tiles: effectiveTiles,
-  });
-  useLayoutEffect(() => {
-    if (initialLightingRef.current) initialLightingRef.current = { field: visualHeightfield, tiles: effectiveTiles };
-  }, [visualHeightfield, effectiveTiles]);
   const landscapeComponentCacheRef = useRef(createLandscapeComponentCache({ immutableTiles: true }));
   const landscapeComponents = useMemo(() => {
     const options = landscapeOptionsForQuality(props.graphicsQuality);
@@ -1960,15 +1953,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const height = Math.max(container.clientHeight || 600, 100);
 
       const { theme, graphicsQuality, season, standardPath } = initialRendererConfigRef.current;
-      const initialLighting = initialLightingRef.current;
-      if (initialLighting && theme === "parkland" && graphicsQuality !== "low") {
-        const { field, tiles } = initialLighting;
-        void prepareParklandLighting(field, macroLandformTiles(tiles, true), theme, graphicsQuality === "high" ? 6 : 4)
-          .then((pass) => {
-            if (!cancelled && pass && !lightingCacheRef.current.previous) lightingCacheRef.current.previous = pass;
-          });
-      }
-
       m27Phases?.stamp("appInitStart");
       await app.init({
         width,
@@ -2016,7 +2000,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
         releaseIdleGraphicsPools(idleGraphicsPoolApi);
         return;
       }
-      initialLightingRef.current = null;
       deferredWorldScenesRef.current = deferredWorldScenes;
       viewportInputControllerModuleRef.current = viewportInputControllerModule;
       sceneCameraDeriversRef.current = [
@@ -3045,7 +3028,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     presentationRuntime,
   ]);
 
-  const buildMacroLandformRaster = useMemo(() => createLandformLightingCache(lightingCacheRef.current), []);
+  const buildMacroLandformRaster = useMemo(createLandformLightingCache, []);
   const buildWasteAreaField = useMemo(createWasteAreaFieldCache, []);
 
   // Connected landscape presentation. Gameplay remains whole-tile. The
