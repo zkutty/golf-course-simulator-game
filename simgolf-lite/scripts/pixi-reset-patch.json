@@ -126,9 +126,9 @@
     {
       "relativePath": "lib/rendering/batcher/shared/Batcher.mjs",
       "originalSha256": "82735cc25bb286519729145292d0b96a8086fcf14a12dde901d2f0c4e88cb490",
-      "patchedSha256": "66eb719957a7ba9ef251a6949cde9b6fcf9c314568611d20a113df76912510cb",
+      "patchedSha256": "7123c4d4415cf006bdf0c809bdbfed538cc104997dfe8dbef17ddef4019be882",
       "originalBytes": 12165,
-      "patchedBytes": 12298,
+      "patchedBytes": 12822,
       "edits": [
         {
           "before": "  finish(instructionSet) {\n    this.break(instructionSet);\n  }",
@@ -148,11 +148,7 @@
         },
         {
           "before": "const batchPool = [];\nlet batchPoolIndex = 0;\nGlobalResourceRegistry.register({\n  clear: () => {\n    if (batchPool.length > 0) {\n      for (const item of batchPool) {\n        if (item)\n          item.destroy();\n      }\n    }\n    batchPool.length = 0;\n    batchPoolIndex = 0;\n  }\n});\nfunction getBatchFromPool() {\n  return batchPoolIndex > 0 ? batchPool[--batchPoolIndex] : new Batch();\n}",
-          "after": "const batchPool = [];\nfunction releaseIdleBatches() {\n  for (const batch of batchPool) batch.destroy();\n  batchPool.length = 0;\n}\nGlobalResourceRegistry.register({ clear: releaseIdleBatches });\nfunction getBatchFromPool() {\n  return batchPool.pop() ?? new Batch();\n}"
-        },
-        {
-          "before": "  batchPool[batchPoolIndex++] = batch;",
-          "after": "  batchPool.push(batch);"
+          "after": "const batchPool = [];\nlet batchPoolIndex = 0;\nGlobalResourceRegistry.register({\n  clear: () => {\n    if (batchPool.length > 0) {\n      for (const item of batchPool) {\n        if (item)\n          item.destroy();\n      }\n    }\n    batchPool.length = 0;\n    batchPoolIndex = 0;\n  }\n});\nfunction getBatchFromPool() {\n  return batchPoolIndex > 0 ? batchPool[--batchPoolIndex] : new Batch();\n}\nfunction releaseIdleBatches() {\n  // Only the prefix is idle. Keep borrowed slots visible to Pixi's explicit global shutdown.\n  for (let i = 0; i < batchPoolIndex; i++) batchPool[i].destroy();\n  let kept = 0;\n  for (let i = batchPoolIndex; i < batchPool.length; i++) {\n    if (batchPool[i].textures) batchPool[kept++] = batchPool[i];\n  }\n  batchPool.length = kept;\n  batchPoolIndex = 0;\n}"
         },
         {
           "before": "const _Batcher = class _Batcher {\n  constructor(options) {",
@@ -161,14 +157,14 @@
       ],
       "inverseByteExact": true,
       "sourceMaps": "Stale sourceMappingURL removed; maps not modified.",
-      "purpose": "Keep live and idle batches exclusive, support releasing idle batches at a scene boundary, and clear returned payload and scratch storage without changing draw buffers."
+      "purpose": "Release idle batches at a scene boundary while preserving Pixi global shutdown, and clear returned payload and scratch storage without changing draw buffers."
     },
     {
       "relativePath": "lib/rendering/batcher/shared/Batcher.js",
       "originalSha256": "60564ba2b6c8ec3c2c7e15b6d3754b115e0c848f539eff5dd841cb0bb0c59170",
-      "patchedSha256": "4605ee7c2a36fc0a023c37c55c4aa77bb02e973cf71dc2f13fddd818baf58c8e",
+      "patchedSha256": "72eb2bbb27d65c33914a45122262aee5827b5e7b34bda906867d208d0cca9491",
       "originalBytes": 12366,
-      "patchedBytes": 12500,
+      "patchedBytes": 13024,
       "edits": [
         {
           "before": "  finish(instructionSet) {\n    this.break(instructionSet);\n  }",
@@ -188,11 +184,7 @@
         },
         {
           "before": "const batchPool = [];\nlet batchPoolIndex = 0;\nGlobalResourceRegistry.GlobalResourceRegistry.register({\n  clear: () => {\n    if (batchPool.length > 0) {\n      for (const item of batchPool) {\n        if (item)\n          item.destroy();\n      }\n    }\n    batchPool.length = 0;\n    batchPoolIndex = 0;\n  }\n});\nfunction getBatchFromPool() {\n  return batchPoolIndex > 0 ? batchPool[--batchPoolIndex] : new Batch();\n}",
-          "after": "const batchPool = [];\nfunction releaseIdleBatches() {\n  for (const batch of batchPool) batch.destroy();\n  batchPool.length = 0;\n}\nGlobalResourceRegistry.GlobalResourceRegistry.register({ clear: releaseIdleBatches });\nfunction getBatchFromPool() {\n  return batchPool.pop() ?? new Batch();\n}"
-        },
-        {
-          "before": "  batchPool[batchPoolIndex++] = batch;",
-          "after": "  batchPool.push(batch);"
+          "after": "const batchPool = [];\nlet batchPoolIndex = 0;\nGlobalResourceRegistry.GlobalResourceRegistry.register({\n  clear: () => {\n    if (batchPool.length > 0) {\n      for (const item of batchPool) {\n        if (item)\n          item.destroy();\n      }\n    }\n    batchPool.length = 0;\n    batchPoolIndex = 0;\n  }\n});\nfunction getBatchFromPool() {\n  return batchPoolIndex > 0 ? batchPool[--batchPoolIndex] : new Batch();\n}\nfunction releaseIdleBatches() {\n  // Only the prefix is idle. Keep borrowed slots visible to Pixi's explicit global shutdown.\n  for (let i = 0; i < batchPoolIndex; i++) batchPool[i].destroy();\n  let kept = 0;\n  for (let i = batchPoolIndex; i < batchPool.length; i++) {\n    if (batchPool[i].textures) batchPool[kept++] = batchPool[i];\n  }\n  batchPool.length = kept;\n  batchPoolIndex = 0;\n}"
         },
         {
           "before": "const _Batcher = class _Batcher {\n  constructor(options) {",
@@ -201,7 +193,7 @@
       ],
       "inverseByteExact": true,
       "sourceMaps": "Stale sourceMappingURL removed; maps not modified.",
-      "purpose": "Keep live and idle batches exclusive, support releasing idle batches at a scene boundary, and clear returned payload and scratch storage without changing draw buffers."
+      "purpose": "Release idle batches at a scene boundary while preserving Pixi global shutdown, and clear returned payload and scratch storage without changing draw buffers."
     },
     {
       "relativePath": "lib/rendering/batcher/shared/Batcher.d.ts",

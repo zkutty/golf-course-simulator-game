@@ -178,6 +178,24 @@ for (const [format, pixi] of implementations) {
       });
     }
 
+    it("keeps a reused batch live through idle cleanup until explicit global shutdown", () => {
+      const f = fixture(pixi);
+      const retiring = f.owner();
+      const peer = f.owner();
+      try {
+        const original = f.build(retiring, [1]).batches[0];
+        retiring.batcher.destroy();
+        const borrowed = f.build(peer, [7]).batches[0];
+        expect(borrowed === original).toBe(true);
+        pixi.Batcher.releaseIdleBatches();
+        expect(borrowed.textures.textures[0] === f.source).toBe(true);
+        expect(selectedFirstX(borrowed)).toBe(7);
+        pixi.GlobalResourceRegistry.release();
+        expect(borrowed.textures).toBeNull();
+        f.borrowedAlive();
+      } finally { f.dispose(); }
+    });
+
     it("preserves explicit global-release invalidation of a checked-out slot and the legacy break failure", () => {
       const f = fixture(pixi);
       const retiring = f.owner();
