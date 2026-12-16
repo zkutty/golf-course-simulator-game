@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+import type { Course, Point } from "../models/types";
+import { createRetainedShotMotion } from "../rules/shotMotion";
+import { companyGround } from "./companyGround";
+import { LIVE } from "./liveConfig";
+import { applyPreShotPoses } from "./preShotPose";
+import type { Golfer, GolferRenderData } from "./types";
+
+const origin = { x: 10, y: 10 };
+function player(id: number, club = "Driver", length = 12, duration = 3, from = origin): Golfer {
+  const to = { x: from.x + length, y: from.y }, at = (point: Point) => ({ point, heightYards: 0 });
+  const motion = createRetainedShotMotion({ identity: { shotId: `shot-${id}`, holeId: "one", shotNumber: club === "Putter" ? 3 : 1,
+    seed: id, club, style: club === "Putter" ? "putt" : "standard", modelVersion: "club_styles_v1" },
+    yardsPerTile: 10, from: at(from), landing: at(from), physicalRest: at(to), flight: null, rollPath: [at(from), at(to)], holed: false })!;
+  return { id, name: `Player ${id}`, archetype: "casual", color: "#fff", groupId: "a", courseId: "course", personality: {
+    skill: .5, consistency: .5, patience: .5, spendPropensity: .5, prefs: { difficulty: 0, scenery: 0, price: 0 } },
+    segments: [{ kind: "pause", from, to: from, dur: duration, holeIndex: 0, holeId: "one" },
+      { kind: "pause", from, to: from, dur: .9, holeIndex: 0, holeId: "one" },
+      { kind: "flight", from, to, dur: .95, holeIndex: 0, holeId: "one", shot: club === "Putter" ? "putt" : "swing", motion }],
+    segIndex: 0, segElapsed: 1, pos: from, ball: null, holePar: [4], holeStrokes: [4], scoredHoles: 0, currentHole: 0, currentHoleId: "one",
+    strokes: 0, scoreToPar: 0, mood: .7, thought: null, thoughtUntil: 0, finished: false, spent: 0, wallet: 0, purchasedSegmentIndexes: [] };
+}
+function row(g: Golfer, extra: Partial<GolferRenderData> = {}): GolferRenderData {
+  return { id: g.id, x: g.pos.x, y: g.pos.y, ballX: null, ballY: null, ballToX: null, ballToY: null,
+    color: g.color, mood: g.mood, thought: null, archetype: g.archetype, segKind: "pause", segT: .3, shot: null,
+    dirX: 0, dirY: 0, scoredHoles: 0, lastHoleDelta: 0, ...extra };
+}
+function ground(): Course {
+  return { name: "Preparation", width: 40, height: 25, tiles: Array(1000).fill("green"), elevations: Array(1000).fill(0),
+    holes: [], buildings: [], obstacles: [], yardsPerTile: 10, condition: .8, baseGreenFee: 30 };
+}
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+
+describe("preparation uses the existing staged wait", () => {
+  it("relaxes one stationary watcher per group without synchronizing every partner", () => {
+    const golfers = [player(1), player(2), player(3), player(4)];
+    const display = golfers.map(g => row(g, { x: 8 - g.id * .3, y: 12,
+      groupAttention: { kind: "striker", partnerId: 9, targetX: 10, targetY: 10 } }));
+    const before = structuredClone(golfers), positions = display.map(r => [r.x, r.y]);
+    applyPreShotPoses(golfers, display);
+    expect(display.filter(r => r.preShotPose === "lean").map(r => r.id)).toEqual([4]);
+    expect(display.map(r => [r.x, r.y])).toEqual(positions);
+    applyPreShotPoses(golfers, display);
+    expect(display.filter(r => r.preShotPose === "lean")).toHaveLength(1);
+    expect(golfers).toEqual(before);
+  });
+
+  it.each(["address", "flight", "walk", "moving", "concession", "finished", "too soon", "stand up"])("never relaxes during %s", reason => {
+    const g = player(1), r = row(g, { preShotPose: "lean", groupAttention: { kind: "striker", partnerId: 2, targetX: 10, targetY: 10 } });
+    if (reason === "address") { g.segIndex = 1; r.shot = "swing"; }
+    if (reason === "flight") r.segKind = "flight";
+    if (reason === "walk") r.segKind = "walk";
+    if (reason === "moving") r.teeCompany = { role: "approaching", moving: true };
+    if (reason === "concession") g.segments[0].concession = { buildingType: "snack_bar", buildingX: 0, buildingY: 0, item: "water", amount: 1 };
+    if (reason === "finished") g.finished = true;
+    if (reason === "too soon") g.segElapsed = .1;
+    if (reason === "stand up") g.segElapsed = 2.7;
+    applyPreShotPoses([g], [r]);
+    expect(r.preShotPose).toBeUndefined();
+  });
+
+  it("reads only a retained putt longer than .65 tiles during a sufficiently long real wait", () => {
+    for (const [length, duration, expected] of [[.65, 3, undefined], [.66, 3, "read"], [4, 1.7, undefined]] as const) {
+      const g = player(1, "Putter", length, duration), r = row(g, { x: 9.2 });
+      applyPreShotPoses([g], [r], ground());
+      expect(r.preShotPose).toBe(expected);
+      expect([r.x, r.y]).toEqual([9.2, 10]); // reuse a safe off-ball sideline
+    }
+  });
+
+  it("uses a 1.35-minute free wait for a .7-minute read, retaining the longer existing-sideline gate", () => {
+    const g = player(1, "Putter", 3, 1.35), course = ground();
+    const sample = (t: number) => { g.segElapsed = t; const r = row(g); applyPreShotPoses([g], [r], course); return r; };
+    expect(sample(.23).steppingAside).toBe(true);
+    expect(sample(.24).preShotPose).toBe("read");
+    expect(sample(.939).preShotPose).toBe("read");
+    expect(sample(1.112).preShotPose).toBeUndefined();
+    expect([sample(1.112).x, sample(1.112).y]).toEqual([10, 10]);
+    const sideline = player(2, "Putter", .8, 1.35), r = row(sideline, { x: 9.2 });
+    applyPreShotPoses([sideline], [r], course);
+    expect(r.preShotPose).toBeUndefined(); expect(r.x).toBe(9.2);
+  });
+
+  it("does not transfer a lean to a partner for a short flash as its observer prepares", () => {
+    const golfers = [player(1), player(2), player(3)];
+    const display = golfers.map(g => row(g, { groupAttention: { kind: "striker", partnerId: 9, targetX: 10, targetY: 10 } }));
+    applyPreShotPoses(golfers, display);
+    expect(display[2].preShotPose).toBe("lean");
+    display[2].teeCompany = { role: "approaching", moving: true };
+    applyPreShotPoses(golfers, display);
+    expect(display.every(r => r.preShotPose === undefined)).toBe(true);
+  });
+
+  it("steps off the ball smoothly, holds a readable crouch and stands before address", () => {
+    const g = player(1, "Putter", 4, 2.4), course = ground(), before = JSON.stringify(g);
+    const sample = (minute: number) => { g.segElapsed = minute; const r = row(g); applyPreShotPoses([g], [r], course); return r; };
+    let hold = 0;
+    for (let t = 0; t < 2.4; t += .005) {
+      const r = sample(t);
+      expect(companyGround(course, r, true)).toBe(true);
+      if (r.preShotPose === "read") { hold += .005; expect(distance(r, origin)).toBeGreaterThan(.6); }
+      expect(r.shot).toBeNull(); expect(r.segT).toBe(.3); expect(r.ballX).toBeNull();
+    }
+    expect(hold / LIVE.speed["1x"]).toBeGreaterThanOrEqual(.25);
+    for (const t of [.07, .24, 1.99, 2.16]) expect(distance(sample(t - .00001), sample(t + .00001))).toBeLessThan(.001);
+    expect(sample(2.2).preShotPose).toBeUndefined();
+    expect([sample(2.2).x, sample(2.2).y]).toEqual([10, 10]);
+    g.segElapsed = 1;
+    expect(JSON.stringify(g)).toBe(before);
+    const r = row(g, { shot: "putt", preShotPose: "read" }); g.segIndex = 1;
+    applyPreShotPoses([g], [r], course);
+    expect(r.preShotPose).toBeUndefined(); expect([r.x, r.y]).toEqual([10, 10]);
+  });
+
+  it.each(["water", "partner"])("does not step across %s to read a putt", reason => {
+    const g = player(1, "Putter", 4), course = ground(), golfers = [g], display = [row(g)];
+    if (reason === "water") course.tiles[10 * course.width + 9] = "water";
+    else { const peer = player(2, "Putter", 2, 3, { x: 14, y: 10 }); golfers.push(peer); display.push(row(peer, { x: 9.5, y: 10 })); }
+    applyPreShotPoses(golfers, display, course);
+    expect(display[0].preShotPose).toBeUndefined(); expect([display[0].x, display[0].y]).toEqual([10, 10]);
+  });
+
+  it("gives only the next tee player a down-line sight from their existing safe spot", () => {
+    const golfers = [player(1), player(2), player(3)];
+    golfers[0].segIndex = 1;
+    golfers[1].segElapsed = 2; golfers[2].segElapsed = .5;
+    const display = [row(golfers[0], { shot: "swing" }),
+      row(golfers[1], { x: 7.8, y: 10.3, teeCompany: { role: "waiting", moving: false } }),
+      row(golfers[2], { x: 8.8, y: 10.1, teeCompany: { role: "waiting", moving: false } })];
+    const course = ground(); course.tiles.fill("tee");
+    const positions = display.map(r => [r.x, r.y]);
+    applyPreShotPoses(golfers, display, course);
+    expect(display[1].preShotPose).toBe("sight"); expect(display[2].preShotPose).toBeUndefined();
+    expect([display[1].dirX, display[1].dirY]).toEqual([1, 0]);
+    expect(display.map(r => [r.x, r.y])).toEqual(positions);
+    display[1].y = 11.7;
+    applyPreShotPoses(golfers, display, course);
+    expect(display[1].preShotPose).toBeUndefined(); // lateral company is not sighting down the line
+  });
+
+  it("never sights from unsafe ground or during the on-deck/standing beat", () => {
+    const active = player(1), g = player(2), course = ground(); active.segIndex = 1; g.segElapsed = 2;
+    course.tiles.fill("tee"); course.tiles[10 * course.width + 8] = "water";
+    const a = row(active, { shot: "swing" }), r = row(g, { x: 8, y: 10, teeCompany: { role: "waiting", moving: false } });
+    applyPreShotPoses([active, g], [a, r], course); expect(r.preShotPose).toBeUndefined();
+    course.tiles[10 * course.width + 8] = "tee";
+    r.teeCompany = { role: "approaching", moving: true };
+    applyPreShotPoses([active, g], [a, r], course); expect(r.preShotPose).toBeUndefined();
+    r.teeCompany = { role: "waiting", moving: false }; g.segElapsed = 2.7;
+    applyPreShotPoses([active, g], [a, r], course); expect(r.preShotPose).toBeUndefined();
+  });
+});

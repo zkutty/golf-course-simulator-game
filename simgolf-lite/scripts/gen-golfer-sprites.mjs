@@ -132,7 +132,97 @@ function bag(paint, base, rim) {
   line(move(pocket, -3, -1), move(pocket, 2, -2), .8, cream);
 }
 
+// Original stationary silhouettes. Their planted soles use the live rig's
+// feet anchor; the low reading pose is authored, never a scaled idle frame.
+function drawPreShotGolfer(v, pose, row) {
+  const paint = canvas();
+  const { dot, line, oval, stroke } = paint;
+  const a = row * Math.PI / 4;
+  const turn = -Math.sin(a), depth = Math.cos(a), side = Math.cos(a), recede = Math.sin(a);
+  const reading = pose === "read", leaning = pose === "lean";
+  const hip = [reading ? 24 - turn * 4 : leaning ? 22 : 24, reading ? 60 : 52];
+  const chest = [hip[0] + turn * (reading ? 6 : leaning ? -2 : 1), reading ? 49 : 39];
+  const head = move(chest, turn * (reading ? 4 : 1.5), reading ? -9 : -11);
+  const order = recede < 0 ? [1, -1] : [-1, 1];
+  for (const s of order) {
+    const foot = [24 + s * (reading ? 7 : leaning ? 5.5 : 4.5) * side
+      + (reading ? -turn * (3 + s * recede * 2) : turn * (s < 0 && leaning ? -3 : 0)),
+      66 - Math.max(0, -s * recede * 3)];
+    // In profile, seat the pelvis behind the heels while the knees reach
+    // forward: a folded thigh and slanting shin, not a smaller standing leg.
+    const knee = reading ? [24 + s * side * 10 + turn * (11 + s * recede), 55 - s * recede * 2]
+      : move(mix(hip, foot, .5), s * side * (leaning ? 2 : 0), 0);
+    const root = move(hip, s * side * 3, 0);
+    stroke(root, knee, 3.15, v.seam);
+    stroke(knee, foot, 2.8, v.seam);
+    line(move(root, -.7, 0), move(knee, -.7, 0), 2.4, v.pants);
+    line(move(knee, -.7, 0), move(foot, -.7, -2), 2, v.pants);
+    const toe = move(foot, turn * 3 + side * s * 2, .2);
+    stroke(foot, toe, 2.55, v.trim);
+    line(move(foot, 0, 1.8), move(toe, 0, 1.8), .85, cream);
+  }
+  // Keep the planted club clearly outside the torso even in profile.
+  const clubSide = turn < -.35 ? 1 : -1;
+  const clubHead = [24 + clubSide * (leaning ? 14 : 12), 65.5];
+  const grip = [clubHead[0] - clubSide * (leaning ? 2 : 1), reading ? 49 : leaning ? 40 : 42];
+  stroke(grip, clubHead, .8, steel);
+  line(grip, mix(grip, clubHead, .2), 1.2, navy);
+  stroke(clubHead, move(clubHead, -clubSide * 3, .5), 1.3, navy);
+  line(move(clubHead, 0, -.8), move(clubHead, -clubSide * 3, -.3), .6, steel);
+  const width = 5 + Math.abs(side) * 2.7;
+  const torso = () => {
+    for (const edge of [true, false]) for (let y = chest[1] - 3; y <= hip[1]; y++) {
+      const t = Math.max(0, (y - chest[1]) / (hip[1] - chest[1]));
+      const x = mix(chest, hip, t)[0], radius = width * (1 - t) + 6.3 * t;
+      if (edge) line([x - radius, y], [x + radius, y], 1.3, ink);
+      else {
+        line([x - radius, y], [x + radius, y], .72, -154);
+        line([x - radius + 1, y], [x + radius - 2, y], .72, -222);
+        line([x - radius + 1, y], [x - radius + 2, y], .72, -254);
+      }
+    }
+    line(move(hip, -6, 0), move(hip, 6, 0), 1.25, 0x563628);
+    if (depth > .1) {
+      dot(move(hip, turn * 4, 0), 1.7, 1, gold);
+      for (const s of [-1, 1]) line(move(chest, 4 * turn + s * 4, 0), move(chest, turn * 4, 4), 1.15, white);
+      dot(move(chest, turn * 4, 7), .9, .9, cream);
+    }
+  };
+  const arm = (s) => {
+    const clubArm = s === clubSide;
+    const screenSide = clubArm ? clubSide : -clubSide;
+    const shoulder = move(chest, screenSide * (4 + Math.abs(side) * 2), s * recede * 2);
+    const hand = clubArm ? grip
+      : reading ? [24 - clubSide * side * 8 + turn * 4, 55]
+      : leaning ? move(hip, -clubSide * 7, -1)
+      : move(head, turn * 7 - clubSide * (Math.abs(turn) > .5 ? 3 : 7), -4);
+    const elbow = move(mix(shoulder, hand, .54), screenSide * (reading ? 3 : leaning ? 2 : 7),
+      !reading && !leaning && !clubArm ? 3 : 0);
+    stroke(elbow, hand, 1.8, v.shade);
+    line(elbow, hand, 1.35, v.skin);
+    stroke(shoulder, elbow, 2.65, -207);
+    line(move(shoulder, -.8, -1), move(elbow, -.8, -1), 1.25, -250);
+    dot(elbow, 2.65, 1.35, cream);
+    oval(hand, 2, 2, clubArm ? white : v.skin);
+  };
+  arm(order[0]);
+  torso();
+  arm(order[1]);
+  // Face and cap stay readable at the shipped 26 px display width.
+  face(paint, v, head, turn, depth < -.2, "", reading);
+  if (pose === "sight") {
+    // The free elbow and hand sit in front of the cap in every view. A back
+    // view still shows the outer forearm reaching up to the brim.
+    arm(-clubSide);
+    const brow = move(head, turn * 7 - clubSide * (Math.abs(turn) > .5 ? 3 : 7), -4);
+    stroke(move(brow, -2, 0), move(brow, 2, 0), 1.15, v.skin);
+    line(move(brow, -1.5, -.7), move(brow, 1.5, -.7), .65, v.skin);
+  }
+  return paint.pixels;
+}
+
 function drawGolfer(v, anim, row, col) {
+  if (["lean", "read", "sight"].includes(anim)) return drawPreShotGolfer(v, anim, row);
   const paint = canvas();
   const { dot, line, oval, stroke } = paint;
   const carry = anim === "walk", walk = carry || anim === "step", putt = anim === "putt";
@@ -290,7 +380,7 @@ function drawGolfer(v, anim, row, col) {
   return paint.pixels;
 }
 
-const clips = { walk: 6, step: 4, idle: 2, swing: 10, putt: 4, cheer: 4, mad: 4 };
+const clips = { walk: 6, step: 4, idle: 2, swing: 10, putt: 4, cheer: 4, mad: 4, lean: 1, read: 1, sight: 1 };
 for (const [v, look] of looks.entries()) {
   for (const [anim, cols] of Object.entries(clips)) {
     const rows = anim === "cheer" || anim === "mad" ? 1 : anim === "swing" || anim === "putt" ? 8 : 5;

@@ -366,7 +366,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
 
   const buildRenderData = useCallback((live: LiveState) => {
     renderBufferIndexRef.current = renderBufferIndexRef.current === 0 ? 1 : 0;
-    return liveRenderData(live, renderBuffersRef.current[renderBufferIndexRef.current]);
+    return liveRenderData(live, renderBuffersRef.current[renderBufferIndexRef.current], courseRef.current);
   }, []);
 
   useCommitLiveInputs(args, {

@@ -47,3 +47,28 @@ it("packs every pose and tint in the live and fallback golfer atlases without cl
   }
   expect(count).toBe(Object.keys(frames).length);
 });
+
+it("authors a lower reading silhouette with planted soles in every outfit and facing", () => {
+  const source = new URL("../../assets/sprites/golfers/", import.meta.url);
+  for (let variant = 0; variant < GOLFER_VARIANTS; variant++) {
+    const bounds = (anim: "idle" | "lean" | "read" | "sight", row: number) => {
+      const columns = GOLFER_ANIM_COLS[anim];
+      const layers = ["", "_t"].map(tint => PNG.sync.read(readFileSync(
+        new URL(`golfer${variant}_${anim}${tint}.grid${columns}x5.png`, source))));
+      let top = GOLFER_FRAME_H, bottom = 0;
+      for (let y = 0; y < GOLFER_FRAME_H; y++) for (let x = 0; x < GOLFER_FRAME_W; x++) {
+        if (layers.some(layer => layer.data[4 * ((row * GOLFER_FRAME_H + y) * layer.width + x) + 3])) {
+          top = Math.min(top, y); bottom = Math.max(bottom, y);
+        }
+      }
+      return { top, bottom };
+    };
+    for (let row = 0; row < 5; row++) {
+      const idle = bounds("idle", row), read = bounds("read", row);
+      expect(read.top - idle.top).toBeGreaterThanOrEqual(8);
+      for (const pose of ["lean", "read", "sight"] as const) {
+        expect(bounds(pose, row).bottom).toBeGreaterThanOrEqual(65);
+      }
+    }
+  }
+});

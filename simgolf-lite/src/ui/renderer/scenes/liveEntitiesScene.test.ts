@@ -311,7 +311,7 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
     scene.system.tickEntities({
       nowMs: 1_000,
       animationsEnabled: !reducedMotion,
-      golfers: [golfer(3, { x: 11, y: 12, segKind: "flight", ballX: 20, ballY: 22 })],
+      golfers: [golfer(3, { x: 11, y: 12, segKind: "flight", ballX: 20, ballY: 22, ballUsesResolvedRollout: true })],
       selectedGolferId: 3,
       followSelected: true,
       cullBounds: unbounded,
@@ -320,7 +320,79 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
       startleAtmosphere: vi.fn(),
       tickMobilityEntities: vi.fn(),
     });
-    expect(followCamera).toHaveBeenCalledExactlyOnceWith(...(reducedMotion ? [11, 12] : [20, 22]));
+    if (reducedMotion) expect(followCamera).toHaveBeenCalledExactlyOnceWith(11, 12);
+    else expect(followCamera).toHaveBeenCalledExactlyOnceWith(20, 22, expect.objectContaining({ elevation: 2, movingBall: true }));
+    scene.system.destroy!();
+  });
+
+  it("holds the landing through flight-to-walk and resumes the golfer as they arrive", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot());
+    const followCamera = vi.fn();
+    const input = { nowMs: 1000, animationsEnabled: true, selectedGolferId: 3, followSelected: true,
+      cullBounds: unbounded, worldPointToScreen: (x: number, y: number) => ({ x, y }), followCamera,
+      startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() };
+    const value = golfer(3, { x: 4, y: 6, segKind: "flight", segT: 1, shot: "swing",
+      ballX: 20, ballY: 12, ballToX: 20, ballToY: 12, ballUsesResolvedRollout: true, currentHoleId: "one" });
+    scene.system.tickEntities({ ...input, golfers: [value] });
+    expect(followCamera).toHaveBeenLastCalledWith(20, 12, { elevation: 2, movingBall: true,
+      lead: { destination: { x: 20, y: 12, elevation: 2 }, progress: 1 } });
+    const walking = { ...value, segKind: "walk" as const, shot: null, ballX: null, ballY: null };
+    for (const x of [4, 10, 17]) {
+      scene.system.tickEntities({ ...input, golfers: [{ ...walking, x }] });
+      expect(followCamera).toHaveBeenLastCalledWith(20, 12, { elevation: 2 });
+    }
+    scene.system.tickEntities({ ...input, golfers: [{ ...walking, x: 19.5, y: 12 }] });
+    expect(followCamera).toHaveBeenLastCalledWith(19.5, 12);
+    scene.system.tickEntities({ ...input, golfers: [{ ...walking, x: 22, y: 12 }] });
+    expect(followCamera).toHaveBeenLastCalledWith(22, 12);
+    scene.system.destroy!();
+  });
+
+  it("clears a retained landing when Follow stops or the golfer changes holes", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot());
+    const followCamera = vi.fn();
+    const input = { nowMs: 1000, animationsEnabled: true, selectedGolferId: 3, followSelected: true,
+      cullBounds: unbounded, worldPointToScreen: (x: number, y: number) => ({ x, y }), followCamera,
+      startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() };
+    const flight = golfer(3, { segKind: "flight", segT: 1, ballX: 20, ballY: 12, ballToX: 20, ballToY: 12, currentHoleId: "one" });
+    const walking = golfer(3, { x: 9, y: 8, currentHoleId: "one" });
+    scene.system.tickEntities({ ...input, golfers: [flight] });
+    scene.system.tickEntities({ ...input, followSelected: false, golfers: [walking] });
+    scene.system.tickEntities({ ...input, golfers: [walking] });
+    expect(followCamera).toHaveBeenLastCalledWith(9, 8);
+    scene.system.tickEntities({ ...input, golfers: [flight] });
+    scene.system.tickEntities({ ...input, golfers: [{ ...walking, currentHoleId: "two" }] });
+    expect(followCamera).toHaveBeenLastCalledWith(9, 8);
+    scene.system.destroy!();
+  });
+
+  it("retains tee-company context through the selected drive, pause and following walk", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot());
+    const followCamera = vi.fn();
+    const input = { nowMs: 1000, animationsEnabled: true, selectedGolferId: 3, followSelected: true,
+      cullBounds: unbounded, worldPointToScreen: (x: number, y: number) => ({ x, y }), followCamera,
+      startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() };
+    const flight = golfer(3, { x: 8, y: 7, segKind: "flight", segT: 1, waitingAfterDrive: true,
+      ballX: 30, ballY: 12, ballToX: 30, ballToY: 12, ballUsesResolvedRollout: true });
+    // A partner stepping on deck has no groupAttention; company framing is
+    // based on the staged itinerary flag rather than transient gaze.
+    const partner = golfer(4, { x: 7, y: 8, segKind: "pause", teeCompany: { role: "approaching", moving: true } });
+    scene.system.tickEntities({ ...input, golfers: [flight, partner] });
+    expect(followCamera.mock.lastCall?.[2]).toMatchObject({ movingBall: true,
+      context: [{ x: 8, y: 7, elevation: 2 }, { x: 30, y: 12, elevation: 2 }] });
+    scene.system.tickEntities({ ...input, golfers: [{ ...flight, waitingAfterDrive: false }, partner] });
+    expect(followCamera.mock.lastCall?.[2]?.context).toHaveLength(2);
+    expect(followCamera.mock.lastCall?.[2]?.lead).toBeUndefined();
+    const pause = golfer(3, { x: 8, y: 7, segKind: "pause", teeCompany: { role: "clearing", moving: false } });
+    scene.system.tickEntities({ ...input, golfers: [pause, { ...partner, groupAttention: undefined }] });
+    expect(followCamera).toHaveBeenLastCalledWith(30, 12, { elevation: 2,
+      context: [{ x: 8, y: 7, elevation: 2 }] });
+    scene.system.tickEntities({ ...input, golfers: [golfer(3, { x: 20, y: 9 }), partner] });
+    expect(followCamera).toHaveBeenLastCalledWith(30, 12, { elevation: 2,
+      context: [{ x: 20, y: 9, elevation: 2 }] });
     scene.system.destroy!();
   });
 });
@@ -343,6 +415,31 @@ function retainedGolfer(progress: number, terrain = "fairway", active = true, gr
 }
 
 describe("retained live ball rendering", () => {
+  it("follows the same retained pose and altitude as the visible ball rather than stale legacy coordinates", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot());
+    const value = retainedGolfer(.35);
+    value.ballX = 1;
+    value.ballY = 5;
+    const followCamera = vi.fn();
+    const input = { nowMs: 1000, animationsEnabled: true, selectedGolferId: value.id, followSelected: true,
+      cullBounds: unbounded, worldPointToScreen: (x: number, y: number) => ({ x, y }), followCamera,
+      startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() };
+    scene.system.tickEntities({ ...input, golfers: [value] });
+    const pose = value.ballMotion!.pose;
+    expect(followCamera).toHaveBeenLastCalledWith(pose.point.x, pose.point.y,
+      { elevation: pose.heightYards / 2.5, movingBall: true,
+        lead: { destination: { x: 12, y: 6, elevation: 2 }, progress: .35 } });
+    // A completed hazardous shot may walk to a relief position instead of
+    // its physical rest. The camera handoff must follow that destination.
+    const rest = retainedGolfer(1, "fairway", false);
+    rest.shot = null;
+    scene.system.tickEntities({ ...input, golfers: [rest] });
+    const relief = rest.ballMotion!.pose.reliefPosition!;
+    expect(followCamera).toHaveBeenLastCalledWith(relief.x, relief.y, { elevation: 2 });
+    scene.system.destroy!();
+  });
+
   it("draws the ordinary AI ball with its authored fill and an outside stroke", () => {
     const scene = fixture();
     const host = new SceneSystemHost([scene.system]);
@@ -745,6 +842,85 @@ describe("live golfer pose authority", () => {
       expect(sample({ scoredHoles: 2, lastHoleDelta: 1, shot: "swing", segT: .7 }).frame).toContain("_swing_");
       expect(sample({ scoredHoles: 2, lastHoleDelta: 1 }).frame).toContain("_idle_");
       expect(sample({ scoredHoles: 3, lastHoleDelta: -1 }, true, false).frame).toContain("_idle_");
+    } finally { scene.system.destroy!(); }
+  });
+});
+
+describe("quiet tee company rendering", () => {
+  it("watches a real partner and holds the pose when the simulation minute pauses", () => {
+    const scene = fixture({ atlasReady: true });
+    scene.system.create!(snapshot());
+    const g = golfer(7, { segKind: "pause", presentationMinute: 1,
+      groupAttention: { kind: "striker", partnerId: 2, targetX: 4, targetY: 1 } });
+    const show = (nowMs: number, animationsEnabled = true) => {
+      scene.system.tickEntities({ nowMs, animationsEnabled, golfers: [g], cullBounds: unbounded,
+        worldPointToScreen: (x, y) => ({ x, y }), followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() });
+      return scene.system.golferGrounding(g.id, [g])!.sprite!;
+    };
+    try {
+      const first = show(1000).frame;
+      expect(first).toContain("_idle_");
+      expect(show(1500).frame).toBe(first);
+      expect(show(19000).frame).toBe(first);
+      g.groupAttention = { kind: "ball", partnerId: 2, targetX: 20, targetY: 6 };
+      expect(show(20000).frame).not.toBe(first);
+      const disabled = show(21000, false).frame;
+      g.presentationMinute = 7;
+      expect(show(25000, false).frame).toBe(disabled);
+      expect(scene.system.diagnostics().bubbles).toBe(0);
+    } finally { scene.system.destroy!(); }
+  });
+
+  it.each(["lean", "read", "sight"] as const)("grounds %s through a pause and releases it on movement", preShotPose => {
+    const scene = fixture({ atlasReady: true });
+    scene.system.create!(snapshot());
+    const g = golfer(7, { segKind: "pause", preShotPose, dirX: 1, dirY: 0 });
+    const frame = (animationsEnabled = true) => {
+      scene.system.tickEntities({ nowMs: 1000, animationsEnabled, golfers: [g], cullBounds: unbounded,
+        worldPointToScreen: (x, y) => ({ x, y }), followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() });
+      return scene.system.golferGrounding(g.id, [g])!.sprite!.frame;
+    };
+    try {
+      const initial = frame();
+      expect(initial).toContain(`_${preShotPose}_`);
+      g.groupAttention = { kind: "ball", partnerId: 3, targetX: g.x - 2, targetY: g.y + 2 };
+      if (preShotPose !== "lean") expect(frame()).toBe(initial);
+      expect(frame(false)).toContain("_idle_");
+      g.steppingAside = true;
+      expect(frame()).toContain("_step_");
+      g.steppingAside = false;
+      g.shot = "swing";
+      expect(frame()).toContain("_swing_");
+      g.shot = null;
+      g.segKind = "walk";
+      g.preShotPose = undefined;
+      g.heldForGroup = true;
+      expect(frame()).toContain("_idle_");
+    } finally { scene.system.destroy!(); }
+  });
+
+  it("takes short grounded steps into address and keeps contact on the real launch", () => {
+    const scene = fixture({ atlasReady: true });
+    scene.system.create!(snapshot());
+    const g = golfer(7, { segKind: "pause", shot: "swing", segT: .5,
+      teeCompany: { role: "approaching", moving: true } });
+    const show = (nowMs: number, animationsEnabled = true) => {
+      scene.system.tickEntities({ nowMs, animationsEnabled, golfers: [g], cullBounds: unbounded,
+        worldPointToScreen: (x, y) => ({ x, y }), followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() });
+      return scene.system.golferGrounding(g.id, [g])!.sprite!;
+    };
+    try {
+      expect(show(1000).frame).toContain("_step_");
+      g.x += .1;
+      expect(show(1100).walkPhase).toBeGreaterThan(0);
+      expect(show(1200, false).frame).toContain("_idle_");
+      g.teeCompany = { role: "addressing", moving: false, addressT: .1 };
+      expect(show(1300).frame).toMatch(/_swing_\d_0$/);
+      g.teeCompany = undefined;
+      g.segKind = "flight";
+      g.segT = .01;
+      expect(show(1400).frame).toMatch(/_swing_\d_5$/);
+      expect(g.shot).toBe("swing");
     } finally { scene.system.destroy!(); }
   });
 });

@@ -12,7 +12,6 @@ import { usePlayerShotPlayback } from "./ui/playerPro/usePlayerShotPlayback";
 import { createPlayerShotPreviewReceiver } from "./ui/playerPro/shotPreviewReceiver";
 import { isValidRetainedShotMotionV1 } from "./game/rules/shotMotion";
 import type { SfxName } from "./audio/AudioManager";
-import { DesignDock } from "./ui/DesignDock";
 import { createObstacleEditingAction } from "./ui/obstacleEditingAction";
 import {
   buildDesignCatalog,
@@ -75,6 +74,7 @@ import { useAudio } from "./audio/audioContext";
 import { audioManager } from "./audio/AudioManager";
 import { resolveGreenTreeHighlight } from "./ui/greenTreeReviewModel";
 
+const DesignDock = lazy(() => import("./ui/DesignDock").then((module) => ({ default: module.DesignDock })));
 const HoleInspector = lazy(() => import("./ui/HoleInspector").then((module) => ({ default: module.HoleInspector })));
 const HUD = lazy(() => import("./ui/HUD").then((module) => ({ default: module.HUD })));
 const HoleMinimap = lazy(() => import("./ui/HoleMinimap").then((module) => ({ default: module.HoleMinimap })));
@@ -6763,6 +6763,7 @@ export default function App() {
               />
             )}
             {designDockVisible && (
+              <DeferredSurface label={t("designDock.aria")}>
                 <DesignDock
                   fullPaintQuote={fullPaintQuote}
                   onFullPaintQuote={setFullPaintQuote}
@@ -6803,7 +6804,8 @@ export default function App() {
                   }}
                   biomeContext={contextualUiTheme}
                 />
-              )}
+              </DeferredSurface>
+            )}
             {showContextualInspector && !activeTutorial && (
               <DeferredSurface label={t("inspector.aria")}><ContextualInspectorPanel
                 courseName={course.name}

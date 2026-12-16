@@ -242,3 +242,32 @@ it("extends, turns and wraps after launch without bringing the club back down", 
   const sample = (segT: number) => golferPose({ ...base, shot: "swing", segKind: "flight", segT }).col;
   expect([0, .1, .25, .43, .7].map(sample)).toEqual([5, 6, 8, 9, 7]);
 });
+
+it("keeps waiting partners mostly still and never turns attention into a stroke", () => {
+  for (const timeSec of [0, 1, 2.5, 6, 8, 9]) {
+    expect(golferPose({ ...base, watchingPartner: true, timeSec })).toMatchObject({ anim: "idle", col: 0 });
+  }
+  expect(golferPose({ ...base, watchingPartner: true, timeSec: 7 })).toMatchObject({ anim: "idle", col: 1 });
+  expect(golferPose({ ...base, watchingPartner: true, segKind: "flight", shot: "swing", segT: .01 }))
+    .toMatchObject({ anim: "swing", col: SWING_CONTACT_FRAME });
+});
+
+describe("authored relaxed and pre-shot poses", () => {
+  it.each(["lean", "read", "sight"] as const)("uses a grounded %s frame in every view", preShotPose => {
+    for (let facingOct = 0; facingOct < 8; facingOct++) {
+      for (const timeSec of [0, 2.3, 400]) {
+        expect(golferPose({ ...base, segKind: "pause", preShotPose, facingOct, timeSec }))
+          .toEqual({ anim: preShotPose, col: 0, ...octantRow(facingOct) });
+      }
+    }
+  });
+
+  it("lets a real stroke, walk or observed score take priority over a resting pose", () => {
+    for (const preShotPose of ["lean", "read", "sight"] as const) {
+      expect(golferPose({ ...base, preShotPose, segKind: "flight", shot: "swing", segT: .01 }))
+        .toMatchObject({ anim: "swing", col: SWING_CONTACT_FRAME });
+      expect(golferPose({ ...base, preShotPose, segKind: "walk" }).anim).toBe("walk");
+      expect(golferPose({ ...base, preShotPose, reaction: "cheer" }).anim).toBe("cheer");
+    }
+  });
+});

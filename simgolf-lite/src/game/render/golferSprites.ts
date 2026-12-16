@@ -25,7 +25,7 @@ export const GOLFER_DISPLAY_W = 26;
 
 export const GOLFER_VARIANTS = 3;
 
-export type GolferAnim = "walk" | "step" | "idle" | "swing" | "putt" | "cheer" | "mad";
+export type GolferAnim = "walk" | "step" | "idle" | "swing" | "putt" | "cheer" | "mad" | "lean" | "read" | "sight";
 
 export const GOLFER_ANIM_COLS: Record<GolferAnim, number> = {
   walk: 6,
@@ -35,6 +35,9 @@ export const GOLFER_ANIM_COLS: Record<GolferAnim, number> = {
   putt: 4,
   cheer: 4,
   mad: 4,
+  lean: 1,
+  read: 1,
+  sight: 1,
 };
 
 /** Swing frame indices: 0..CONTACT windup (pause-driven), then follow/finish. */
@@ -133,6 +136,10 @@ export interface GolferPoseInput {
   shot: "swing" | "putt" | null;
   compactSwing?: boolean;
   shortWalk?: boolean;
+  /** Watching a real playing partner: mostly still, with a small weight shift. */
+  watchingPartner?: boolean;
+  /** Authored stationary pose; never interrupts a real stroke or walk. */
+  preShotPose?: "lean" | "read" | "sight";
   /** Elapsed fraction of a newly witnessed score cue. */
   reactionProgress?: number;
   /** Screen octant the golfer faces (walk dir / shot target, pre-resolved). */
@@ -200,7 +207,11 @@ export function golferPose(input: GolferPoseInput): GolferPose {
   }
 
   const { row, mirror } = octantRow(facingOct);
-  const col = Math.floor(timeSec * IDLE_FPS) % GOLFER_ANIM_COLS.idle;
+  if (input.preShotPose) return { anim: input.preShotPose, row, mirror, col: 0 };
+  // Waiting company should read as attentive, rather than constantly bobbing.
+  const col = input.watchingPartner
+    ? (((timeSec % 8) + 8) % 8 >= 6.6 ? 1 : 0)
+    : Math.floor(timeSec * IDLE_FPS) % GOLFER_ANIM_COLS.idle;
   return { anim: "idle", row, col, mirror };
 }
 

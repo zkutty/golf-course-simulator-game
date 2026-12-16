@@ -1478,7 +1478,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     course,
     rotation,
     animationsEnabled: props.animationsEnabled,
-    cameraSmoothing: props.cameraSmoothing,
+    cameraSmoothing: props.cameraSmoothing && !props.reducedMotion,
     edgeScroll: props.edgeScroll,
     edgeScrollSpeed: props.edgeScrollSpeed,
     keybindings: props.keybindings,
@@ -1566,7 +1566,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   }), [activeHoleIndex, cameraState, course, courseSceneComposition, editorMode,
     onCameraCenter, onClickTile, onCommitFineGreenStroke, onCommitSurfaceFeatureEdit,
     onCommitTerrainStroke, onPreviewFineGreenStroke, onPreviewSurfaceFeatureEdit,
-    onPreviewTerrainStroke, onViewChange, onPickGolfer, props.animationsEnabled, props.cameraSmoothing, props.edgeScroll,
+    onPreviewTerrainStroke, onViewChange, onPickGolfer, props.animationsEnabled, props.cameraSmoothing, props.reducedMotion, props.edgeScroll,
     props.edgeScrollSpeed, props.graphicsQuality, props.keybindings, props.onCameraUpdate,
     props.onOpeningFollowCanceled, props.followSelected, props.selectedGolferId, props.referenceCamera, props.onGolferFollowCanceled, onSurfaceFeatureSelectionChange, props.openingWatch, props.openingFollow, props.openingMarker,
     props.playableShotMode, props.resolutionScale, props.showGolfers, rotation,
@@ -4254,9 +4254,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
         followSelected: tickerFollowSelected,
         cullBounds: { left: cullL, right: cullR, top: cullT, bottom: cullB },
         worldPointToScreen,
-        followCamera: (x, y) => {
+        followCamera: (x, y, focus) => {
           const next = clampCenter(x, y);
-          viewportInputControllerRef.current?.followTarget(next);
+          viewportInputControllerRef.current?.followTarget(next, focus);
         },
         startleAtmosphere: (point, atMs) => atmosphereSceneRef.current?.startleAt(point, atMs),
         tickMobilityEntities: () => mobilityEntitiesSceneRef.current?.tick({

@@ -309,6 +309,20 @@ export interface GolferRenderData {
   compactSwing?: boolean;
   /** Walk without a carry bag near the cup or alongside a push cart. */
   shortWalk?: boolean;
+  /** A pace hold has halted this walk while another party clears. */
+  heldForGroup?: boolean;
+  /** A staged wait follows this tee shot even if the next player is already moving. */
+  waitingAfterDrive?: boolean;
+  /** Transient display movement around an actual staged tee turn. */
+  teeCompany?: { role: "waiting" | "clearing" | "approaching" | "addressing"; moving: boolean; addressT?: number };
+  /** Stepping back while a playing partner putts, or returning to address. */
+  steppingAside?: boolean;
+  /** Quiet preparation during a real staged wait; never part of a stroke. */
+  preShotPose?: "lean" | "read" | "sight";
+  /** Nearby playing partner being watched; never a simulation action. */
+  groupAttention?: { kind: "striker" | "ball" | "fairway"; partnerId: number; targetX: number; targetY: number };
+  /** Simulation clock for quiet idle movement, frozen while play is paused. */
+  presentationMinute?: number;
   ballUsesResolvedRollout?: boolean;
   ballRolloutStartT?: number | null;
   color: string;
