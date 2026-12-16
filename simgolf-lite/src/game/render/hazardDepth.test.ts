@@ -8,7 +8,16 @@ import {
   hazardChunkUnderlay,
 } from "./hazardDepth";
 import { worldToIso, type IsoRotation } from "./iso";
-import { buildLandscapeComponents, pointInLandscapeRing } from "./landscapeGeometry";
+import {
+  buildLandscapeComponents,
+  buildVisualHeightfield,
+  pointInLandscapeRing,
+  sampleLandscapeSurfaceHeight,
+  sampleVisualHeight,
+} from "./landscapeGeometry";
+import { DEFAULT_COURSE } from "../models/defaults";
+import type { Course, Terrain } from "../models/types";
+import { buildContinuousPathPlan } from "../paths/continuousPathPlan";
 import { createParklandVisualReferenceCourse } from "../testing/referenceCourse";
 import { buildHazardVisualRings, classifyBunkerVisualType } from "./bunkerShapes";
 
@@ -202,6 +211,84 @@ describe("hazard depth cross-sections", () => {
       expect(plan!.outerRing).toHaveLength(plan!.innerRing.length);
       expect(plan!.stripIndices).toHaveLength(plan!.outerRing.length * 6);
       expect(new Set(plan!.innerRing.map((point) => `${point.x},${point.y}`)).size).toBe(plan!.innerRing.length);
+    }
+  });
+
+  it("joins successive sand edits across a mixed slope and splits them again without a diagonal bridge", () => {
+    const width = 10;
+    const height = 8;
+    const cell = (x: number, y: number) => y * width + x;
+    const course: Course = {
+      ...DEFAULT_COURSE, width, height, holes: [], obstacles: [], buildings: [],
+      tiles: Array.from({ length: width * height }, (_, i) => Math.floor(i / width) > 2 ? "fairway" : "rough"),
+      elevations: Array.from({ length: width * height }, (_, i) => Math.floor((i % width + Math.floor(i / width)) / 2)),
+    };
+    // A genuine crossing next to the tee-side shoulder remains in the same
+    // painted cells, even as its turf neighbor changes and is erased.
+    for (let x = 1; x < 9; x++) course.tiles[cell(x, 5)] = "path";
+    for (let y = 2; y < 8; y++) course.tiles[cell(6, y)] = "path";
+    const path = buildContinuousPathPlan(course);
+    const elevations = course.elevations!.slice();
+    expect(path.nodes.find((node) => node.kind === "junction")?.incidentEdgeIds).toHaveLength(4);
+
+    const edits: ReadonlyArray<{ x: number; y: number; terrain: Terrain; components: number }> = [
+      { x: 3, y: 2, terrain: "sand", components: 1 },
+      { x: 4, y: 2, terrain: "sand", components: 1 },
+      { x: 4, y: 3, terrain: "sand", components: 1 },
+      { x: 5, y: 3, terrain: "sand", components: 1 },
+      { x: 4, y: 2, terrain: "rough", components: 2 },
+    ];
+    for (const { x, y, terrain, components } of edits) {
+      const editedTiles = course.tiles.slice();
+      editedTiles[cell(x, y)] = terrain;
+      course.tiles = editedTiles;
+      const tiles = editedTiles.slice();
+      const landscape = buildLandscapeComponents(tiles, width, height);
+      const sand = landscape.filter((component) => component.terrain === "sand");
+      const field = buildVisualHeightfield(course);
+      const editedPath = buildContinuousPathPlan(course);
+      expect(editedPath.coverage).toEqual(path.coverage);
+      expect(editedPath.nodes).toEqual(path.nodes);
+      expect(editedPath.layers).toEqual(path.layers);
+      expect(sand).toHaveLength(components);
+
+      for (const component of sand) {
+        const rings = buildHazardVisualRings("sand", component.rings, component.topologyKey,
+          component.cells.length, classifyBunkerVisualType(component.cells, tiles, width, height));
+        expect(rings).toHaveLength(1);
+        const [ring] = rings;
+        if (component.cells.length > 1) {
+          for (const [index, point] of ring.entries()) {
+            const previous = ring[(index + ring.length - 1) % ring.length];
+            const next = ring[(index + 1) % ring.length];
+            const incoming = Math.atan2(point.y - previous.y, point.x - previous.x);
+            const outgoing = Math.atan2(next.y - point.y, next.x - point.x);
+            expect(Math.acos(Math.cos(outgoing - incoming))).toBeLessThan(65 * Math.PI / 180);
+          }
+        }
+        const plan = buildHazardBankFacePlan("sand", component.cells.length, ring)!;
+        expect(plan).not.toBeNull();
+        // The shared upper lip can feather into the boundary. The exposed
+        // sand floor must remain in the ownership of its own component.
+        for (const [index, point] of plan.innerRing.entries()) {
+          const next = plan.innerRing[(index + 1) % plan.innerRing.length];
+          for (const p of [point, { x: (point.x + next.x) / 2, y: (point.y + next.y) / 2 }]) {
+            expect(component.cells).toContain(cell(Math.floor(p.x), Math.floor(p.y)));
+          }
+        }
+        // A bank appears around the joined outer perimeter only. At a
+        // shared edge, the recessed floor samples the same continuous grade.
+        if (component.cells.includes(cell(3, 2)) && component.cells.includes(cell(4, 2))) {
+          expect(pointInLandscapeRing(ring, { x: 4, y: 2.5 })).toBe(true);
+          expect(pointInLandscapeRing(plan.innerRing, { x: 4, y: 2.5 })).toBe(true);
+          const floor = (x: number) => sampleLandscapeSurfaceHeight(field, component, x, 2.5, true);
+          expect(Math.abs(floor(4 - .0001) - floor(4 + .0001))).toBeLessThan(.001);
+          expect(sampleVisualHeight(field, 4, 2.5) - floor(4)).toBeCloseTo(hazardDepthProfile("sand", component.cells.length)!.floorDrop);
+        }
+      }
+
+      expect(course.tiles).toEqual(tiles);
+      expect(course.elevations).toEqual(elevations);
     }
   });
 

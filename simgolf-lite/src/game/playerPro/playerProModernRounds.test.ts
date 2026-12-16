@@ -4,6 +4,8 @@ import type { Course, World } from "../models/types";
 import { createRenderPerfCourse } from "../testing/referenceCourse";
 import { isProfileCalibrationV1 } from "../rules/profileCalibration";
 import { usesClubShotModel } from "../rules/shotModelSnapshot";
+import { sampleRetainedShotMotion } from "../rules/shotMotion";
+import { PLAYER_SHOT_CONTACT_FRACTION, playerShotPlaybackFrame } from "./shotPlayback";
 import {
   autoFinishPlayerRound, caddieRecommendation, commitPlayerShot, createDefaultPlayerPro, finishPlayerShot,
   normalizePlayerPro, previewPlayableShot, startPlayableRound,
@@ -140,6 +142,30 @@ describe("ZK1396 modern round defaults and full-round certification", () => {
       expect(loaded.activeRound).toBeNull();
     }
     expect(normalizePlayerPro({ ...career, activeRound: { ...result.round, shotPresentation: cursor } }, { seed: pending.rngSeed }).activeRound).toBeNull();
+  });
+
+  it("reloads an actual committed shot mid-roll and finishes it at the same physical rest", () => {
+    const { round, skills } = planningRound();
+    const career = { ...world().playerPro!, skills };
+    const pending = commitPlayerShot(round, skills, {
+      club: "7 Iron", aim: round.course.holes[0].pin, power: .45, technique: "normal", style: "straight_run",
+    });
+    const shot = pending.pendingShot!;
+    const motion = shot.sharedOutcome!.motion!;
+    expect(motion.groundPath.length).toBeGreaterThan(2);
+    expect(motion.groundTiming).toEqual(shot.greenRollout?.timing);
+    const middleGround = (motion.groundPath[0]!.time + 1) / 2;
+    const progress = PLAYER_SHOT_CONTACT_FRACTION + (1 - PLAYER_SHOT_CONTACT_FRACTION) * middleGround;
+    const cursor = { version: 1 as const, shotId: shot.id, progress };
+    const saved = JSON.parse(JSON.stringify({ ...career, activeRound: { ...pending, shotPresentation: cursor } }));
+    const restored = normalizePlayerPro(saved, { seed: pending.rngSeed }).activeRound!;
+    expect(restored.shotPresentation).toEqual(cursor);
+    const frame = playerShotPlaybackFrame(shot.id, restored.shotPresentation!.progress);
+    const resumed = sampleRetainedShotMotion(restored.pendingShot!.sharedOutcome!.motion, frame.motionProgress);
+    expect(resumed?.phase).toBe("rollout");
+    expect(resumed).toEqual(sampleRetainedShotMotion(motion, frame.motionProgress));
+    expect(restored.rngCursor).toBe(pending.rngCursor);
+    expect(finishPlayerShot(restored)).toEqual(finishPlayerShot(pending));
   });
 
   it.each([9, 18] as const)("completes and reloads %i modern holes without duplicated settlement", (holeCount) => {

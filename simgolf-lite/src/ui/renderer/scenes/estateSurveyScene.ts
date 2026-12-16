@@ -5,6 +5,35 @@ import type { RenderSceneSystem } from "../SceneSystemHost";
 
 const ESTATE_LABEL = "estate-overlay";
 
+/** In everyday play, ease the ownership tint outwards from the playable
+ * parcel. The survey tool still shows exact boundaries and selection.
+ * A bounded flood visits each cell at most once, only on scene rebuild. */
+export function parcelShadeBands(map: readonly number[], width: number, owned: ReadonlySet<number>) {
+  const shade = new Uint8Array(map.length).fill(6);
+  const queue = new Int32Array(map.length);
+  let head = 0, tail = 0;
+  for (let i = 0; i < map.length; i++) {
+    if (!owned.has(map[i])) continue;
+    shade[i] = 0;
+    queue[tail++] = i;
+  }
+  const visit = (i: number, distance: number) => {
+    if (shade[i] <= distance) return;
+    shade[i] = distance;
+    queue[tail++] = i;
+  };
+  while (head < tail) {
+    const i = queue[head++];
+    const d = shade[i] + 1;
+    if (d >= 6) break;
+    if (i % width) visit(i - 1, d);
+    if (i % width !== width - 1) visit(i + 1, d);
+    if (i >= width) visit(i - width, d);
+    if (i + width < map.length) visit(i + width, d);
+  }
+  return shade;
+}
+
 /** Batches estate ownership and survey marks without touching the terrain system. */
 export function createEstateSurveySceneSystem(layer: PIXI.Container): RenderSceneSystem {
   const clear = () => {
@@ -39,7 +68,24 @@ export function createEstateSurveySceneSystem(layer: PIXI.Container): RenderScen
         );
         graphics.poly([top.x, top.y, top.x + TILE_W / 2, top.y + TILE_H / 2, top.x, top.y + TILE_H, top.x - TILE_W / 2, top.y + TILE_H / 2]);
       };
-      for (let y = 0; y < snapshot.course.height; y++) for (let x = 0; x < snapshot.course.width; x++) {
+      if (snapshot.firstFairway && !snapshot.surveyMode) {
+        const { width } = snapshot.course;
+        const bands = parcelShadeBands(map, width,
+          new Set(estate.parcels.flatMap((parcel, i) => owned.has(parcel.id) ? [i] : [])));
+        // Shared surface vertices replace independently raised diamonds.
+        // The old diamonds left bright cracks at every change in height.
+        for (let level = 1; level <= 6; level++) {
+          for (let i = 0; i < bands.length; i++) {
+            if (bands[i] !== level) continue;
+            const x = i % width, y = Math.floor(i / width);
+            const point = (u: number, v: number) =>
+              worldToIso(u, v, snapshot.surfaceHeightAt(u, v), snapshot.rotation);
+            const a = point(x, y), b = point(x + 1, y), c = point(x + 1, y + 1), d = point(x, y + 1);
+            fill.poly([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]);
+          }
+          fill.fill({ color: 0x102920, alpha: level * .021 });
+        }
+      } else for (let y = 0; y < snapshot.course.height; y++) for (let x = 0; x < snapshot.course.width; x++) {
         const index = y * snapshot.course.width + x;
         const parcelIndex = map[index];
         const parcel = estate.parcels[parcelIndex];

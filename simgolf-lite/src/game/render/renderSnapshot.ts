@@ -117,6 +117,8 @@ export type RenderRevisions = Readonly<
 
 /** Canonical typed payload consumed by every hosted Pixi scene system. */
 export interface RenderSnapshot {
+  /** Optional Parkland arrival dressing. Never persisted in course state. */
+  readonly firstFairway?: boolean;
   readonly course: Course;
   /** Natural obstacles may be previewed independently of the persisted course object. */
   readonly obstacles: readonly Obstacle[];
@@ -169,6 +171,7 @@ export type RenderRevisionDependencies = Readonly<
 >;
 
 export interface StructuresPropsRevisionInput {
+  readonly firstFairway?: boolean;
   readonly atlasRevision: number;
   readonly course: Pick<
     Course,
@@ -190,6 +193,7 @@ export interface PlayerProCollectionRevisionInput {
 }
 
 export interface HoleMarkersRevisionInput {
+  readonly openingFrom?: Point;
   readonly holes: readonly Hole[];
   readonly activePinRotation: Course["activePinRotation"];
   readonly draftTee: Point | null;
@@ -221,6 +225,7 @@ export interface ArchitectureOverlayRevisionInput {
 }
 
 export interface PropertyAssetsRevisionInput {
+  readonly firstFairway?: boolean;
   readonly course: Pick<Course, "property" | "theme">;
   readonly hasResortServicePressure: boolean;
   readonly rotation: IsoRotation;
@@ -404,6 +409,7 @@ export function propertyAssetsRevisionDependencies(
   return [
     input.course.property?.assets,
     input.course.property?.units,
+    Boolean(input.firstFairway),
     input.course.theme,
     Boolean(input.hasResortServicePressure),
     input.rotation,
@@ -478,6 +484,8 @@ export function holeMarkersRevisionDependencies(
     input.rotation,
     input.surfaceHeightAt,
     input.flagColor ?? "#d9534f",
+    input.openingFrom?.x,
+    input.openingFrom?.y,
     input.animationsEnabled,
     input.reducedMotion,
   ];
@@ -510,6 +518,7 @@ export function structuresPropsRevisionDependencies(
     input.atlasRevision,
     course.buildings,
     course.decorations,
+    Boolean(input.firstFairway),
     course.elevations,
     course.height,
     course.property?.assets,

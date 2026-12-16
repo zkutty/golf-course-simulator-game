@@ -98,6 +98,7 @@ export function createStructuresPropsSceneSystem(
     try {
       const course = snapshot.course;
       const theme = getBiomeDefinition(course.theme).key;
+      const firstFairway = snapshot.firstFairway && theme === "parkland";
       for (const building of course.buildings ?? []) {
         const spec = buildingSpec(building);
         const texture = getAtlasTexture(theme, snapshot.graphicsQuality, buildingVisualFrame(building, theme))
@@ -118,9 +119,18 @@ export function createStructuresPropsSceneSystem(
         sprite.zIndex = presentation.zIndex;
         sprite.eventMode = "none";
 
-        shadow.ellipse(0, 0, spec.w * TILE_W * 0.38, spec.d * TILE_H * 0.42);
-        shadow.fill({ color: 0x000000, alpha: presentation.palette.shadowAlpha });
-        shadow.position.set(presentation.anchor.x + 4, presentation.anchor.y - TILE_H / 2 + 3);
+        if (firstFairway) {
+          // Project the existing foundation under fixed NW light. A generic
+          // oval leaves a detached dark crescent below the clubhouse steps.
+          for (const offset of [9, 4]) {
+            shadow.poly(presentation.lower.flatMap((point) => [point.x + offset, point.y + offset * 0.56]));
+            shadow.fill({ color: 0x1c291f, alpha: offset === 9 ? 0.21 : 0.3 });
+          }
+        } else {
+          shadow.ellipse(0, 0, spec.w * TILE_W * 0.38, spec.d * TILE_H * 0.42);
+          shadow.fill({ color: 0x000000, alpha: presentation.palette.shadowAlpha });
+          shadow.position.set(presentation.anchor.x + 4, presentation.anchor.y - TILE_H / 2 + 3);
+        }
         shadow.eventMode = "none";
         terrainDecals.addChild(shadow);
 
@@ -210,7 +220,12 @@ export function createStructuresPropsSceneSystem(
           visual.shadow.radiusY * (seasonal?.shadowScale ?? 1),
         );
         shadow.fill({ color: 0x000000, alpha: visual.shadow.alpha });
-        shadow.position.set(placement.position.x + 3, placement.position.y - TILE_H / 2 + 2);
+        if (firstFairway && !structure) {
+          const radius = logicalWidth * (decoration.kind === "lamp" ? 0.1 : 0.31);
+          shadow.ellipse(-3, 1, radius, radius * 0.36);
+          shadow.fill({ color: 0x243025, alpha: 0.3 });
+        }
+        shadow.position.set(placement.position.x + 3, placement.position.y - (firstFairway && !structure ? 8 : TILE_H / 2 - 2));
         shadow.eventMode = "none";
         terrainDecals.addChild(shadow);
       }

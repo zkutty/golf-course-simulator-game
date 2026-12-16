@@ -46,7 +46,7 @@ export function achievementProgress(definition: AchievementDefinition, context: 
       return new Set(courseLayouts(context.course).flatMap((layout) => layout.publishedHoleIds).filter((id) => complete.has(id))).size;
     }
     case "courses": return courseLayouts(context.course).filter((layout) => layout.publishedHoleIds.length === layout.roundLength).length;
-    case "trees": return context.course.obstacles.filter((obstacle) => obstacle.type === "tree").length;
+    case "trees": return context.course.obstacles.filter((obstacle) => obstacle.type === "tree" && obstacle.origin === "player").length;
     case "cash": return Math.max(0, context.world.cash);
     case "profit": return definition.id === "hidden-profit-ten" ? context.profitStreak : context.world.lastWeekProfit > 0 ? 1 : 0;
     case "rounds": return context.records.totalRounds;

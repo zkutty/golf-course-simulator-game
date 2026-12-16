@@ -101,6 +101,7 @@ export function buildStrategicGolferRound(args: {
   weather?: PlayerRoundCourseSnapshot["weather"];
   drainageLevel?: number;
   modernShotModel?: boolean;
+  individualPlayback?: boolean;
 }): BuiltRound {
   const teeSet = args.teeSet ?? "member";
   const pinRotation = args.pinRotation ?? args.course.activePinRotation ?? "A";
@@ -171,6 +172,7 @@ export function buildStrategicGolferRound(args: {
             recentOutcomes: outcomes.slice(-2),
           });
       const outcome = resolveLiveShot({
+        individualPlayback: args.individualPlayback,
         snapshot,
         capabilities: args.capabilities,
         holeId,
@@ -187,7 +189,8 @@ export function buildStrategicGolferRound(args: {
       // and reaction evaluation.
       shotOutcomes.push(outcome);
       if (shotOutcomes.length > M47_MAX_OUTCOMES) shotOutcomes.shift();
-      const putting = lie === "green" || intent.kind === "approach" && distance(from, hole.green) <= 5;
+      const putting = outcome.sharedOutcome?.motion ? outcome.club === "Putter"
+        : lie === "green" || intent.kind === "approach" && distance(from, hole.green) <= 5;
       itinerary.appendPause(from, holeIndex, putting ? LIVE.pace.puttPause : LIVE.pace.swingPause);
       itinerary.appendFlight(
         outcome.from,
@@ -197,10 +200,18 @@ export function buildStrategicGolferRound(args: {
         outcome.greenRollout ? { landing: outcome.greenRollout.landing, rollPath: outcome.greenRollout.path } : undefined,
         outcome.sharedOutcome?.motion ? { motion: outcome.sharedOutcome.motion, contactTerrain: terrainAt(course, outcome.sharedOutcome.motion.landing.point) } : undefined,
       );
-      if (distance(outcome.landing, outcome.rest) > .05) pushWalk(outcome.landing, outcome.rest, holeIndex);
-      // Automatic putting remains visible and contributes its own bounded pace
-      // evidence. The score itself comes from the immutable outcome below.
-      if (outcome.greenPutting) {
+      const strokes = outcome.greenPutting?.strokes;
+      if (outcome.sharedOutcome?.motion && args.individualPlayback !== false) {
+        pushWalk(outcome.from, outcome.rest, holeIndex);
+      } else if (distance(outcome.landing, outcome.rest) > .05) pushWalk(outcome.landing, outcome.rest, holeIndex);
+      if (strokes) {
+        for (const motion of strokes) {
+          const start = motion.from.point, end = motion.physicalRest.point;
+          itinerary.appendPause(start, holeIndex, LIVE.pace.puttPause);
+          itinerary.appendFlight(start, end, holeIndex, "putt", undefined, { motion, contactTerrain: "green" });
+          pushWalk(start, end, holeIndex);
+        }
+      } else if (outcome.greenPutting) {
         const pin = hole.green;
         const dx = outcome.rest.x - pin.x;
         const dy = outcome.rest.y - pin.y;
@@ -211,7 +222,7 @@ export function buildStrategicGolferRound(args: {
           itinerary.appendFlight(near, pin, holeIndex, "putt");
         }
       }
-      from = { ...outcome.rest };
+      from = { ...(strokes?.at(-1)?.physicalRest.point ?? outcome.rest) };
       lie = outcome.lieAfter;
       holed = outcome.holed || !!outcome.greenPutting;
       shotNumber++;

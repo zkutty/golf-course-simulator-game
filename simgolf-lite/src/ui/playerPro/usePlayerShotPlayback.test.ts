@@ -58,3 +58,33 @@ describe("Player Pro independent presentation driver", () => {
     expect(clock.advance(0)).toMatchObject({ complete: false, events: [] });
   });
 });
+
+it("resumes the actual lag and tap-in and makes exactly one completion claim", () => {
+  const approach = structuredClone(shot);
+  approach.sharedOutcome!.motion! = { ...approach.sharedOutcome!.motion!, events: approach.sharedOutcome!.motion!.events.slice(0, -1) };
+  const putt = (steps: number, kind: string) => ({ groundTiming: { steps: [0, steps] },
+    events: [{ kind: "launch", time: 0 }, { kind: "first_contact", time: 0 }, { kind, time: 1 }] });
+  approach.greenPutting = { putts: 2, strokes: [putt(50, "rest"), putt(4, "hole_out")] } as unknown as PlayerShotTrace["greenPutting"];
+  let driver = createPlayerShotPlaybackDriver(approach);
+  const contacts: string[] = [], durations = [0, 0, 0];
+  let restored = false, completed = 0, cups = 0;
+  for (let i = 0; i < 550; i++) {
+    const { frame, events, complete } = driver.advance(20);
+    if (!frame.complete) durations[frame.strokeIndex!]++;
+    for (const event of events) {
+      if (event.kind === "contact") contacts.push(event.club!);
+      if (event.kind === "hole_out") cups++;
+    }
+    if (frame.strokeIndex === 1 && frame.motionProgress > .4 && !restored) {
+      driver = createPlayerShotPlaybackDriver(approach, structuredClone(driver.cursor()));
+      expect(driver.frame()).toEqual(frame);
+      expect(driver.advance(900, true).frame).toEqual(frame);
+      restored = true;
+    }
+    if (complete) completed++;
+  }
+  expect(restored).toBe(true);
+  expect(contacts).toEqual(["Driver", "Putter", "Putter"]);
+  expect(durations[1]).toBeGreaterThan(durations[2]);
+  expect([completed, cups]).toEqual([1,1]);
+});

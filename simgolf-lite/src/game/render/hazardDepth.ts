@@ -9,7 +9,7 @@ export function hazardChunkUnderlay(
   terrain: Terrain,
   joinedSurfacesReady: boolean,
 ): Terrain {
-  return joinedSurfacesReady && ["sand", "water", "wetland"].includes(terrain)
+  return joinedSurfacesReady && ["sand", "water", "wetland", "waste_area"].includes(terrain)
     ? "rough"
     : terrain;
 }
@@ -79,13 +79,13 @@ export function hazardDepthProfile(
   return {
     terrain: "sand",
     shelfWidth: 0.12,
-    bankWidth: 0.26,
+    bankWidth: componentCellCount === 1 ? .14 : .17,
     contactWidth: 0.07,
     shallowWidth: 0.14,
     deepWidth: 0.11,
     minimumBankDrop: 0.55,
     floorDrop,
-    recessionRun: 0.26,
+    recessionRun: componentCellCount === 1 ? .14 : .17,
   };
 }
 

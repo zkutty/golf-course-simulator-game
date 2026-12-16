@@ -62,6 +62,7 @@ interface DesignDockProps {
   onPathWidthPreview?: (width: number) => void;
   onPathWidthApply?: () => void;
   onPathWidthCancel?: () => void;
+  showHistory?: boolean;
   onUndo: () => void;
   onRedo: () => void;
   collapseSignal?: number;
@@ -516,11 +517,13 @@ export function DesignDock(props: DesignDockProps) {
                 />
                 <output>{props.terrainBrushWidth}</output>
               </label>}
-              <div className="cc-design-toolbar__history" role="group" aria-label={t("designDock.historyAria")} data-tutorial-target="terrain-history">
-                <button type="button" aria-label={t("terrainEdit.undo")} onClick={props.onUndo}>↶</button>
-                <button type="button" aria-label={t("terrainEdit.redo")} onClick={props.onRedo}>↷</button>
-              </div>
             </>
+          )}
+          {(!collapsed || props.showHistory) && (
+              <div className="cc-design-toolbar__history" role="group" aria-label={t("designDock.historyAria")} data-tutorial-target="terrain-history">
+                <button type="button" aria-label={t("terrainEdit.undo")} onClick={props.onUndo}><span aria-hidden="true">↶</span></button>
+                <button type="button" aria-label={t("terrainEdit.redo")} onClick={props.onRedo}><span aria-hidden="true">↷</span></button>
+              </div>
           )}
           <button
             type="button"

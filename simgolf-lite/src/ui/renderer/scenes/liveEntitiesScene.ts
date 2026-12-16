@@ -1,9 +1,10 @@
 import { destroySceneSubtree } from "../../../game/render/destroySceneSubtree";
 import * as PIXI from "pixi.js";
-import type { GolferRenderData } from "../../../game/live/types";
+import type { GolferRenderData, LiveBallMotionV1 } from "../../../game/live/types";
 import type { Terrain } from "../../../game/models/types";
 import { ELEVATION_STEP_YARDS } from "../../../game/rules/obstacleCollision";
-import { ballFlightPose, landingBehavior } from "../../../game/render/ballFlight";
+import type { ShotMotionEventKind } from "../../../game/rules/shotMotion";
+import { ballFlightPose, landingBehavior, reboundHeightPx } from "../../../game/render/ballFlight";
 import { forgetGolfer, recordEmote } from "../../../game/render/emoteFeed";
 import {
   EMOTE_STALL_MS,
@@ -51,6 +52,15 @@ import {
 } from "../../../render/atlas";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
+
+function retainedImpactTerrain(motion: LiveBallMotionV1, kind: ShotMotionEventKind): string | null {
+  if (kind === "collision") return motion.collisionTerrain;
+  if (kind === "first_contact") return motion.contactTerrain;
+  if ((kind === "rest" || kind === "hole_out") && (motion.groundRestTerrain === "water" || motion.groundRestTerrain === "wetland")) {
+    return motion.groundRestTerrain;
+  }
+  return null;
+}
 
 interface GolferEntry {
   holder: PIXI.Container;
@@ -529,6 +539,12 @@ export function createLiveEntitiesSceneSystem(
       entry.holder.visible = !offscreen;
       if (!offscreen && entry.holder.zIndex !== grounded.depth) entry.holder.zIndex = grounded.depth;
 
+      if (offscreen && entry.sprite) {
+        // A later reveal is a fresh pose, not catch-up gait or a replay of a score.
+        entry.sprite.lastPos = null;
+        entry.sprite.reaction = null;
+        entry.sprite.lastScored = golfer.scoredHoles;
+      }
       if (!offscreen && entry.sprite) {
         const sprite = entry.sprite;
         if (golfer.scoredHoles > sprite.lastScored) {
@@ -539,12 +555,13 @@ export function createLiveEntitiesSceneSystem(
             sprite.reactionUntil = nowMs + REACTION_SEC * 1000;
           }
         }
-        if (sprite.reaction && nowMs >= sprite.reactionUntil) sprite.reaction = null;
+        if (!animationsEnabled || golfer.shot || golfer.segKind === "walk" || nowMs >= sprite.reactionUntil) sprite.reaction = null;
+        const riding = golfer.mobilityUnitMode === "riding_cart" && golfer.segKind === "walk";
         sprite.walkPhase = advanceGroundedWalkPhase(
           sprite.walkPhase,
           sprite.lastPos,
           golfer,
-          golfer.segKind,
+          riding || !animationsEnabled ? null : golfer.segKind,
           WALK_STRIDES_PER_TILE,
         );
         sprite.lastPos = { x: golfer.x, y: golfer.y };
@@ -552,13 +569,17 @@ export function createLiveEntitiesSceneSystem(
           sprite.dirX = golfer.dirX;
           sprite.dirY = golfer.dirY;
         }
+        // Count-only automatic finishes have no retained putt motion. Never
+        // wind up for an inferred stroke or reuse the previous motion owner.
+        const retainedPutt = golfer.addressingPutt || golfer.ballMotion?.active && golfer.ballMotion.identity.club === "Putter";
+        const shot = golfer.shot === "putt" && !retainedPutt ? null : golfer.shot;
         const pose = golferPose({
-          segKind: golfer.segKind,
+          segKind: riding || !animationsEnabled ? null : golfer.segKind,
           segT: golfer.segT,
-          shot: golfer.shot,
+          shot: animationsEnabled ? shot : null,
           facingOct: facingOctant(sprite.dirX, sprite.dirY, rotation),
           walkPhase: animationsEnabled ? sprite.walkPhase : 0,
-          timeSec: animationsEnabled ? nowMs / 1000 : 0,
+          timeSec: animationsEnabled && !riding ? nowMs / 1000 + (golfer.id % 17) * .17 : 0,
           reaction: sprite.reaction,
         });
         const frame = golferFrameName(sprite.variant, pose, false);
@@ -608,8 +629,9 @@ export function createLiveEntitiesSceneSystem(
         while (entry.motionEventCursor < retainedMotion.events.length
           && retainedMotion.events[entry.motionEventCursor].time <= retainedMotion.pose.time) {
           const event = retainedMotion.events[entry.motionEventCursor++];
-          if (event.kind !== "collision" && event.kind !== "first_contact") continue;
-          const terrain = event.kind === "collision" ? retainedMotion.collisionTerrain : retainedMotion.contactTerrain;
+          if (event.kind === "first_contact" && retainedMotion.identity.club === "Putter") continue;
+          const terrain = retainedImpactTerrain(retainedMotion, event.kind);
+          if (terrain === null) continue;
           const fx = landingBehavior(terrain as Terrain | null).fx;
           const key = `${event.point.x}:${event.point.y}:${fx}`;
           if (!fx || entry.motionLastImpact === key) continue;
@@ -621,8 +643,10 @@ export function createLiveEntitiesSceneSystem(
           startleAtmosphere(event.point, nowMs);
         }
         const relief = retainedMotion.pose.reliefPosition;
-        const contact = retainedMotion.events.find((event) => event.kind === "first_contact");
-        const showRelief = relief != null && contact != null && retainedMotion.pose.time >= contact.time;
+        const reliefEvent = retainedMotion.groundRestTerrain === undefined
+          ? retainedMotion.events.find((event) => event.kind === "first_contact")
+          : retainedMotion.events.at(-1);
+        const showRelief = relief != null && reliefEvent != null && retainedMotion.pose.time >= reliefEvent.time;
         if (showRelief && !entry.reliefMarker) {
           entry.reliefMarker = createGraphics();
           entry.reliefMarker.label = "live-shot-relief-marker";
@@ -664,10 +688,11 @@ export function createLiveEntitiesSceneSystem(
           x = retainedMotion.pose.point.x;
           y = retainedMotion.pose.point.y;
           const sink = retainedMotion.events.find((event) => {
-            const terrain = event.kind === "collision" ? retainedMotion.collisionTerrain : event.kind === "first_contact" ? retainedMotion.contactTerrain : null;
+            const terrain = retainedImpactTerrain(retainedMotion, event.kind);
             return terrain === "water" || terrain === "wetland";
           });
-          hidden = sink != null && retainedMotion.pose.time >= sink.time;
+          hidden = (sink != null && retainedMotion.pose.time >= sink.time)
+            || (retainedMotion.pose.time >= 1 && retainedMotion.events.at(-1)?.kind === "hole_out");
         } else if (animationsEnabled && golfer.segKind === "flight") {
           const pose = ballFlightPose(golfer.segT, distanceTiles, shot, behavior);
           if (!golfer.ballUsesResolvedRollout) {
@@ -697,6 +722,7 @@ export function createLiveEntitiesSceneSystem(
           ? tileCenterIso(x, y, retainedMotion.pose.heightYards / ELEVATION_STEP_YARDS, rotation)
           : { x: ground.x, y: ground.y - heightPx };
         if (retainedMotion?.active) {
+          if (retainedMotion.pose.reboundYards) ballPosition.y = ground.y - reboundHeightPx(retainedMotion.pose.reboundYards);
           heightPx = ground.y - ballPosition.y;
           shadowScale = Math.max(.2, 1 - Math.max(0, heightPx) / 160);
         }

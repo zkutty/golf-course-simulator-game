@@ -63,13 +63,7 @@ interface Window {
       markerIndex: number;
       objectsIndex: number;
     } | null;
-    terrainPreview(): {
-      revision: number;
-      previewKind: "stroke" | "surface-edit";
-      selectedTerrain: import("./game/models/types").Terrain | null;
-      materials: import("./game/models/types").Terrain[];
-      colors: Partial<Record<import("./game/models/types").Terrain, number>>;
-    } | null;
+    terrainPreview(): import("./ui/renderer/scenes/overlaysDiagnosticsScene").TerrainPreviewRenderDiagnostics | null;
     routeOverlay(): {
       geometrySamples: number;
       semanticTargets: number;
@@ -207,7 +201,7 @@ interface Window {
     setPinRotationForTest(rotation: import("./game/models/types").PinRotation): void;
     setGraphicsQualityFixture(quality: "high" | "medium" | "low"): void;
     setRendererThemeFixture(theme: import("./game/models/types").LandTheme): void;
-    setRendererSeasonFixture(season: import("./game/seasons/types").SeasonName): void;
+    setRendererSeasonFixture(season: import("./game/seasons/types").SeasonName, phase?: "settled"): void;
     setZk330GroundingFixture(): void;
     setZk330GroundingProgress(progress: number): void;
     setZk330GroundingPause(): void;

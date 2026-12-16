@@ -1,3 +1,5 @@
+import { indexPaintPreview } from "../game/render/parklandSightlines";
+import type { PlacementContext, PlacementReceipt } from "../game/render/placementFeedback";
 import { createPathPreviewMeasurement, pathPreviewTelemetrySnapshot } from "../game/render/pathPreviewTelemetry";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 // Pixi's strict-CSP adapter replaces runtime-generated shader/uniform
@@ -56,7 +58,6 @@ import { formatCurrency } from "../i18n/format";
 import type { MessageKey } from "../i18n/catalog";
 import { useI18n } from "../i18n/useI18n";
 import { ELEVATION_MAX, getElevation } from "../game/models/elevation";
-import { retainedPreviewShotPose } from "../game/render/ballFlight";
 import { TERRAIN_PALETTES, terrainPattern } from "../accessibility/terrainPalettes";
 import type { ColorVisionMode } from "../game/onboarding/profile";
 import type { ResortOperations } from "../game/property/types";
@@ -93,12 +94,15 @@ import {
 import {
   buildVisualHeightfield,
   createLandscapeComponentCache,
+  joinPondMargins,
   maintainedChunkUnderlay,
   sampleLandscapeSurfaceHeight,
   sampleVisualHeight,
   shouldRenderLegacyElevationFace,
   type LandscapeComponent,
 } from "../game/render/landscapeGeometry";
+import { buildWasteAreaField } from "../game/render/wasteAreaField";
+import { createBankRamp, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
 import { buildHazardBankFacePlan, hazardChunkUnderlay, hazardDepthProfile, isInteriorBankFacingViewer } from "../game/render/hazardDepth";
 import { buildLandscapeBoundaryRuns } from "../game/render/landscapeEdges";
 import { buildSignedContourRibbons, shouldProjectContourRibbon } from "../game/render/contourRibbons";
@@ -106,7 +110,7 @@ import {
   buildHazardVisualRings,
   classifyBunkerVisualType,
 } from "../game/render/bunkerShapes";
-import { buildMacroLandformRaster } from "../game/render/macroLandform";
+import { createLandformLightingCache } from "../game/render/macroLandform";
 import { buildMacroLandformMeshData } from "../game/render/macroLandformMesh";
 import { buildLandformLevels } from "../game/render/landformGeometry";
 import { isMaintained } from "../game/render/materialFields";
@@ -592,6 +596,9 @@ function createCompactedPathCoreTexture(
 // (screen lower-left) face sits in shadow, the SE-facing face catches more.
 
 export interface PixiStageProps {
+  firstFairway?: boolean;
+  placement?: PlacementContext;
+  placementReceipt?: { current: PlacementReceipt | null };
   course: Course;
   holes: Hole[];
   obstacles: Obstacle[];
@@ -691,6 +698,7 @@ export interface PixiStageProps {
   playerShotPreview?: PlayerShotPreview | null;
   openingMarker?: RenderSnapshot["openingMarker"];
   openingTargets?: RenderSnapshot["openingTargets"];
+  openingWatch?: { id: string; points: readonly Point[] } | null;
   openingFollow?: boolean;
   onOpeningFollowCanceled?: () => void;
   playableShotMode?: boolean;
@@ -1009,6 +1017,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const [flyoverCard, setFlyoverCard] = useState<{ hole: number; par: number; yards: number } | null>(null);
   const [rendererError, setRendererError] = useState(false);
   const [controllerTerrainStrokePreview, setTerrainStrokePreview] = useState<SurfaceEditorTerrainPreview | null>(null);
+  const paintHover = useRef<{ tile: Point; preview: SurfaceEditorTerrainPreview; quote: typeof props.onPreviewTerrainStroke } | null>(null);
   const terrainStrokePreview = props.surfaceWidthPreview ?? controllerTerrainStrokePreview;
   const [fineGreenStrokePreview, setFineGreenStrokePreview] = useState<FineGreenSculptPreview | null>(null);
   const [clickSplineDraft, setClickSplineDraft] = useState<Point[]>([]);
@@ -1295,6 +1304,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     ],
     structuresProps: structuresPropsRevisionDependencies({
       atlasRevision,
+      firstFairway: props.firstFairway,
       course,
       effectiveTiles,
       graphicsQuality: props.graphicsQuality,
@@ -1317,6 +1327,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
     liveEntities: [course, effectiveTiles, rotation, surfaceHeightAt],
     naturalProps: [
       atlasRevision,
+      props.firstFairway,
+      props.firstFairway && course.property?.assets,
+      props.firstFairway && course.decorations,
+      props.firstFairway && holes,
       course.buildings,
       course.elevations,
       course.height,
@@ -1345,11 +1359,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
     }),
     propertyAssets: propertyAssetsRevisionDependencies({
       course,
+      firstFairway: props.firstFairway,
       hasResortServicePressure,
       rotation,
       surfaceHeightAt,
     }),
     holeMarkers: holeMarkersRevisionDependencies({
+      openingFrom: props.openingMarker?.shot.from,
       holes,
       activePinRotation: course.activePinRotation,
       draftTee,
@@ -1385,8 +1401,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
       rotation,
       surfaceHeightAt,
     ],
-    openingPreview: [props.openingMarker, props.openingTargets, rotation, surfaceHeightAt],
+    openingPreview: [props.openingMarker, props.openingTargets, rotation, surfaceHeightAt, atlasRevision, props.reducedMotion, props.graphicsQuality],
     estateSurvey: [
+      props.firstFairway,
       course.elevations,
       course.estate,
       course.height,
@@ -1399,6 +1416,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   });
   const renderSnapshot = useMemo<RenderSnapshot>(() => ({
     course,
+    firstFairway: props.firstFairway && course.theme === "parkland",
     obstacles,
     effectiveTiles,
     holes,
@@ -1447,6 +1465,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     props.animationsEnabled,
     props.colorVision,
     props.graphicsQuality,
+    props.firstFairway,
     props.playerRound,
     props.playerShotAim,
     props.openingMarker,
@@ -1566,9 +1585,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
     resolutionScale: props.resolutionScale,
     showGridOverlays,
     cameraState,
+    openingWatch: props.openingWatch,
     openingFollow: props.openingFollow,
     openingFocus: props.openingMarker
-      ? retainedPreviewShotPose(props.openingMarker.shot, props.openingMarker.progress).ball ?? props.openingMarker.golfer
+      ? props.openingMarker.ball ?? props.openingMarker.golfer
       : null,
     onOpeningFollowCanceled: props.onOpeningFollowCanceled,
     onRotationCommit: setRotation,
@@ -1602,8 +1622,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const element = containerRef.current;
       if (!element) return;
       let cursor = "crosshair";
+      paintHover.current = null;
       if (tile && editorMode === "PAINT" && selectedTerrain && worldCash !== undefined) {
         const preview = onPreviewTerrainStroke?.([tile]);
+        if (preview && terrainTool === "curve") paintHover.current = { tile, preview, quote: onPreviewTerrainStroke };
         if (preview && !preview.affordable) cursor = "not-allowed";
       }
       element.style.cursor = cursor;
@@ -1643,7 +1665,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     onCommitTerrainStroke, onPreviewFineGreenStroke, onPreviewSurfaceFeatureEdit,
     onPreviewTerrainStroke, onViewChange, onPickGolfer, props.animationsEnabled, props.cameraSmoothing, props.edgeScroll,
     props.edgeScrollSpeed, props.graphicsQuality, props.keybindings, props.onCameraUpdate,
-    props.onOpeningFollowCanceled, onSurfaceFeatureSelectionChange, props.openingFollow, props.openingMarker,
+    props.onOpeningFollowCanceled, onSurfaceFeatureSelectionChange, props.openingWatch, props.openingFollow, props.openingMarker,
     props.playableShotMode, props.resolutionScale, props.showGolfers, rotation,
     selectedTeeSet, selectedTerrain, showGridOverlays, surfaceHeightAt, terrainTool,
     liveActive, golfersRef, worldCash]);
@@ -2315,16 +2337,15 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const signature = [
         course.name, course.width, course.height, activeHoleIndex,
         course.activePinRotation ?? "A", selectedTeeSet ?? "member",
-        courseSceneComposition.courseHash, courseSceneComposition.obstacleHash,
         courseSceneComposition.semanticSeed, showGridOverlays ? "overview" : "normal",
       ].join(":");
-      controller.autoFit(signature);
+      controller.autoFit(signature, props.firstFairway);
     }
     controller.applyReferenceCamera(props.referenceCamera ?? null);
   }, [
     activeHoleIndex, appReady, cameraState, course.activePinRotation,
     course.height, course.name, course.width, courseSceneComposition,
-    props.referenceCamera, selectedTeeSet, showGridOverlays,
+    props.firstFairway, props.referenceCamera, selectedTeeSet, showGridOverlays,
   ]);
 
   useEffect(() => {
@@ -3080,6 +3101,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     presentationRuntime,
   ]);
 
+  const buildMacroLandformRaster = useMemo(createLandformLightingCache, []);
+
   // Connected landscape presentation. Gameplay remains whole-tile. The
   // original chunk renderer remains the failure fallback, while Low receives
   // the same common turf field without creating connected-surface owners.
@@ -3144,7 +3167,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     ])) as Record<Terrain, SeasonalTerrainTreatment | null>;
 
     const textureFor = (terrain: Terrain, finePathCore = false) => {
-      const baseColor = themedColors[terrain];
+      const parklandPath = finePathCore && course.theme === "parkland" && props.colorVision === "standard" && !props.terrainPatterns;
+      const baseColor = parklandPath ? 0xc5ad86 : themedColors[terrain];
       const authored = quality !== "low" && !finePathCore && props.colorVision === "standard" && !props.terrainPatterns
         ? getLandscapeMaterialField(course.theme, terrain, quality)
         : null;
@@ -3273,6 +3297,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     bandLayer.eventMode = "none";
     bandLayer.sortableChildren = true;
 
+    const pondLayer = new PIXI.Container();
+    pondLayer.eventMode = "none";
     const recessedLayer = new PIXI.Container();
     recessedLayer.eventMode = "none";
     const landformLayer = new PIXI.Container();
@@ -3294,7 +3320,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
       componentDepths.set(component, depth);
       return depth;
     };
-    const sortedComponents = [...components].sort((a, b) => cachedComponentDepth(a) - cachedComponentDepth(b));
+    const sortedComponents = joinPondMargins(components, course.width, course.height, landscapeOptionsForQuality(quality))
+      .sort((a, b) => cachedComponentDepth(a) - cachedComponentDepth(b));
     const composableSemanticFields = composableSources && quality !== "low"
       ? composableRuntime!.resolveParklandSemanticFieldSources(
         quality,
@@ -3351,6 +3378,29 @@ export function PixiStage(requestedProps: PixiStageProps) {
       )
       : layer;
     if (presentationLayer !== layer) terrainScene.lowPresentationLayer = presentationLayer;
+    // Dry waste follows the surrounding grade. A single sparse mesh keeps
+    // its gravel continuous across painted cells and feathers into the turf.
+    const waste = composableActive
+      ? buildWasteAreaField(presentationTiles, course.width, quality, themedColors.waste_area, props.terrainPatterns)
+      : null;
+    let wasteTexture: PIXI.Texture | null = null;
+    if (waste) {
+      const source = new PIXI.BufferImageSource({
+        resource: waste.pixels, width: waste.width, height: waste.height,
+        format: "rgba8unorm", alphaMode: "premultiplied-alpha",
+      });
+      source.style.scaleMode = "linear";
+      wasteTexture = terrainScene.ownGeneratedTexture(new PIXI.Texture({ source }));
+      const geometry = composableRuntime!.buildParklandComposableMeshGeometry(
+        waste.entries, course.width, subdivisions, entry => entry.cell,
+        (_, x, y) => project({ x, y }), "within-cell", waste.uv,
+      );
+      const gravel = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture: wasteTexture });
+      gravel.tint = seasonalByTerrain.waste_area?.textureTint ?? 0xffffff;
+      gravel.label = "parkland-waste-gravel";
+      gravel.eventMode = "none";
+      presentationLayer.addChild(gravel);
+    }
     // Low keeps its economical turf/hazard renderer. The shared path meshes
     // are installed above that presentation at every quality tier.
     if (quality === "low" && composableActive) {
@@ -3380,24 +3430,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
           visualType,
         );
         const visualRings = authoredRings.map((ring) => {
-          // At overview resolution the canonical ring's small scallops alias
-          // back into its source cell staircase. Three bounded Chaikin passes
-          // retain the accepted ring inside its authored envelope while
-          // presenting one continuous lake/bunker silhouette.
+          // Pond rings are already filtered by world distance. Repeated
+          // averaging here would collapse small ponds and dry islands.
+          if (!isSand) return ring;
           let smoothed = ring.map((point) => ({ ...point }));
-          if (!isSand) for (let pass = 0; pass < 3 && smoothed.length >= 9; pass++) {
-            const source = smoothed;
-            smoothed = source.map((_point, index) => {
-              let x = 0;
-              let y = 0;
-              for (let offset = -4; offset <= 4; offset++) {
-                const sample = source[(index + offset + source.length) % source.length];
-                x += sample.x;
-                y += sample.y;
-              }
-              return { x: x / 9, y: y / 9 };
-            });
-          }
           for (let pass = 0; pass < 2 && smoothed.length >= 3; pass++) {
             smoothed = smoothed.flatMap((point, index) => {
               const next = smoothed[(index + 1) % smoothed.length];
@@ -3413,7 +3449,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           hazardComponent.terrain,
           hazardComponent.cells.length,
           ring,
-          true,
+          isSand,
         ));
         const hazardMesh = composableRuntime!.createParklandComposableMesh(
           textureFor(hazardComponent.terrain),
@@ -3436,12 +3472,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
         );
         hazardMesh.eventMode = "none";
         hazardMesh.label = `parkland-low-organic-hazard:${hazardComponent.terrain}:${hazardComponent.topologyKey}`;
-        hazardMesh.mask = mask;
-        presentationLayer.addChild(hazardMesh, mask);
+        const surface = withMarshPatches(hazardMesh, hazardComponent, presentationTiles, course.width, project);
+        surface.mask = mask;
+        presentationLayer.addChild(surface, mask);
         const edge = new PIXI.Graphics();
         edge.eventMode = "none";
-        for (const ring of visualRings) {
-          const points = ring.map(project);
+        for (const [index, ring] of visualRings.entries()) {
+          const points = (isSand ? ring : plans[index]?.innerRing ?? ring).map(project);
           if (points.length < 3) continue;
           edge.moveTo(points[0].x, points[0].y);
           for (let index = 1; index < points.length; index++) edge.lineTo(points[index].x, points[index].y);
@@ -3464,9 +3501,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
       stampAtlasGeneration(rendererLayers.terrain, atlasRevision);
       stampAtlasGeneration(layer, atlasRevision);
       recordM35Metric("connectedRebuild", performance.now() - rebuildStartedAt);
-      return;
+      return () => terrainScene.releaseGeneratedTexture(wasteTexture);
     }
     for (const component of sortedComponents) {
+      if (waste && component.terrain === "waste_area") continue;
       const presentationTerrain = component.terrain;
       // Canonical seams may displace slightly beyond authoritative ownership.
       // The render-only halo guarantees that the accepted mask always has
@@ -3510,6 +3548,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
           bunkerVisualType ?? undefined,
         )
         : component.rings;
+      const isPond = component.terrain === "water" || component.terrain === "wetland";
+      let bankRamp = terrainScene.landscapeMaterialTextures.get("pond-bank");
+      if (isPond && (!bankRamp || bankRamp.destroyed)) {
+        bankRamp = terrainScene.ownGeneratedTexture(createBankRamp());
+        terrainScene.landscapeMaterialTextures.set("pond-bank", bankRamp);
+      }
       const hazardPlans = visualRings.map((ring) => (
         buildHazardBankFacePlan(component.terrain, component.cells.length, ring)
       ));
@@ -3521,15 +3565,26 @@ export function PixiStage(requestedProps: PixiStageProps) {
         const maskRings = hazardPlans.some(Boolean)
           ? visualRings.map((ring, index) => hazardPlans[index]?.innerRing ?? ring)
           : visualRings;
+        const projectFloor = (point: Point) => worldToIso(
+          point.x, point.y,
+          sampleLandscapeSurfaceHeight(heightfield, component, point.x, point.y, true),
+          rotation,
+        );
+        // The entrance contact fixture executes this exact production mask.
+        // The shallows sampler above must use the same physical floor.
         const mask = composableRuntime!.createLandscapeRingMask(maskRings, (point) => worldToIso(
           point.x, point.y,
           sampleLandscapeSurfaceHeight(heightfield, component, point.x, point.y, true),
           rotation,
         ));
-        mesh.mask = mask;
-        layer.addChild(mesh, mask);
+        const floor = isPond && bankRamp
+          ? pondSurface(mesh, maskRings, projectFloor, component.cells.length, component.terrain === "wetland", bankRamp)
+          : mesh;
+        const surface = withMarshPatches(floor, component, presentationTiles, course.width, projectFloor);
+        surface.mask = mask;
+        (isPond ? pondLayer : layer).addChild(surface, mask);
       }
-      if (component.terrain === "water" || component.terrain === "wetland") {
+      if (isPond) {
         const firstCell = component.cells[0];
         const gx = firstCell % course.width;
         const gy = Math.floor(firstCell / course.width);
@@ -3580,7 +3635,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
             const gradePlaneInset = projectDepthPoint({ ...inner, height: gradeHeight });
             const floor = projectDepthPoint({ ...inner, height: floorHeight });
             positions.push(grade.x, grade.y, floor.x, floor.y);
-            uvs.push(0, 0, 1, 1);
+            uvs.push(0.25, 0, 0.25, 1);
             gradePoints.push(grade);
             gradePlaneInsetPoints.push(gradePlaneInset);
             floorPoints.push(floor);
@@ -3628,7 +3683,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
                 uvs: new Float32Array(uvs),
                 indices: new Uint32Array(indices),
               }),
-              texture: PIXI.Texture.WHITE,
+              texture: isSand ? PIXI.Texture.WHITE : bankRamp,
             });
             bank.eventMode = "none";
             bank.label = label;
@@ -3638,13 +3693,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
           };
           addBankFace(
             farIndices,
-            isSand ? shade(themedColors.rough, 0.98) : shade(themedColors.rough, 0.9),
+            isSand ? shade(themedColors.rough, 0.98) : shade(themedColors.rough, 1.18),
             0.9,
             `hazard-bank-far:${component.terrain}`,
           );
           addBankFace(
             nearIndices,
-            isSand ? shade(bankLight, 0.72) : shade(bankLight, 0.8),
+            isSand ? shade(bankLight, course.theme === "parkland" ? .91 : .72) : mixColor(bankLight, 0xcabc80, 0.5),
             1,
             `hazard-bank-near:${component.terrain}`,
           );
@@ -3659,7 +3714,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           recessedLayer.addChild(lip);
           {
             floorSeam.stroke({
-              width: isSand ? 1.8 : 2,
+              width: isSand ? 1.8 : 1.1,
               color: isSand ? shade(bankDark, 0.55) : shade(bankDark, 0.75),
               alpha: 0.7,
               cap: "round",
@@ -3781,14 +3836,15 @@ export function PixiStage(requestedProps: PixiStageProps) {
       }
     }
 
-    // One world-anchored filtered light field makes subpixel heightfield roll
-    // legible at normal scale. Purpose-built hazard and path planes are
-    // transparent in the source raster, so this layer owns only broad grade.
+    // Light the continuous turf backing below each organic pond. A square
+    // hole in the lighting field would expose the original painted corners.
+    // The masked water planes sit above this grade and below their banks.
     const macroRaster = buildMacroLandformRaster(
       heightfield,
-      effectiveTiles,
+      effectiveTiles.map(terrain => terrain === "water" || terrain === "wetland" || (waste && terrain === "waste_area") ? "rough" : terrain),
       course.theme,
       quality === "high" ? 6 : 4,
+      "parkland-daylight",
     );
     const textureFromRgba = (rgba: Uint8ClampedArray) => {
       const canvas = document.createElement("canvas");
@@ -3841,6 +3897,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     // visible relief. Never emit lines, closed rings or shoulder backfaces.
     const landformLevels = buildLandformLevels(heightfield, effectiveTiles, course.elevations);
     layer.addChild(landformLayer);
+    layer.addChild(pondLayer);
     layer.addChild(recessedLayer);
     layer.addChild(bandLayer);
     layer.addChild(pathMaterialLayer);
@@ -3883,10 +3940,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
       orderedSelection?.dispose();
       if (parklandOrderedSelectionRef.current === orderedSelection) parklandOrderedSelectionRef.current = null;
       for (const texture of generatedMacroTextures) terrainScene.releaseGeneratedTexture(texture);
+      terrainScene.releaseGeneratedTexture(wasteTexture);
     };
     });
   }, [
     atlasContext,
+    buildMacroLandformRaster,
     appReady,
     atlasRevision,
     effectiveTiles,
@@ -4075,6 +4134,16 @@ export function PixiStage(requestedProps: PixiStageProps) {
     const layers = layersRef.current;
     if (!app || !layers) return;
 
+    const projectEdit = (p: Point) => tileCenterIso(
+      p.x, p.y, surfaceHeightAt(p.x + .5, p.y + .5), rotation,
+    );
+    const strokeMask = props.firstFairway && editorMode === "PAINT" && terrainStrokePreview
+      ? indexPaintPreview(terrainStrokePreview.previewKind === "surface-edit"
+        ? terrainStrokePreview.tiles : terrainStrokePreview.acceptedTiles, projectEdit)
+      : undefined;
+    let lastHover: Point | undefined;
+    let hoverMask: ReturnType<typeof indexPaintPreview>;
+
     const tick = (ticker: PIXI.Ticker) => {
       const dtMs = ticker.deltaMS;
       const nowMs = performance.now();
@@ -4082,7 +4151,18 @@ export function PixiStage(requestedProps: PixiStageProps) {
 
       const overlaysDiagnostics = overlaysDiagnosticsSceneRef.current;
       overlaysDiagnostics?.beginFrame(nowMs);
+      const paintTarget = editorMode === "PAINT" && onCommitTerrainStroke && paintHover.current?.quote === onPreviewTerrainStroke
+        ? paintHover.current : null;
+      if (props.firstFairway && paintTarget?.tile !== lastHover) {
+        lastHover = paintTarget?.tile;
+        hoverMask = lastHover ? indexPaintPreview([lastHover], projectEdit) : undefined;
+      }
       overlaysDiagnostics?.tick({
+        firstFairway: props.firstFairway,
+        placement: props.placement,
+        placed: props.placementReceipt?.current,
+        paintHover: paintTarget,
+        animationsEnabled: tickerAnimationsEnabled,
         wizardStep,
         holes,
         activeHoleIndex,
@@ -4092,6 +4172,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         effectiveTiles,
         rotation,
         surfaceHeightAt,
+        visualHeightfield,
         editorMode,
         selectedTerrain,
         terrainStrokePreview,
@@ -4156,6 +4237,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         animationsEnabled: tickerAnimationsEnabled,
         treeSway: tickerTreeSway,
         focus: selectedIso,
+        coversEdit: strokeMask ?? hoverMask,
       });
 
       perfMark("water+sway");
@@ -4249,7 +4331,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     return () => {
       app.ticker?.remove(tick);
     };
-  }, [appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt]);
+  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
 
   useEffect(() => {
     const app = appRef.current;
@@ -4265,6 +4347,35 @@ export function PixiStage(requestedProps: PixiStageProps) {
     });
     return () => cancelAnimationFrame(frame);
   }, [appReady, rendererPresented]);
+
+  // Keep the quote on its current side until it covers the cut and the
+  // other side is clear. Measure only on a changed quote, never per frame.
+  const quoteRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const quote = quoteRef.current, screen = appRef.current?.screen;
+    if (!quote || !screen || !terrainStrokePreview) return;
+    if (selectedTerrain !== "fairway" || terrainStrokePreview.previewKind !== "stroke"
+        || course.theme !== "parkland") {
+      delete quote.dataset.side;
+      return;
+    }
+    const stage = containerRef.current;
+    if (!stage || !screen.width || !screen.height) return;
+    const width = stage.clientWidth;
+    const sx = width / screen.width, sy = stage.clientHeight / screen.height;
+    const margin = quote.offsetWidth + 36;
+    const bottom = quote.offsetTop + quote.offsetHeight + 20;
+    let left = false, right = false;
+    for (const { x, y } of terrainStrokePreview.tiles) {
+      const point = worldPointToScreen(x + .5, y + .5, getElevation(course, x, y));
+      if (point.y * sy > bottom) continue;
+      if (point.x * sx < margin) left = true;
+      if (point.x * sx > width - margin) right = true;
+      if (left && right) return;
+    }
+    if (right) quote.dataset.side = "left";
+    else if (left) delete quote.dataset.side;
+  }, [course, rotation, selectedTerrain, terrainStrokePreview, worldPointToScreen]);
 
   // Camera and editor input listeners are owned by ViewportInputController.
 
@@ -4322,7 +4433,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
         )
         && (
         <div
+          ref={quoteRef}
           data-testid="terrain-stroke-preview"
+          className="cc-stroke-summary"
           role="status"
           aria-live="polite"
           data-affordable={terrainStrokePreview.affordable}
@@ -4330,8 +4443,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
             position: "absolute",
             top: 14,
             right: 14,
-            minWidth: 250,
-            padding: "12px 14px",
+            minWidth: "min(210px, 85%)",
+            maxWidth: "min(280px, 86%)",
+            padding: "7px 10px",
             borderRadius: 10,
             pointerEvents: "none",
             color: "#f7f1de",
@@ -4381,7 +4495,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           )}
           {terrainStrokePreview.removedObstacles.length > 0 && (
             <div>
-              {t("terrainStroke.clears", {
+              {t(terrainStrokePreview.removedObstacles.length === 1 ? "terrainStroke.clearsOne" : "terrainStroke.clears", {
                 count: terrainStrokePreview.removedObstacles.length,
               })}
             </div>
@@ -4430,10 +4544,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
               })}
             </div>
           )}
-          <div style={{ fontWeight: 700 }}>
+          <div className="cc-stroke-summary__net" style={{ fontWeight: 700 }}>
             {t("terrainStroke.net", { net: terrainStrokePreview.net >= 0 ? formatCurrency(terrainStrokePreview.net) : t("terrainStroke.refund", { amount: formatCurrency(-terrainStrokePreview.net) }) })}
           </div>
-          <div>{t("terrainStroke.cash", { cash: formatCurrency(terrainStrokePreview.cash), projected: formatCurrency(terrainStrokePreview.projectedCash) })}</div>
+          <div className="cc-stroke-summary__cash">{t("terrainStroke.cash", { cash: formatCurrency(terrainStrokePreview.cash), projected: formatCurrency(terrainStrokePreview.projectedCash) })}</div>
           {(terrainStrokePreview.excludedCount > 0 || terrainStrokePreview.unchangedCount > 0 || terrainStrokePreview.duplicateCount > 0) && (
             <div style={{ opacity: 0.88 }}>
               {t("terrainStroke.exclusionsDetailed", {
@@ -4452,7 +4566,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
               {t("terrainStroke.insufficient", { shortfall: formatCurrency(terrainStrokePreview.shortfall) })}
             </div>
           )}
-          <div style={{ opacity: 0.65, marginTop: 3 }}>{t("terrainStroke.instructions")}</div>
+          <div style={{ opacity: 0.65, marginTop: 3 }}>
+            {terrainStrokePreview.affordable && terrainStrokePreview.changedCount > 0
+              ? t("terrainStroke.instructions")
+              : t("terrainStroke.noChangeInstructions")}
+          </div>
         </div>
       )}
       {fineGreenStrokePreview && (

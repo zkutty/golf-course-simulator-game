@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { hashCanonicalValue } from "../../utils/canonical";
 import { createNewGame } from "../gen/newGame";
 import type { Course, Terrain } from "../models/types";
 import {
@@ -12,6 +13,9 @@ import {
   reconcilePublicMilestones,
   type OnboardingReceipts,
 } from "./invitedPreview";
+import { openingPlaybackFrame, openingShots, openingStrokeTiming } from "./openingDemo";
+import { sampleRetainedShotMotion } from "../rules/shotMotion";
+import { invitedPreviewScoreBreakdown } from "./invitedPreviewScore";
 
 function oneHoleCourse(): ReturnType<typeof createNewGame> {
   const game = createNewGame({ mode: "sandbox", courseName: "Preview Links", seed: 686, theme: "parkland", experienceProfile: "relaxed", economicPressure: "friendly" });
@@ -45,6 +49,98 @@ describe("invited first-hole preview authority", () => {
     expect(game.world.week).toBe(beforeWorld.week);
     expect(game.world.tournaments).toEqual(beforeWorld.tournaments);
     expect(game.world.objectives).toEqual(beforeWorld.objectives);
+  });
+
+  it("keeps the pre-breakdown receipt, RNG-derived outcomes and reward byte-compatible", () => {
+    const { course, world } = oneHoleCourse();
+    const evidence = createInvitedPreviewEvidence(course, world, false)!;
+    const legacy = { ...evidence, group: evidence.group.map(({ scoreEvidence: _scoreEvidence, ...golfer }) => golfer) };
+
+    // Recorded on develop fe8d9436 before score evidence was added.
+    expect(evidence.id).toBe("invited-preview:686:1ee701bf");
+    expect(hashCanonicalValue(legacy)).toBe("1e786751");
+    expect(hashCanonicalValue(world)).toBe("3b3056bb");
+    expect(normalizeInvitedPreviewEvidence(copy(evidence))).toEqual(evidence);
+    expect(normalizeInvitedPreviewEvidence(copy(legacy))).toEqual(legacy);
+
+    const current = applyInvitedPreviewReward(world, { status: "observed", evidence, rewardReceipt: null }, course);
+    const restored = applyInvitedPreviewReward(world, { status: "observed", evidence: legacy, rewardReceipt: null }, course);
+    expect(current.applied).toBe(true);
+    expect(restored.applied).toBe(true);
+    expect(hashCanonicalValue(current.preview.rewardReceipt)).toBe("0d0931ff");
+    expect(restored.preview.rewardReceipt).toEqual(current.preview.rewardReceipt);
+    expect(restored.world).toEqual(current.world);
+    expect(world.cash).toBe(200_000);
+    expect(current.world.cash).toBe(200_750);
+  });
+
+  it.each([
+    { seed: 2, id: "invited-preview:2:09fa503d", scores: [16, 5], swingCount: 8, penalties: 8, putts: 0, finish: "attempt-limit" },
+    { seed: 5, id: "invited-preview:5:d06161c9", scores: [5, 3], swingCount: 2, penalties: 2, putts: 1, finish: "automatic-putts" },
+  ])("balances a par 3 with recorded swings, penalties and automatic putts (seed $seed)", (fixture) => {
+    // Seed 2 reproduces the shape of the video report on available terrain data:
+    // a high score follows fairway leaves, then the attempt cap ends the hole.
+    const { course, world } = oneHoleCourse();
+    const tee = course.holes[0].tee!;
+    const green = course.holes[0].green!;
+    course.tiles.fill("fairway");
+    course.elevations?.fill(0);
+    course.obstacles = [];
+    course.tiles[tee.y * course.width + tee.x] = "tee";
+    for (let y = green.y - 1; y <= green.y + 1; y++) {
+      for (let x = green.x - 1; x <= green.x + 1; x++) course.tiles[y * course.width + x] = "green";
+    }
+    world.runSeed = fixture.seed;
+
+    const evidence = createInvitedPreviewEvidence(course, world, false)!;
+    expect(evidence.id).toBe(fixture.id);
+    expect(evidence.group.map(({ strokes }) => strokes)).toEqual(fixture.scores);
+    expect(evidence.group.map(({ par }) => par)).toEqual([3, 3]);
+    const breakdowns = evidence.group.map(invitedPreviewScoreBreakdown);
+    expect(breakdowns[0]).toMatchObject({
+      swingCount: fixture.swingCount,
+      penaltyStrokes: fixture.penalties,
+      automaticPutts: fixture.putts,
+      finish: fixture.finish,
+    });
+    for (const breakdown of breakdowns) {
+      expect(breakdown.complete).toBe(true);
+      expect(breakdown.unexplainedStrokes).toBe(0);
+      expect(breakdown.rows.reduce((sum, row) => sum + row.accountedStrokes, 0)).toBe(breakdown.recordedTotal);
+      expect(breakdown.swingCount + breakdown.penaltyStrokes + breakdown.automaticPutts!).toBe(breakdown.recordedTotal);
+    }
+    const [first] = breakdowns[0].rows;
+    expect(first.nextLie.terrain).toBe("fairway");
+    expect(first.nextLie.position).toEqual(evidence.group[0].shots[0].rest);
+    expect(first.physicalRest).not.toBeNull();
+    expect(first.physicalRest).toEqual(evidence.group[0].scoreEvidence!.swings[0].physicalRest);
+  });
+
+  it("keeps historical and inconsistent evidence explicit even when totals happen to add up", () => {
+    const { course, world } = oneHoleCourse();
+    const evidence = createInvitedPreviewEvidence(course, world)!;
+    const [current, other] = evidence.group;
+    const { scoreEvidence: _scoreEvidence, ...legacy } = current;
+    const breakdown = invitedPreviewScoreBreakdown(legacy);
+    expect(breakdown).toMatchObject({ complete: false, automaticPutts: null, finish: null, unexplainedStrokes: 2, recordedTotal: 8 });
+    expect(breakdown.rows.every((row) => row.physicalRest === null && row.automaticPutts === null)).toBe(true);
+    expect(invitedPreviewScoreBreakdown({ ...legacy, strokes: 6 })).toMatchObject({ complete: false, unexplainedStrokes: 0 });
+    expect(invitedPreviewScoreBreakdown({ ...current, strokes: 7 })).toMatchObject({ complete: false, unexplainedStrokes: -1 });
+
+    const scoreEvidence = current.scoreEvidence!;
+    const physicalRest = { x: 0, y: 0 };
+    const relief = invitedPreviewScoreBreakdown({
+      ...current,
+      scoreEvidence: { ...scoreEvidence, swings: [{ ...scoreEvidence.swings[0], physicalRest }, ...scoreEvidence.swings.slice(1)] },
+    }).rows[0];
+    expect(relief.physicalRest).toEqual(physicalRest);
+    expect(relief.nextLie.position).toEqual(current.shots[0].rest);
+    expect(relief.physicalRest).not.toEqual(relief.nextLie.position);
+
+    const malformed = { ...evidence, group: [{ ...current, scoreEvidence: { version: 1, finish: "holed", swings: [] } }, other] };
+    const restored = normalizeInvitedPreviewEvidence(malformed)!;
+    expect(restored.group[0]).toEqual(legacy);
+    expect(restored.group[1]).toEqual(other);
   });
 
   it("binds the canonical identity to the selected-hole surface geometry", () => {
@@ -163,5 +259,53 @@ describe("invited first-hole preview authority", () => {
     const game = oneHoleCourse();
     const invalid: Course = { ...game.course, tiles: game.course.tiles.map(() => "water" as Terrain) };
     expect(createInvitedPreviewEvidence(invalid, game.world)).toBeNull();
+  });
+});
+
+describe("recorded Watch motion", () => {
+  it("retains the committed track on reload, including the last fractional step, without changing the receipt", () => {
+    const { course, world } = oneHoleCourse();
+    const evidence = createInvitedPreviewEvidence(course, world)!;
+    const loaded = normalizeInvitedPreviewEvidence(JSON.parse(JSON.stringify(evidence)))!;
+    expect(loaded).toEqual(evidence);
+    const shots = openingShots(loaded);
+    expect(shots.length).toBeGreaterThan(1);
+    for (const [index, { shot }] of shots.entries()) {
+      const track = shot.motion!;
+      expect(track.identity.shotId).toBe(shot.id);
+      const { strokeMs, totalMs } = openingStrokeTiming(shots, index);
+      for (const t of [0, .3, .75, .85, 1]) {
+        const frame = openingPlaybackFrame(loaded, index, (.16 + .70 * t) * strokeMs / totalMs)!;
+        const actual = sampleRetainedShotMotion(track, t)!;
+        expect(frame.pose?.profileSource).toBe("retained");
+        expect(frame.ball?.x).toBeCloseTo(actual.point.x, 5);
+        expect(frame.ball?.y).toBeCloseTo(actual.point.y, 5);
+        expect(frame.partner?.golferId).not.toBe(frame.golferId);
+        if (t < 1) expect(frame.resultReaction).toBeUndefined();
+      }
+      const end = openingPlaybackFrame(loaded, index, 1)!;
+      expect(end.ball).toEqual(track.physicalRest.point);
+      if (end.pair) expect(end.pair.end.map(player => player.golferId)).toEqual(loaded.group.map(g => g.id));
+      else if (end.walkAim) expect(end.walkTo).toEqual(shots[index + 1].shot.from);
+      else if (end.walkTo) expect(end.walkTo).toEqual(shot.rest);
+      if (end.partner) expect(end.partner.finished).toBe(!shots.slice(index + 1).some((next) => next.golferId !== end.golferId));
+    }
+  });
+
+  it("drops bad or mismatched optional motion without losing a single score row or rerolling", () => {
+    const { course, world } = oneHoleCourse();
+    const evidence = createInvitedPreviewEvidence(course, world)!;
+    const golfer = evidence.group[0];
+    for (const mismatch of ["ground", "id", "hole"]) {
+      const altered = copy(evidence);
+      const track = altered.group[0].scoreEvidence!.swings[0].motion!;
+      if (mismatch === "ground") track.groundPath[0].time = -1;
+      else if (mismatch === "hole") track.identity.holeId = "elsewhere";
+      else track.identity.shotId = "other";
+      const loaded = normalizeInvitedPreviewEvidence(altered)!;
+      expect(loaded.id).toBe(evidence.id);
+      expect(invitedPreviewScoreBreakdown(loaded.group[0])).toEqual(invitedPreviewScoreBreakdown(golfer));
+      expect(openingPlaybackFrame(loaded, 0, .35)!.pose?.profileSource).toBe("legacy-standard");
+    }
   });
 });

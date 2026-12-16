@@ -1,5 +1,5 @@
 import * as PIXI from "pixi.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_STATE } from "../../../game/gameState";
 import type { RenderSnapshot } from "../../../game/render/renderSnapshot";
 import { SceneSystemHost } from "../SceneSystemHost";
@@ -61,7 +61,8 @@ describe("Opening preview endpoint markers", () => {
     const shot = { id: "shot-impact", shotNumber: 1, intent: "safe" as const, club: "7i", from: { x: 1, y: 2 }, landing: { x: 8, y: 2 }, rest: { x: 9, y: 2 }, lieAfter: "green", penaltyStrokes: 0 };
     const tiles = [...DEFAULT_STATE.course.tiles];
     tiles[Math.floor(shot.landing.y + .5) * DEFAULT_STATE.course.width + Math.floor(shot.landing.x + .5)] = "green";
-    const landed = snapshot(1, { effectiveTiles: tiles, openingMarker: {
+    // A nearby tree without a committed strike must not override the green.
+    const landed = snapshot(1, { effectiveTiles: tiles, obstacles: [{ type: "tree", x: 8, y: 2 }], openingMarker: {
       previewId: "preview-1", golferId: "golfer-1", golferName: "Preview", shotId: shot.id, shot,
       index: 0, total: 1, progress: .8, golfer: shot.from, ball: shot.landing, landing: shot.landing, rest: shot.rest,
       complete: false,
@@ -75,6 +76,28 @@ describe("Opening preview endpoint markers", () => {
     expect(graphic.__coursecraftOpeningPreview).toMatchObject({ impact: null, impactCount: 0 });
     host.dispose();
     expect(layer.children).toEqual([]);
+  });
+
+  it("removes a holed ball and next-lie square, but preserves an automatic-putt leave", () => {
+    const layer = new PIXI.Container();
+    const host = new SceneSystemHost([createOpeningPreviewSceneSystem(layer)]);
+    const from = { x: 3, y: 2 }, rest = { x: 4, y: 2 };
+    const frame = (revision: number, lieAfter: string) => snapshot(revision, { openingMarker: {
+      previewId: "preview", golferId: "first", golferName: "Lee", shotId: "chip",
+      shot: { shotNumber: 2, club: "Chip", intent: "approach", from, landing: rest, rest, lieAfter, penaltyStrokes: 0 },
+      index: 1, total: 2, progress: 1, golfer: from, ball: rest, landing: rest, rest, complete: false,
+    } });
+    host.sync(frame(1, "green"));
+    const graphic = layer.children[0] as PIXI.Graphics;
+    const circle = vi.spyOn(graphic, "circle");
+    const rect = vi.spyOn(graphic, "rect");
+    host.sync(frame(2, "cup"));
+    expect(circle.mock.calls.some(([, , radius]) => radius === 2.45)).toBe(false);
+    expect(rect).not.toHaveBeenCalled();
+    host.sync(frame(3, "green"));
+    expect(circle.mock.calls.some(([, , radius]) => radius === 2.45)).toBe(true);
+    expect(rect).toHaveBeenCalled();
+    host.dispose();
   });
 
   it("keeps the penalty ball at touchdown across rotations, elevations, and quality tiers", () => {

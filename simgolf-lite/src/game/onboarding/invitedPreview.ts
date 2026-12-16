@@ -1,4 +1,5 @@
 import type { Course, ExperienceProfile, Point, World } from "../models/types";
+import { resolveCourseSetup } from "../models/courseSetup";
 import { getExperienceProfile } from "../balance/experience";
 import { ARCHETYPES, golferName } from "../live/archetypes";
 import { createGolferCapabilities, stableGolferSeed } from "../live/capabilities";
@@ -10,12 +11,19 @@ import { mulberry32 } from "../../utils/rng";
 import { hashCanonicalValue } from "../../utils/canonical";
 import { normalizedBuilding } from "../models/buildings";
 import { invitedPreviewShot } from "./invitedPreviewShot";
+import {
+  captureInvitedPreviewScore,
+  normalizeInvitedPreviewScore,
+  type InvitedPreviewScoreEvidence,
+} from "./invitedPreviewScore";
 
 export const INVITED_PREVIEW_VERSION = 1 as const;
 export const INVITED_PREVIEW_REWARD_ID = "founders-preview-pennant" as const;
 export const INVITED_PREVIEW_REWARD_CASH = 750 as const;
 export const INVITED_PREVIEW_REWARD_REPUTATION = 1 as const;
 export const PUBLIC_OPERATION_MILESTONES = [3, 6, 9] as const;
+
+const PREVIEW_SHOT_LIMIT = 12;
 
 export interface InvitedPreviewShotEvidence {
   /** Exact retained resolver identity. Absent only on v1 saves created before playback. */
@@ -25,6 +33,7 @@ export interface InvitedPreviewShotEvidence {
   club: string;
   from: Point;
   landing: Point;
+  /** v1 retained the position of the next lie, which can follow relief. */
   rest: Point;
   lieAfter: string;
   penaltyStrokes: number;
@@ -41,6 +50,8 @@ export interface InvitedPreviewGolferEvidence {
   reaction: "delighted" | "pleased" | "neutral" | "frustrated" | "unfair";
   thought: string;
   shots: InvitedPreviewShotEvidence[];
+  /** Independently versioned explanation. Historical v1 receipts omit it. */
+  scoreEvidence?: InvitedPreviewScoreEvidence;
 }
 
 /**
@@ -56,6 +67,7 @@ export interface InvitedPreviewEvidence {
   holeId: string;
   holeIndex: number;
   courseName: string;
+  playback?: { version: 1; pin: Point };
   group: InvitedPreviewGolferEvidence[];
 }
 
@@ -91,8 +103,14 @@ function firstValidHoleIndex(course: Course): number {
   return scoreCourseHoles(course).holes.findIndex((hole) => hole.isComplete && hole.isValid);
 }
 
+/** Project the original v1 receipt used to authorize the world reward. */
+function invitedPreviewReceipt<T extends Omit<InvitedPreviewEvidence, "id">>(evidence: T) {
+  const { playback: _playback, ...receipt } = evidence;
+  return { ...receipt, group: evidence.group.map(({ scoreEvidence: _scoreEvidence, ...golfer }) => golfer) };
+}
+
 export function canonicalInvitedPreviewEvidenceId(evidence: Omit<InvitedPreviewEvidence, "id">): string {
-  return `invited-preview:${evidence.runSeed >>> 0}:${hashCanonicalValue(evidence)}`;
+  return `invited-preview:${evidence.runSeed >>> 0}:${hashCanonicalValue(invitedPreviewReceipt(evidence))}`;
 }
 
 function invitedHoleFingerprint(course: Course, holeIndex: number): string {
@@ -111,12 +129,21 @@ function invitedHoleFingerprint(course: Course, holeIndex: number): string {
   });
 }
 
+/** Current geometry identity for a saved preview, without simulating another visit. */
+export function currentOpeningFingerprint(course: Course, evidence: InvitedPreviewEvidence): string | null {
+  const hole = course.holes[evidence.holeIndex];
+  if (!hole?.tee || !hole.green || (hole.id ?? `hole-${evidence.holeIndex + 1}`) !== evidence.holeId
+    || course.name !== evidence.courseName) return null;
+  return invitedHoleFingerprint(course, evidence.holeIndex);
+}
+
 function buildPreviewGolfer(
   course: Course,
   world: World,
   holeId: string,
   archetype: GolferArchetypeName,
   salt: number,
+  individualPlayback: boolean,
 ): InvitedPreviewGolferEvidence {
   const seed = ((world.runSeed >>> 0) ^ Math.imul(salt, 0x45d9f3b)) >>> 0;
   const rng = mulberry32(seed);
@@ -135,9 +162,12 @@ function buildPreviewGolfer(
     personality,
     capabilities,
     skipPreRoundPurchases: true,
+    individualPlayback,
   });
   const reaction = round.holeReactions?.[0];
   if (!reaction) throw new Error("Invited preview did not produce authoritative reaction evidence");
+  const outcomes = (round.shotOutcomes ?? []).filter((shot) => shot.holeId === holeId);
+  const retainedOutcomes = outcomes.slice(0, PREVIEW_SHOT_LIMIT);
   return {
     id: `preview-golfer:${salt}`,
     name: golferName(rng(), rng()),
@@ -148,12 +178,13 @@ function buildPreviewGolfer(
     satisfaction: reaction.satisfaction,
     reaction: reaction.outcome,
     thought: reaction.thought,
-    shots: (round.shotOutcomes ?? []).filter((shot) => shot.holeId === holeId).slice(0, 12).map(invitedPreviewShot),
+    shots: retainedOutcomes.map(invitedPreviewShot),
+    scoreEvidence: captureInvitedPreviewScore(retainedOutcomes, retainedOutcomes.length === outcomes.length, course),
   };
 }
 
 /** Run the private group through the shared strategic shot/reaction authority. */
-export function createInvitedPreviewEvidence(course: Course, world: World): InvitedPreviewEvidence | null {
+export function createInvitedPreviewEvidence(course: Course, world: World, individualPlayback = true): InvitedPreviewEvidence | null {
   const holeIndex = firstValidHoleIndex(course);
   const sourceHole = course.holes[holeIndex];
   if (holeIndex < 0 || !sourceHole?.tee || !sourceHole.green) return null;
@@ -171,9 +202,10 @@ export function createInvitedPreviewEvidence(course: Course, world: World): Invi
     holeId,
     holeIndex,
     courseName: course.name,
+    ...(individualPlayback ? { playback: { version: 1 as const, pin: { ...(resolveCourseSetup(sourceHole, "member", course.activePinRotation ?? "A").pin ?? sourceHole.green) } } } : {}),
     group: [
-      buildPreviewGolfer(previewCourse, world, holeId, "casual", 1),
-      buildPreviewGolfer(previewCourse, world, holeId, "lowHandicap", 2),
+      buildPreviewGolfer(previewCourse, world, holeId, "casual", 1, individualPlayback),
+      buildPreviewGolfer(previewCourse, world, holeId, "lowHandicap", 2, individualPlayback),
     ],
   };
   return { ...evidence, id: canonicalInvitedPreviewEvidenceId(evidence) };
@@ -181,8 +213,9 @@ export function createInvitedPreviewEvidence(course: Course, world: World): Invi
 
 /** Prove a carrier is the exact deterministic preview for this course/world. */
 export function invitedPreviewEvidenceMatchesAuthority(evidence: InvitedPreviewEvidence, course: Course, world: World): boolean {
-  const authoritative = createInvitedPreviewEvidence(course, world);
-  return authoritative != null && hashCanonicalValue(authoritative) === hashCanonicalValue(evidence);
+  const authoritative = createInvitedPreviewEvidence(course, world, !!evidence.playback);
+  return authoritative != null
+    && hashCanonicalValue(invitedPreviewReceipt(authoritative)) === hashCanonicalValue(invitedPreviewReceipt(evidence));
 }
 
 export function grantInvitedPreviewReward(state: InvitedPreviewState): InvitedPreviewState {
@@ -270,10 +303,12 @@ function point(value: unknown): Point | null {
 export function normalizeInvitedPreviewEvidence(value: unknown): InvitedPreviewEvidence | null {
   const candidate = record(value);
   if (candidate.version !== INVITED_PREVIEW_VERSION || typeof candidate.id !== "string" || !Number.isInteger(candidate.runSeed) || typeof candidate.holeFingerprint !== "string" || !/^[0-9a-f]{8}$/.test(candidate.holeFingerprint) || typeof candidate.holeId !== "string" || !Number.isInteger(candidate.holeIndex) || typeof candidate.courseName !== "string" || !Array.isArray(candidate.group) || candidate.group.length < 1 || candidate.group.length > 4) return null;
+  const playback = record(candidate.playback);
+  const pin = playback.version === 1 ? point(playback.pin) : null;
   const group: InvitedPreviewGolferEvidence[] = [];
   for (const item of candidate.group) {
     const golfer = record(item);
-    if (typeof golfer.id !== "string" || typeof golfer.name !== "string" || !["casual", "lowHandicap", "senior", "junior", "tourist", "pro"].includes(String(golfer.archetype)) || !finite(golfer.par) || !finite(golfer.strokes) || !finite(golfer.expectedScore) || !finite(golfer.satisfaction) || !["delighted", "pleased", "neutral", "frustrated", "unfair"].includes(String(golfer.reaction)) || typeof golfer.thought !== "string" || !Array.isArray(golfer.shots) || golfer.shots.length > 12) return null;
+    if (typeof golfer.id !== "string" || typeof golfer.name !== "string" || !["casual", "lowHandicap", "senior", "junior", "tourist", "pro"].includes(String(golfer.archetype)) || !finite(golfer.par) || !finite(golfer.strokes) || !finite(golfer.expectedScore) || !finite(golfer.satisfaction) || !["delighted", "pleased", "neutral", "frustrated", "unfair"].includes(String(golfer.reaction)) || typeof golfer.thought !== "string" || !Array.isArray(golfer.shots) || golfer.shots.length > PREVIEW_SHOT_LIMIT) return null;
     const shots: InvitedPreviewShotEvidence[] = [];
     for (const itemShot of golfer.shots) {
       const shot = record(itemShot);
@@ -281,9 +316,10 @@ export function normalizeInvitedPreviewEvidence(value: unknown): InvitedPreviewE
       if ((shot.id != null && (typeof shot.id !== "string" || !shot.id)) || !Number.isInteger(shot.shotNumber) || !["safe", "hero", "positional", "recovery", "approach"].includes(String(shot.intent)) || typeof shot.club !== "string" || !from || !landing || !rest || typeof shot.lieAfter !== "string" || !finite(shot.penaltyStrokes)) return null;
       shots.push({ ...(shot.id ? { id: shot.id } : {}), shotNumber: shot.shotNumber as number, intent: shot.intent as InvitedPreviewShotEvidence["intent"], club: shot.club, from, landing, rest, lieAfter: shot.lieAfter, penaltyStrokes: shot.penaltyStrokes });
     }
-    group.push({ id: golfer.id, name: golfer.name, archetype: golfer.archetype as GolferArchetypeName, par: golfer.par, strokes: golfer.strokes, expectedScore: golfer.expectedScore, satisfaction: Math.max(0, Math.min(100, golfer.satisfaction)), reaction: golfer.reaction as InvitedPreviewGolferEvidence["reaction"], thought: golfer.thought, shots });
+    const scoreEvidence = normalizeInvitedPreviewScore(golfer.scoreEvidence, shots, candidate.holeId, pin);
+    group.push({ ...(scoreEvidence ? { scoreEvidence } : {}), id: golfer.id, name: golfer.name, archetype: golfer.archetype as GolferArchetypeName, par: golfer.par, strokes: golfer.strokes, expectedScore: golfer.expectedScore, satisfaction: Math.max(0, Math.min(100, golfer.satisfaction)), reaction: golfer.reaction as InvitedPreviewGolferEvidence["reaction"], thought: golfer.thought, shots });
   }
-  const evidence: Omit<InvitedPreviewEvidence, "id"> = { version: INVITED_PREVIEW_VERSION, runSeed: (candidate.runSeed as number) >>> 0, holeFingerprint: candidate.holeFingerprint, holeId: candidate.holeId, holeIndex: Math.max(0, candidate.holeIndex as number), courseName: candidate.courseName, group };
+  const evidence: Omit<InvitedPreviewEvidence, "id"> = { version: INVITED_PREVIEW_VERSION, runSeed: (candidate.runSeed as number) >>> 0, holeFingerprint: candidate.holeFingerprint, holeId: candidate.holeId, holeIndex: Math.max(0, candidate.holeIndex as number), courseName: candidate.courseName, group, ...(pin ? { playback: { version: 1, pin } } : {}) };
   if (candidate.id !== canonicalInvitedPreviewEvidenceId(evidence)) return null;
   return { ...evidence, id: candidate.id };
 }

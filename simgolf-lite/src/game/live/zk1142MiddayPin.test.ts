@@ -48,13 +48,14 @@ describe("ZK1142 midday daily-pin reconciliation",()=>{
       const history=scoredBytes(golfer),strokes=golfer.strokes,score=golfer.scoreToPar;
       const completedIds=new Set(golfer.holePlans!.slice(0,1).map(plan=>plan.holeId));
       const historical=golfer.shotOutcomes!.filter(outcome=>completedIds.has(outcome.holeId)&&outcome.sharedOutcome?.motion);
+      const retainedIds = historical.flatMap(shot => [shot.id, ...(shot.greenPutting?.strokes ?? []).map(putt => putt.identity.shotId)]);
       expect(historical.length).toBeGreaterThan(0);
       for(let repeat=0;repeat<6;repeat++){
         const edited={...initial,activePinRotation:(repeat%2?"C":"B") as "B"|"C"};
         reconcileGolfers(live,edited,reason);
         expect(scoredBytes(golfer)).toBe(history);expect(golfer.strokes).toBe(strokes);expect(golfer.scoreToPar).toBe(score);
-        expect(golfer.segIndex).toBe(historical.length);expect(golfer.segElapsed).toBe(0);expect(golfer.lastMotionSegmentIndex).toBeUndefined();
-        expect(golfer.segments.slice(0,golfer.segIndex).map(segment=>segment.shotId)).toEqual(historical.map(outcome=>outcome.id));
+        expect(golfer.segIndex).toBe(retainedIds.length);expect(golfer.segElapsed).toBe(0);expect(golfer.lastMotionSegmentIndex).toBeUndefined();
+        expect(golfer.segments.slice(0,golfer.segIndex).map(segment=>segment.shotId)).toEqual(retainedIds);
         expect(golfer.shotOutcomes!.length).toBeLessThanOrEqual(M47_MAX_OUTCOMES);
         for(const owner of golfer.shotOutcomes!.filter(outcome=>outcome.sharedOutcome?.motion)){
           const associations=golfer.segments.filter(segment=>segment.shotId===owner.id);
@@ -67,7 +68,7 @@ describe("ZK1142 midday daily-pin reconciliation",()=>{
         expect(restoredGolfer.segIndex).toBe(golfer.segIndex);expect(restoredGolfer.segElapsed).toBe(golfer.segElapsed);
         expect(restoredGolfer.pos).toEqual(golfer.pos);expect(restoredGolfer.ball).toEqual(golfer.ball);
         expect(scoredBytes(restoredGolfer)).toBe(history);
-        expect(golfer.segIndex).toBeGreaterThanOrEqual(historical.length);expect(golfer.scoredHoles).toBe(1);expect(scoredBytes(golfer)).toBe(history);
+        expect(golfer.segIndex).toBeGreaterThanOrEqual(retainedIds.length);expect(golfer.scoredHoles).toBe(1);expect(scoredBytes(golfer)).toBe(history);
         expect(restoreLiveSimulation(JSON.parse(JSON.stringify(snapshot(live))))).not.toBeNull();
       }
       let finishGuard=0;while(!golfer.finished&&finishGuard++<10000)advanceGolfer(golfer,2,initial.condition);
@@ -138,5 +139,63 @@ describe("ZK1142 midday daily-pin reconciliation",()=>{
     }
     expect(requestedPinForHole(Object.create({"pin-hole-1":"B"}) as Record<string,"B">,"pin-hole-1")).toBeUndefined();
     expect(frozenCompletedPin({"pin-hole-1":"A","pin-hole-2":"A"},"A")).toBe("A");expect(frozenCompletedPin({"pin-hole-1":"A","pin-hole-2":"B"},"B")).toBeUndefined();
+  });
+});
+
+describe("individual strokes in the live itinerary", () => {
+  it("rejects missing, reordered, relabelled or transplanted putts without throwing", () => {
+    const { live } = spawned();
+    const saved = snapshot(live);
+    expect(restoreLiveSimulation(JSON.parse(JSON.stringify(saved)))).not.toBeNull();
+    for (const fault of ["rest", "owner", "seed", "order", "orphan", "terrain"]) {
+      const copy = JSON.parse(JSON.stringify(saved));
+      const g: Golfer = copy.state.golfers[0];
+      const shot = g.shotOutcomes!.find(s => s.greenPutting?.strokes)!;
+      const strokes = shot.greenPutting!.strokes!;
+      const index = g.segments.findIndex(s => s.shotId === strokes[0].identity.shotId);
+      const flight = g.segments[index]!;
+      if (fault === "rest") Reflect.deleteProperty(shot, "rest");
+      if (fault === "owner") delete shot.greenPutting;
+      if (fault === "order") g.segments.unshift(...g.segments.splice(index, 1));
+      if (fault === "terrain") flight.motionContactTerrain = "water";
+      if (fault === "orphan") {
+        const extra = structuredClone(flight);
+        extra.shotId = extra.motion!.identity.shotId = "orphan-putt-1";
+        g.segments.push(extra);
+      }
+      if (fault === "seed") {
+        shot.greenPutting!.seed++;
+        for (const stroke of strokes) {
+          stroke.identity.seed++;
+          g.segments.find(s => s.shotId === stroke.identity.shotId)!.motion!.identity.seed = stroke.identity.seed;
+        }
+      }
+      expect(restoreLiveSimulation(copy), fault).toBeNull();
+    }
+  });
+
+  it("takes turns at the tee, walks concurrently and restores without replaying strokes", () => {
+    const initial = course(), live = createLiveState(initial, { ...DEFAULT_WORLD, runSeed: 1142 }, 0);
+    live.arrivals = [{ atMinute: 0, archetype: "casual", groupId: "pair" },
+      { atMinute: 0, archetype: "lowHandicap", groupId: "pair" }];
+    live.nextArrivalIdx = live.nextTeeFreeAt = 0;
+    stepLive(live, initial, 1);
+    expect(live.golfers).toHaveLength(2);
+    const starts = live.golfers.map(g => {
+      let t = 0;
+      return g.segments.map(s => {
+        const start = t;
+        t += s.dur;
+        return { ...s, start, end: t };
+      });
+    });
+    const turns = starts.flat().filter(s => s.motion && s.holeIndex === 0).sort((a,b) => a.start - b.start);
+    expect(turns.slice(0, 2).map(s => s.motion!.identity.shotNumber)).toEqual([1, 1]);
+    for (const [i, s] of turns.entries()) if (i) expect(s.start).toBeGreaterThanOrEqual(turns[i-1].end - 1e-6);
+    const departures = starts.map(list => list[list.findIndex(s => s.motion) + 1])
+      .map((s, i) => s.kind === "walk" ? s : starts[i][starts[i].indexOf(s) + 1]);
+    expect(departures.map(s => s.kind)).toEqual(["walk", "walk"]);
+    expect(departures[0].start).toBeCloseTo(departures[1].start, 7);
+    expect(restoreLiveSimulation(JSON.parse(JSON.stringify(snapshot(live))))).not.toBeNull();
   });
 });

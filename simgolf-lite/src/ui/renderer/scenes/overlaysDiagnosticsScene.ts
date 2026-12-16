@@ -1,3 +1,6 @@
+import { reboundHeightPx } from "../../../game/render/ballFlight";
+import { createPlacementScene } from "./placementScene";
+import type { PlacementContext, PlacementReceipt } from "../../../game/render/placementFeedback";
 import { destroySceneSubtree } from "../../../game/render/destroySceneSubtree";
 import * as PIXI from "pixi.js";
 import { TERRAIN_PALETTES, terrainPattern } from "../../../accessibility/terrainPalettes";
@@ -27,7 +30,8 @@ import type { PlayerRoundCourseSnapshot } from "../../../game/models/playerProTy
 import { createGreenRolloutSurfaceSampler } from "../../../game/greens/greenRollout";
 import { GOLFER_DISPLAY_W, GOLFER_FEET_Y, GOLFER_FRAME_H, GOLFER_FRAME_W, PUTT_CONTACT_FRAME, SWING_CONTACT_FRAME, facingOctant, golferFrameName, golferPose } from "../../../game/render/golferSprites";
 import { getGolferFrame, golfersAtlasReady } from "../../../render/atlas";
-import { buildLandscapeComponents } from "../../../game/render/landscapeGeometry";
+import { buildLandscapeComponents, sampleVisualHeight, type VisualHeightfield } from "../../../game/render/landscapeGeometry";
+import { parklandFairwayPreview } from "../../../game/render/parklandFairwayPreview";
 import { PerfWindow } from "../../../game/render/perfStats";
 import { seasonalTerrainTreatment } from "../../../game/render/seasonalTerrainPresentation";
 import type { RenderSnapshot } from "../RenderSnapshot";
@@ -52,9 +56,22 @@ export interface TerrainPreviewRenderDiagnostics {
   selectedTerrain: Terrain | null;
   materials: Terrain[];
   colors: Partial<Record<Terrain, number>>;
+  fairwayCurve?: {
+    changedCells: number;
+    acceptedCells: number;
+    excludedCells: number;
+    affordable: boolean;
+    edgeSamples: number;
+    hover: boolean;
+  };
 }
 
 export interface OverlayTickInput {
+  firstFairway?: boolean;
+  placement?: PlacementContext;
+  paintHover?: { tile: Point; preview: TerrainStrokePreview } | null;
+  placed?: PlacementReceipt | null;
+  animationsEnabled?: boolean;
   readonly wizardStep: "TEE" | "GREEN" | "CONFIRM" | "MOVE_TEE" | "MOVE_GREEN";
   readonly holes: readonly Hole[];
   readonly activeHoleIndex: number;
@@ -62,6 +79,7 @@ export interface OverlayTickInput {
   readonly worldPointToScreen: (x: number, y: number, elevation?: number) => { x: number; y: number };
   readonly course: Course;
   readonly effectiveTiles: readonly Terrain[];
+  readonly visualHeightfield?: VisualHeightfield;
   readonly rotation: IsoRotation;
   readonly surfaceHeightAt: RenderSnapshot["surfaceHeightAt"];
   readonly editorMode: "PAINT" | "HOLE_WIZARD" | "OBSTACLE" | "SCULPT" | "BUILDING" | "DECOR";
@@ -97,7 +115,7 @@ export function playerShotGolferPose(frame: PlayerShotPlaybackFrame, club: strin
   const contactFrame = club === "Putter" ? PUTT_CONTACT_FRAME : SWING_CONTACT_FRAME;
   const atContact = !frame.addressing && frame.motionProgress < .03;
   const segment = frame.addressing || atContact ? "pause" : "flight";
-  const progress = frame.addressing ? frame.progress / PLAYER_SHOT_CONTACT_FRACTION * contactFrame / (contactFrame + 1) * .999999
+  const progress = frame.addressing ? (frame.strokeProgress ?? frame.progress) / PLAYER_SHOT_CONTACT_FRACTION * contactFrame / (contactFrame + 1) * .999999
     : atContact ? 1 : frame.motionProgress;
   return golferPose({ segKind: segment, segT: progress, shot: club === "Putter" ? "putt" : "swing",
     facingOct: facingOctant(direction.x, direction.y, rotation), walkPhase: 0, timeSec: 0, reaction: null });
@@ -173,6 +191,7 @@ export function createOverlaysDiagnosticsSceneSystem(
   let lastExpected: PlayerShotPreview | null | undefined;
   let lastExpectedRotation: IsoRotation | null = null;
   let playerDiagnostics: PlayerShotRenderDiagnostics | null = null;
+  let placementScene: ReturnType<typeof createPlacementScene> | undefined;
   let hoverHighlight: PIXI.Graphics | null = null;
   let hoverLine: PIXI.Graphics | null = null;
   let hover: Point | null = null;
@@ -328,8 +347,9 @@ export function createOverlaysDiagnosticsSceneSystem(
   const tickPlayerMotion = (input: OverlayTickInput) => {
     const round = authority?.playerRound;
     const pending = round?.phase === "flight" ? round.pendingShot : null;
-    const motion = pending?.sharedOutcome?.motion;
     const frame = input.playerShotPlayback;
+    const strokeIndex = frame?.strokeIndex ?? 0;
+    const motion = strokeIndex ? pending?.greenPutting?.strokes?.[strokeIndex - 1] : pending?.sharedOutcome?.motion;
     const active = pending && frame?.shotId === pending.id && isValidRetainedShotMotionV1(motion);
     const expected = round?.phase === "awaiting_shot" ? input.playerShotPreview : null;
     const physicalHeightAt = (point: Point) => frozenHeightAt?.(point) ?? input.surfaceHeightAt(point.x + .5, point.y + .5);
@@ -350,12 +370,22 @@ export function createOverlaysDiagnosticsSceneSystem(
         const geometry = { version: 1 as const, from: path.from, to: path.landing,
           startHeightYards: startHeight * ELEVATION_STEP_YARDS, endHeightYards: endHeight * ELEVATION_STEP_YARDS,
           apexHeightYards: path.apexHeightYards, curve: { kind: "lateral_quadratic_v1" as const, lateralOffsetTiles: path.curveOffsetTiles } };
-        for (let index = 0; index <= 32; index += 1) {
-          const source = sampleAuthoritativeFlightGeometry(geometry, index / 32);
+        const samples = Array.from({ length: 33 }, (_, index) => sampleAuthoritativeFlightGeometry(geometry, index / 32));
+        if (path.apexHeightYards > 0) {
+          for (const [index, { point }] of samples.entries()) {
+            const iso = worldToIso(point.x + .5, point.y + .5, physicalHeightAt(point), input.rotation);
+            if (index === 0) expectedOverlay.moveTo(iso.x, iso.y); else expectedOverlay.lineTo(iso.x, iso.y);
+          }
+          expectedOverlay.stroke({ color: 0x342b1b, width: 1.5, alpha: .58 });
+        }
+        for (const [index, source] of samples.entries()) {
           const iso = worldToIso(source.point.x + .5, source.point.y + .5, source.pathHeightYards / ELEVATION_STEP_YARDS, input.rotation);
           if (index === 0) expectedOverlay.moveTo(iso.x, iso.y - 2); else expectedOverlay.lineTo(iso.x, iso.y - 2);
         }
         expectedOverlay.stroke({ color: 0xffedaa, width: 1.6, alpha: .78 });
+        const landing = worldToIso(path.landing.x + .5, path.landing.y + .5, endHeight, input.rotation);
+        expectedOverlay.ellipse(landing.x, landing.y, 4, 2.5);
+        expectedOverlay.stroke({ color: 0xffedaa, width: 1.4, alpha: .9 });
       }
     }
     if (!movingOverlay || !movingBall || !movingShadow || !contactEffect) return;
@@ -366,11 +396,15 @@ export function createOverlaysDiagnosticsSceneSystem(
     const groundHeight = physicalHeightAt(pose.point);
     const shadow = worldToIso(pose.point.x + .5, pose.point.y + .5, groundHeight, input.rotation);
     const ball = worldToIso(pose.point.x + .5, pose.point.y + .5, pose.heightYards / ELEVATION_STEP_YARDS, input.rotation);
+    if (pose.reboundYards) ball.y = shadow.y - reboundHeightPx(pose.reboundYards);
+    movingBall.visible = movingShadow.visible = pose.phase !== "hole_out";
     movingBall.position.set(ball.x, ball.y); movingShadow.position.set(shadow.x, shadow.y);
     let golferFrame: string | null = null;
     if (golferBase && golferTint) {
       const origin = worldToIso(motion.from.point.x + .5, motion.from.point.y + .5, motion.from.heightYards / ELEVATION_STEP_YARDS, input.rotation);
-      const spritePose = playerShotGolferPose(frame, pending.club, { x: pending.aim.x - pending.from.x, y: pending.aim.y - pending.from.y }, input.rotation);
+      const aim = strokeIndex ? motion.physicalRest.point : pending.aim;
+      const spritePose = playerShotGolferPose(frame, motion.identity.club,
+        { x: aim.x - motion.from.point.x, y: aim.y - motion.from.point.y }, input.rotation);
       const frameName = golferFrameName(0, spritePose, false);
       golferFrame = frameName;
       if (golferFrame !== lastGolferFrame) {
@@ -391,13 +425,13 @@ export function createOverlaysDiagnosticsSceneSystem(
       const event = motion.events[index]!;
       if ((event.kind === "first_contact" || event.kind === "collision") && event.time <= frame.motionProgress) { contact = event; break; }
     }
-    if (contact && frame.motionProgress - contact.time < .08 && !input.reducedMotion) {
+    if (contact && motion.identity.club !== "Putter" && frame.motionProgress - contact.time < .08 && !input.reducedMotion) {
       const at = worldToIso(contact.point.x + .5, contact.point.y + .5, contact.heightYards / ELEVATION_STEP_YARDS, input.rotation);
       const fade = 1 - (frame.motionProgress - contact.time) / .08;
       contactEffect.ellipse(at.x, at.y, 5 + (1 - fade) * 8, 2 + (1 - fade) * 3);
       contactEffect.stroke({ color: 0xfff2bf, width: 1.5, alpha: fade * .7 });
     }
-    playerDiagnostics = { shotId: pending.id, progress: frame.progress, motionProgress: frame.motionProgress, phase: frame.addressing ? "address" : pose.phase,
+    playerDiagnostics = { shotId: motion.identity.shotId, progress: frame.progress, motionProgress: frame.motionProgress, phase: frame.addressing ? "address" : pose.phase,
       point: { ...pose.point }, heightYards: pose.heightYards, ball, shadow, golferFrame };
   };
 
@@ -417,6 +451,8 @@ export function createOverlaysDiagnosticsSceneSystem(
   const tick = (input: OverlayTickInput) => {
     tickPlayerMotion(input);
     ensureDynamicDisplays();
+    if (!placementScene && (input.placement || input.placed || input.paintHover)) placementScene = createPlacementScene(layers);
+    placementScene?.tick(input, hover, dirty);
     if (!dirty || !hoverHighlight || !hoverLine) return;
     dirty = false;
     const previewRevision = (previewDiagnostics?.revision ?? 0) + 1;
@@ -427,14 +463,14 @@ export function createOverlaysDiagnosticsSceneSystem(
       effectiveTiles,
       rotation,
       surfaceHeightAt,
-      terrainStrokePreview,
       selectedTerrain,
     } = input;
     const highlight = hoverHighlight;
     highlight.clear();
     if (hover) {
       const tileDiamond = (tx: number, ty: number) => {
-        const top = worldToIso(tx + 0.5, ty, surfaceHeightAt(tx + 0.5, ty), rotation);
+        const center = worldToIso(tx + 0.5, ty + 0.5, surfaceHeightAt(tx + 0.5, ty + 0.5), rotation);
+        const top = { x: center.x, y: center.y - TILE_H / 2 };
         return [
           top.x, top.y,
           top.x + TILE_W / 2, top.y + TILE_H / 2,
@@ -503,6 +539,10 @@ export function createOverlaysDiagnosticsSceneSystem(
           }
         }
       };
+      const fairwayHover = selectedTerrain === "fairway" && (course.theme ?? "parkland") === "parkland"
+        && input.paintHover?.tile.x === hover.x && input.paintHover.tile.y === hover.y
+        ? input.paintHover.preview : null;
+      const terrainStrokePreview = input.terrainStrokePreview ?? fairwayHover;
       const strokeMaterial = terrainStrokePreview?.acceptedTiles[0]?.terrain
         ?? terrainStrokePreview?.excludedTiles[0]?.terrain;
       const currentStrokePreview = terrainStrokePreview?.previewKind === "surface-edit"
@@ -526,14 +566,50 @@ export function createOverlaysDiagnosticsSceneSystem(
           ? terrainStrokePreview.tiles
           : terrainStrokePreview.acceptedTiles;
         const previewMaterials = [...new Set(previewTiles.map((tile) => tile.terrain))];
-        previewDiagnostics = {
+        if (input.terrainStrokePreview) previewDiagnostics = {
           revision: previewRevision,
           previewKind: terrainStrokePreview.previewKind,
           selectedTerrain: selectedTerrain ?? null,
           materials: previewMaterials,
           colors: Object.fromEntries(previewMaterials.map((terrain) => [terrain, previewColor(terrain)])),
         };
-        for (const tile of previewTiles) {
+        const curvedFairway = terrainStrokePreview.previewKind === "stroke" && selectedTerrain === "fairway"
+          && (course.theme ?? "parkland") === "parkland";
+        if (curvedFairway) {
+          const { affordable, tiles, excludedTiles } = terrainStrokePreview;
+          const project = (x: number, y: number) => worldToIso(x, y, input.visualHeightfield
+            ? sampleVisualHeight(input.visualHeightfield, x, y) : surfaceHeightAt(x, y), rotation);
+          const { fills, outlines } = parklandFairwayPreview(
+            effectiveTiles, course.width, course.height, previewTiles, tiles, project,
+          );
+          if (previewDiagnostics) previewDiagnostics.fairwayCurve = {
+            changedCells: tiles.length, acceptedCells: previewTiles.length, excludedCells: excludedTiles.length,
+            affordable, edgeSamples: outlines.reduce((n, line) => n + line.length / 2, 0), hover: false,
+          };
+          for (const points of fills) highlight.poly(points);
+          if (fills.length) highlight.fill(tiles.length
+            ? { color: affordable ? previewColor("fairway") : 0x8f3528, alpha: .58 }
+            : { color: 0xfff5c3, alpha: .16 });
+          for (const line of outlines) highlight.poly(line, false);
+          if (outlines.length) highlight.stroke({
+            color: affordable ? 0xfff5c3 : 0xffaa91, width: 2.2, alpha: .96, join: "round", cap: "round",
+          });
+          // A small mowing tick identifies each billed cell. Existing turf
+          // can join the brush footprint without looking like another charge.
+          for (const tile of tiles) {
+            const { x, y } = project(tile.x + .5, tile.y + .5);
+            const r = affordable ? 4.5 : 6;
+            highlight.moveTo(x - r, y + r * .6);
+            highlight.lineTo(x + r, y - r * .6);
+            if (!affordable) {
+              highlight.moveTo(x - r, y - r * .6);
+              highlight.lineTo(x + r, y + r * .6);
+            }
+          }
+          if (tiles.length) highlight.stroke({
+            color: affordable ? 0xfff9cd : 0xffe2b0, width: affordable ? 2 : 2.5, alpha: .97, cap: "round",
+          });
+        } else for (const tile of previewTiles) {
           markTileState(
             tile.x,
             tile.y,
@@ -553,7 +629,8 @@ export function createOverlaysDiagnosticsSceneSystem(
           );
         }
         if (
-          terrainStrokePreview.previewKind === "stroke"
+          !curvedFairway
+          && terrainStrokePreview.previewKind === "stroke"
           && input.graphicsQuality !== "low"
           && selectedTerrain
           && terrainStrokePreview.acceptedTiles.length > 0
@@ -748,6 +825,8 @@ export function createOverlaysDiagnosticsSceneSystem(
     golferBase = null; golferTint = null; expectedOverlay = null; authority = null;
     frozenCourse = null; frozenHeightAt = null;
     lastGolferFrame = ""; lastExpected = undefined; lastExpectedRotation = null; playerDiagnostics = null;
+    placementScene?.destroy();
+    placementScene = undefined;
     hoverHighlight?.parent?.removeChild(hoverHighlight);
     hoverHighlight?.destroy();
     hoverHighlight = null;
@@ -793,6 +872,7 @@ export function createOverlaysDiagnosticsSceneSystem(
         ...previewDiagnostics,
         materials: [...previewDiagnostics.materials],
         colors: { ...previewDiagnostics.colors },
+        ...(previewDiagnostics.fairwayCurve && { fairwayCurve: { ...previewDiagnostics.fairwayCurve } }),
       }
       : null,
   };

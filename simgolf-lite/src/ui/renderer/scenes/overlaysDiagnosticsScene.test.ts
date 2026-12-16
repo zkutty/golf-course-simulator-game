@@ -302,6 +302,43 @@ describe("overlay and diagnostics scene ownership", () => {
     expect(poly).not.toHaveBeenCalled();
   });
 
+  it("shows a curved Parkland drag with billed ticks, excluded warnings and no idle redraws", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot());
+    scene.system.setHover({ x: 3, y: 2 });
+    const tiles = Array(64).fill("rough");
+    tiles[2 * 8 + 2] = "fairway";
+    const course = { ...DEFAULT_COURSE, theme: "parkland" as const, width: 8, height: 8, tiles };
+    const preview = {
+      previewKind: "stroke",
+      tiles: [{ x: 3, y: 2, terrain: "fairway" }],
+      acceptedTiles: [{ x: 2, y: 2, terrain: "fairway" }, { x: 3, y: 2, terrain: "fairway" }],
+      excludedTiles: [{ x: 4, y: 2, terrain: "fairway", reason: "protected" }],
+      affordable: true, net: 123,
+    } as unknown as TerrainStrokePreview;
+    const input = tickInput({ course, effectiveTiles: tiles, selectedTerrain: "fairway", terrainStrokePreview: preview,
+      visualHeightfield: { width: 8, height: 8, vertices: new Float32Array(81).fill(3) } });
+    const highlight = scene.terrainDecals.children[0] as FakeGraphics;
+    scene.system.tick(input);
+    const curve = scene.system.terrainPreview()!.fairwayCurve!;
+    expect(curve).toMatchObject({ changedCells: 1, acceptedCells: 2, excludedCells: 1, affordable: true, hover: false });
+    expect(curve.edgeSamples).toBe(25);
+    expect(highlight.poly.mock.calls.map(([points]) => points.length)).toEqual([32, 50, 8]);
+    expect(highlight.circle).toHaveBeenCalledOnce();
+    const center = worldToIso(3.5, 2.5, 3, 0);
+    expect(highlight.moveTo).toHaveBeenNthCalledWith(1, center.x - 4.5, center.y + 4.5 * .6);
+    expect(preview.net).toBe(123);
+    scene.system.tick(input);
+    expect(highlight.clear).toHaveBeenCalledOnce();
+    scene.system.invalidate();
+    scene.system.tick({ ...input, terrainStrokePreview: { ...preview, affordable: false } });
+    expect(scene.system.terrainPreview()!.fairwayCurve!.affordable).toBe(false);
+    expect(highlight.fill).toHaveBeenCalledWith(expect.objectContaining({ color: 0x8f3528 }));
+    scene.system.invalidate();
+    scene.system.tick({ ...input, terrainStrokePreview: null });
+    expect(scene.system.terrainPreview()).toBeNull();
+  });
+
   it("retains cloned E2E terrain-preview diagnostics across dirty redraws", () => {
     const scene = fixture();
     scene.system.create!(snapshot());
@@ -409,7 +446,7 @@ describe("overlay and diagnostics scene ownership", () => {
     expect(scene.system.playerShotPlayback()).toEqual(frame);
   });
 
-  it("updates the unseeded expected arc and envelope only when its selection payload changes", () => {
+  it("updates the expected arc, ground trace and landing only when its selection payload changes", () => {
     const scene = fixture();
     const { round } = playerShot();
     scene.system.create!({ ...snapshot(), playerRound: { ...round, phase: "awaiting_shot", pendingShot: null } });
@@ -418,12 +455,14 @@ describe("overlay and diagnostics scene ownership", () => {
     scene.system.tick(tickInput({ playerShotPreview: preview }));
     const arc = scene.graphics.at(-1)!;
     expect(arc.poly).toHaveBeenCalledOnce();
-    expect(arc.lineTo).toHaveBeenCalledTimes(32);
+    expect(arc.lineTo).toHaveBeenCalledTimes(64);
+    const expectedLanding = worldToIso(11.5, 5.5, 0, 0);
+    expect(arc.ellipse).toHaveBeenCalledWith(expectedLanding.x, expectedLanding.y, 4, 2.5);
     scene.system.tick(tickInput({ playerShotPreview: preview }));
     expect(arc.clear).toHaveBeenCalledOnce();
     scene.system.tick(tickInput({ playerShotPreview: { ...preview, expectedFlight: { ...preview.expectedFlight!, curveOffsetTiles: -2 } } }));
     expect(arc.clear).toHaveBeenCalledTimes(2);
-    expect(arc.lineTo).toHaveBeenCalledTimes(64);
+    expect(arc.lineTo).toHaveBeenCalledTimes(128);
     expect(scene.system.playerShotPlayback()).toBeNull();
   });
 

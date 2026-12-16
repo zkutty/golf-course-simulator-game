@@ -132,6 +132,27 @@ function filteredGradient(samples: HeightSamples, column: number, yOffset: numbe
   };
 }
 
+/** One previous lighting pass per mounted stage. No renderer resources or
+ * course references are retained. The two pixel buffers are read-only once
+ * published, even when an edit arrives before the next frame. */
+interface LightingPass {
+  theme: LandTheme | undefined;
+  style: string;
+  density: number;
+  vertices: Float32Array;
+  shaded: Uint8Array;
+  grades: Float64Array;
+  counts: Uint32Array;
+  raster: MacroLandformRaster;
+}
+
+export function createLandformLightingCache() {
+  const cache: { previous?: LightingPass } = {};
+  return (field: VisualHeightfield, tiles: readonly Terrain[], theme: LandTheme | undefined,
+    samplesPerTile: number, style: "default" | "parkland-daylight") =>
+    buildMacroLandformRaster(field, tiles, theme, samplesPerTile, style, cache);
+}
+
 /**
  * Builds a world-anchored, continuous slope-light raster from the shared
  * presentation heightfield. The derivative is sampled across tile borders;
@@ -143,14 +164,53 @@ export function buildMacroLandformRaster(
   tiles: readonly Terrain[],
   theme: LandTheme | undefined,
   samplesPerTile = 4,
+  style: "default" | "parkland-daylight" = "default",
+  cache?: { previous?: LightingPass },
 ): MacroLandformRaster {
   const density = Math.max(2, Math.min(8, Math.round(samplesPerTile)));
   const width = field.width * density;
   const height = field.height * density;
-  const shadow = new Uint8ClampedArray(width * height * 4);
-  const highlight = new Uint8ClampedArray(width * height * 4);
+  const prior = cache?.previous;
+  const previous = prior && prior.raster.width === width && prior.raster.height === height
+    && prior.density === density && prior.theme === theme && prior.style === style ? prior : undefined;
+  const shaded = cache ? Uint8Array.from(tiles, t => Number(isShadedLand(t))) : undefined;
+  let first = 0, end = height;
+  if (previous && shaded) {
+    first = height;
+    end = 0;
+    // Every changed vertex influences the tent filter up to 3.6 tiles
+    // away, plus one bilinear interval. Include both sides of that halo.
+    const radius = Math.ceil(SURROUND_RADIUS + TENT_RADIUS + 1);
+    for (let i = 0; i < field.vertices.length; i++) {
+      if (field.vertices[i] === previous.vertices[i]) continue;
+      const y = Math.floor(i / (field.width + 1));
+      first = Math.min(first, (y - radius) * density);
+      end = Math.max(end, (y + radius) * density);
+    }
+    for (let i = 0; i < shaded.length; i++) {
+      if (shaded[i] === previous.shaded[i]) continue;
+      const y = Math.floor(i / field.width);
+      first = Math.min(first, y * density);
+      end = Math.max(end, (y + 1) * density);
+    }
+    if (first >= end) return previous.raster;
+    first = Math.max(0, first);
+    end = Math.min(height, end);
+  }
+  const shadow = previous ? previous.raster.shadow.slice() : new Uint8ClampedArray(width * height * 4);
+  const highlight = previous ? previous.raster.highlight.slice() : new Uint8ClampedArray(width * height * 4);
+  if (previous) {
+    shadow.fill(0, first * width * 4, end * width * 4);
+    highlight.fill(0, first * width * 4, end * width * 4);
+  }
+  const grades = previous ? previous.grades.slice() : new Float64Array(height);
+  const counts = previous ? previous.counts.slice() : new Uint32Array(height);
   const owner = getBiomeDefinition(theme).content.materials.terrain;
   const profile = SHADE_PROFILES[owner];
+  // Softer sky light preserves the grade gradient without covering the turf
+  // material in a dark pool. One exposure level across adjoining grasses
+  // avoids painting an extra height outline at a fairway boundary.
+  const shadowGain = style === "parkland-daylight" && owner === "parkland" ? 0.50 : 1;
   const columns = new Float64Array(width * AXIS_VALUES_PER_PIXEL);
   // Only the current output row needs these vertical interpolation weights.
   const rows = new Float64Array(AXIS_VALUES_PER_PIXEL);
@@ -161,7 +221,8 @@ export function buildMacroLandformRaster(
   let maximumGrade = 0;
   let shadedSamples = 0;
 
-  for (let py = 0; py < height; py++) {
+  for (let py = first; py < end; py++) {
+    let rowGrade = 0, rowCount = 0;
     const y = (py + 0.5) / density;
     let firstRow = Infinity;
     let lastRow = -1;
@@ -192,7 +253,7 @@ export function buildMacroLandformRaster(
       }
       const column = px * AXIS_SAMPLES_PER_PIXEL;
       const { dx, dy } = filteredGradient(samples, column, yOffset);
-      maximumGrade = Math.max(maximumGrade, Math.hypot(dx, dy));
+      rowGrade = Math.max(rowGrade, Math.hypot(dx, dy));
 
       // Diffuse exposure is a two-dimensional surface property, not a stroke
       // following an elevation boundary. Broad normals carry the shoulder and
@@ -205,20 +266,29 @@ export function buildMacroLandformRaster(
         filteredHeight(samples, column, yOffset + 36)) / 4;
       const exposure = (1 - 2.8 * (dx * .82 + dy * .57)) /
         Math.sqrt(1 + 7.84 * (dx * dx + dy * dy)) - 1;
-      const shadowAlpha = Math.round(Math.min(100,
+      const shadowAlpha = Math.round(shadowGain * Math.min(100,
         Math.max(0, -exposure) * profile.shadow + Math.max(0, surround - center) * profile.ambientGrade,
       ));
       const highlightAlpha = Math.round(Math.min(22, Math.max(0, exposure) * profile.highlight * .45));
-      if (shadowAlpha || highlightAlpha) shadedSamples++;
+      if (shadowAlpha || highlightAlpha) rowCount++;
       shadow[offset + 3] = shadowAlpha;
       highlight[offset] = 255;
       highlight[offset + 1] = 255;
       highlight[offset + 2] = 255;
       highlight[offset + 3] = highlightAlpha;
     }
+    grades[py] = rowGrade;
+    counts[py] = rowCount;
   }
-
-  return { width, height, shadow, highlight, maximumGrade, shadedSamples };
+  for (let row = 0; row < height; row++) {
+    maximumGrade = Math.max(maximumGrade, grades[row]);
+    shadedSamples += counts[row];
+  }
+  const raster = { width, height, shadow, highlight, maximumGrade, shadedSamples };
+  if (cache && shaded) {
+    cache.previous = { theme, style, density, vertices: field.vertices.slice(), shaded, grades, counts, raster };
+  }
+  return raster;
 }
 
 export function rasterAlphaRange(

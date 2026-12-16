@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import type { Course, StaffRole, World } from "../game/models/types";
 import type { AppProfile } from "../game/onboarding/profile";
+import { loadOpeningKeepsake, openingKeepsakeLocation, removeOpeningKeepsake } from "../game/livingClub/openingKeepsake";
 import { STORY_DEFINITION_BY_ID } from "../game/livingClub/content";
 import { livingPersonName, normalizeLivingClub, normalizeStaffCharacter, type StaffCommand } from "../game/livingClub/livingClub";
 import type { StoryEventInstance } from "../game/livingClub/types";
@@ -10,10 +11,10 @@ import type { MessageKey } from "../i18n/catalog";
 import { IconUi } from "../assets/icons/IconUi";
 import { GameTabs } from "./gameui/GameTabs";
 import { useFocusTrap } from "./accessibility/useFocusTrap";
-import { formatCurrency, formatNumber } from "../i18n/format";
+import { formatCurrency, formatDateTime, formatNumber } from "../i18n/format";
 import "./LivingClubPanel.css";
 
-type Tab = "people" | "staff" | "stories";
+type Tab = "people" | "staff" | "stories" | "visits";
 
 function Portrait(props: { name: string; palette: number; accent: number; staff?: boolean }) {
   const colors = ["#6f8a58", "#a66e45", "#617fa3", "#986f91", "#9b8b4f", "#4f8d86"];
@@ -56,18 +57,23 @@ export function LivingClubPanel(props: {
   onChooseStory: (instanceId: string, choiceId: string) => void;
   onDeferStory: (instanceId: string) => void;
   onClose: () => void;
+  previewEvidenceId?: string;
+  onRevisitOpeningHole?: (courseId: string, holeId: string) => void;
 }) {
   const { t, locale } = useI18n();
   const modalRef = useFocusTrap<HTMLDivElement>(true, props.onClose);
   const tabsId = useId();
-  const tabs = ["people", "staff", "stories"] as const;
+  const tabs = ["people", "staff", "stories", "visits"] as const;
   const living = normalizeLivingClub(props.world.livingClub);
   const staff = (props.world.staffRoster ?? []).map((item, index) => normalizeStaffCharacter(item, index, props.world.week));
   const unresolved = living.story.instances.filter((instance) => ["pending", "presented", "deferred"].includes(instance.status));
-  const tabLabels = tabs.map(item => t(`livingClub.tab.${item}` as MessageKey) + (item === "stories" && unresolved.length ? ` · ${formatNumber(unresolved.length, locale)}` : ""));
+  const tabLabels = tabs.map(item => item === "visits" ? t("opening.keepsake.book") : t(`livingClub.tab.${item}`) + (item === "stories" && unresolved.length ? ` · ${formatNumber(unresolved.length, locale)}` : ""));
   const [tab, setTab] = useState<Tab>(unresolved.length ? "stories" : "people");
   const [selectedId, setSelectedId] = useState(living.regulars[0]?.id ?? "");
   const [staffMessage, setStaffMessage] = useState("");
+  const [keptVisit, setKeptVisit] = useState(loadOpeningKeepsake);
+  const [keepsakeRemovalFailed, setKeepsakeRemovalFailed] = useState(false);
+  const keptLocation = keptVisit && openingKeepsakeLocation(keptVisit, props.course, props.world, props.previewEvidenceId);
   const selected = living.regulars.find((regular) => regular.id === selectedId) ?? living.regulars[0];
   const activeMap = useMemo(() => new Map(props.activeGolferPersonIds.filter((item) => item.personId).map((item) => [item.personId!, item.id])), [props.activeGolferPersonIds]);
   const toggleFavorite = (id: string) => {
@@ -104,6 +110,31 @@ export function LivingClubPanel(props: {
             <h4>{t("livingClub.history")}</h4><div style={{ display: "grid", gap: 4 }}>{selected.history.slice().reverse().map((visit) => <div key={visit.id} className="cc-living-club__history-row" style={{ display: "flex", justifyContent: "space-between" }}><span>{t("livingClub.weekDay", { week: formatNumber(visit.week, locale), day: formatNumber(visit.day + 1, locale) })} · {visit.courseName}</span><b>{formatNumber(visit.scoreToPar, locale, { signDisplay: "exceptZero" })}</b></div>)}</div>
           </article>}
         </div>}
+
+        {tab === "visits" && (keptVisit ? <article className="cc-living-club__visit" data-testid="opening-keepsake-entry">
+          <time dateTime={new Date(keptVisit.savedAt).toISOString()}>{formatDateTime(keptVisit.savedAt, locale)}</time>
+          <h3>{t("opening.keepsake.entry", { name: keptVisit.golferName, course: keptVisit.courseName, hole: keptVisit.holeNumber })}</h3>
+          {keptVisit.finishBefore && keptVisit.finishAfter && <p>{t(keptVisit.finishBefore.penaltyStrokes || keptVisit.finishAfter.penaltyStrokes
+            ? "opening.retestPenaltyFinish" : keptVisit.finishBefore.lie === keptVisit.finishAfter.lie ? "opening.sameFinish" : "opening.retestFinish", {
+            name: keptVisit.golferName, shot: keptVisit.finishBefore.shotNumber,
+            before: t(`opening.lie.${keptVisit.finishBefore.lie}`), after: t(`opening.lie.${keptVisit.finishAfter.lie}`),
+          })}</p>}
+          <p>{t(keptVisit.strokesBefore === keptVisit.strokesAfter ? "opening.sameStrokes" : "opening.retestStrokes", {
+            before: keptVisit.strokesBefore, after: keptVisit.strokesAfter,
+          })} {t(`opening.keepsake.${keptVisit.outcome}`)}</p>
+          {!keptLocation && <p>{t("opening.keepsake.noHole")}</p>}
+          <div>
+            {keptLocation && props.onRevisitOpeningHole && <button type="button" data-testid="opening-keepsake-revisit" onClick={() =>
+              props.onRevisitOpeningHole?.(keptLocation.courseId, keptLocation.holeId)}>{t("opening.keepsake.revisit")}</button>}
+            <button type="button" data-testid="opening-keepsake-remove" onClick={() => {
+              if (removeOpeningKeepsake()) {
+                setKeptVisit(null);
+                setKeepsakeRemovalFailed(false);
+              } else setKeepsakeRemovalFailed(true);
+            }}>{t("opening.keepsake.remove")}</button>
+          </div>
+          {keepsakeRemovalFailed && <p role="status">{t("opening.keepsake.removeFailed")}</p>}
+        </article> : <p role="status">{t("opening.keepsake.empty")}</p>)}
 
         {tab === "staff" && <div>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginBottom: 10 }}>

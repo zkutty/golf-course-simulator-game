@@ -397,6 +397,14 @@ export function isValidSharedShotOutcome(value: unknown): value is SharedShotOut
   if (value.impact !== undefined && !isClubImpactV1(value.impact)) return false;
   if (value.motion !== undefined) {
     if (!isValidRetainedShotMotionV1(value.motion) || value.motion.identity.modelVersion !== "club_styles_v1") return false;
+    // A retained rebound must agree with the same impact and flight that
+    // supplied its energy. Older motion has no such dependency.
+    if (value.motion.rebound && (!value.impact || value.impact.forwardRollPotentialYards <= 0
+      || value.motion.rebound.stoppingPotential !== value.impact.stoppingPotential
+      || value.motion.facts.landingAngleDegrees !== value.impact.landingAngleDegrees
+      || value.motion.facts.launchAngleDegrees !== value.impact.launchAngleDegrees
+      || value.motion.facts.launchAngleDegrees !== value.flight.launchAngleDegrees
+      || value.motion.flight?.geometry.apexHeightYards !== value.flight.apexHeightYards)) return false;
     const collision = value.motion.flight?.collision ?? { kind: "none" as const };
     if (collision.kind !== value.collision.kind
       || collision.kind !== "none" && value.collision.kind !== "none" && (

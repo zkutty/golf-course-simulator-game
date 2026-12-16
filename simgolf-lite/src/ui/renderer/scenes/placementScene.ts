@@ -1,0 +1,95 @@
+import * as PIXI from "pixi.js";
+import { formatCurrency } from "../../../i18n/format";
+import { getPropFrame } from "../../../render/atlas";
+import { frontCorner, placeObject } from "../../../game/render/objectPlacement";
+import { placementFeedback, type PlacementFeedback } from "../../../game/render/placementFeedback";
+import { TILE_W, tileCenterIso, tileDiamondCorners } from "../../../game/render/iso";
+import type { Point } from "../../../game/models/types";
+import { firstFairwayPropScale } from "./firstFairwayProps";
+import type { OverlaysDiagnosticsLayers, OverlayTickInput } from "./overlaysDiagnosticsScene";
+
+/** A single pointer-transparent preview, with no course or atlas ownership. */
+export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
+  const root = new PIXI.Container();
+  root.label = "placement-preview";
+  root.eventMode = "none";
+  const footprint = new PIXI.Graphics(), prop = new PIXI.Sprite(), puff = new PIXI.Graphics();
+  root.addChild(footprint, prop, puff);
+  layers.fx.addChild(root);
+  const label = new PIXI.Text({ text: "", style: { fontFamily: "system-ui", fontSize: 14, fontWeight: "bold",
+    fill: 0xfff8d6, stroke: { color: 0x193227, width: 4, join: "round" } } });
+  label.anchor.set(.5, 0);
+  label.eventMode = "none";
+  label.label = "placement-cost";
+  layers.screenOverlay.addChild(label);
+  let quote: PlacementFeedback | null = null;
+  const redraw = (input: OverlayTickInput, tile: Point | null) => {
+    footprint.clear();
+    prop.visible = false;
+    quote = tile && input.placement ? placementFeedback(input.course, tile, input.placement) : null;
+    if (!quote || !input.placement) return;
+    const { fp, valid, frame, anchor, flip, width } = quote;
+    const tool = input.placement.tool;
+    const color = valid ? 0xf7e7a2 : 0xff907b;
+    const corner = frontCorner(fp, input.rotation);
+    const location = placeObject(fp, quote.grade ?? input.surfaceHeightAt(corner.x, corner.y), input.rotation).position;
+    for (let x = fp.x; x < fp.x + fp.w; x++) for (let y = fp.y; y < fp.y + fp.d; y++) {
+      if (x < 0 || y < 0 || x >= input.course.width || y >= input.course.height) continue;
+      const ring = tileDiamondCorners(x, y, input.surfaceHeightAt(x+.5,y+.5), input.rotation);
+      footprint.poly(ring.flatMap(p=>[p.x,p.y])).fill({ color, alpha: .22 }).stroke({ color, width: 1.8 });
+    }
+    const texture = getPropFrame(input.course.theme, input.graphicsQuality, frame);
+    if (!texture) return;
+    const tree = input.firstFairway && tool.kind === "nature";
+    prop.texture = texture;
+    const scale = width * TILE_W / texture.width * (tree ? firstFairwayPropScale(tool.item.type) : 1);
+    const along = tool.kind === "decor" && (tool.item.kind === "bridge" || tool.item.kind === "boardwalk");
+    prop.scale.set((flip !== (along && input.rotation % 180 !== 0) ? -1 : 1) * scale, scale);
+    prop.anchor.set(anchor[0], anchor[1]);
+    prop.position.set(location.x, location.y);
+    prop.tint = valid ? 0xffffff : 0xff8875;
+    prop.alpha = valid ? .7 : .48;
+    prop.visible = true;
+  };
+  let lastReceipt = -1;
+  return {
+    tick(input: OverlayTickInput, tile: Point | null, dirty: boolean) {
+      if (dirty) redraw(input, tile);
+      const receipt = input.placed;
+      const age = receipt ? performance.now() - receipt.at : Infinity;
+      const settled = receipt && age >= 0 && age < 940 ? receipt : null;
+      const stillOnItem = !tile || (tile.x === settled?.x && tile.y === settled?.y);
+      const paid = settled && (stillOnItem || !quote) ? settled : null;
+      const hover = input.paintHover;
+      const brush = input.terrainStrokePreview ?? (hover && tile && hover.tile.x === tile.x && hover.tile.y === tile.y
+        && hover.preview.changedCount > 0 ? hover.preview : null);
+      const point = paid ?? (quote || brush ? tile : null);
+      if (point) {
+        const at = input.worldPointToScreen(point.x+.5, point.y+.5, input.surfaceHeightAt(point.x+.5, point.y+.5));
+        const valid = paid || (quote ? quote.valid : brush?.affordable && brush.changedCount > 0);
+        const price = paid?.cost ?? quote?.cost ?? brush?.net ?? 0;
+        const text = !valid ? "× " + (price ? formatCurrency(price) : "") :
+          (paid ? "✓ " : "") + (price < 0 ? "+" : "") + formatCurrency(Math.abs(price));
+        if (label.text !== text) label.text = text;
+        label.tint = valid ? 0xffffff : 0xff9990;
+        label.alpha = paid && !input.reducedMotion ? Math.min(1, (940-age)/280) : 1;
+        label.position.set(at.x, at.y + 19 - (paid && !input.reducedMotion ? 10 * age / 940 : 0));
+      }
+      label.visible = !!point;
+      if (settled && age < 430 && !input.reducedMotion && input.animationsEnabled) {
+        const center = tileCenterIso(settled.x, settled.y, input.surfaceHeightAt(settled.x+.5, settled.y+.5), input.rotation);
+        const t = age/430;
+        puff.clear();
+        puff.ellipse(center.x, center.y, 15 + t*21, 7 + t*10).stroke({ width: 2.4*(1-t), color: 0xffefbb, alpha: .9*(1-t) });
+        for (let i = 0; i < 7; i++) {
+          const a = i*2*Math.PI/7;
+          const radius = 12 + (14+i%3*3)*t;
+          puff.circle(center.x+Math.cos(a)*radius, center.y+Math.sin(a)*radius*.45-30*t*(1-t), 2.4*(1-t))
+            .fill({ color: i%2 ? 0xffe7a8 : 0xe8efb8, alpha: 1-t });
+        }
+        lastReceipt = settled.at;
+      } else if (lastReceipt >= 0) { puff.clear(); lastReceipt = -1; }
+    },
+    destroy() { root.destroy({ children: true }); label.destroy(); },
+  };
+}

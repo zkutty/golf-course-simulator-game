@@ -1,10 +1,11 @@
+import { edgeTreeScale } from "../../../game/render/parklandSightlines";
 import * as PIXI from "pixi.js";
 import { BIOME_KEYS, getBiomeDefinition } from "../../../game/models/biomes";
 import {
   plantDefinition,
   resolvedObstaclePlantId,
 } from "../../../game/models/plantRegistry";
-import type { Obstacle, Terrain } from "../../../game/models/types";
+import type { Obstacle, Point, Terrain } from "../../../game/models/types";
 import {
   isCultivatedNaturalProp,
   pickNaturalProp,
@@ -29,9 +30,14 @@ import {
   type HabitatCompositionPlacement,
 } from "../../../game/render/habitatComposition";
 import { deriveCourseSceneComposition } from "../../../game/render/courseSceneComposition";
-import { deriveGrovePresentation } from "../../../game/render/grovePresentation";
+import { parklandOutcrops, type MeadowAccent } from "../../../game/render/parklandOutcrops";
+import { composeArrivalGarden } from "../../../game/render/firstFairwayGarden";
+import { buildWoodlandFloor } from "../../../game/render/woodlandFloor";
+import { woodlandFloorMesh } from "./woodlandFloorMesh";
+import { firstFairwayPropScale } from "./firstFairwayProps";
+import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp, woodlandSeason } from "../../../game/render/grovePresentation";
 import { isWaterHazard } from "../../../game/models/terrainRules";
-import { worldToIso } from "../../../game/render/iso";
+import { isoDepth, worldToIso } from "../../../game/render/iso";
 import { getPropFrame, getTerrainDetailFrame } from "../../../render/atlas";
 import type { ResolvedGraphicsQuality } from "../../../game/render/graphicsQuality";
 import type { TerrainDetailFrame, TerrainDetailKind } from "../../../game/render/terrainDetails";
@@ -55,6 +61,7 @@ export interface NaturalPropsTickInput {
   readonly animationsEnabled: boolean;
   readonly treeSway: boolean;
   readonly focus: { readonly x: number; readonly y: number } | null;
+  readonly coversEdit?: (x: number, y: number, width: number, height: number) => boolean;
 }
 
 export interface NaturalPropsSceneSystem extends RenderSceneSystem {
@@ -620,6 +627,9 @@ export function createNaturalPropsSceneSystem(
   const entries = new Map<string, NaturalPropSceneEntry>();
   const habitatDetails: PIXI.Sprite[] = [];
   const groveAccents = new Map<PIXI.Sprite, number>();
+  let gardenShadows: PIXI.Graphics | null = null;
+  let woodland: PIXI.Mesh | null = null;
+  let blossoms: PIXI.Texture | null = null;
   const habitatMasses: HabitatMassRuntime[] = [];
   let habitatMassDiagnostics: readonly HabitatMassDiagnostics[] = [];
   const fallbackTextures = new Map<string, { texture: PIXI.Texture; owned: boolean }>();
@@ -640,6 +650,18 @@ export function createNaturalPropsSceneSystem(
       sprite.destroy();
     }
     groveAccents.clear();
+    blossoms?.destroy(false);
+    blossoms = null;
+    gardenShadows?.parent?.removeChild(gardenShadows);
+    gardenShadows?.destroy();
+    gardenShadows = null;
+    if (woodland) {
+      woodland.parent?.removeChild(woodland);
+      const geometry = woodland.geometry;
+      woodland.destroy({ texture: true, textureSource: true });
+      geometry.destroy();
+      woodland = null;
+    }
     for (const sprite of habitatDetails) {
       sprite.parent?.removeChild(sprite);
       sprite.destroy();
@@ -665,11 +687,30 @@ export function createNaturalPropsSceneSystem(
     clear();
     if (!snapshot.showObstacles) return;
     const course = snapshot.course;
-    const grove = course.theme === "parkland" && snapshot.graphicsQuality !== "low"
-      ? deriveGrovePresentation({ ...course, obstacles: [...snapshot.obstacles] }, readComposition(snapshot))
-      : null;
-    const terrainNearWater = (x: number, y: number) => {
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    const firstFairway = snapshot.firstFairway && course.theme === "parkland";
+    const seasonalClimate = seasonalPlantClimate(snapshot.seasonalVisualState);
+    const season = firstFairway ? woodlandSeason(seasonalClimate) : undefined;
+    let meadow: MeadowAccent[] = [];
+    let grove: ReturnType<typeof deriveGrovePresentation> | null = null;
+    if (course.theme === "parkland" && snapshot.graphicsQuality !== "low") {
+      const plan = readComposition(snapshot);
+      const display = {
+        ...course, obstacles: [...snapshot.obstacles],
+        tiles: firstFairway && course.tiles !== snapshot.effectiveTiles ? [...snapshot.effectiveTiles] : course.tiles,
+      };
+      grove = deriveGrovePresentation(display, plan);
+      if (firstFairway) {
+        grove = composeArrivalGarden(display, plan, grove, WET_SHORE_CAPS[snapshot.graphicsQuality]);
+        meadow = parklandOutcrops(display, plan, grove.accents, snapshot.graphicsQuality, [snapshot.draftTee, snapshot.draftGreen]);
+        const floor = buildWoodlandFloor(display, plan, snapshot.graphicsQuality, season, meadow);
+        if (floor) {
+          woodland = woodlandFloorMesh(floor, snapshot);
+          terrainDecals.addChild(woodland);
+        }
+      }
+    }
+    const terrainNearWater = (x: number, y: number, radius = 2) => {
+      for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
         const tx = x + dx;
         const ty = y + dy;
         if (tx < 0 || ty < 0 || tx >= course.width || ty >= course.height) continue;
@@ -677,7 +718,6 @@ export function createNaturalPropsSceneSystem(
       }
       return false;
     };
-    const seasonalClimate = seasonalPlantClimate(snapshot.seasonalVisualState);
     const prepared = snapshot.obstacles.map((obstacle) => {
       const index = obstacle.y * course.width + obstacle.x;
       const context = {
@@ -689,7 +729,7 @@ export function createNaturalPropsSceneSystem(
         nearWater: terrainNearWater(obstacle.x, obstacle.y),
         cultivated: isCultivatedNaturalProp(obstacle, course.buildings ?? []),
       };
-      const selected = pickNaturalProp(context);
+      const selected = firstFairway ? parklandGroveProp(context) : pickNaturalProp(context);
       const semanticPlantId = obstacle.origin === "player"
         ? resolvedObstaclePlantId(course.theme, obstacle)
         : undefined;
@@ -845,20 +885,29 @@ export function createNaturalPropsSceneSystem(
         texture = fallback.texture;
       }
       const footprint = { x: obstacle.x, y: obstacle.y, w: 1, d: 1 };
-      const anchor = frontCorner(footprint, snapshot.rotation);
-      const placement = placeObject(
-        footprint,
-        snapshot.surfaceHeightAt(anchor.x, anchor.y),
-        snapshot.rotation,
-      );
+      // Front corners can fall over the water from one side of the bank.
+      // Give the native trunk and its shadow one fixed dry root at all turns.
+      const shoreTree = firstFairway && obstacle.type === "tree" && obstacle.origin === "natural"
+        && terrainNearWater(obstacle.x, obstacle.y, 1);
+      const anchor = shoreTree ? { x: obstacle.x + .5, y: obstacle.y + .5 } : frontCorner(footprint, snapshot.rotation);
+      const z = snapshot.surfaceHeightAt(anchor.x, anchor.y);
+      const placement = placeObject(footprint, z, snapshot.rotation);
+      if (shoreTree) placement.position = worldToIso(anchor.x, anchor.y, z, snapshot.rotation);
       const sprite = createSprite(texture);
+      if (firstFairway) sprite.eventMode = "none";
       sprite.label = `structure-prop:natural:${key}`;
       sprite.anchor.set(selected.variant.anchor[0], selected.variant.anchor[1]);
       sprite.position.set(placement.position.x, placement.position.y);
-      const size = TILE_W * 0.72 * selected.scale * (grove?.trees.get(key) ?? 1);
+      const scale = firstFairway && obstacle.origin === "player"
+        ? firstFairwayPropScale(obstacle.type)
+        : grove?.trees.get(key) ?? (firstFairway ? firstFairwayPropScale(obstacle.type) : 1);
+      const visibleScale = firstFairway ? edgeTreeScale(obstacle, scale, snapshot.effectiveTiles, course.width) : scale;
+      const size = TILE_W * 0.72 * selected.scale * visibleScale;
       sprite.width = size * (seasonal?.scaleX ?? 1);
       sprite.height = (size * texture.height) / texture.width * (seasonal?.scaleY ?? 1);
-      sprite.tint = seasonal?.tint ?? 0xffffff;
+      sprite.tint = firstFairway
+        ? groveCrownTint(obstacle, selected.variant.frame, seasonal?.tint ?? 0xffffff, season)
+        : seasonal?.tint ?? 0xffffff;
       sprite.alpha = seasonal?.alpha ?? 1;
       sprite.zIndex = placement.zIndex;
       objects.addChild(sprite);
@@ -873,7 +922,9 @@ export function createNaturalPropsSceneSystem(
         terrainDecals.addChild(habitatGraphic);
       }
       const shadow = createGraphics();
-      const habitatShadowScale = selectedHabitat ? 0.68 : 1;
+      // Ground the visible foot of the sprite. The previous dim, tile-centered
+      // mark floats a half tile above a bottom-anchored trunk or shrub.
+      const habitatShadowScale = firstFairway ? visibleScale : selectedHabitat ? 0.68 : 1;
       shadow.ellipse(
         selected.variant.shadow.offsetX,
         selected.variant.shadow.offsetY,
@@ -883,10 +934,14 @@ export function createNaturalPropsSceneSystem(
           * (seasonal?.shadowScale ?? 1),
       );
       shadow.fill({
-        color: 0x000000,
-        alpha: selected.variant.shadow.alpha * (selectedHabitat ? 0.46 : 1),
+        color: firstFairway ? 0x18251b : 0x000000,
+        alpha: selected.variant.shadow.alpha * (firstFairway ? 1.16 : selectedHabitat ? 0.46 : 1),
       });
-      shadow.position.set(placement.position.x, placement.position.y - TILE_H / 2 + 1);
+      if (firstFairway && snapshot.graphicsQuality !== "low") {
+        shadow.ellipse(0, 0, size * 0.14, Math.max(2, size * 0.05));
+        shadow.fill({ color: 0x17241b, alpha: 0.34 });
+      }
+      shadow.position.set(placement.position.x, placement.position.y - (firstFairway ? size / 32 : TILE_H / 2 - 1));
       terrainDecals.addChild(shadow);
 
       entries.set(key, {
@@ -907,42 +962,102 @@ export function createNaturalPropsSceneSystem(
         baseAlpha: seasonal?.alpha ?? 1,
       });
     }
-    for (const accent of grove?.accents.slice(0, HABITAT_COMPOSITION_CAPS[snapshot.graphicsQuality]) ?? []) {
-      const fallbackKey = `bush:${accent.frame}`;
+    const beds = new Map<number, Point>();
+    // Give up distant, non-flowering undergrowth first, retaining the garden,
+    // shore and pockets of blossom within the same total sprite budget.
+    const cap = HABITAT_COMPOSITION_CAPS[snapshot.graphicsQuality];
+    const retained = grove?.accents.slice(0, cap) ?? [];
+    for (let i = retained.length - 1; i >= 0 && retained.length + meadow.length > cap; i--) {
+      const a = retained[i];
+      if (!a.cultivated && a.frame !== "parkland_bush_reeds" && !groveBlossomTint(a, season)) retained.splice(i, 1);
+    }
+    retained.length = Math.min(retained.length, cap - meadow.length);
+    for (const accent of [...retained, ...meadow]) {
+      const outcrop = "meadowHeight" in accent ? accent as MeadowAccent : null;
+      const kind = outcrop?.stone ? "rock" : "bush";
+      const fallbackKey = `${kind}:${accent.frame}`;
       const atlasTexture = getAtlasTexture(course.theme, snapshot.graphicsQuality, accent.frame);
       let texture = atlasTexture;
       if (!texture) {
         let fallback = fallbackTextures.get(fallbackKey);
         if (!fallback) {
-          fallback = createFallbackTexture("bush", accent.frame);
+          fallback = createFallbackTexture(kind, accent.frame);
           fallbackTextures.set(fallbackKey, fallback);
         }
         texture = fallback.texture;
       }
-      const footprint = { x: accent.tile.x, y: accent.tile.y, w: 1, d: 1 };
+      const bloom = firstFairway && !outcrop ? groveBlossomTint(accent, season) : null;
+      if (bloom && !blossoms) {
+        // Borrow just the flowering boughs. The trunk remains exclusive to
+        // real obstacles. All shrubs share one view into the existing atlas.
+        const dogwood = getAtlasTexture(course.theme, snapshot.graphicsQuality, "parkland_tree_dogwood");
+        if (dogwood) {
+          const { x, y, width, height } = dogwood.frame;
+          blossoms = new PIXI.Texture({ source: dogwood.source,
+            frame: new PIXI.Rectangle(x, y + height * 0.24, width, height * 0.58) });
+        }
+      }
+      if (bloom && blossoms) texture = blossoms;
+      // A wild shrub's smaller footprint stays inside its reserved tile at
+      // every rotation, even where the rough borders water or a path.
+      const footprint = accent.offset ? {
+        x: accent.tile.x + 0.2 + accent.offset.x, y: accent.tile.y + 0.2 + accent.offset.y, w: 0.6, d: 0.6,
+      } : { x: accent.tile.x, y: accent.tile.y, w: 1, d: 1 };
       const anchor = frontCorner(footprint, snapshot.rotation);
       const placement = placeObject(footprint, snapshot.surfaceHeightAt(anchor.x, anchor.y), snapshot.rotation);
+      if (outcrop) {
+        const x = outcrop.tile.x + .5 + outcrop.offset.x, y = outcrop.tile.y + .5 + outcrop.offset.y;
+        const z = snapshot.surfaceHeightAt(x, y);
+        placement.position = worldToIso(x, y, z, snapshot.rotation);
+        placement.zIndex = isoDepth(x, y, z, snapshot.rotation);
+      }
       const sprite = createSprite(texture);
-      sprite.label = `habitat-accent:${accent.source.x},${accent.source.y}:${accent.tile.x},${accent.tile.y}`;
+      sprite.label = `${outcrop ? "meadow" : "habitat-accent"}:${accent.source.x},${accent.source.y}:${accent.tile.x},${accent.tile.y}`;
       sprite.eventMode = "none";
       sprite.anchor.set(0.5, 1);
       sprite.position.set(placement.position.x, placement.position.y);
       sprite.width = TILE_W * 0.72 * accent.scale;
-      sprite.height = sprite.width * texture.height / texture.width;
-      const flower = accent.frame === "parkland_bush_wildflowers";
-      const seasonal = seasonalPlantPresentation({
-        identity: accent.frame, profile: flower ? "flowering" : "deciduous", form: flower ? "flower" : "shrub",
-        x: accent.tile.x, y: accent.tile.y, cultivated: false,
+      sprite.height = sprite.width * texture.height / texture.width * (outcrop?.meadowHeight ?? 1);
+      const flower = accent.frame === "parkland_bush_wildflowers" || Boolean(bloom);
+      const seasonal = outcrop?.stone ? { scaleX: 1, scaleY: 1, tint: 0xffffff, alpha: 1 } : seasonalPlantPresentation({
+        identity: accent.frame, profile: flower ? "flowering" : accent.frame === "parkland_bush_hedge" ? "evergreen" : "deciduous",
+        form: flower ? "flower" : "shrub",
+        x: accent.tile.x, y: accent.tile.y, cultivated: Boolean(accent.cultivated),
         elevation: course.elevations[accent.tile.y * course.width + accent.tile.x] ?? 0,
         nearWater: terrainNearWater(accent.tile.x, accent.tile.y), ecologicalFit: "native", climate: seasonalClimate,
       });
       sprite.width *= seasonal.scaleX;
       sprite.height *= seasonal.scaleY;
-      sprite.tint = seasonal.tint;
+      sprite.tint = bloom && blossoms ? bloom : seasonal.tint;
       sprite.alpha = seasonal.alpha;
       sprite.zIndex = placement.zIndex;
       objects.addChild(sprite);
       groveAccents.set(sprite, seasonal.alpha);
+      if (firstFairway) {
+        if (!gardenShadows) {
+          gardenShadows = createGraphics();
+          gardenShadows.eventMode = "none";
+          terrainDecals.addChild(gardenShadows);
+        }
+        if (accent.cultivated) beds.set(accent.tile.y * course.width + accent.tile.x, placement.position);
+        gardenShadows.ellipse(placement.position.x + 2, placement.position.y - 1, sprite.width * 0.45, sprite.width * 0.17);
+      }
+    }
+    gardenShadows?.fill({ color: 0x203420, alpha: 0.36 });
+    if (gardenShadows && beds.size) {
+      // Connect the planted border only between adjacent, accepted cells.
+      // Painting or placing an object breaks that run on the next revision.
+      for (const [width, color, alpha] of [[17, 0x3f4726, 0.7], [13, 0x835934, 0.81]]) {
+        for (const [id, a] of beds) {
+          const right = id % course.width < course.width - 1 ? beds.get(id + 1) : undefined;
+          for (const b of [right, beds.get(id + course.width)]) {
+            if (!b) continue;
+            gardenShadows.moveTo(a.x, a.y - 3);
+            gardenShadows.lineTo(b.x, b.y - 3);
+          }
+        }
+        gardenShadows.stroke({ color, alpha, width, cap: "round", join: "round" });
+      }
     }
     onContentCount(entries.size + groveAccents.size);
   };
@@ -969,12 +1084,14 @@ export function createNaturalPropsSceneSystem(
           focusX: input.focus.x,
           focusY: input.focus.y,
         }) : false;
-        entry.sprite.alpha = blocksSelection
-          ? Math.min(entry.baseAlpha, entry.fadeAlpha)
-          : entry.baseAlpha;
+        const { sprite } = entry;
+        const coversStroke = entry.tall && input.coversEdit?.(sprite.position.x, sprite.position.y, sprite.width, sprite.height);
+        sprite.alpha = coversStroke ? Math.min(.18, entry.baseAlpha)
+          : blocksSelection ? Math.min(entry.baseAlpha, entry.fadeAlpha) : entry.baseAlpha;
       }
       for (const [sprite, baseAlpha] of groveAccents) {
-        sprite.alpha = input.focus && shouldFadeTallProp({ tall: true,
+        const coversStroke = input.coversEdit?.(sprite.position.x, sprite.position.y, sprite.width, sprite.height);
+        sprite.alpha = coversStroke || input.focus && shouldFadeTallProp({ tall: true,
           propX: sprite.position.x, propY: sprite.position.y, propWidth: sprite.width, propHeight: sprite.height,
           focusX: input.focus.x, focusY: input.focus.y }) ? Math.min(baseAlpha, 0.25) : baseAlpha;
       }

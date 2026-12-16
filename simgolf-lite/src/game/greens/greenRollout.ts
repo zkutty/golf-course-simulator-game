@@ -1,3 +1,5 @@
+import { capturesPutt } from "./cup";
+import type { AuthoritativeFlightGeometryV1, RetainedFlightResolutionV1 } from "../rules/obstacleCollision";
 import type { ClubImpactV1 } from "../rules/shotStyles";
 import type { Hole, Point, Terrain } from "../models/types";
 import {
@@ -22,6 +24,12 @@ export const GREEN_ROLLOUT_MAX_TRANSITIONS = 32 as const;
 
 export type GreenRolloutSpin = "neutral" | "draw" | "fade" | "backspin";
 export type GreenRolloutPace = "slow" | "medium" | "fast";
+
+export interface GreenRolloutTimingV1 {
+  version: 1;
+  /** Fixed 0.1 second solver step of each retained path vertex, from landing. */
+  steps: readonly number[];
+}
 
 export interface GreenRolloutTransitionV1 {
   step: number;
@@ -59,6 +67,8 @@ export interface GreenRolloutV1 {
   seed: number;
   landing: Point;
   path: Point[];
+  /** Older rollouts and moving endpoint-only physics have no timed samples. */
+  timing?: GreenRolloutTimingV1;
   rest: Point;
   lieAfter: string;
   rollYards: number;
@@ -77,6 +87,8 @@ export interface FrozenGreenRolloutCourse extends Pick<
 }
 
 export interface ResolveGreenRolloutInput {
+  /** Only a directly played, grounded putter stroke can drop mid-step. */
+  puttCup?: Point;
   course: FrozenGreenRolloutCourse;
   holeId: string;
   landing: Point;
@@ -243,7 +255,7 @@ export function sampleGreenRolloutSurface(
   return preparedSurfaceSampler(course, surfaceValue)(point);
 }
 
-function zoneFor(hole: GreenHoleConditionV1 | undefined, point: Point, pin: Point | undefined): GreenZoneConditionV1 {
+export function zoneFor(hole: GreenHoleConditionV1 | undefined, point: Point, pin: Point | undefined): GreenZoneConditionV1 {
   const usePin = pin != null && Math.hypot(point.x - pin.x, point.y - pin.y) <= 2.25;
   const zone = hole?.zones?.find((candidate) => candidate.zone === (usePin ? "pin" : "landing"));
   return zone ?? {
@@ -256,7 +268,7 @@ function zoneFor(hole: GreenHoleConditionV1 | undefined, point: Point, pin: Poin
   };
 }
 
-function realizedCondition(args: {
+export function realizedCondition(args: {
   program: GreenProgram;
   zone: GreenZoneConditionV1;
   rainInches: number;
@@ -320,6 +332,39 @@ function validPoint(value: unknown): value is Point {
     && Number.isFinite((value as Point).x) && Number.isFinite((value as Point).y);
 }
 
+/** Timing is shared by the rollout, shot motion, and opening receipts. */
+export function isValidGreenRolloutTiming(value: unknown, pathLength: number): value is GreenRolloutTimingV1 {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return false;
+  const candidate = value as GreenRolloutTimingV1;
+  if (Object.keys(candidate).length !== 2 || !Object.hasOwn(candidate, "version") || !Object.hasOwn(candidate, "steps")
+    || candidate.version !== 1 || !Array.isArray(candidate.steps)
+    || candidate.steps.length < 1 || candidate.steps.length > GREEN_ROLLOUT_MAX_PATH_POINTS
+    || candidate.steps.length !== pathLength || candidate.steps[0] !== 0) return false;
+  for (let index = 1; index < candidate.steps.length; index++) {
+    const step = candidate.steps[index]!;
+    if (!Number.isSafeInteger(step) || step > GREEN_ROLLOUT_MAX_STEPS || step <= candidate.steps[index - 1]!) return false;
+  }
+  return true;
+}
+
+/** Sample the recorded path in normalized ground time, including short final steps. */
+export function sampleGreenRolloutPath(path: readonly Point[], timing: GreenRolloutTimingV1, progress: number): Point | null {
+  if (!Array.isArray(path) || !isValidGreenRolloutTiming(timing, path.length) || !Array.from(path).every(validPoint)) return null;
+  const fraction = clamp(Number.isNaN(progress) ? 0 : progress, 0, 1);
+  const step = fraction * timing.steps[timing.steps.length - 1]!;
+  for (let index = 1; index < path.length; index++) {
+    const toStep = timing.steps[index]!;
+    if (step > toStep) continue;
+    const to = path[index]!;
+    if (step === toStep) return { ...to };
+    const from = path[index - 1]!;
+    const fromStep = timing.steps[index - 1]!;
+    const local = (step - fromStep) / (toStep - fromStep);
+    return { x: from.x + (to.x - from.x) * local, y: from.y + (to.y - from.y) * local };
+  }
+  return { ...path[path.length - 1]! };
+}
+
 /** Strict guard for optional persisted rollout evidence. */
 export function isValidGreenRollout(value: unknown): value is GreenRolloutV1 {
   if (value == null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -332,7 +377,8 @@ export function isValidGreenRollout(value: unknown): value is GreenRolloutV1 {
     || !Array.isArray(candidate.path)
     || candidate.path.length < 1
     || candidate.path.length > GREEN_ROLLOUT_MAX_PATH_POINTS
-    || !candidate.path.every(validPoint)
+    || !Array.from(candidate.path).every(validPoint)
+    || (candidate.timing !== undefined && !isValidGreenRolloutTiming(candidate.timing, candidate.path.length))
     || candidate.path[0].x !== candidate.landing.x
     || candidate.path[0].y !== candidate.landing.y
     || candidate.path.at(-1)?.x !== candidate.rest.x
@@ -360,6 +406,7 @@ export function isValidGreenRollout(value: unknown): value is GreenRolloutV1 {
     && Number.isFinite(evidence.landingAngleDegrees)
     && evidence.steps >= 0
     && evidence.steps <= GREEN_ROLLOUT_MAX_STEPS
+    && (candidate.timing === undefined || candidate.timing.steps.at(-1) === evidence.steps)
     && typeof evidence.workloadCapped === "boolean"
     && candidate.transitions.every((transition) => Number.isSafeInteger(transition.step)
       && typeof transition.from === "string" && typeof transition.to === "string" && validPoint(transition.at));
@@ -445,6 +492,7 @@ function resolvePreparedGreenRollout(input: ResolveGreenRolloutInput, prepared: 
   const initialTerrain = terrainAt(input.course, landing);
   const legacyRequestedTiles = requestedTiles * legacyWeatherRollMultiplier(weatherKind);
   let path: Point[] = [landing];
+  let timing: GreenRolloutTimingV1 | undefined;
   let transitions: GreenRolloutTransitionV1[] = [];
   let rest = landing;
   let steps = 0;
@@ -465,7 +513,9 @@ function resolvePreparedGreenRollout(input: ResolveGreenRolloutInput, prepared: 
       ? [{ step: 1, from: initialTerrain, to: lieAfter, at: rest }]
       : [];
     steps = legacyRequestedTiles > 0 ? 1 : 0;
+    if (steps === 0) timing = { version: 1, steps: [0] };
   } else {
+    const pathSteps = [0];
     const sampleSurface = prepared.sampleSurface;
     // Club/strike energy is independent of maintenance condition. Surface
     // speed, moisture, and firmness act through deceleration after impact.
@@ -482,7 +532,8 @@ function resolvePreparedGreenRollout(input: ResolveGreenRolloutInput, prepared: 
     let velocity = { x: direction.x * speed, y: direction.y * speed };
     let position = { ...landing };
     let terrain = initialTerrain;
-    for (; steps < GREEN_ROLLOUT_MAX_STEPS && requestedTiles > 0.0001; steps++) {
+    let stoppedInWater = false;
+    while (steps < GREEN_ROLLOUT_MAX_STEPS && requestedTiles > 0.0001) {
       speed = Math.hypot(velocity.x, velocity.y);
       const sample = sampleSurface(position);
       const friction = frictionFor(sample.terrain, condition);
@@ -507,17 +558,29 @@ function resolvePreparedGreenRollout(input: ResolveGreenRolloutInput, prepared: 
         x: position.x + (velocity.x + nextVelocity.x) * 0.5 * TIME_STEP,
         y: position.y + (velocity.y + nextVelocity.y) * 0.5 * TIME_STEP,
       };
+      const drop = input.club === "Putter" && input.puttCup && capturesPutt(position, next, input.puttCup, input.yardsPerTile,
+        speed * input.yardsPerTile, Math.hypot(nextVelocity.x, nextVelocity.y) * input.yardsPerTile);
+      if (drop) Object.assign(next, input.puttCup);
       const nextTerrain = terrainAt(input.course, next);
-      if (nextTerrain !== terrain && transitions.length < GREEN_ROLLOUT_MAX_TRANSITIONS) transitions.push({ step: steps + 1, from: terrain, to: nextTerrain, at: roundedPoint(next) });
+      steps++;
+      if (nextTerrain !== terrain && transitions.length < GREEN_ROLLOUT_MAX_TRANSITIONS) transitions.push({ step: steps, from: terrain, to: nextTerrain, at: roundedPoint(next) });
       position = next;
       velocity = nextVelocity;
       terrain = nextTerrain;
-      if ((steps + 1) % PATH_STRIDE === 0 && path.length < GREEN_ROLLOUT_MAX_PATH_POINTS - 1) path.push(roundedPoint(position));
-      if (terrain === "water" || terrain === "wetland") break;
+      if (steps % PATH_STRIDE === 0 && path.length < GREEN_ROLLOUT_MAX_PATH_POINTS - 1) {
+        path.push(roundedPoint(position));
+        pathSteps.push(steps);
+      }
+      stoppedInWater = terrain === "water" || terrain === "wetland";
+      if (stoppedInWater || drop) break;
     }
-    workloadCapped = steps >= GREEN_ROLLOUT_MAX_STEPS;
+    workloadCapped = steps >= GREEN_ROLLOUT_MAX_STEPS && !stoppedInWater;
     rest = roundedPoint(position);
-    if (path.at(-1)?.x !== rest.x || path.at(-1)?.y !== rest.y) path.push(rest);
+    if (pathSteps.at(-1) !== steps) {
+      path.push(rest);
+      pathSteps.push(steps);
+    }
+    timing = { version: 1, steps: pathSteps };
   }
   const displacement = { x: rest.x - landing.x, y: rest.y - landing.y };
   const lateral = displacement.x * -direction.y + displacement.y * direction.x;
@@ -529,6 +592,7 @@ function resolvePreparedGreenRollout(input: ResolveGreenRolloutInput, prepared: 
     seed: input.seed | 0,
     landing,
     path,
+    ...(timing ? { timing } : {}),
     rest,
     lieAfter: terrainAt(input.course, rest),
     rollYards: round(rollYards, 1),
@@ -560,4 +624,127 @@ function resolvePreparedGreenRollout(input: ResolveGreenRolloutInput, prepared: 
 
 export function terrainForGreenRollout(course: FrozenGreenRolloutCourse, point: Point): Terrain | "out_of_bounds" {
   return terrainAt(course, point) as Terrain | "out_of_bounds";
+}
+
+/** Physical solver time, independent of the playback clock and speed setting. */
+export const ROLLOUT_STEP_SECONDS = TIME_STEP;
+export const REBOUND_GRAVITY = 9.80665 / .9144; // yards / second²
+export const MAX_REBOUND_HOPS = 3;
+export const MIN_REBOUND_SPEED = .4; // below a ball radius of lift
+const MAX_REBOUND_SPEED = 6.5;
+export const MIN_HOP_SECONDS = .04;
+export const MAX_HOP_SECONDS = 1.5;
+const MATERIAL_RESTITUTION = { green: .155, fairway: .21, tee: .21, path: .34 } as const;
+type ReboundSurface = keyof typeof MATERIAL_RESTITUTION;
+type GroundVertex = { point: Point; heightYards: number };
+
+export interface RolloutReboundV1 {
+  version: 1;
+  terrain: ReboundSurface;
+  firmness: number;
+  moisture: number;
+  stoppingPotential: number;
+  /** Contiguous ballistic intervals measured in solver seconds since landing. */
+  hops: readonly { startSeconds: number; endSeconds: number; startHeightYards: number; launchYardsPerSecond: number }[];
+}
+
+export function reboundRestitution(surface: Omit<RolloutReboundV1, "version" | "hops">): number {
+  // Restitution acts on normal velocity. Squaring it gives retained normal energy.
+  const material = MATERIAL_RESTITUTION[surface.terrain];
+  const condition = surface.terrain === "path" ? 1 : .8 + .44 * surface.firmness - .2 * surface.moisture;
+  return material * condition * (1 - .5 * surface.stoppingPotential);
+}
+
+/** Estimate incident speed from the frozen carry and gravitational flight time.
+ * The club's descent angle supplies the direction at impact, relative to grade.
+ * This normal impulse never adds energy to the existing forward roll budget.
+ */
+export function reboundLaunchSpeed(
+  flight: AuthoritativeFlightGeometryV1, yardsPerTile: number, angle: number,
+  ground: readonly GroundVertex[], restitution: number,
+): number {
+  const apex = flight.apexHeightYards;
+  const carry = Math.hypot(flight.to.x - flight.from.x, flight.to.y - flight.from.y) * yardsPerTile;
+  const run = Math.hypot(ground[1].point.x - ground[0].point.x, ground[1].point.y - ground[0].point.y) * yardsPerTile;
+  if (apex <= 0 || carry <= 0 || run <= 0 || angle <= 0) return 0;
+  const duration = Math.sqrt(8 * apex / REBOUND_GRAVITY);
+  const descent = 4 * apex + flight.startHeightYards - flight.endHeightYards;
+  if (descent <= 0) return 0;
+  const speed = Math.hypot(carry, descent) / duration;
+  const grade = Math.atan2(ground[1].heightYards - ground[0].heightYards, run);
+  const normal = speed * Math.sin(angle * Math.PI / 180 + grade);
+  return clamp(normal * restitution, 0, MAX_REBOUND_SPEED);
+}
+
+export function reboundAltitude(hop: RolloutReboundV1["hops"][number], seconds: number): number {
+  const t = seconds - hop.startSeconds;
+  return hop.startHeightYards + t * (hop.launchYardsPerSecond - .5 * REBOUND_GRAVITY * t);
+}
+
+/**
+ * Use a conservative swept footprint. Never claim a hop through a material
+ * boundary or an obstacle. The existing flight volumes fit within .9 tiles.
+ * A retained segment is at most two solver steps at four tiles per second.
+ */
+function clearReboundSegment(course: FrozenGreenRolloutCourse, obstacles: readonly Point[], terrain: string, a: Point, b: Point): boolean {
+  const left = Math.min(a.x, b.x), right = Math.max(a.x, b.x);
+  const top = Math.min(a.y, b.y), bottom = Math.max(a.y, b.y);
+  if (right - left > 1 || bottom - top > 1) return false;
+  for (let x = Math.floor(left); x <= Math.floor(right); x++) {
+    for (let y = Math.floor(top); y <= Math.floor(bottom); y++) {
+      if (terrainAt(course, { x, y }) !== terrain) return false;
+    }
+  }
+  return !obstacles.some(({ x, y }) => x >= left - .9 && x <= right + .9 && y >= top - .9 && y <= bottom + .9);
+}
+
+/**
+ * Commit only. Intersect a free-falling ball with each timed linear ground
+ * segment, retaining complete hops only. A partial arc is never stretched to
+ * rest. Planning candidates do not run this pass or allocate rebound records.
+ */
+export function resolveRolloutRebound(args: {
+  course: FrozenGreenRolloutCourse; obstacles: readonly Point[]; rollout: GreenRolloutV1;
+  ground: readonly GroundVertex[]; flight: RetainedFlightResolutionV1; impact: ClubImpactV1; yardsPerTile: number;
+}): RolloutReboundV1 | undefined {
+  const { course, obstacles, rollout, ground, flight, impact, yardsPerTile } = args;
+  const steps = rollout.timing?.steps;
+  const terrain = terrainAt(course, rollout.landing);
+  if (!steps || steps.length !== ground.length || ground.length < 2 || flight.collision.kind !== "none"
+    || impact.clubId === "putter" || rollout.rollYards <= 0 || rollout.evidence.workloadCapped
+    || !Object.hasOwn(MATERIAL_RESTITUTION, terrain)) return;
+  const surface = { terrain: terrain as ReboundSurface, firmness: rollout.evidence.realizedFirmness,
+    moisture: rollout.evidence.effectiveMoisture, stoppingPotential: impact.stoppingPotential };
+  const restitution = reboundRestitution(surface);
+  let speed = reboundLaunchSpeed(flight.geometry, yardsPerTile, impact.landingAngleDegrees, ground, restitution);
+  const hops: RolloutReboundV1["hops"][number][] = [];
+  let startSeconds = 0, startHeightYards = ground[0].heightYards;
+  let index = 1;
+  outer: while (hops.length < MAX_REBOUND_HOPS && speed >= MIN_REBOUND_SPEED && index < ground.length) {
+    let launchYardsPerSecond: number | undefined;
+    for (; index < ground.length; index++) {
+      const from = ground[index - 1], to = ground[index];
+      const left = steps[index - 1] * TIME_STEP, right = steps[index] * TIME_STEP;
+      if (right <= startSeconds) continue;
+      if ((rollout.transitions[0]?.step ?? Infinity) <= steps[index]
+        || !clearReboundSegment(course, obstacles, terrain, from.point, to.point)) break outer;
+      const slope = (to.heightYards - from.heightYards) / (right - left);
+      launchYardsPerSecond ??= speed + slope;
+      const dt = right - startSeconds;
+      if (startHeightYards + dt * (launchYardsPerSecond - .5 * REBOUND_GRAVITY * dt) > to.heightYards) continue;
+      // Positive root of ball(t) - ground(t) = 0 on this segment.
+      const v = launchYardsPerSecond - slope;
+      const h = startHeightYards - (from.heightYards + slope * (startSeconds - left));
+      const elapsed = (v + Math.sqrt(Math.max(0, v * v + 2 * REBOUND_GRAVITY * h))) / REBOUND_GRAVITY;
+      const endSeconds = Math.min(right, startSeconds + elapsed);
+      if (elapsed < MIN_HOP_SECONDS || endSeconds >= steps.at(-1)! * TIME_STEP || elapsed > MAX_HOP_SECONDS) break outer;
+      hops.push({ startSeconds, endSeconds, startHeightYards, launchYardsPerSecond });
+      const closingSpeed = REBOUND_GRAVITY * elapsed - v;
+      speed = Math.min(speed, closingSpeed) * restitution;
+      startHeightYards = from.heightYards + slope * (endSeconds - left);
+      startSeconds = endSeconds;
+      continue outer;
+    }
+  }
+  return hops.length ? { version: 1, ...surface, hops } : undefined;
 }
