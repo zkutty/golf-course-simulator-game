@@ -1,3 +1,4 @@
+import { isPlayableShotLie } from "./shotEffects";
 import type { ClubImpactV1 } from "./shotStyles";
 import type { Point } from "../models/types";
 import type { PlayerShotTrace } from "../models/playerProTypes";
@@ -25,7 +26,7 @@ import {
   type ObstacleCollisionInput,
 } from "./obstacleCollision";
 import {
-  resolveRelief,
+  pathDrop, resolveRelief,
   type ReliefCandidateSeed,
 } from "./relief";
 
@@ -158,6 +159,9 @@ export interface SharedRulesResolution {
 /** Resolve the frozen map and relief contract without throwing on old saves. */
 export function resolveSharedRules(args: {
   rulesSnapshot?: unknown;
+  /** Frozen effective surfaces, using the same cell convention as the next shot. */
+  tiles?: readonly string[];
+  yardsPerTile?: number;
   holeId: string;
   hole: Point;
   previousPosition: Point | null;
@@ -204,15 +208,19 @@ export function resolveSharedRules(args: {
   const candidates = ruling.status === "penalty"
     ? generateReliefCandidateSeeds({ ...args, ruling })
     : [];
-  const relief = resolveRelief({
-    snapshot: rulesSnapshot,
-    ruling,
-    hole: args.hole,
-    physicalRest: args.physicalRest,
-    previousPosition: args.previousPosition,
-    clubLengthYards: Math.max(0.25, args.clubLengthTiles),
-    candidates,
-  });
+  const tileAt = (p: Point) => args.tiles?.[Math.floor(p.y) * rulesSnapshot.width + Math.floor(p.x)];
+  const relief = ruling.status === "in_play" && args.tiles && tileAt(args.physicalRest) === "path"
+    ? pathDrop(rulesSnapshot, args.tiles, args.physicalRest, args.hole, args.yardsPerTile ?? 1)
+    : resolveRelief({
+      canPlay: point => !args.tiles || isPlayableShotLie(tileAt(point) ?? ""),
+      snapshot: rulesSnapshot,
+      ruling,
+      hole: args.hole,
+      physicalRest: args.physicalRest,
+      previousPosition: args.previousPosition,
+      clubLengthYards: Math.max(0.25, args.clubLengthTiles),
+      candidates,
+    });
   return {
     ruling,
     relief,

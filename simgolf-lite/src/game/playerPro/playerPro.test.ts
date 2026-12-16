@@ -6,6 +6,7 @@ import type { TournamentEvent } from "../tournaments/types";
 import {
   activatePlayerChallenge,
   autoFinishPlayerRound,
+  availablePlayerClubs,
   caddieShotGuidance,
   caddieRecommendation,
   commitPlayerShot,
@@ -592,6 +593,26 @@ describe("M36 deterministic Player Pro play", () => {
     expect(obstructed.risk).toBe("high");
     expect(obstructed.dispersionTiles).toBeGreaterThan(high.dispersionTiles);
     expect(commitPlayerShot(obstructedRound, career.skills, { club: "Driver", aim: { x: 35, y: 7 }, power: 1, technique: "normal" }).phase).toBe("flight");
+  });
+
+  it("plays the next stroke from free path relief while preserving the physical end of the drive", () => {
+    const { career, round } = started();
+    const shot = { club: "Driver", aim: { x: 34, y: 10 }, power: .86, technique: "normal" as const };
+    const { width, tiles } = round.course;
+    const pathRound = { ...round, course: { ...round.course, tiles: tiles.map((tile, i) =>
+      i % width > 9 && tile !== "water" ? "path" : tile) } };
+    const preview = previewPlayableShot(pathRound, career.skills, shot);
+    const committed = commitPlayerShot(pathRound, career.skills, shot);
+    const outcome = committed.pendingShot!.sharedOutcome!;
+    expect(preview.sharedOutcome).toEqual(outcome);
+    expect(outcome.ruling.penaltyStrokes).toBe(0);
+    expect(outcome.relief.type).toBe("path_drop");
+    expect(outcome.physicalRest).not.toEqual(outcome.finalPosition);
+    const landed = finishPlayerShot(committed);
+    expect(availablePlayerClubs("path")).toHaveLength(0);
+    expect(availablePlayerClubs(landed.lie).length).toBeGreaterThan(0);
+    expect(landed.lie).not.toBe("path");
+    expect(previewPlayableShot(landed, career.skills, { ...shot, club: availablePlayerClubs(landed.lie)[0].name }).available).toBe(true);
   });
 
   it("keeps preview and execution on one deterministic flight-profile/effects contract", () => {

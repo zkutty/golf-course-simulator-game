@@ -29,6 +29,8 @@ export interface ReliefResolutionInput {
   previousPosition: Point | null;
   clubLengthYards: number;
   candidates: readonly ReliefCandidateSeed[];
+  /** The penalty map cannot distinguish paths from playable ground. */
+  canPlay?: (point: Point) => boolean;
 }
 
 interface NormalizedCandidate {
@@ -44,6 +46,7 @@ const TYPE_ORDER: Record<Exclude<ReliefType, "none">, number> = {
   back_on_line: 1,
   lateral: 2,
   play_as_it_lies: 3,
+  path_drop: 4,
 };
 
 function finitePoint(point: unknown): point is Point {
@@ -142,7 +145,7 @@ export function resolveRelief(input: ReliefResolutionInput): ReliefResolution {
     const id = candidateId(seed);
     const key = `${seed.type}|${formatCoordinate(seed.position.x)}|${formatCoordinate(seed.position.y)}`;
     const location = locatePenaltyAreaPoint(input.snapshot, seed.position);
-    const mapLegal = location.ok && location.value.kind === "in_bounds";
+    const mapLegal = location.ok && location.value.kind === "in_bounds" && (input.canPlay?.(seed.position) ?? true);
     const typeLegal = allowedType(input.ruling, seed.type);
     let geometryLegal = true;
     if (seed.type === "stroke_and_distance") {
@@ -197,6 +200,27 @@ export function resolveRelief(input: ReliefResolutionInput): ReliefResolution {
     selectedCandidateId: selected.id,
     finalPosition: selected.position,
   };
+}
+
+/** A path is inside the boundary but has no playable clubs. Select the
+ * nearest general-area cell center no closer to the pin. Row order breaks
+ * ties. Never move the physical end of the shot or add a penalty. */
+export function pathDrop(snapshot: PenaltyRulesSnapshot, tiles: readonly string[], rest: Point, hole: Point, yardsPerTile: number): ReliefResolution {
+  let best: Point | null = null;
+  let bestSquared = Infinity;
+  for (let i = 0; i < tiles.length; i++) {
+    const tile = tiles[i];
+    if (!snapshot.inBounds[i] || snapshot.penaltyComponents[i] || (tile !== "rough" && tile !== "deep_rough" && tile !== "fairway")) continue;
+    const x = i % snapshot.width + .5, y = Math.floor(i / snapshot.width) + .5;
+    const squared = (x - rest.x) ** 2 + (y - rest.y) ** 2;
+    if (squared < bestSquared && notNearerHole({ x, y }, hole, rest)) {
+      bestSquared = squared;
+      best = { x, y };
+    }
+  }
+  if (!best) return { status: "unavailable", type: "none", candidates: [], selectedCandidateId: null, finalPosition: null };
+  return { status: "resolved", type: "path_drop", finalPosition: best, selectedCandidateId: "path",
+    candidates: [{ id: "path", type: "path_drop", position: best, legal: true, order: 0, distanceFromReferenceYards: Math.sqrt(bestSquared) * yardsPerTile }] };
 }
 
 export function orderReliefCandidates(input: ReliefResolutionInput): readonly ReliefCandidate[] {

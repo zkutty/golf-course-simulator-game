@@ -1235,6 +1235,7 @@ export function resolvePlayableShot(args: {
     && rawRest.x < args.snapshot.width && rawRest.y < args.snapshot.height
     && Math.hypot(rawRest.x - hole.pin.x, rawRest.y - hole.pin.y) <= cupRadius;
   const rules = resolveSharedRules({
+    tiles: args.snapshot.tiles, yardsPerTile: args.snapshot.yardsPerTile,
     rulesSnapshot: args.rulesSnapshot ?? args.snapshot.rulesSnapshot,
     holeId: args.holeId,
     hole: hole.pin,

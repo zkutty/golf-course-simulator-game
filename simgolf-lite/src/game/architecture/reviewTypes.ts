@@ -115,7 +115,7 @@ export interface ArchitectureRulesEvidence {
   relief: {
     required: boolean;
     status: "not_required" | "resolved" | "unavailable" | "unknown";
-    type: "none" | "play_as_it_lies" | "stroke_and_distance" | "back_on_line" | "lateral" | "unknown";
+    type: "none" | "path_drop" | "play_as_it_lies" | "stroke_and_distance" | "back_on_line" | "lateral" | "unknown";
     legalCandidates: number;
   };
   /** Immutable copy of committed wind evidence; never reconstructed. */

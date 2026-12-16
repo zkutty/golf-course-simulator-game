@@ -254,8 +254,12 @@ export function shotClub(clubId: string): ShotClubDefinition | null {
   return dispersionClub(clubId);
 }
 
+export function isPlayableShotLie(lie: string): boolean {
+  return LIE_BALANCE[lie as ShotLie]?.playable === true;
+}
+
 export function availableShotClubs(lie: ShotLie): readonly ShotClubDefinition[] {
-  if (!LIE_BALANCE[lie].playable) return [];
+  if (!isPlayableShotLie(lie)) return [];
   return DISPERSION_CLUBS.filter((club) => club.allowedLies.includes(lie));
 }
 

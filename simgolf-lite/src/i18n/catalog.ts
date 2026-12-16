@@ -206,6 +206,7 @@ export const en = {
   "shotTruth.penalty.out_of_bounds": "Out-of-bounds ruling",
   "shotTruth.penalty.penalty_area": "Penalty-area ruling",
   "shotTruth.relief.none": "No relief required",
+  "shotTruth.relief.path_drop": "Free relief from path",
   "shotTruth.relief.play_as_it_lies": "Play as it lies",
   "shotTruth.relief.stroke_and_distance": "Stroke-and-distance relief",
   "shotTruth.relief.back_on_line": "Back-on-line relief",

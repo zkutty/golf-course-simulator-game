@@ -14,6 +14,8 @@ const MAX_RULES_EVIDENCE = 180;
 const TROUBLE_LIES = new Set(["rough", "deep_rough", "sand", "waste_area", "water", "wetland", "out_of_bounds"]);
 
 interface RulesContext {
+  tiles: Course["tiles"];
+  yardsPerTile: number;
   snapshot: ControlledRoundSnapshotV2;
   holes: Map<string, Point>;
 }
@@ -67,7 +69,7 @@ function rulesContext(course: Course, teeSet: TeeSet): RulesContext | null {
     penaltyMask,
     holeClassifications: classifications.map((item) => item.ok ? item.value : { holeId: "invalid", red: [], yellow: [] }),
   });
-  return frozen.ok ? { snapshot: frozen.value, holes: new Map(complete.map((hole) => [hole.id, hole.pin])) } : null;
+  return frozen.ok ? { tiles: course.tiles, yardsPerTile: course.yardsPerTile, snapshot: frozen.value, holes: new Map(complete.map((hole) => [hole.id, hole.pin])) } : null;
 }
 
 function retainedShot(world: World, evidence: ArchitectureShotEvidence) {
@@ -121,7 +123,7 @@ function fromRetained(evidence: ArchitectureShotEvidence, shot: NonNullable<Retu
       troubleLie: TROUBLE_LIES.has(evidence.lieBefore ?? "") || collision?.kind === "obstacle",
     },
     relief: relief ? {
-      required: ruling?.status === "penalty",
+      required: relief.status !== "not_required",
       status: relief.status,
       type: relief.type,
       legalCandidates: relief.candidates.filter((candidate) => candidate.legal).length,
@@ -134,6 +136,7 @@ function reconstruct(evidence: ArchitectureShotEvidence, context: RulesContext |
   const hole = context.holes.get(evidence.holeId);
   if (!hole) return emptyEvidence(evidence, "current", "unavailable");
   const resolved = resolveSharedRules({
+    tiles: context.tiles, yardsPerTile: context.yardsPerTile,
     rulesSnapshot: context.snapshot,
     holeId: evidence.holeId,
     hole,
@@ -151,7 +154,7 @@ function reconstruct(evidence: ArchitectureShotEvidence, context: RulesContext |
       classification: resolved.ruling.penaltyAreaClassification,
     },
     relief: {
-      required: resolved.ruling.status === "penalty",
+      required: resolved.relief.status !== "not_required",
       status: resolved.relief.status,
       type: resolved.relief.type,
       legalCandidates: resolved.relief.candidates.filter((candidate) => candidate.legal).length,

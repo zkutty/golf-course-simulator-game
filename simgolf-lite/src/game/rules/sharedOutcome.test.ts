@@ -3,9 +3,9 @@ import {
   createControlledRoundSnapshotV2,
   decodeControlledRoundSnapshotV2,
 } from "./roundSnapshot";
-import { calculateShotEffects } from "./shotEffects";
+import { availableShotClubs, calculateShotEffects } from "./shotEffects";
 import { createSharedShotOutcome, resolveSharedRules } from "./sharedOutcome";
-import { isValidSharedShotOutcome } from "./contracts";
+import { isValidReliefResolution, isValidSharedShotOutcome } from "./contracts";
 import { BIVARIATE_DISPERSION_MODEL_VERSION } from "./dispersionRegistry";
 import { resolveBivariateDispersionShot } from "./dispersionRuntime";
 
@@ -261,6 +261,45 @@ describe("ZK-549 shared runtime ruling adapter", () => {
     expect(result.relief.status).toBe("resolved");
     expect(result.relief.type).toBe("stroke_and_distance");
     expect(result.finalPosition).toEqual({ x: 2, y: 2 });
+  });
+
+  it("rejects an otherwise legal red drop on a cart path and keeps the original penalty", () => {
+    const tiles = Array<string>(60).fill("path");
+    tiles[21] = "rough";
+    const args = { rulesSnapshot: snapshotFor("red"), holeId: "hole-1", hole: { x: 8, y: 2 },
+      previousPosition: { x: 1, y: 2 }, physicalRest: { x: 4, y: 2 },
+      rollPath: [{ x: 1, y: 2 }, { x: 4, y: 2 }], clubLengthTiles: 2, holed: false, tiles };
+    expect(availableShotClubs("path")).toHaveLength(0);
+    const blocked = resolveSharedRules(args);
+    expect(blocked.relief.type).toBe("stroke_and_distance");
+    expect(blocked.finalPosition).toEqual(args.previousPosition);
+    expect(availableShotClubs("rough").length).toBeGreaterThan(0);
+    expect(blocked.ruling.penaltyStrokes).toBe(1);
+    expect(blocked.relief.candidates.filter(c => c.legal)).toHaveLength(1);
+    for (const surface of ["rough", "fairway", "sand"]) {
+      expect(resolveSharedRules({ ...args, tiles: Array(60).fill(surface) }).relief.type).toBe("lateral");
+    }
+    tiles[21] = "path";
+    expect(resolveSharedRules(args).relief).toMatchObject({ status: "unavailable", finalPosition: null });
+  });
+
+  it("gives a direct path rest a stable free drop off the path, never nearer the pin", () => {
+    const tiles = Array<string>(60).fill("path");
+    const rest = { x: 3.5, y: 1.5 };
+    const args = { rulesSnapshot: snapshotFor("red"), holeId: "hole-1", hole: { x: 8, y: 1.5 },
+      previousPosition: { x: 1, y: 1 }, physicalRest: rest, rollPath: [{ x: 1, y: 1 }, rest],
+      clubLengthTiles: 1, yardsPerTile: 10, holed: false, tiles };
+    tiles[14] = "fairway";
+    expect(resolveSharedRules(args).relief.status).toBe("unavailable");
+    tiles[12] = "rough";
+    const drop = resolveSharedRules(args);
+    expect(drop.ruling.penaltyStrokes).toBe(0);
+    expect(drop.relief.type).toBe("path_drop");
+    expect(drop.finalPosition).toEqual({ x: 2.5, y: 1.5 });
+    expect(drop.relief.candidates[0].distanceFromReferenceYards).toBe(10);
+    expect(isValidReliefResolution(JSON.parse(JSON.stringify(drop.relief)))).toBe(true);
+    expect(resolveSharedRules(args)).toEqual(drop);
+    expect(args.physicalRest).toEqual({ x: 3.5, y: 1.5 });
   });
 
   it("keeps yellow lateral seeds illegal and selects red lateral relief", () => {

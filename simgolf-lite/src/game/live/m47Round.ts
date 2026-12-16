@@ -1,3 +1,4 @@
+import { isPlayableShotLie } from "../rules/shotEffects";
 import type { Course, PinRotation, Point, TeeSet } from "../models/types";
 import { scoreCourseHoles } from "../sim/holes";
 import { courseForRoundSetup, getParSetting, resolveCourseSetup } from "../models/courseSetup";
@@ -233,6 +234,9 @@ export function buildStrategicGolferRound(args: {
         ? terrainAt(course, from) : outcome.lieAfter;
       holed = outcome.holed || !!outcome.greenPutting;
       shotNumber++;
+      // A malformed layout may have no legal drop. Retain this stroke
+      // and the unavailable ruling instead of previewing an illegal club.
+      if (outcome.relief?.status === "unavailable" && !isPlayableShotLie(lie)) break;
     }
 
     holePlans[holePlans.length - 1] = plan;
