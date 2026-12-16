@@ -97,7 +97,8 @@ test("ZK-1200 dependency-complete presentation is deterministic across the nativ
   await applyPalette(page, "standard");
   const initialState = await page.evaluate(() => window.__coursecraftTest!.state());
   const initialCourseHash = initialState.courseHash;
-  expect(initialCourseHash).toBe("3cf67481");
+  // M19 includes the new live.state.paidStarts = 0 alongside the original course and world.
+  expect(initialCourseHash).toBe("f0518dc2");
   const canonicalTurf = { fairway: 182, rough: 1012, deep_rough: 275, path: 51 };
   expect(initialState.terrainCounts).toMatchObject(canonicalTurf);
   // The continuous ribbon owns the authored path. Its 51 cells expose 42 rough

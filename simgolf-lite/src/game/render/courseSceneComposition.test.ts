@@ -575,6 +575,22 @@ describe("CourseSceneCompositionPlanV1", () => {
     expect(plan.exclusions.authoredMarkers.owners[0].sourcePoints).toHaveLength(3);
   });
 
+  it("isolates the shipped habitat index from custom resolvers across scene rebuilds", () => {
+    const course = createParklandVisualReferenceCourse();
+    const plan = deriveCourseSceneComposition({ course, seed: 1202 });
+    expect(plan.habitatZones.length).toBeGreaterThan(1);
+    const altered = deriveCourseSceneComposition({
+      course, seed: 1202,
+      topologyResolver: (request) => {
+        Object.assign(request.atlas, { frameCount: 0 });
+        return resolveHabitatFieldTopology(request);
+      },
+    });
+    expect(altered.habitatZones).toEqual([]);
+    expect(deriveCourseSceneComposition({ course, seed: 1202 })).toEqual(plan);
+    expect(deriveCourseSceneComposition({ course, seed: 1202, topologyResolver: resolveHabitatFieldTopology })).toEqual(plan);
+  });
+
   it("validates a shared atlas once per plan and observes later edits", () => {
     const course = createParklandVisualReferenceCourse();
     let reads = 0;

@@ -97,17 +97,65 @@ const ROUTING_LABEL_RING_OFFSETS: readonly Point[] = (() => {
   return offsets;
 })();
 
+const ROUTING_LABEL_ROW_HEIGHT = 64;
+const ROUTING_LABEL_MAX_INDEX_ROWS = 16;
+
+function intersectsRoutingLabels(
+  rectangles: readonly RoutingLabelRect[], left: number, top: number, right: number, bottom: number,
+  count = rectangles.length,
+): boolean {
+  for (let index = 0; index < count; index++) {
+    const rectangle = rectangles[index];
+    if (left < rectangle.x + rectangle.width + 3 && right > rectangle.x
+      && top < rectangle.y + rectangle.height + 3 && bottom > rectangle.y) return true;
+  }
+  return false;
+}
+
 /** Bounded, deterministic screen-space packing, independent of camera rotation. */
 export function placeRoutingLabels(requests: readonly RoutingLabelRequest[], viewport: RoutingLabelRect, reserved: readonly RoutingLabelRect[], legal: (p: Point) => boolean = () => true): RoutingLabelPlacement[] {
   const occupied = [...reserved];
-  const overlaps = (a: RoutingLabelRect, b: RoutingLabelRect) => a.x < b.x + b.width + 3 && a.x + a.width + 3 > b.x && a.y < b.y + b.height + 3 && a.y + a.height + 3 > b.y;
+  const panelCount = occupied.length;
+  const labelsByRow = new Map<number, RoutingLabelRect[]>();
+  // Panels can span all rows. Keep them and unusually tall labels in bounded
+  // lists, and leave the row lookup to narrow the search for ordinary labels.
+  const spanningLabels: RoutingLabelRect[] = [];
   return requests.map(request => {
     let placed = request.center;
     let fits = false;
     const accept = (p: Point) => {
-      const box = { x: p.x - request.width / 2, y: p.y - request.height / 2, width: request.width, height: request.height };
-      if (box.x < viewport.x + 5 || box.y < viewport.y + 5 || box.x + box.width > viewport.x + viewport.width - 5 || box.y + box.height > viewport.y + viewport.height - 5 || !legal(p) || occupied.some(other => overlaps(box, other))) return false;
-      placed = p; fits = true; occupied.push(box); return true;
+      const { width, height } = request;
+      const x = p.x - width / 2, y = p.y - height / 2;
+      if (x < viewport.x + 5 || y < viewport.y + 5 || x + width > viewport.x + viewport.width - 5
+        || y + height > viewport.y + viewport.height - 5 || !legal(p)) return false;
+      const right = x + width + 3, bottom = y + height + 3;
+      const firstRow = Math.floor(y / ROUTING_LABEL_ROW_HEIGHT);
+      const lastRow = Math.floor(bottom / ROUTING_LABEL_ROW_HEIGHT);
+      const indexed = Number.isSafeInteger(firstRow) && Number.isSafeInteger(lastRow)
+        && lastRow >= firstRow && lastRow - firstRow < ROUTING_LABEL_MAX_INDEX_ROWS;
+      if (indexed) {
+        if (intersectsRoutingLabels(occupied, x, y, right, bottom, panelCount)
+          || intersectsRoutingLabels(spanningLabels, x, y, right, bottom)) return false;
+        for (let row = firstRow; row <= lastRow; row++) {
+          const candidates = labelsByRow.get(row);
+          if (candidates && intersectsRoutingLabels(candidates, x, y, right, bottom)) return false;
+        }
+      } else if (intersectsRoutingLabels(occupied, x, y, right, bottom)) return false;
+
+      const box = { x, y, width, height };
+      occupied.push(box);
+      if (indexed) {
+        for (let row = firstRow; row <= lastRow; row++) {
+          const candidates = labelsByRow.get(row);
+          if (candidates) candidates.push(box);
+          else labelsByRow.set(row, [box]);
+        }
+      } else {
+        spanningLabels.push(box);
+      }
+      placed = p;
+      fits = true;
+      return true;
     };
     for (const offset of ROUTING_LABEL_RING_OFFSETS) {
       const p = { x: request.center.x + offset.x, y: request.center.y + offset.y };

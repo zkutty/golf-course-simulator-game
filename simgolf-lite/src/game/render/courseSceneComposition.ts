@@ -20,7 +20,10 @@ export const COURSE_SCENE_COMPOSITION_VERSION = 1 as const;
 export const COURSE_SCENE_COMPOSITION_SEMANTICS = "course-scene-composition-v1" as const;
 export const COURSE_SCENE_INTER_ZONE_GAP_CELLS = 1 as const;
 
-const HIGH_ATLAS = highAtlasJson as unknown as ParklandHabitatAtlasCatalog;
+// Keep one private snapshot and frame index for the shipped catalog. Never
+// expose this snapshot to custom resolvers or cache caller-owned catalogs.
+const HIGH_ATLAS = structuredClone(highAtlasJson) as unknown as ParklandHabitatAtlasCatalog;
+const resolveShippedHabitat = createHabitatPlanResolver();
 const CARDINALS = [
   { x: 0, y: -1 },
   { x: 1, y: 0 },
@@ -910,8 +913,8 @@ function reserveZoneGap(course: Course, occupied: readonly HabitatTileCoordinate
 export function deriveCourseSceneComposition(input: CourseSceneCompositionInput): CourseSceneCompositionPlanV1 {
   const course = input.course;
   const semanticSeed = Number.isSafeInteger(input.seed) ? input.seed : 0;
-  const atlas = input.atlas ?? HIGH_ATLAS;
-  const resolver = input.topologyResolver ?? createHabitatPlanResolver();
+  const atlas = input.atlas ?? (input.topologyResolver ? structuredClone(HIGH_ATLAS) : HIGH_ATLAS);
+  const resolver = input.topologyResolver ?? (input.atlas ? createHabitatPlanResolver() : resolveShippedHabitat);
   const holes = stableHoles(course.holes);
   const composition = holeComposition(course, holes);
 

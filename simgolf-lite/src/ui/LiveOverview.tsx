@@ -88,6 +88,7 @@ export function LiveOverview(props: { course?: Course; cash?: number; reservedMo
   const onOperationsFocusHandled = props.onOperationsFocusHandled;
   const [tab, setTab] = useState<LiveOverviewTab>(() => operationsFocus?.system === "staffing" ? "staff" : operationsFocus?.system ?? "golfers");
   const [reportDays, setReportDays] = useState<7 | 28>(7);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [reportCourseId, setReportCourseId] = useState(props.status.pace.courseId);
   const golfers = [...props.status.golfers];
   const leaderboard = props.status.tournament
@@ -122,9 +123,10 @@ export function LiveOverview(props: { course?: Course; cash?: number; reservedMo
           <button onClick={() => props.onSelectGolfer(stop.guestId)}>{t("live.receipt.view", { guest: stop.guest })}</button>}
       </div>)}
     </details>}
-    {activeTab === "golfers" && !!props.status.receipts?.length && <details data-testid="visit-history" style={{ padding: "4px 0 8px", fontSize: ".75rem" }}>
+    {activeTab === "golfers" && !!props.status.receipts?.length && <details data-testid="visit-history" open={historyOpen}
+      onToggle={event => setHistoryOpen(event.currentTarget.open)} style={{ padding: "4px 0 8px", fontSize: ".75rem" }}>
       <summary style={{ cursor: "pointer" }}>{t("live.receipt.history")} · {props.status.receipts.length}</summary>
-      {props.status.receipts.map(receipt => {
+      {historyOpen && props.status.receipts.map(receipt => {
         const event = visitEvent(receipt);
         const present = receipt.week === props.status.receiptWeek && receipt.day === props.status.dayIndex
           && golfers.some(g => g.id === receipt.golferId && g.name === receipt.golferName && g.courseId === receipt.courseId);
