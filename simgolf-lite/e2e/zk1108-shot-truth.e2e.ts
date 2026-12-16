@@ -1,8 +1,19 @@
 import { test, expect, type Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
+import type { currentShotEvidenceText } from "../src/game/live/currentShotEvidence";
+
+type ObservedGolfer = {
+  id: number;
+  segment: string;
+  ballMotion: null | { active: boolean; identity: { shotId: string } };
+  shotEvidence: ReturnType<typeof currentShotEvidenceText>;
+};
 
 const state = (page: Page) => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}"));
 const saved = (page: Page) => page.evaluate(async (path) => (await import(path)).loadSlot("quick-save"), "/src/utils/saveStore.ts");
+// At 1× an 80 ms tick is shorter than the shortest flight.
+const tick = (page: Page) => page.evaluate(() => window.__coursecraftTest!.advanceLiveClock(80, "1x"));
+const maxTicks = 250;
 const quickSave = async (page: Page) => {
   const announcement = page.locator('.sr-only[role="status"]');
   const previousSequence = Number(await announcement.getAttribute("data-announcement-sequence"));
@@ -19,37 +30,52 @@ test("current-shot channel follows actual live action and survives keyboard save
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto("/?m47Fixture=1");
-  await expect(page.getByTestId("speed-1x")).toBeVisible();
-  await page.getByTestId("speed-1x").focus();
+  const play = page.getByTestId("speed-1x");
+  const pause = page.getByTestId("speed-paused");
+  await expect(play).toBeVisible();
+  await play.focus();
   await page.keyboard.press("Enter");
-  let flyingId: number | undefined;
-  for (let i = 0; i < 100; i++) {
-    await page.evaluate(() => window.advanceTime?.(200));
-    flyingId = (await state(page)).golfers.find((g: { segment: string }) => g.segment === "flight")?.id;
-    if (flyingId !== undefined) break;
+  await expect(play).toHaveAttribute("aria-pressed", "true");
+  // Freeze the clock before sampling so the first save still captures the flight.
+  await pause.focus();
+  await page.keyboard.press("Enter");
+  await expect(pause).toHaveAttribute("aria-pressed", "true");
+  let flight: { id: number; shotId: string } | undefined;
+  for (let i = 0; i < maxTicks; i++) {
+    await tick(page);
+    const golfers: ObservedGolfer[] = (await state(page)).golfers;
+    const golfer = golfers.find(({ segment, ballMotion, shotEvidence }) =>
+      segment === "flight" && ballMotion?.active && shotEvidence.phase === "intent" &&
+      shotEvidence.shotId === ballMotion.identity.shotId,
+    );
+    if (golfer?.ballMotion) {
+      flight = { id: golfer.id, shotId: golfer.ballMotion.identity.shotId };
+      break;
+    }
   }
-  expect(flyingId, "a visible live flight is required").toBeDefined();
-  await page.evaluate(() => window.__coursecraftTest?.pauseLiveSimulation());
+  expect(flight, "a visible live flight is required").toBeDefined();
+  const { id: flyingId, shotId } = flight!;
   const during = await state(page);
   await page.screenshot({ path: info.outputPath("live-flight.png"), fullPage: true });
   await quickSave(page);
   const beforeSave = await saved(page);
   const before = beforeSave.live.state.golfers.find((g: { id: number }) => g.id === flyingId);
+  expect(beforeSave.live.speed).toBe("paused");
+  expect(before?.segments[before.segIndex]).toMatchObject({ kind: "flight", shotId });
   let observedResult = false;
-  for (let i = 0; i < 100; i++) {
-    await page.evaluate(() => window.__coursecraftTest!.advanceLiveClock(200, "1x"));
-    observedResult = (await state(page)).golfers.find((g: { id: number }) => g.id === flyingId)?.shotEvidence.phase === "result";
+  for (let i = 0; i < maxTicks; i++) {
+    await tick(page);
+    const golfers: ObservedGolfer[] = (await state(page)).golfers;
+    const evidence = golfers.find((golfer) => golfer.id === flyingId)?.shotEvidence;
+    observedResult = evidence?.phase === "result" && evidence.truth.id === shotId;
     if (observedResult) break;
   }
   expect(observedResult, "a completed observed shot must yield a result").toBe(true);
-  await page.evaluate(() => window.__coursecraftTest?.pauseLiveSimulation());
   await quickSave(page);
-  await expect.poll(
-    async () => (await saved(page)).live.state.golfers.find((g: { id: number }) => g.id === flyingId).segIndex,
-    { timeout: 30_000 },
-  ).toBeGreaterThan(before.segIndex);
   const afterSave = await saved(page);
   const after = afterSave.live.state.golfers.find((g: { id: number }) => g.id === flyingId);
+  expect(afterSave.live.speed).toBe("paused");
+  expect(after?.segIndex).toBeGreaterThan(before.segIndex);
   await page.getByRole("button", { name: "Open live overview" }).click();
   await page.getByTestId("live-overview").locator("button:has(b)").filter({ hasText: after.name }).click();
   const inspector = page.locator(".cc-golfer-inspector");
@@ -63,6 +89,7 @@ test("current-shot channel follows actual live action and survives keyboard save
   const selected = (await state(page)).selectedGolferEvidence;
   expect(selected.golferId).toBe(flyingId);
   expect(selected.channel.phase).toBe("result");
+  expect(selected.channel.truth.id).toBe(shotId);
   await expect(channel).toHaveAttribute("data-phase", selected.channel.phase);
   const selectedTelemetry = (await state(page)).golfers.find((g: { id: number }) => g.id === selected.golferId);
   expect(selectedTelemetry.shotEvidence).toEqual(selected.channel);
