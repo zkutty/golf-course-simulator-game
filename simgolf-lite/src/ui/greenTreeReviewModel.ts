@@ -18,3 +18,14 @@ export function greenTreeRemovalReview(course: Course, obstacle: Obstacle, cash:
     : quote.net > cash ? "funds" : null;
   return { quote, blocked };
 }
+
+/** Ephemeral presentation identity; never added to the course or save data. */
+export interface GreenTreeHighlight extends Point {
+  number: number;
+}
+
+export function resolveGreenTreeHighlight(course: Course, pin: Point | null, target: Point | null): GreenTreeHighlight | null {
+  if (!target) return null;
+  const index = nearbyGreenTrees(course, pin).findIndex((tree) => tree.x === target.x && tree.y === target.y);
+  return index < 0 ? null : { x: target.x, y: target.y, number: index + 1 };
+}

@@ -1,3 +1,5 @@
+import type { GreenTreeHighlight } from "../../greenTreeReviewModel";
+import { createTreeReviewScene } from "./treeReviewScene";
 import { reboundHeightPx } from "../../../game/render/ballFlight";
 import { createPlacementScene } from "./placementScene";
 import type { PlacementContext, PlacementReceipt } from "../../../game/render/placementFeedback";
@@ -67,6 +69,8 @@ export interface TerrainPreviewRenderDiagnostics {
 }
 
 export interface OverlayTickInput {
+  readonly viewportSize?: { width: number; height: number };
+  reviewedTree?: GreenTreeHighlight | null;
   firstFairway?: boolean;
   placement?: PlacementContext;
   paintHover?: { tile: Point; preview: TerrainStrokePreview } | null;
@@ -191,6 +195,7 @@ export function createOverlaysDiagnosticsSceneSystem(
   let lastExpected: PlayerShotPreview | null | undefined;
   let lastExpectedRotation: IsoRotation | null = null;
   let playerDiagnostics: PlayerShotRenderDiagnostics | null = null;
+  let treeReviewScene: ReturnType<typeof createTreeReviewScene> | undefined;
   let placementScene: ReturnType<typeof createPlacementScene> | undefined;
   let hoverHighlight: PIXI.Graphics | null = null;
   let hoverLine: PIXI.Graphics | null = null;
@@ -453,6 +458,8 @@ export function createOverlaysDiagnosticsSceneSystem(
     ensureDynamicDisplays();
     if (!placementScene && (input.placement || input.placed || input.paintHover)) placementScene = createPlacementScene(layers);
     placementScene?.tick(input, hover, dirty);
+    if (!treeReviewScene && input.reviewedTree) treeReviewScene = createTreeReviewScene(layers, dependencies);
+    treeReviewScene?.tick(input);
     if (!dirty || !hoverHighlight || !hoverLine) return;
     dirty = false;
     const previewRevision = (previewDiagnostics?.revision ?? 0) + 1;
@@ -825,6 +832,8 @@ export function createOverlaysDiagnosticsSceneSystem(
     golferBase = null; golferTint = null; expectedOverlay = null; authority = null;
     frozenCourse = null; frozenHeightAt = null;
     lastGolferFrame = ""; lastExpected = undefined; lastExpectedRotation = null; playerDiagnostics = null;
+    treeReviewScene?.destroy();
+    treeReviewScene = undefined;
     placementScene?.destroy();
     placementScene = undefined;
     hoverHighlight?.parent?.removeChild(hoverHighlight);

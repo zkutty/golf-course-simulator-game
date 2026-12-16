@@ -31,7 +31,7 @@ interface HoleInspectorProps {
   selectedTeeSet?: TeeSet;
   onSelectTeeSet?: (teeSet: TeeSet) => void;
   onSetTeePar?: (teeSet: TeeSet, setting: ParSetting) => void;
-  treeReview?: Pick<GreenTreeReviewProps, "cash" | "costMult" | "protectedTrees" | "editingLocked" | "onRemoveTree">;
+  treeReview?: Pick<GreenTreeReviewProps, "cash" | "costMult" | "protectedTrees" | "editingLocked" | "onRemoveTree" | "highlightedTree" | "onPreviewTree" | "onFocusTree" | "onLocateTree" | "onClearTree">;
 }
 
 function MarkerRow(props: { id: string; label: string; placed: boolean; onPlace: () => void; onRemove: () => void }) {

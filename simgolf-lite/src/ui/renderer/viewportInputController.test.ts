@@ -146,6 +146,24 @@ function keyEvent(key: string, code: string): Event {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("ViewportInputController", () => {
+  it.each(["OBSTACLE", "DECOR"] as const)("holds a narrow %s placement still until the mouse reaches the edge", (mode) => {
+    const { config, controller, resize, element, advance } = harness({ edgeScroll: true });
+    controller.initializeDefault();
+    resize(342, 350);
+    controller.update({ ...config, editor: { ...config.editor, mode } });
+    controller.focusTileForTest(18, 12, 1.5);
+    advance(16);
+    const start = controller.cameraSnapshot();
+    for (const [clientX, pointerType] of [[331, "mouse"], [341, "touch"]] as const) {
+      element.dispatchEvent(pointerEvent("pointermove", { clientX, clientY: 170, pointerType }));
+      advance(32);
+      expect(controller.cameraSnapshot()).toEqual(start);
+    }
+    element.dispatchEvent(pointerEvent("pointermove", { clientX: 341, clientY: 170, pointerType: "mouse" }));
+    advance(32);
+    expect(controller.cameraSnapshot()).not.toEqual(start);
+  });
+
   it.each([0, 90, 180, 270] as const)("keeps the followed golfer clear of the measured inspector at rotation %s", (rotation) => {
     const panel = { left: 14, top: 58, right: 318, bottom: 590 };
     const { config, controller, advance } = harness({ rotation }, () => panel);

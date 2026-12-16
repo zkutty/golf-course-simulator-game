@@ -91,7 +91,13 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
         if (label.text !== text) label.text = text;
         label.tint = valid ? 0xffffff : 0xff9990;
         label.alpha = paid && !input.reducedMotion ? Math.min(1, (940-age)/280) : 1;
-        label.position.set(at.x, at.y + 19 - (paid && !input.reducedMotion ? 10 * age / 940 : 0));
+        const size = input.viewportSize;
+        const rise = paid && !input.reducedMotion ? 10 * age / 940 : 0;
+        // Keep the complete price and yardage inside the canvas at side edges.
+        const inset = size ? Math.min(size.width / 2, label.width / 2 + 7) : 0;
+        const x = size ? Math.max(inset, Math.min(size.width - inset, at.x)) : at.x;
+        const y = size && at.y + 24 + label.height > size.height ? at.y - 19 - label.height : at.y + 19;
+        label.position.set(x, y - rise);
       }
       label.visible = !!point;
       if (settled && age < 430 && !input.reducedMotion && input.animationsEnabled) {

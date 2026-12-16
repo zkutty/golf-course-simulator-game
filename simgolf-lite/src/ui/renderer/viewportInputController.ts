@@ -814,7 +814,10 @@ export class ViewportInputController {
       moved = this.panByScreenDelta(dx, dy, dtMs, 1) || moved;
     }
     if (!this.flyover && this.config.edgeScroll && this.edgePointer && !this.rotationTween) {
-      const margin = 28;
+      // On a small planting canvas, a 28px band pans under a stationary
+      // preview a full tile before the pointer reaches the edge.
+      const placing = this.config.editor.mode === "OBSTACLE" || this.config.editor.mode === "DECOR";
+      const margin = placing ? Math.min(28, this.ports.element.clientWidth * .02) : 28;
       const dx = this.edgePointer.x < margin ? -1 : this.edgePointer.x > this.ports.element.clientWidth - margin ? 1 : 0;
       const dy = this.edgePointer.y < margin ? -1 : this.edgePointer.y > this.ports.element.clientHeight - margin ? 1 : 0;
       moved = this.panByScreenDelta(dx, dy, dtMs, this.config.edgeScrollSpeed) || moved;
@@ -1501,7 +1504,8 @@ export class ViewportInputController {
 
   private handlePointerMove = (event: PointerEvent): void => {
     const rect = this.ports.element.getBoundingClientRect();
-    this.edgePointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    this.edgePointer = event.pointerType === "touch" ? null
+      : { x: event.clientX - rect.left, y: event.clientY - rect.top };
     if (!this.pan) return;
     const startIso = worldToIso(this.pan.cx, this.pan.cy, 0, this.rotation);
     const tile = isoToWorld(

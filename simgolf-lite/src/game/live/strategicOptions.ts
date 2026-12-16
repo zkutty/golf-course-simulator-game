@@ -1,5 +1,6 @@
 import { usesClubShotModel } from "../rules/shotModelSnapshot";
-import { shotStyleForTechnique } from "../rules/shotStyles";
+import { calculateShotStyleEffects, shotStyleForTechnique, type ShotStyleId } from "../rules/shotStyles";
+import { createGreenRolloutContext } from "../greens/greenRollout";
 import { plannerDistanceProfile, projectPlannerClubCarries } from "../rules/plannerClubProjection";
 import type { Course, Hole, Point } from "../models/types";
 import type { PlayerRoundCourseSnapshot } from "../models/playerProTypes";
@@ -15,13 +16,13 @@ import {
   type ShotTechnique,
 } from "../rules/shotEffects";
 import { DISPERSION_CLUBS } from "../rules/dispersionRegistry";
-import { resolveObstacleCollision } from "../rules/obstacleCollision";
+import { resolveObstacleCollision, type FlightObstacle } from "../rules/obstacleCollision";
 import type { GolferCapabilities, RejectedAlternative, ShotIntent, StrategicHolePlan, StrategicIntentKind, StrategyFact } from "./m47Types";
 import type { Personality } from "./personality";
 import { liveCourseSnapshot, resolveLiveShot, terrainAt } from "./livePhysics";
 import { analyzeShotSlope, resolveShotCurve, type ShotCurveTechnique } from "../models/shotSlope";
 import { planGreenLandingZones, type GreenLandingCandidate } from "./greenLandingStrategy";
-import { stableGolferHandedness } from "./capabilities";
+import { capabilitiesToPlayerSkills, stableGolferHandedness } from "./capabilities";
 import { shotSlopeEvidenceFacts } from "../models/shotSlopeEvidence";
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -203,6 +204,7 @@ interface RecoveryCandidateSpec {
   flightProfile: ShotFlightProfile;
   club?: string;
   key?: string;
+  style?: ShotStyleId;
 }
 
 interface LegalRecoverySelection {
@@ -270,11 +272,12 @@ function hasModernShortObstacleRecovery(course: Course, from: Point, pin: Point,
 }
 
 /** Small physical escape lanes beside greenside obstacles. */
-function modernShortRecoverySpecs(course: Course, hole: Hole, from: Point, snapshot: PlayerRoundCourseSnapshot): RecoveryCandidateSpec[] {
+function modernShortRecoverySpecs(course: Course, hole: Hole, from: Point, snapshot: PlayerRoundCourseSnapshot, lie: ShotLie, capabilities: GolferCapabilities): RecoveryCandidateSpec[] {
   const pin = hole.green!;
   const landing = shortGreenTarget(course, pin, from, snapshot) ?? pin;
+  const chip = physicalShortGreenChip({ course, pin, from, snapshot, lie, capabilities });
   const specs: RecoveryCandidateSpec[] = [
-    { route: "safe", shape: "green", target: landing, technique: "normal", flightProfile: "low", club: "Chip", key: "cup-chip" },
+    { route: "safe", shape: "green", target: chip?.target ?? landing, technique: "normal", flightProfile: chip?.flightProfile ?? "low", club: "Chip", key: "cup-chip", style: chip?.style },
     { route: "safe", shape: "green", target: landing, technique: "normal", flightProfile: "standard", club: "Sand Wedge", key: "cup-wedge" },
     { route: "advance", shape: "over", target: landing, technique: "normal", flightProfile: "high", club: "Sand Wedge", key: "cup-high" },
     { route: "advance", shape: "under", target: landing, technique: "punch", flightProfile: "low", club: "Chip", key: "cup-punch" },
@@ -467,7 +470,7 @@ function recoveryCandidate(args: {
     power: selection.power,
     technique: args.spec.technique,
     flightProfile: args.spec.flightProfile,
-    ...(modernShortRecovery ? { style: shotStyleForTechnique(selection.club.id, args.spec.technique) } : {}),
+    ...(modernShortRecovery ? { style: args.spec.style ?? shotStyleForTechnique(selection.club.id, args.spec.technique) } : {}),
     expectedStrokes: 1,
     variance: 0,
     hazardRisk: 0,
@@ -629,7 +632,7 @@ export function generateRecoveryCandidates(args: {
   const openCycleGuard = cycleRisk && routeObstacle(args.course, args.from, args.hole.green) === null;
   const modernShortRecovery = hasModernShortObstacleRecovery(args.course, args.from, args.hole.green, snapshot);
   const specs = modernShortRecovery
-    ? modernShortRecoverySpecs(args.course, args.hole, args.from, snapshot)
+    ? modernShortRecoverySpecs(args.course, args.hole, args.from, snapshot, lie, args.capabilities)
     : recoverySpecs(args.course, args.hole, args.from);
   const candidates = specs
     .map((spec) => recoveryCandidate({
@@ -1007,6 +1010,95 @@ function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: Pla
   return { x: center.x - line.x * allowance, y: center.y - line.y * allowance };
 }
 
+interface ShortGreenChip {
+  target: Point;
+  power: number;
+  flightProfile: "low" | "high";
+  style: "chip" | "straight_run";
+}
+
+/** Centerline landing search; no preview or committed outcome RNG is consulted. */
+function physicalShortGreenChip(args: {
+  course: Course; pin: Point; from: Point; snapshot: PlayerRoundCourseSnapshot;
+  lie: ShotLie; capabilities: GolferCapabilities;
+}): ShortGreenChip | null {
+  const inset = shortGreenTarget(args.course, args.pin, args.from, args.snapshot);
+  if (!inset) return null;
+  const center = { x: Math.floor(args.pin.x) + .5, y: Math.floor(args.pin.y) + .5 };
+  const direction = unit(args.from, center);
+  const holeId = args.snapshot.holes.find(({ pin }) => pin.x === args.pin.x && pin.y === args.pin.y)?.id;
+  if (holeId == null) return null;
+  const context = createGreenRolloutContext({
+    width: args.snapshot.width, height: args.snapshot.height, tiles: args.snapshot.tiles,
+    elevations: args.snapshot.elevations, holes: args.snapshot.holes.map((hole) => ({ id: hole.id, green: hole.pin })),
+    greenSurface: args.snapshot.greenSnapshot?.surface, greenProgram: args.snapshot.greenSnapshot?.program,
+    greenLocalState: args.snapshot.greenSnapshot?.localState,
+  });
+  const skills = capabilitiesToPlayerSkills(args.capabilities);
+  const search = (flightProfile: ShortGreenChip["flightProfile"], style: ShortGreenChip["style"]) => {
+    const best: { value: (ShortGreenChip & { rest: Point; cost: number; onGreen: boolean }) | null } = { value: null };
+    const evaluate = (target: Point) => {
+      if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))) return;
+      const selection = legalRecoverySelection({ ...args, target, route: "safe", technique: "normal", flightProfile,
+        club: "Chip", yardsPerTile: args.snapshot.yardsPerTile });
+      if (!selection) return;
+      const styled = calculateShotStyleEffects({ clubId: "chip", lie: args.lie, style, flightProfile, power: selection.power,
+        recoverySkill: skills.recovery, shortGameSkill: skills.shortGame,
+        strikeQuality: .7 + (args.lie === "sand" || args.lie === "deep_rough" || args.lie === "waste_area"
+          ? skills.recovery : skills.shortGame) / 333.333333 });
+      if (!styled.ok) return;
+      const rollout = context.resolve({ holeId,
+        landing: target, direction: unit(args.from, target), requestedRollYards: styled.value.effects.rolloutYards,
+        yardsPerTile: args.snapshot.yardsPerTile, club: "Chip", sourceLie: args.lie,
+        launchAngleDegrees: styled.value.impact.launchAngleDegrees, landingAngleDegrees: styled.value.impact.landingAngleDegrees,
+        impact: styled.value.impact, trajectory: flightProfile, spin: "neutral", weather: args.snapshot.weather,
+        drainageLevel: args.snapshot.greenDrainageLevel, seed: 0 });
+      const onGreen = rollout.lieAfter === "green"
+        && Math.floor(rollout.rest.x) === Math.floor(args.pin.x)
+        && Math.floor(rollout.rest.y) === Math.floor(args.pin.y);
+      const cost = distance(rollout.rest, center) + (onGreen ? 0 : 1);
+      if (!best.value || cost < best.value.cost) best.value = { target, power: selection.power, rest: rollout.rest, cost, onGreen, flightProfile, style };
+    };
+    // A direct bump has a full tile of landing width from the side.
+    // Near a corner, search all landing points when minimum carry dominates.
+    const sideOn = Math.floor(args.from.x) === Math.floor(center.x)
+      || Math.floor(args.from.y) === Math.floor(center.y);
+    if (flightProfile === "low" && (sideOn || distance(args.from, args.pin) >= .5)) {
+      evaluate(inset);
+      if (best.value?.onGreen && best.value.cost <= .25) return best.value;
+    }
+    // A partial chip still rolls forward. Permit fringe run-up landings.
+    const retreat = Math.min(1.6, distance(args.from, center) * .8);
+    for (let index = 0; index <= 6; index++) evaluate({ x: center.x - direction.x * retreat * index / 6,
+      y: center.y - direction.y * retreat * index / 6 });
+    // Two bounded corrections account for cross-slope ground break.
+    for (let index = 0; index < 2; index++) {
+      const prior = best.value;
+      if (!prior) break;
+      const corrected = { x: prior.target.x + clamp(center.x - prior.rest.x, -.4, .4),
+        y: prior.target.y + clamp(center.y - prior.rest.y, -.4, .4) };
+      if (distance(corrected, args.from) > distance(center, args.from) + .5) break;
+      evaluate(corrected);
+    }
+    return best.value;
+  };
+  const low = search("low", "chip");
+  if (!low || low.onGreen) return low;
+  // A minimum-power bump can still run beyond a tiny putting surface. Only
+  // then consider the legal higher flight, with its own impact/roll budget.
+  const high = search("high", "straight_run");
+  if (!high || high.cost >= low.cost) return low;
+  const effects = calculateShotEffects({ clubId: "chip", lie: args.lie, recoverySkill: skills.recovery,
+    technique: "normal", flightProfile: "high" });
+  if (!effects.ok) return low;
+  const obstacles: FlightObstacle[] = args.snapshot.obstacles.flatMap(({ x, y, type }) =>
+    type === "tree" || type === "bush" || type === "rock" ? [{ x, y, type }] : []);
+  const clearance = resolveObstacleCollision({ from: args.from, to: high.target, flight: effects.value.flight,
+    width: args.snapshot.width, height: args.snapshot.height, yardsPerTile: args.snapshot.yardsPerTile,
+    elevations: args.snapshot.elevations, tiles: args.snapshot.tiles as Course["tiles"], obstacles });
+  return clearance.collision.kind === "none" ? high : low;
+}
+
 export function followUpIntent(args: {
   course: Course;
   hole: Hole;
@@ -1020,18 +1112,18 @@ export function followUpIntent(args: {
   recentOutcomes?: readonly { from: Point; rest: Point }[];
 }): ShotIntent {
   const target = { ...args.hole.green! };
-  if (args.snapshot && !args.obstacleRecoveryContext && (args.lie === "fairway" || recoveryLies.has(args.lie))) {
-    const landing = shortGreenTarget(args.course, target, args.from, args.snapshot);
-    if (landing && !routeObstacle(args.course, args.from, target) && !routeObstacle(args.course, args.from, landing)) {
-      const club = chooseGreenClub(args.course, args.from, landing, args.capabilities, args.snapshot);
-      if (club.name === "Chip") {
-        const profile = profileFor(args.capabilities, args.course, args.snapshot);
-        const kind = args.lie === "fairway" ? "approach" : "recovery";
-        const intent = evaluateIntent({ ...args, kind, profile }, args.from, landing, club, "normal");
-        intent.id = `${args.hole.id ?? "hole"}-follow-${args.shotNumber}-chip`;
-        intent.flightProfile = "standard";
-        return withSelectedPreview({ ...args, intent });
-      }
+  if (args.snapshot && !args.obstacleRecoveryContext && (args.lie === "fairway" || recoveryLies.has(args.lie))
+    && !routeObstacle(args.course, args.from, target)) {
+    const chip = physicalShortGreenChip({ ...args, pin: target, snapshot: args.snapshot, lie: args.lie as ShotLie });
+    if (chip && !routeObstacle(args.course, args.from, chip.target)) {
+      const club = { name: "Chip", power: chip.power };
+      const profile = profileFor(args.capabilities, args.course, args.snapshot);
+      const kind = args.lie === "fairway" ? "approach" : "recovery";
+      const intent = evaluateIntent({ ...args, kind, profile }, args.from, chip.target, club, "normal");
+      intent.id = `${args.hole.id ?? "hole"}-follow-${args.shotNumber}-chip`;
+      intent.flightProfile = chip.flightProfile;
+      intent.style = chip.style;
+      return withSelectedPreview({ ...args, intent });
     }
   }
   const ordinaryLie = args.lie === "tee" || args.lie === "fairway" || args.lie === "green";

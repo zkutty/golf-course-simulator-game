@@ -606,7 +606,9 @@ describe("short chips to a single-cell green", () => {
     const selection = followUpIntent({ ...args, from, lie: "rough" });
     expect(selection.club).toBe("Chip");
     expect(selection.shotSlope).toBeDefined();
-    expect([Math.floor(selection.target.x), Math.floor(selection.target.y)]).toEqual([pin.x, pin.y]);
+    // Run-up landings can use the immediate fringe, never a distant tile.
+    expect(Math.max(Math.abs(Math.floor(selection.target.x) - pin.x),
+      Math.abs(Math.floor(selection.target.y) - pin.y))).toBeLessThanOrEqual(1);
     const center = { x: pin.x + .5, y: pin.y + .5 };
     expect(Math.hypot(selection.target.x - from.x, selection.target.y - from.y))
       .toBeLessThan(Math.hypot(center.x - from.x, center.y - from.y));

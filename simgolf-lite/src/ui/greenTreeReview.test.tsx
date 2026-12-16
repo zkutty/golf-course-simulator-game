@@ -11,7 +11,7 @@ import type { Course, Obstacle } from "../game/models/types";
 import { starterPropertyCourse } from "../game/property/property";
 import { CURRENT_SAVE_SCHEMA_VERSION, parseSaveText, payloadForPersistence } from "../utils/save";
 import { GreenTreeReview } from "./GreenTreeReview";
-import { greenTreeRemovalReview, nearbyGreenTrees } from "./greenTreeReviewModel";
+import { greenTreeRemovalReview, nearbyGreenTrees, resolveGreenTreeHighlight } from "./greenTreeReviewModel";
 
 const pin = { x: 96, y: 60 };
 
@@ -75,6 +75,58 @@ describe("green-side tree review", () => {
     expect(onRemoveTree).toHaveBeenCalledExactlyOnceWith({ x: 93, y: 61 });
     actions.at(-1)?.onClick?.();
     expect(onMovePin).toHaveBeenCalledOnce();
+  });
+
+  it("locates a tree independently of removal, including when course editing is locked", () => {
+    const { course } = fixture();
+    const before = JSON.stringify(course);
+    const onLocateTree = vi.fn(), onClearTree = vi.fn(), onRemoveTree = vi.fn();
+    const props = { course, pin, editingLocked: true, highlightedTree: { x: 93, y: 61 }, onLocateTree, onClearTree, onRemoveTree };
+    const html = renderToStaticMarkup(<GreenTreeReview {...props} />);
+    expect(html).toContain('aria-label="Locate tree 2 on the course" aria-pressed="true"');
+    expect(html).toContain('data-testid="review-green-tree-93-61" data-highlighted="true"');
+    const actions = buttons(GreenTreeReview(props));
+    expect(actions.some((button) => button["data-testid"]?.startsWith("remove-green-tree"))).toBe(false);
+    actions.find((button) => button["data-testid"] === "locate-green-tree-93-61")?.onClick?.();
+    expect(onLocateTree).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ x: 93, y: 61 }));
+    actions.find((button) => button["data-testid"] === "clear-green-tree-highlight")?.onClick?.();
+    expect(onClearTree).toHaveBeenCalledOnce();
+    expect(onRemoveTree).not.toHaveBeenCalled();
+    expect(JSON.stringify(course)).toBe(before);
+  });
+
+  it("previews the corresponding numbered tree on pointer and keyboard focus, and clears on leaving", () => {
+    const { course } = fixture();
+    const onPreviewTree = vi.fn(), onFocusTree = vi.fn(), onLocateTree = vi.fn();
+    const tree = GreenTreeReview({ course, pin, onPreviewTree, onFocusTree, onLocateTree });
+    type Events = { children?: ReactNode; "data-testid"?: string; onPointerEnter?: () => void; onPointerLeave?: () => void; onFocus?: () => void; onBlur?: (event: unknown) => void };
+    const find = (node: ReactNode): Events | undefined => {
+      if (Array.isArray(node)) return node.map(find).find(Boolean);
+      if (!isValidElement<Events>(node)) return undefined;
+      return node.props["data-testid"] === "review-green-tree-93-61" ? node.props : find(node.props.children);
+    };
+    const row = find(tree)!;
+    row.onPointerEnter?.();
+    expect(onPreviewTree).toHaveBeenLastCalledWith(expect.objectContaining({ x: 93, y: 61 }));
+    row.onPointerLeave?.();
+    expect(onPreviewTree).toHaveBeenLastCalledWith(null);
+    row.onFocus?.();
+    expect(onFocusTree).toHaveBeenLastCalledWith(expect.objectContaining({ x: 93, y: 61 }));
+    row.onBlur?.({ currentTarget: { contains: () => false }, relatedTarget: null });
+    expect(onFocusTree).toHaveBeenLastCalledWith(null);
+    expect(onLocateTree).not.toHaveBeenCalled();
+  });
+
+  it("resolves current list numbering and drops removed, distant, and obsolete-pin targets", () => {
+    const { course } = fixture();
+    const target = { x: 93, y: 61 };
+    expect(resolveGreenTreeHighlight(course, pin, target)).toEqual({ ...target, number: 2 });
+    const removed = { ...course, obstacles: course.obstacles.filter((tree) => tree.x !== 95 || tree.y !== 61) };
+    expect(resolveGreenTreeHighlight(removed, pin, target)).toEqual({ ...target, number: 1 });
+    expect(resolveGreenTreeHighlight(removed, pin, { x: 95, y: 61 })).toBeNull();
+    expect(resolveGreenTreeHighlight(course, { x: 20, y: 20 }, target)).toBeNull();
+    expect(resolveGreenTreeHighlight(course, null, target)).toBeNull();
+    expect(resolveGreenTreeHighlight(course, pin, null)).toBeNull();
   });
 
   it("stays absent for an uncrowded or unplaced green", () => {

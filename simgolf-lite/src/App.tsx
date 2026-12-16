@@ -73,6 +73,8 @@ import {
 import { GameBackground } from "./ui/gameui";
 import { useAudio } from "./audio/audioContext";
 import { audioManager } from "./audio/AudioManager";
+import { resolveGreenTreeHighlight } from "./ui/greenTreeReviewModel";
+
 const HoleInspector = lazy(() => import("./ui/HoleInspector").then((module) => ({ default: module.HoleInspector })));
 const HUD = lazy(() => import("./ui/HUD").then((module) => ({ default: module.HUD })));
 const HoleMinimap = lazy(() => import("./ui/HoleMinimap").then((module) => ({ default: module.HoleMinimap })));
@@ -207,7 +209,7 @@ import { INITIAL_SCREEN_FLOW, reduceScreenFlow } from "./app/screenFlow";
 import { PauseOverlay } from "./ui/appShell/PauseOverlay";
 import { LoadingCard } from "./ui/appShell/LoadingCard";
 import { LIVE, type SpeedName } from "./game/live/liveConfig";
-import { courseForCourseSetup, getParSetting, getPinPosition, getTeeBox, TEE_SETS, validateHoleCourseSetup, withNormalizedHoleSetup } from "./game/models/courseSetup";
+import { courseForCourseSetup, dailyPinFallbacks, getParSetting, getPinPosition, getTeeBox, TEE_SETS, validateHoleCourseSetup, withNormalizedHoleSetup } from "./game/models/courseSetup";
 import { eventMatchesBinding } from "./accessibility/keybindings";
 import { T } from "./i18n/T";
 import { ambientMixFor, audioSurfaceFor, distanceVolume, musicContextFor, worldAmbienceEnabledFor } from "./audio/environment";
@@ -761,6 +763,26 @@ export default function App() {
   const [showObstacles, setShowObstacles] = useState(true);
   const [viewMode, setViewMode] = useState<"COZY" | "ARCHITECT">(() => appProfile.graphics.gridOverlays ? "ARCHITECT" : "COZY");
   const [holeEditCamera, setHoleEditCamera] = useState<CameraState | null>(null);
+  const reviewHole = course.holes[activeHoleIndex];
+  const reviewPinFallback = reviewHole ? dailyPinFallbacks([reviewHole], course.activePinRotation ?? "A")[0] : undefined;
+  const reviewPin = reviewHole ? getPinPosition(reviewHole, reviewPinFallback?.pinRotation ?? course.activePinRotation ?? "A") : null;
+  const treeReviewContext = `${screen}:${holeEditMode}:${world.runSeed}:${activeHoleIndex}:${reviewHole?.id}:${course.activePinRotation}:${reviewPin?.x},${reviewPin?.y}`;
+  const [treeReviewFocus, setTreeReviewFocus] = useState<{ context: string; preview: Point | null; focused: Point | null; selected: Point | null }>(() => ({ context: treeReviewContext, preview: null, focused: null, selected: null }));
+  const selectedReviewTree = resolveGreenTreeHighlight(course, reviewPin, treeReviewFocus.selected);
+  const previewReviewTree = resolveGreenTreeHighlight(course, reviewPin, treeReviewFocus.preview);
+  const focusedReviewTree = resolveGreenTreeHighlight(course, reviewPin, treeReviewFocus.focused);
+  // Reset on context changes or removal so returning to a hole or undoing a
+  // removal cannot resurrect an old marker. This is presentation state only.
+  if (treeReviewFocus.context !== treeReviewContext
+    || (treeReviewFocus.selected && !selectedReviewTree)
+    || (treeReviewFocus.preview && !previewReviewTree)
+    || (treeReviewFocus.focused && !focusedReviewTree)) {
+    const sameContext = treeReviewFocus.context === treeReviewContext;
+    setTreeReviewFocus({ context: treeReviewContext, selected: sameContext ? selectedReviewTree : null, preview: sameContext ? previewReviewTree : null, focused: sameContext ? focusedReviewTree : null });
+  }
+  const highlightedReviewTree = screen === "game" && holeEditMode === "hole" && treeReviewFocus.context === treeReviewContext
+    ? previewReviewTree ?? focusedReviewTree ?? selectedReviewTree : null;
+  const clearReviewTree = () => setTreeReviewFocus({ context: treeReviewContext, preview: null, focused: null, selected: null });
   const [designDockCollapseSignal, setDesignDockCollapseSignal] = useState(0);
   const [minimapViewport] = useState(createMinimapViewport);
   const handleViewportChange = useCallback((view: IsoCameraSnapshot) => {
@@ -6540,6 +6562,7 @@ export default function App() {
                 holes={course.holes}
                 obstacles={course.obstacles}
                 activeHoleIndex={activeHoleIndex}
+                reviewedTree={highlightedReviewTree}
                 activeShotRoute={activeShotRoute}
                 selectedTeeSet={selectedTeeSet}
                 tileSize={tileSize}
@@ -6976,6 +6999,7 @@ export default function App() {
         </div>
 
         <div className="cc-sidebar-frame">
+          <div className="cc-design-dock-host" data-design-dock-host />
           {holeEditMode === "hole" ? (
             <div
               style={{
@@ -7038,12 +7062,22 @@ export default function App() {
                   course={course}
                   hole={course.holes[activeHoleIndex]}
                   treeReview={{
+                    highlightedTree: highlightedReviewTree,
+                    onPreviewTree: (preview) => setTreeReviewFocus((current) => ({ ...current, context: treeReviewContext, preview })),
+                    onFocusTree: (focused) => setTreeReviewFocus((current) => ({ ...current, context: treeReviewContext, focused })),
+                    onLocateTree: (point) => {
+                      setTreeReviewFocus({ context: treeReviewContext, preview: null, focused: null, selected: point });
+                      holeEditCameraManualRef.current = true;
+                      setMinimapJump((current) => ({ center: point, nonce: (current?.nonce ?? 0) + 1 }));
+                    },
+                    onClearTree: clearReviewTree,
                     cash: world.cash,
                     costMult,
                     protectedTrees: world.constraints?.protectedTrees,
                     editingLocked: playerRoundLocksEditing,
                     onRemoveTree: playerRoundLocksEditing ? undefined : ({ x, y }) => {
                       if (appProfile.gameplay.confirmBulldoze && !window.confirm(t("confirm.bulldoze"))) return;
+                      clearReviewTree();
                       dispatch({ type: "REMOVE_OBSTACLE", x, y });
                     },
                   }}
