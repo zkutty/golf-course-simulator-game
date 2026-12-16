@@ -325,7 +325,9 @@ export function TutorialOverlay(props: {
         className={watching ? "cc-watch" : undefined}
         style={watching ? undefined : {
           position: "fixed",
-          pointerEvents: "auto",
+          // During redesign the transparent space above the caddie can
+          // overlap a highlighted tile. Only the visible children own input.
+          pointerEvents: props.step.id === "improve-hole" ? "none" : "auto",
           maxHeight: `calc(100vh - ${cardPosition.bottom + 12}px)`,
           maxWidth: "calc(100vw - 40px)",
           overflowY: "auto",

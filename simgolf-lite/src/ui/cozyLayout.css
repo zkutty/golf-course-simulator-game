@@ -1102,6 +1102,12 @@ body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-d
   }
 }
 
+/* The redesign wrapper extends over the course. Keep the portrait and
+   advice panel interactive without intercepting the empty space above it. */
+[data-testid="tutorial-overlay"][data-step-id="improve-hole"] [data-testid="tutorial-card"] > section > div {
+  pointer-events: auto;
+}
+
 /* Leave the expanded terrain tools reachable while editing a watched hole. */
 @media (min-width: 1050px) {
   body:has([data-testid="design-dock"][data-collapsed="false"])
