@@ -150,16 +150,23 @@ function drawGolfer(v, anim, row, col) {
   const recede = shot ? Math.cos(a) : Math.sin(a);
   const phase = walk ? col * Math.PI * 2 / clips[anim] : 0;
   const stride = Math.sin(phase);
-  const finish = anim === "swing" && col === 7;
+  // Column 5 remains contact. The extra release and wrap keys are
+  // appended so chips can still use the low takeaway and low finish.
+  const full = anim === "swing";
+  const finish = full && col === 7;
+  const release = full && (col === 8 || col === 9);
+  const pivot = finish ? 1 : release ? (col === 9 ? .75 : .4) : 0;
   const crouch = shot && !finish;
-  const sway = anim === "swing" ? [0, 0, -1, -2, -1, 0, 2, 3][col] : 0;
+  // Pelvis starts toward the target while the chest is still closed.
+  const pelvis = full ? [0, 0, -.4, -1.2, 1.5, 2, 2, 4, 3, 3.7][col] : 0;
+  const sway = full ? [0, 0, -.6, -1, -.8, 0, 2, 4, 1.4, 3][col] : 0;
   const bob = walk ? Math.round(Math.cos(2 * phase)) : anim === "idle" ? -col : sigh ? [0, 1, 2, 1][col] : 0;
   const center = 24 - (shot ? turn * 5 : 0);
-  const hip = [center + sway * side * .48, 52 + bob + (crouch ? 1 : 0)];
+  const hip = [center + pelvis * side, 52 + bob + (crouch ? 1 : 0) - pivot];
   const chest = [center + (crouch ? turn * 3 : 0) + sway * side, hip[1] - (crouch ? 10 : 13)];
-  const head = move(chest, crouch ? turn * 3.2 : 0, crouch ? -9 : -11);
+  const head = move(chest, crouch ? turn * 3.2 - side * sway * .65 : 0, crouch ? -9 - 2 * pivot : -11);
   const belt = v.hat === "bucket" ? 7.3 : 6.3;
-  const coil = anim === "swing" ? [0, .04, .24, .7, .38, -.1, -.46, -.85][col] : 0;
+  const coil = full ? [0, .09, .39, 1.05, .54, -.14, -.46, -1.33, -.72, -1.14][col] : 0;
   const shoulderAxis = side * Math.cos(coil) + turn * Math.sin(coil);
   const shoulderWidth = 5 + Math.abs(shoulderAxis) * 3;
   const bagSide = turn < -.2 ? 1 : -1;
@@ -171,16 +178,17 @@ function drawGolfer(v, anim, row, col) {
   const order = recede < 0 ? [1, -1] : [-1, 1];
   for (const s of order) {
     const swing = s * stride;
-    const lift = walk ? Math.max(0, s * Math.cos(phase)) * 4 : finish && s < 0 ? 2 : 0;
-    const x = center + s * side * (shot ? (finish && s < 0 ? 3 : 6) : 4.2) + turn * swing * 7;
+    const lift = walk ? Math.max(0, s * Math.cos(phase)) * 4 : s < 0 ? 3.5 * pivot : 0;
+    const x = center + s * side * (shot ? (s < 0 ? 6 - 3 * pivot : 6) : 4.2) + turn * swing * 7;
     const foot = [x, 66 - lift - Math.max(0, -s * recede * 3 - depth * swing * 3)];
-    const knee = move(mix(hip, foot, .55), s * side + turn * (crouch ? 2 : lift), 0);
+    const knee = move(mix(hip, foot, .55), s * side + turn * (crouch ? 2 : lift) + (s < 0 ? side * (pivot * 3 + pelvis * .4) : 0), 0);
     const root = move(hip, s * side * 3.2, 0);
     stroke(root, knee, 3.15, v.seam);
     stroke(knee, foot, 2.8, v.seam);
     line(move(root, -.7, 0), move(knee, -.7, 0), 2.4, v.pants);
     line(move(knee, -.7, 0), move(foot, -.7, -2), 2, v.pants);
-    const toe = move(foot, finish ? side * 3 : turn * 3 + s * side, 0);
+    // Keep the lead foot flared and the trail toe planted as its heel lifts.
+    const toe = move(foot, turn * 3 * (1 - pivot) + side * (shot && s > 0 ? 2 : s + 3 * pivot), walk ? 0 : lift);
     stroke(foot, toe, 2.55, v.trim);
     line(move(foot, 0, 1.8), move(toe, 0, 1.8), .85, cream);
     dot(move(toe, -.4, -.9), 1.5, .85, steel);
@@ -190,7 +198,8 @@ function drawGolfer(v, anim, row, col) {
   // Keys are [grip across, grip height, club across, club height, club reach].
   const key = putt ? [[0, 12, 0, 2, 5], [-2, 13, -6, 4.5, 6], [0, 12, 0, 2, 5], [3, 13, 7, 4.5, 6]][col]
     : [[0, 13, 0, 2, 5], [-1, 14, -3, 3, 6], [-6, 18, -16, 12, 8], [-10, 32, -14, 49, 6],
-       [-5, 21, -16, 17, 8], [0, 13, 0, 2, 5], [7, 20, 16, 23, 9], [10, 35, 2, 51, 4]][col];
+       [-4, 20, -17, 26, 7], [0, 13, 0, 2, 5], [6, 16, 13, 9, 7], [10, 35, 2, 51, 4],
+       [10, 21, 17, 23, 8], [11, 27, 15, 42, 10]][col];
   function clubPoint(across, height, reach) {
     return [center + side * across + turn * reach, 69 - height + recede * across * .47];
   }
@@ -200,32 +209,34 @@ function drawGolfer(v, anim, row, col) {
   // the lead shoulder. Both wrists turn with the torso in profile views.
   const high = anim === "swing" && (col === 3 || col === 7);
   if (high) {
-    const across = finish ? 1 : -1;
-    grip[0] = center + across * side * 11 + turn * 13;
-    grip[1] = (finish ? 32 : 35) + across * recede * 4;
+    const lead = Math.abs(side) > .5 ? Math.sign(side) : Math.sign(turn);
     // The club wraps behind the lead shoulder on the finish. On a
     // foreshortened view, show the handle on the outside of the cap.
     if (finish) {
-      const lead = Math.abs(side) > .5 ? Math.sign(side) : Math.sign(turn);
       grip[0] = 24 + lead * 12;
       grip[1] = 34 + recede * 2;
       club[0] = 24 - lead * 15;
       club[1] = 14 + recede * 3;
     } else {
-      club[0] = center - side * 15 + turn * 15;
-      club[1] = 15 - recede * 5;
+      // Fold the right elbow, turn the left shoulder under the chin,
+      // and set the shaft across the line of the shoulders.
+      grip[0] = 24 - lead * 12;
+      grip[1] = 30 - recede * 3;
+      club[0] = 24 + lead * 10;
+      club[1] = 11 + recede * 4;
     }
   }
   const shaft = shot ? Math.hypot(club[0] - grip[0], club[1] - grip[1]) || 1 : 1;
   // Left glove above the bare right hand along the shaft, even at the top.
   const handAt = s => mix(grip, club, -s * 1.7 / shaft);
   function arm(s) {
-    const shoulder = move(chest, s * shoulderAxis * 6, s * recede * 2);
+    const shoulder = move(chest, s * shoulderAxis * 6, s * (recede * 2 + coil * 1.8));
     const hand = shot ? handAt(s)
       : carry && s === bagSide ? move(chest, bagSide * 6, 5)
       : cheer && s === 1 ? move(chest, 11, [4, -2, -5, 2][col])
       : move(hip, s * side * 9 - turn * stride * s * 6 + turn * 2, -1 - Math.abs(stride) * 2);
-    const fold = backView ? 5.8 : shot && s === 1 ? .8 : 2.5;
+    const slot = full && col === 4 && s < 0;
+    const fold = slot ? .4 : backView ? 5.8 : shot && s === 1 ? .45 : 2.5;
     const elbow = move(mix(shoulder, hand, .52), s * side * fold - turn * 1.5, shot || cheer ? 2 : 0);
     stroke(elbow, hand, 1.8, v.shade);
     line(elbow, hand, 1.35, v.skin);
@@ -262,8 +273,6 @@ function drawGolfer(v, anim, row, col) {
   if (carry && depth <= 0) bag(paint, base, rim);
   const look = finish ? side * .8 + turn * .3 : turn;
   const drawHead = () => face(paint, v, head, look, finish ? recede < -.2 : depth < -.2, sigh ? "sigh" : "", crouch);
-  const shaftInFront = high && !finish && depth > .2 && Math.abs(grip[0] - head[0]) > 8;
-  if (shaftInFront) drawHead();
   if (shot) {
     const hiddenGrip = backView && Math.abs(grip[0] - chest[0]) <= 6;
     const visibleShaft = hiddenGrip ? mix(grip, club, .5) : grip;
@@ -277,11 +286,11 @@ function drawGolfer(v, anim, row, col) {
       oval(handAt(1), 2, 1.9, white);
     }
   }
-  if (!shaftInFront) drawHead();
+  drawHead();
   return paint.pixels;
 }
 
-const clips = { walk: 6, step: 4, idle: 2, swing: 8, putt: 4, cheer: 4, mad: 4 };
+const clips = { walk: 6, step: 4, idle: 2, swing: 10, putt: 4, cheer: 4, mad: 4 };
 for (const [v, look] of looks.entries()) {
   for (const [anim, cols] of Object.entries(clips)) {
     const rows = anim === "cheer" || anim === "mad" ? 1 : anim === "swing" || anim === "putt" ? 8 : 5;

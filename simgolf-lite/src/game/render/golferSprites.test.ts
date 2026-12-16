@@ -237,3 +237,8 @@ describe("right-handed stroke directions", () => {
     }
   });
 });
+
+it("extends, turns and wraps after launch without bringing the club back down", () => {
+  const sample = (segT: number) => golferPose({ ...base, shot: "swing", segKind: "flight", segT }).col;
+  expect([0, .1, .18, .3, .6].map(sample)).toEqual([5, 6, 8, 9, 7]);
+});

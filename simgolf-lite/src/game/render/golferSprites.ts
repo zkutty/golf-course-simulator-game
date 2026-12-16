@@ -30,7 +30,7 @@ export const GOLFER_ANIM_COLS: Record<GolferAnim, number> = {
   walk: 6,
   step: 4,
   idle: 2,
-  swing: 8,
+  swing: 10,
   putt: 4,
   cheer: 4,
   mad: 4,
@@ -40,6 +40,8 @@ export const GOLFER_ANIM_COLS: Record<GolferAnim, number> = {
 export const SWING_CONTACT_FRAME = 5;
 export const SWING_FOLLOW_FRAME = 6;
 export const SWING_FINISH_FRAME = 7;
+export const SWING_EXTENSION_FRAME = 8;
+export const SWING_WRAP_FRAME = 9;
 /** Putt frame indices: 0..CONTACT stroke (pause-driven), then hold. */
 export const PUTT_CONTACT_FRAME = 2;
 export const PUTT_HOLD_FRAME = 3;
@@ -170,14 +172,15 @@ export function golferPose(input: GolferPoseInput): GolferPose {
         ? segT < .61 ? 0 : segT < 1 ? 1 : PUTT_CONTACT_FRAME
         : input.compactSwing
           ? segT < .43 ? 0 : segT < .65 ? 1 : segT < .88 ? 2 : segT < 1 ? 1 : SWING_CONTACT_FRAME
-          : segT < .34 ? 0 : segT < .49 ? 1 : segT < .67 ? 2 : segT < .87 ? 3 : segT < 1 ? 4 : SWING_CONTACT_FRAME;
+          : segT < .2 ? 0 : segT < .37 ? 1 : segT < .57 ? 2 : segT < .78 ? 3 : segT < 1 ? 4 : SWING_CONTACT_FRAME;
       return { anim: shot, row, col, mirror };
     }
     if (segKind === "flight") {
       if (segT <= .08) return { anim: shot, row, col: shot === "putt" ? PUTT_CONTACT_FRAME : SWING_CONTACT_FRAME, mirror };
       if (segT >= .83) return { anim: "idle", col: 0, ...octantRow(facingOct) };
       if (shot === "putt") return { anim: "putt", row, col: PUTT_HOLD_FRAME, mirror };
-      const col = input.compactSwing || segT < 0.25 ? SWING_FOLLOW_FRAME : SWING_FINISH_FRAME;
+      const col = input.compactSwing || segT < .14 ? SWING_FOLLOW_FRAME
+        : segT < .23 ? SWING_EXTENSION_FRAME : segT < .37 ? SWING_WRAP_FRAME : SWING_FINISH_FRAME;
       return { anim: "swing", row, col, mirror };
     }
   }

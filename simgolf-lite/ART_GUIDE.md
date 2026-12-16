@@ -85,8 +85,11 @@ Supporting colors: trunk brown `#5d4330`, canopy greens `#3f8a3f`→`#77c46a`
   the finish. Never reflect a stroke frame. Keep the same grip in the
   opening group's continuous rig.
 - **Animations**. Carry walk uses six frames and the short, bag-free step
-  uses four. Idle uses two. Full swings use eight, with contact at frame
-  5. A chip uses the lower keys of that clip. Putts use four frames with
+  uses four. Idle uses two. Full swings play columns 0–5 through contact,
+  then 6, 8, 9 and 7 for the release, extension, wrap and balanced finish.
+  Keep the hands and chest together on the takeaway. Start the downswing
+  with the hips while the club stays back, then lift the trailing heel.
+  A chip uses the lower keys of that clip. Putts use four frames with
   contact at frame 2. The four-frame fist lift and sigh stay grounded.
   Frame selection lives in `src/game/render/golferSprites.ts`.
 - Regenerate the character grids with `node scripts/gen-golfer-sprites.mjs`

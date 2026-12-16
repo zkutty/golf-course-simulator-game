@@ -391,6 +391,13 @@ export function openingGolferPose(
   };
   const angle = stroke === "full" ? 1 : stroke === "pitch" ? .42 : .085;
   const wind = (follow - backswing) * angle;
+  // The lower body changes direction before the shoulders unwind. Use
+  // the shot cursor for both turns so pause, replay and contact stay exact.
+  const full = stroke === "full" && !reduced && !waiting;
+  const hipLead = full ? ease(((progress > 0 ? 1 : address) - .66) / .26) * (1 - gait) : 0;
+  const release = full ? ease(progress / .13) * (1 - gait) : 0;
+  const load = full ? backswing * (1 - hipLead) : 0;
+  const weight = .04 * hipLead + .035 * release - .018 * load;
   const bend = waiting ? 0 : (stroke === "putt" ? .155 : .12) * (1 - watch) * (1 - Math.abs(wind) * .62);
   const stride = Math.sin((walk?.phase ?? 0) * Math.PI * 2) * gait;
   const twist = waiting ? 0 : mix(wind * .72, .78, watch) * (1 - gait) + stride * .16;
@@ -399,8 +406,8 @@ export function openingGolferPose(
     base: joint(-.15, -.108, 8), rim: joint(-.178, -.08, 23.8),
     strap: joint(.08, -.03, shoulderHeight),
   } : null;
-  const waist = joint(.02 * wind, 0, 18.6);
-  const chest = joint(.032 * wind, bend, shoulderHeight);
+  const waist = joint(.02 * wind + weight, 0, 18.6);
+  const chest = joint(.032 * wind + .04 * release, bend, shoulderHeight);
   const head = joint(.035 * wind, bend * 1.3 + .026, shoulderHeight + 4.7 - drop * 1.9 - (holed && !waiting ? pulse * 1.5 : 0));
   const look = worldToIso(mix(forward.x, facing.x, waiting ? 1 : watch), mix(forward.y, facing.y, waiting ? 1 : watch), 0, ground.rotation);
   const feet = [-1, 1].map(sign => {
@@ -416,7 +423,7 @@ export function openingGolferPose(
       ankle: { ...ankle, y: ankle.y - raised, depth: ankle.y - center.y },
       toe: joint(spread - sign * .095 * step, .047 - sign * .065 * step + offset, 0),
       knee: joint(sign * (.082 - .05 * step), bend * .49 + raised * .018 - sign * .04 * step + offset * .57, 9.6 + raised * .55),
-      hip: joint(sign * .058, 0, 18.2),
+      hip: joint(sign * .058 + weight, 0, 18.2),
     };
   });
   const grip = joint(mix(.015 + wind * .29, .145, watch), mix(.19 - Math.abs(wind) * .14, .045, watch),
@@ -427,7 +434,10 @@ export function openingGolferPose(
   // endpoint, even on a slope or at a shortened stance near a hazard.
   const direction = worldToIso(side.x, side.y, 0, ground.rotation);
   const baseGrip = joint(.015, .19, 17.7);
-  const radians = wind * 2.27;
+  // The hands drop into the slot first. The clubhead keeps its angle
+  // through the transition, then releases through the retained ball.
+  const lag = full && progress === 0 ? ease((address - .72) / .15) * (1 - ease((address - .87) / .13)) : 0;
+  const radians = wind * (full ? 2.75 : 2.27) - lag * .65;
   const shaftArc = Math.sin(radians) * .39;
   const club = waiting ? null : {
     x: mix(grip.x + (home.x - baseGrip.x) * Math.cos(radians) + direction.x * shaftArc, grip.x + direction.x * .05, watch),
@@ -457,7 +467,8 @@ export function openingGolferPose(
       y: mix(grip.y - sign * .86 * shaftY / shaftLength, relaxed.y, release),
       depth: mix(grip.depth, relaxed.depth, release),
     };
-    const elbow = joint(sign * .145, bend + .068, shoulderHeight - 6.6);
+    const tuck = sign < 0 ? lag : 0;
+    const elbow = joint(sign * (.145 - .065 * tuck), bend + .068 - .04 * tuck, shoulderHeight - 6.6);
     elbow.x = mix(elbow.x, hand.x, .34);
     elbow.y = mix(elbow.y, hand.y, .32) + Math.abs(wind) * 1.7;
     return { shoulder, elbow, hand };

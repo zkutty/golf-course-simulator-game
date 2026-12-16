@@ -24,6 +24,18 @@ const pose = (patch: Partial<OpeningPlaybackFrame>, reduced = false) =>
   openingGolferPose({ ...marker, ...patch }, ground, "striker", reduced, 4);
 
 describe("opening pair", () => {
+  it("starts the hip turn toward the target while the club is still set", () => {
+    const top = pose({ addressProgress: .72 });
+    const transition = pose({ addressProgress: .84 });
+    const contact = pose({ addressProgress: 1 });
+    const target = tileCenterIso(landing.x, landing.y, 0, 0);
+    const origin = tileCenterIso(from.x, from.y, 0, 0);
+    const along = (p: { x: number; y: number }) => p.x * (target.x - origin.x) + p.y * (target.y - origin.y);
+    expect(along(transition.waist)).toBeGreaterThan(along(top.waist));
+    expect(transition.club!.y).toBeLessThan(transition.grip.y);
+    expect(contact.club!.y).toBeGreaterThan(contact.grip.y);
+    expect(transition.feet.map(leg => leg.ankle)).toEqual(top.feet.map(leg => leg.ankle));
+  });
   it.each(ISO_ROTATIONS)("plants both shoes and meets the ball at launch on sloped ground at %i°", rotation => {
     for (const club of ["Driver", "Pitching Wedge", "Chip", "Putter"]) {
       for (let i = 0; i < 8; i++) {
