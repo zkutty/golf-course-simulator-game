@@ -32,9 +32,9 @@ test("ZK-687 recovery remains cozy, inspectable, and offers only evidenced takeo
   // The recovery course's reputation can earn a higher-priority achievement.
   await expect.poll(async () => {
     await dismissReachableAchievementToast(page);
-    return (await advisor.allTextContents()).join(" ");
+    return advisor.allTextContents();
   }, { timeout: 5_000, intervals: [100], message: "recovery advice appears after queued achievements" })
-    .toContain("The reserve kept the doors open");
+    .toEqual([expect.stringContaining("The reserve kept the doors open")]);
   await expect(advisor.getByTestId("advisor-take-control")).toBeVisible();
   const readSystems = () => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").systemControl.systems as {
     id: string; mode: string; source: string; override: boolean;

@@ -180,8 +180,9 @@ describe("editor lighting reuse", () => {
     course.tiles[19 * course.width + 6] = "fairway";
     expect(check()).toBe(initial);
     const corners = [[0, 0], [course.width, 0], [0, course.height], [course.width, course.height]];
-    const columnBlockEdges = [[7, 10], [8, 18], [16, 36]];
-    for (const [column, row] of [...corners, ...columnBlockEdges]) {
+    const originalColumn = [0, 10, 18, 36, 37].map(row => [7, row]);
+    const columnBlockEdges = [[8, 18], [16, 36]];
+    for (const [column, row] of [...originalColumn, ...corners, ...columnBlockEdges]) {
       const id = row * (course.width + 1) + column;
       const value = field.vertices[id];
       field.vertices[id] += 2;
