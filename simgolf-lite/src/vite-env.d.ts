@@ -244,6 +244,10 @@ interface Window {
       tiles: import("./game/models/types").Terrain[];
       elevations: number[];
       owned: boolean[];
+      facilities: Array<{
+        x: number; y: number; width: number; height: number;
+        access: Array<{ x: number; y: number }>;
+      }>;
       holes: Array<{
         tee: { x: number; y: number } | null;
         green: { x: number; y: number } | null;

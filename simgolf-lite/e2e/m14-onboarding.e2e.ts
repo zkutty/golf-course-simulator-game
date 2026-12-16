@@ -55,6 +55,13 @@ function candidateRoute(surface: Surface, boundaryMargin = 0, length = 10) {
       }
       if (!hasOwnedMargin) continue;
       if (!flatMarkerSite(start) || !flatMarkerSite(end)) continue;
+      // A mown tile may still belong to a facility or its access route.
+      const line = Array.from({ length: length + 1 }, (_, offset) => ({ x: x + offset, y }));
+      if (line.some(p => occupied.some(marker => marker && marker.x === p.x && marker.y === p.y))) continue;
+      if (line.some(p => surface.facilities.some(facility =>
+        (p.x >= facility.x && p.x < facility.x + facility.width
+          && p.y >= facility.y && p.y < facility.y + facility.height)
+        || facility.access.some(tile => tile.x === p.x && tile.y === p.y)))) continue;
       // Mowing does not clear a tree. Pick clear marker sites without filtering the shot corridor.
       if ([start, end].some(p => surface.obstacles.some(o => p.x === o.x && p.y === o.y))) continue;
       if ([start, end].some((point) => occupied.some((known) => known && Math.hypot(known.x - point.x, known.y - point.y) < 3))) continue;
@@ -345,12 +352,22 @@ async function buildFirstHole(page: Page, operatorDemo = false) {
   await expectStep(page, "invite-group");
 }
 
-async function prepareAdditionalHole(page: Page) {
-  await page.evaluate(() => window.__coursecraftPixiTest!.fitWholeCourse());
+async function prepareAdditionalHole(page: Page, options: { freezeLive?: boolean; preserveOffer?: boolean }) {
+  // At full-course zoom the minimap can cover the far end of a new hole.
+  const collapseMap = page.getByRole("button", { name: "Collapse course minimap" });
+  if (await collapseMap.isVisible()) await collapseMap.click();
   const surface = await page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState());
   const [start, end] = candidateRoute(surface);
   await page.locator('[data-tutorial-target="editor-tools"]').getByRole("button", { name: "Design", exact: true }).click();
+  // Leaving Hole Wizard can reveal the previous hole's deferred tee offer.
+  // Clear it before the next drag so it cannot intercept the pointer.
+  if (!options.preserveOffer) await dismissPostOperationOverlays(page, options.freezeLive);
+  await page.evaluate(() => window.__coursecraftPixiTest!.fitWholeCourse());
   await dragRoute(page, await canvas(page), start, end);
+  await expect.poll(() => page.evaluate(({ start, end }) => {
+    const { width, tiles } = window.__coursecraftTest!.terrainSurfaceState();
+    return tiles.slice(start.y * width + start.x + 1, start.y * width + end.x).filter(tile => tile === "fairway").length;
+  }, { start, end })).toBeGreaterThanOrEqual(5);
   await page.getByRole("button", { name: "Hole Wizard" }).click();
   const slot = surface.holes.findIndex(hole => !hole.tee && !hole.green);
   expect(slot).toBeGreaterThanOrEqual(0);
@@ -358,15 +375,18 @@ async function prepareAdditionalHole(page: Page) {
   await picker.selectOption(String(slot));
   await expect(picker).toHaveValue(String(slot));
   await expect(page.getByText("Click to place tee", { exact: true })).toBeVisible();
-  return [start, end] as const;
+  return [start, end, slot] as const;
 }
 
 async function buildAdditionalHole(page: Page, freezeLive = false) {
   await dismissPostOperationOverlays(page, freezeLive);
-  const [start, end] = await prepareAdditionalHole(page);
+  const [start, end, slot] = await prepareAdditionalHole(page, { freezeLive });
   await clickTile(page, await canvas(page), start);
   await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
   await clickTile(page, await canvas(page), end);
+  await expect.poll(() => page.evaluate(index =>
+    window.__coursecraftTest!.terrainSurfaceState().holes[index], slot))
+    .toMatchObject({ tee: start, green: end, valid: true });
 }
 
 test("ZK-1155 offers optional repair of a rough first hole through the authoritative fix overlay", async ({ page }) => {
@@ -1368,7 +1388,7 @@ test("an optional tee offer waits for the player to leave the wizard, including 
   await finishPlacement.click();
   await expect(offer).toBeVisible();
 
-  const [tee, green] = await prepareAdditionalHole(page);
+  const [tee, green] = await prepareAdditionalHole(page, { preserveOffer: true });
   const placeTee = async () => {
     await clickTile(page, await canvas(page), tee);
     await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();

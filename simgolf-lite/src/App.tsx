@@ -4023,6 +4023,10 @@ export default function App() {
             valid: Boolean(scoredHoles[index]?.isValid),
             issues: [...(scoredHoles[index]?.issues ?? [])],
           })),
+          facilities: (current.property?.assets ?? []).map(({ x, y, width, height, route, pedestrianRoute }) => ({
+            x, y, width, height,
+            access: [...(route?.points ?? []), ...(pedestrianRoute?.points ?? [])].map(({ x, y }) => ({ x, y })),
+          })),
           obstacles: current.obstacles.map((obstacle) => ({ ...obstacle })),
           greenSurface: current.greenSurface
             ? structuredClone(current.greenSurface)
