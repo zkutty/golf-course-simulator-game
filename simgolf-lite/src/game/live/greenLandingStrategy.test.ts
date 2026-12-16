@@ -192,3 +192,26 @@ describe("ZK-641 strategic green landing zones", () => {
     expect(signature()).toBe(signature());
   }, 20_000);
 });
+
+it("keeps an approach and its fringe on the green connected to the active pin", () => {
+  const course = strategicGreenCourse();
+  const hole = course.holes[0];
+  const pin = hole.green!;
+  course.tiles.fill("fairway");
+  for (const { x, y } of [pin, { x: pin.x + 1, y: pin.y }, { x: 7, y: 12 }, { x: pin.x - 1, y: pin.y - 1 }]) {
+    course.tiles[y * course.width + x] = "green";
+  }
+  course.holes.push({ id: "other", tee: { x: 18, y: 12 }, green: { x: 7, y: 12 }, parMode: "AUTO" });
+  const request = { course, teeSet: "member", pinRotation: "A", capabilities: capabilities() } as const;
+  const legacy = liveCourseSnapshot(request);
+  const prior = planGreenLandingZones({ course, hole, from: hole.tee!, lie: "tee", capabilities: capabilities(), personality, snapshot: legacy });
+  expect(prior.some((zone) => zone.target.x < 10)).toBe(true);
+  const snapshot = liveCourseSnapshot({ ...request, modernShotModel: true });
+  const zones = planGreenLandingZones({ course, hole, from: hole.tee!, lie: "tee", capabilities: capabilities(), personality, snapshot });
+  const targets = zones.map((zone) => zone.target);
+  expect(targets).toContainEqual(pin);
+  expect(targets).toContainEqual({ x: pin.x + 1, y: pin.y });
+  expect(targets).toContainEqual({ x: pin.x + 2, y: pin.y });
+  expect(targets).not.toContainEqual({ x: pin.x - 1, y: pin.y - 1 });
+  expect(targets.every(({ x, y }) => x >= pin.x - 1 && x <= pin.x + 2 && Math.abs(y - pin.y) <= 1)).toBe(true);
+});

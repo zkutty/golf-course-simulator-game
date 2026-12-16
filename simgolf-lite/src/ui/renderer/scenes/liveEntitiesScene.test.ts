@@ -289,6 +289,40 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
     expect(followCamera).toHaveBeenCalledWith(11, 12);
     expect(mobility).toHaveBeenCalledOnce();
   });
+
+  it("holds the last green instead of following the accelerated exit walk", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot());
+    const followCamera = vi.fn();
+    scene.system.tickEntities({
+      nowMs: 1_000, animationsEnabled: true, selectedGolferId: 3, followSelected: true,
+      golfers: [golfer(3, { segKind: "walk", leavingCourse: true })], cullBounds: unbounded,
+      worldPointToScreen: (x, y) => ({ x, y }), followCamera,
+      startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn(),
+    });
+    expect(followCamera).not.toHaveBeenCalled();
+    scene.system.destroy!();
+  });
+
+  it.each([false, true])("respects reduced motion %s when choosing the public Follow target during ball flight", (reducedMotion) => {
+    const scene = fixture();
+    scene.system.create!(snapshot(1, { reducedMotion }));
+    const followCamera = vi.fn();
+    scene.system.tickEntities({
+      nowMs: 1_000,
+      animationsEnabled: !reducedMotion,
+      golfers: [golfer(3, { x: 11, y: 12, segKind: "flight", ballX: 20, ballY: 22 })],
+      selectedGolferId: 3,
+      followSelected: true,
+      cullBounds: unbounded,
+      worldPointToScreen: (x, y) => ({ x, y }),
+      followCamera,
+      startleAtmosphere: vi.fn(),
+      tickMobilityEntities: vi.fn(),
+    });
+    expect(followCamera).toHaveBeenCalledExactlyOnceWith(...(reducedMotion ? [11, 12] : [20, 22]));
+    scene.system.destroy!();
+  });
 });
 
 

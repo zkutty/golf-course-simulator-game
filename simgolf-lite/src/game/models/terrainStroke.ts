@@ -1,6 +1,6 @@
 import { isOwnedTile } from "../estate/estate";
 import { isTerrainUnlocked } from "../progression/progression";
-import { clearsStarterTree, isWaterHazard } from "./terrainRules";
+import { clearsStarterTree, isWaterHazard, occupiedMarkerIndices } from "./terrainRules";
 import type { Course, LandTheme, Obstacle, Point, Terrain } from "./types";
 import {
   computeElevationChangeCost,
@@ -128,6 +128,7 @@ export function computeTerrainBatch(input: TerrainBatchInput): TerrainStrokePrev
   const acceptedTiles: TerrainPaintTile[] = [];
   const excludedTiles: ExcludedTerrainPaintTile[] = [];
   const excluded = { outOfBounds: 0, unowned: 0, locked: 0, protected: 0 };
+  const markerIndices = occupiedMarkerIndices(course);
   const protectedTreeIndices = input.protectedTrees
     ? new Set(
       course.obstacles
@@ -171,8 +172,9 @@ export function computeTerrainBatch(input: TerrainBatchInput): TerrainStrokePrev
       continue;
     }
     if (
-      protectedTreeIndices?.has(tile.y * course.width + tile.x)
-      && isWaterHazard(tile.terrain)
+      (tile.terrain === "fairway" && markerIndices.has(tile.y * course.width + tile.x))
+      || (protectedTreeIndices?.has(tile.y * course.width + tile.x)
+        && isWaterHazard(tile.terrain))
     ) {
       excluded.protected++;
       excludedTiles.push({ ...tile, reason: "protected" });

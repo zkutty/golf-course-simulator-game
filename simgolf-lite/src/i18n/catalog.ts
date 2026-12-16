@@ -481,6 +481,8 @@ export const en = {
   "terrainStroke.clearsOne": "Clears 1 dry-land prop",
   "terrainStroke.clears": "Clears {count} dry-land props",
   "terrainStroke.protected": "{count} protected-tree land islands",
+  "terrainStroke.protectedMarkers": "Tee and pin tiles preserved · {count}",
+  "terrainStroke.keepMarkers": "Fairway paint leaves tees and pins in place.",
   "terrainStroke.protectedIsland": "Protected trees remain on land islands.",
   "terrainStroke.net": "Net {net}",
   "terrainStroke.refund": "{amount} refund",

@@ -980,6 +980,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = []): 
       dirX,
       dirY,
       scoredHoles: g.scoredHoles,
+      leavingCourse: seg?.kind === "walk" && seg.holeIndex < 0 && g.scoredHoles > 0 && g.scoredHoles >= g.holePar.length,
       lastHoleDelta:
         g.scoredHoles > 0
           ? (g.holeStrokes[g.scoredHoles - 1] ?? 0) - (g.holePar[g.scoredHoles - 1] ?? 0)

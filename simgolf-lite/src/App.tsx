@@ -4992,7 +4992,8 @@ export default function App() {
       && preview.removedObstacles.length === 0
     ) {
       if (preview.excluded.protected > 0 && !opts?.silent) {
-        setPaintFeedback(t("terrainStroke.protectedIsland"));
+        setPaintFeedback(preview.excludedTiles.some((cell) => cell.reason === "protected" && cell.terrain === "fairway")
+          ? t("terrainStroke.keepMarkers") : t("terrainStroke.protectedIsland"));
       }
       return preview.excludedCount === 0;
     }
@@ -5113,7 +5114,8 @@ export default function App() {
       if (preview.excluded.locked > 0) {
         setPaintFeedback(t("progression.locked", { reputation: terrainMinReputation(selected) }));
       } else if (preview.excluded.protected > 0) {
-        setPaintFeedback(t("terrainStroke.protectedIsland"));
+        setPaintFeedback(preview.excludedTiles.some((cell) => cell.reason === "protected" && cell.terrain === "fairway")
+          ? t("terrainStroke.keepMarkers") : t("terrainStroke.protectedIsland"));
       } else if (preview.excluded.unowned > 0) {
         setPaintFeedback(t("land.buildBlocked"));
       } else if (openingPaintTargetIds) {
@@ -6608,6 +6610,7 @@ export default function App() {
                 onPickGolfer={live.selectGolfer}
                 selectedGolferId={live.selectedId}
                 followSelected={followSelected}
+                onGolferFollowCanceled={() => setFollowSelected(false)}
                 showGolfers={!photoMode || photoGolfers}
                 showMarkers={!photoMode || photoMarkers}
                 dayMinute={live.status.dayMinute}

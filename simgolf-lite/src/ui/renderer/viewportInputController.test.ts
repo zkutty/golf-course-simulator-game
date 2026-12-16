@@ -10,6 +10,7 @@ import {
   type ViewportApplicationPort,
   type ViewportInputConfig,
   type ViewportWorldPort,
+  type ViewportScreenRect,
 } from "./viewportInputController";
 
 class FakeEventSurface extends EventTarget {
@@ -43,7 +44,7 @@ const editableCourse: Course = { ...course, surfaceIntent: {
   }],
 } };
 
-function harness(overrides: Partial<ViewportInputConfig> = {}) {
+function harness(overrides: Partial<ViewportInputConfig> = {}, followOcclusion?: () => ViewportScreenRect | null) {
   const element = new FakeEventSurface();
   const windowTarget = new EventTarget();
   vi.stubGlobal("window", windowTarget);
@@ -115,6 +116,7 @@ function harness(overrides: Partial<ViewportInputConfig> = {}) {
     terrain: () => terrain,
     now: () => now,
     resizeObserver: FakeResizeObserver as unknown as typeof ResizeObserver,
+    followOcclusion,
   });
   return {
     app, config, controller, element, overlay, terrain, windowTarget, world, stageListeners,
@@ -144,6 +146,183 @@ function keyEvent(key: string, code: string): Event {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("ViewportInputController", () => {
+  it.each([0, 90, 180, 270] as const)("keeps the followed golfer clear of the measured inspector at rotation %s", (rotation) => {
+    const panel = { left: 14, top: 58, right: 318, bottom: 590 };
+    const { config, controller, advance } = harness({ rotation }, () => panel);
+    controller.initializeDefault();
+    controller.fitWholeCourse(true);
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 8, y: 7 });
+    advance(16);
+    const first = controller.worldPointToScreen(8, 7);
+    expect(first.x).toBeGreaterThan(panel.right + 24);
+    expect(first.x).toBeLessThan(800 - 24);
+    const initial = controller.cameraSnapshot();
+    controller.followTarget({ x: 8.05, y: 7.05 });
+    expect(controller.cameraSnapshot()).toEqual(initial);
+
+    // Walk in both directions, including the left edge that used to pass
+    // behind the inspector after a whole-course fit.
+    for (const x of [2, 16, 8]) {
+      controller.followTarget({ x, y: 7 });
+      advance(16);
+      const point = controller.worldPointToScreen(x, 7);
+      expect(point.x).toBeGreaterThan(panel.right + 24);
+      expect(point.x).toBeLessThan(800 - 24);
+      expect(point.y).toBeGreaterThan(24);
+      expect(point.y).toBeLessThan(600 - 24);
+      const framed = controller.cameraSnapshot();
+      controller.followTarget({ x, y: 7 });
+      expect(controller.cameraSnapshot().tcx).toBeCloseTo(framed.tcx, 10);
+      expect(controller.cameraSnapshot().tcy).toBeCloseTo(framed.tcy, 10);
+    }
+    controller.destroy();
+  });
+
+  it("responds to a late or resized inspector only while Follow is active and preserves manual takeover", () => {
+    let panel: ViewportScreenRect | null = null;
+    const onGolferFollowCanceled = vi.fn();
+    const { config, controller, element, advance } = harness({ onGolferFollowCanceled }, () => panel);
+    controller.initializeDefault();
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 8, y: 7 });
+    expect(controller.worldPointToScreen(8, 7)).toEqual({ x: 400, y: 300 });
+    panel = { left: 14, top: 58, right: 500, bottom: 590 };
+    controller.followTarget({ x: 8, y: 7 });
+    advance(16);
+    expect(controller.worldPointToScreen(8, 7).x).toBeGreaterThan(500 + 24);
+
+    element.dispatchEvent(pointerEvent("pointerdown", { button: 2 }));
+    element.dispatchEvent(pointerEvent("pointermove", { clientX: 450 }));
+    element.dispatchEvent(pointerEvent("pointerup", { button: 2 }));
+    const manual = controller.cameraSnapshot();
+    panel = { ...panel, right: 700 };
+    controller.followTarget({ x: 20, y: 18 });
+    advance(16);
+    expect(controller.cameraSnapshot()).toEqual(manual);
+    expect(onGolferFollowCanceled).toHaveBeenCalledOnce();
+    controller.destroy();
+  });
+
+  it("leaves a selected golfer passive, then frames an explicit Follow at a readable play zoom", () => {
+    const { config, controller, advance } = harness();
+    controller.initializeDefault();
+    controller.fitWholeCourse(true);
+    const fitted = controller.cameraSnapshot();
+    controller.followTarget({ x: 8, y: 7 });
+    expect(controller.cameraSnapshot()).toEqual(fitted);
+
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 8, y: 7 });
+    advance(16);
+    expect(controller.cameraSnapshot()).toMatchObject({ cx: 8, cy: 7, zoom: 2 });
+    expect(controller.worldPointToScreen(8, 7)).toEqual({ x: 400, y: 300 });
+    controller.destroy();
+  });
+
+  it("holds small golfer movements inside a quiet frame and keeps a moving target in view without rezooming", () => {
+    const { config, controller, advance } = harness();
+    controller.initializeDefault();
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 8, y: 7 });
+    const initial = controller.cameraSnapshot();
+    controller.followTarget({ x: 8.2, y: 7.1 });
+    expect(controller.cameraSnapshot()).toEqual(initial);
+
+    controller.followTarget({ x: 14, y: 7 });
+    advance(16);
+    const point = controller.worldPointToScreen(14, 7);
+    expect(Math.abs(point.x - 400)).toBeLessThanOrEqual(800 * 0.16 + 0.001);
+    expect(Math.abs(point.y - 300)).toBeLessThanOrEqual(600 * 0.16 + 0.001);
+    expect(controller.cameraSnapshot().zoom).toBe(initial.zoom);
+    controller.destroy();
+  });
+
+  it("preserves a closer player zoom and reframes once when explicitly following another golfer", () => {
+    const { config, controller } = harness();
+    controller.initializeDefault();
+    controller.setZoomForTest(3);
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 8, y: 7 });
+    controller.update({ ...config, followGolferId: 4 });
+    controller.followTarget({ x: 16, y: 14 });
+    expect(controller.cameraSnapshot()).toMatchObject({ cx: 16, cy: 14, zoom: 3, tzoom: 3 });
+    controller.destroy();
+  });
+
+  it("uses the existing camera smoothing for Follow and snaps when smoothing is disabled", () => {
+    const { config, controller, advance } = harness({ cameraSmoothing: true });
+    controller.initializeDefault();
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 8, y: 7 });
+    expect(controller.cameraSnapshot()).toMatchObject({ cx: 12, cy: 8, tcx: 8, tcy: 7, tzoom: 2 });
+    advance(16);
+    expect(controller.cameraSnapshot().cx).toBeGreaterThan(8);
+    expect(controller.cameraSnapshot().cx).toBeLessThan(12);
+    controller.update({ ...config, cameraSmoothing: false, followGolferId: 4 });
+    controller.followTarget({ x: 16, y: 14 });
+    expect(controller.cameraSnapshot()).toMatchObject({ cx: 16, cy: 14, zoom: 2 });
+    controller.destroy();
+  });
+
+  it("stops an unfinished Follow transition at the current view when manual navigation takes over", () => {
+    const { config, controller, element, advance } = harness({ cameraSmoothing: true });
+    controller.initializeDefault();
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 8, y: 7 });
+    advance(16);
+    const current = controller.cameraSnapshot();
+    element.dispatchEvent(Object.assign(new Event("gesturestart", { cancelable: true }), { scale: 1 }));
+    controller.followTarget({ x: 20, y: 18 });
+    advance(500);
+    expect(controller.cameraSnapshot()).toMatchObject({
+      cx: current.cx, cy: current.cy, zoom: current.zoom,
+      tcx: current.cx, tcy: current.cy, tzoom: current.zoom,
+    });
+    controller.destroy();
+  });
+
+  it.each(["drag", "key", "wheel", "gesture", "jump", "fit", "edge"] as const)(
+    "lets manual %s cancel Follow immediately, including before React receives the cancellation",
+    (input) => {
+      const onGolferFollowCanceled = vi.fn();
+      const { config, controller, element, windowTarget, advance } = harness({ onGolferFollowCanceled, edgeScroll: input === "edge" });
+      controller.initializeDefault();
+      const follow = { ...config, followGolferId: 3 };
+      controller.update(follow);
+      controller.followTarget({ x: 8, y: 7 });
+      if (input === "drag") {
+        element.dispatchEvent(pointerEvent("pointerdown", { button: 2 }));
+        element.dispatchEvent(pointerEvent("pointermove", { clientX: 460 }));
+        element.dispatchEvent(pointerEvent("pointerup", { button: 2 }));
+      } else if (input === "key") {
+        windowTarget.dispatchEvent(keyEvent("d", "KeyD"));
+        advance(16);
+        windowTarget.dispatchEvent(Object.assign(new Event("keyup"), { code: "KeyD" }));
+      } else if (input === "wheel") {
+        element.dispatchEvent(Object.assign(new Event("wheel", { cancelable: true }), { deltaY: 120, deltaMode: 0, clientX: 400, clientY: 300 }));
+      } else if (input === "gesture") {
+        element.dispatchEvent(Object.assign(new Event("gesturestart", { cancelable: true }), { scale: 1 }));
+      } else if (input === "jump") controller.jump({ x: 20, y: 12 });
+      else if (input === "fit") controller.fitWholeCourse(true);
+      else {
+        element.dispatchEvent(pointerEvent("pointermove", { clientX: 799 }));
+        advance(16);
+      }
+      const manual = controller.cameraSnapshot();
+      controller.followTarget({ x: 30, y: 20 });
+      controller.followTarget({ x: 32, y: 20 });
+      expect(controller.cameraSnapshot()).toEqual(manual);
+      expect(onGolferFollowCanceled).toHaveBeenCalledOnce();
+
+      controller.update({ ...config, followGolferId: null });
+      controller.update(follow);
+      controller.followTarget({ x: 18, y: 15 });
+      expect(controller.cameraSnapshot()).toMatchObject({ tcx: 18, tcy: 15 });
+      controller.destroy();
+    },
+  );
+
   it("fits the same tile bounds deterministically at every cardinal rotation", () => {
     const results = ([0, 90, 180, 270] as const).map((rotation) =>
       fitViewportZoomForTileBounds(0, 0, 39, 23, 800, 600, rotation));

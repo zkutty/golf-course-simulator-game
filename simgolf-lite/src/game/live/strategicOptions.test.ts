@@ -586,3 +586,45 @@ describe("ZK-635 shared slope evidence propagation", () => {
     expect(elapsed).toBeLessThan(2_500);
   });
 });
+
+describe("short chips to a single-cell green", () => {
+  function setup() {
+    const course = recoveryCourse([]);
+    const hole = course.holes[0];
+    const pin = hole.green!;
+    course.tiles.fill("rough");
+    course.tiles[pin.y * course.width + pin.x] = "green";
+    const golfer = capabilities();
+    const snapshot = liveCourseSnapshot({ course, teeSet: "member", pinRotation: "A", capabilities: golfer, modernShotModel: true });
+    return { course, hole, capabilities: golfer, snapshot, personality, shotNumber: 2 };
+  }
+
+  it.each([[-1.7, 0], [1.5, .2], [0, -1.5], [.1, 1.6]])("leaves room to roll from offset %f,%f", (dx, dy) => {
+    const args = setup();
+    const pin = args.hole.green!;
+    const from = { x: pin.x + dx, y: pin.y + dy };
+    const selection = followUpIntent({ ...args, from, lie: "rough" });
+    expect(selection.club).toBe("Chip");
+    expect(selection.shotSlope).toBeDefined();
+    expect([Math.floor(selection.target.x), Math.floor(selection.target.y)]).toEqual([pin.x, pin.y]);
+    const center = { x: pin.x + .5, y: pin.y + .5 };
+    expect(Math.hypot(selection.target.x - from.x, selection.target.y - from.y))
+      .toBeLessThan(Math.hypot(center.x - from.x, center.y - from.y));
+    const play = () => resolveLiveShot({ snapshot: args.snapshot, capabilities: args.capabilities, holeId: args.hole.id!,
+      shotNumber: 2, from, lie: "rough", intent: selection, seed: 251 });
+    expect(play()).toEqual(play());
+    expect(args.snapshot.holes[0].pin).toEqual(pin);
+  });
+
+  it("retains the established route for a legacy shot, a larger green or a blocked recovery", () => {
+    const args = setup();
+    const from = { x: 45, y: 12 };
+    const legacy = liveCourseSnapshot({ course: args.course, teeSet: "member", pinRotation: "A" });
+    expect(followUpIntent({ ...args, snapshot: legacy, from, lie: "rough" }).target).toEqual(args.hole.green);
+    expect(followUpIntent({ ...args, from, lie: "rough", obstacleRecoveryContext: true }).id).not.toContain("-chip");
+    const larger = { ...args.course, tiles: args.course.tiles.slice() };
+    larger.tiles[12 * larger.width + 48] = "green";
+    const snapshot = liveCourseSnapshot({ course: larger, teeSet: "member", pinRotation: "A", capabilities: args.capabilities, modernShotModel: true });
+    expect(followUpIntent({ ...args, course: larger, snapshot, from, lie: "rough" }).target).toEqual(args.hole.green);
+  });
+});

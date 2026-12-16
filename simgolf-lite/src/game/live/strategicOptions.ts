@@ -642,6 +642,16 @@ function buildIntent(args: { course: Course; hole: Hole; kind: StrategicIntentKi
   const club = chooseClub(args.course, args.kind, from, desiredTarget, args.capabilities, terrainAt(args.course, from), args.snapshot);
   const technique = args.kind === "recovery" ? "punch" : "normal";
   const target = slopeAwareAim({ course: args.course, from, desired: desiredTarget, club: club.name, technique, capabilities: args.capabilities });
+  return evaluateIntent(args, from, target, club, technique);
+}
+
+function evaluateIntent(
+  args: { course: Course; hole: Hole; kind: StrategicIntentKind; capabilities: GolferCapabilities; personality: Personality; profile: GolferProfile },
+  from: Point,
+  target: Point,
+  club: { name: string; power: number },
+  technique: ShotTechnique,
+): ShotIntent {
   const clubSpec = args.profile.clubs.find((candidate) => candidate.name === club.name) ?? args.profile.clubs[0];
   const shotSlope = analyzeShotSlope({
     course: args.course,
@@ -922,6 +932,22 @@ export function generateStrategicHolePlan(args: {
   };
 }
 
+// A one-tile green is only one chip rollout wide. The cup sits at its
+// corner under the floor-based rules. Aim inside it and leave room to roll.
+function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: PlayerRoundCourseSnapshot): Point | null {
+  if (!usesClubShotModel(snapshot.shotModel) || distance(from, pin) * course.yardsPerTile > 30) return null;
+  const x = Math.floor(pin.x), y = Math.floor(pin.y);
+  const green = (i: number, j: number) => i >= 0 && i < snapshot.width && j >= 0 && j < snapshot.height
+    && snapshot.tiles[j * snapshot.width + i] === "green";
+  if (!green(x, y) || green(x - 1, y) || green(x + 1, y) || green(x, y - 1) || green(x, y + 1)) return null;
+  const center = { x: x + .5, y: y + .5 };
+  const line = unit(from, center);
+  // Reserve about half the chip’s full rollout for a partial shot. The
+  // landing point must stay inside this cell even on a fine-grained map.
+  const allowance = Math.min(.42, 4 / course.yardsPerTile, distance(from, center) * .5);
+  return { x: center.x - line.x * allowance, y: center.y - line.y * allowance };
+}
+
 export function followUpIntent(args: {
   course: Course;
   hole: Hole;
@@ -935,6 +961,20 @@ export function followUpIntent(args: {
   recentOutcomes?: readonly { from: Point; rest: Point }[];
 }): ShotIntent {
   const target = { ...args.hole.green! };
+  if (args.snapshot && !args.obstacleRecoveryContext && (args.lie === "fairway" || recoveryLies.has(args.lie))) {
+    const landing = shortGreenTarget(args.course, target, args.from, args.snapshot);
+    if (landing && !routeObstacle(args.course, args.from, target) && !routeObstacle(args.course, args.from, landing)) {
+      const club = chooseGreenClub(args.course, args.from, landing, args.capabilities, args.snapshot);
+      if (club.name === "Chip") {
+        const profile = profileFor(args.capabilities, args.course, args.snapshot);
+        const kind = args.lie === "fairway" ? "approach" : "recovery";
+        const intent = evaluateIntent({ ...args, kind, profile }, args.from, landing, club, "normal");
+        intent.id = `${args.hole.id ?? "hole"}-follow-${args.shotNumber}-chip`;
+        intent.flightProfile = "standard";
+        return withSelectedPreview({ ...args, intent });
+      }
+    }
+  }
   const ordinaryLie = args.lie === "tee" || args.lie === "fairway" || args.lie === "green";
   const recoveryCandidates = !ordinaryLie || args.obstacleRecoveryContext === true
     ? generateRecoveryCandidates({ ...args, sampleCount: 1 })

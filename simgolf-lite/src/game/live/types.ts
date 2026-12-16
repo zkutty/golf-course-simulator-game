@@ -332,6 +332,8 @@ export interface GolferRenderData {
    */
   dirX: number;
   dirY: number;
+  /** A completed round is walking back to the entrance. */
+  leavingCourse?: boolean;
   /** Holes folded into the score so far — a tick means "just holed out". */
   scoredHoles: number;
   /** Strokes over/under par on the most recently scored hole (0 if none). */

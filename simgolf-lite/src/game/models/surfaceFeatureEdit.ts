@@ -1,6 +1,6 @@
 import { isOwnedTile } from "../estate/estate";
 import { isTerrainUnlocked } from "../progression/progression";
-import { clearsStarterTree, isWaterHazard } from "./terrainRules";
+import { clearsStarterTree, isWaterHazard, occupiedMarkerIndices } from "./terrainRules";
 import type { Course, Obstacle, SurfaceFeature, SurfaceIntentV1, Terrain } from "./types";
 import {
   computeElevationChangeCost,
@@ -146,6 +146,7 @@ export function prepareSurfaceFeatureEdit(
   }
 
   const acceptedIndices = new Set<number>();
+  const markerIndices = existing.terrain === "fairway" ? occupiedMarkerIndices(course) : null;
   const protectedTreeIndices = protectedTrees && isWaterHazard(existing.terrain)
     ? new Set(
       course.obstacles
@@ -167,7 +168,7 @@ export function prepareSurfaceFeatureEdit(
       continue;
     }
     const index = point.y * course.width + point.x;
-    if (protectedTreeIndices?.has(index)) {
+    if (protectedTreeIndices?.has(index) || markerIndices?.has(index)) {
       protectedCount++;
       excludedTiles.push({
         ...point,
@@ -241,13 +242,15 @@ export function prepareSurfaceFeatureEdit(
     }
   }
   // Moving an authored surface must not restore underlay across land that is
-  // no longer authorable. Keep every unowned cell byte-for-byte authoritative
-  // and report the candidate footprint above as a located exclusion.
+  // no longer authorable or across a fairway-protected marker. Keep those
+  // cells authoritative and report the candidate footprint as exclusions.
   for (let index = 0; index < finalTiles.length; index++) {
     if (finalTiles[index] === course.tiles[index]) continue;
     const x = index % course.width;
     const y = Math.floor(index / course.width);
-    if (!isOwnedTile(course, x, y)) finalTiles[index] = course.tiles[index];
+    if (!isOwnedTile(course, x, y) || markerIndices?.has(index)) {
+      finalTiles[index] = course.tiles[index];
+    }
   }
 
   const grading = computeWaterGrading(course, finalTiles, feature.coverage);
