@@ -8,6 +8,8 @@ import { REBOUND_GRAVITY, ROLLOUT_STEP_SECONDS, reboundRestitution, sampleGreenR
 import type { PlayerRoundCourseSnapshot } from "../models/playerProTypes";
 import { resolvePlayableShot, type PlayerShotSelection } from "../playerPro/playerPro";
 import { reboundHeightPx, retainedPreviewShotPose } from "../render/ballFlight";
+import { advanceOpeningPlaybackPhase, openingPlaybackFrame, openingShots, openingStrokeTiming } from "../onboarding/openingDemo";
+import type { InvitedPreviewEvidence } from "../onboarding/invitedPreview";
 import { isValidSharedShotOutcome } from "./contracts";
 import { createShotModelSnapshotV1 } from "./shotModelSnapshot";
 import { isValidRetainedShotMotionV1, sampleRetainedShotMotion, type RetainedShotMotionV1 } from "./shotMotion";
@@ -34,6 +36,39 @@ function sampleAt(motion: RetainedShotMotionV1, seconds: number) {
 }
 
 describe("retained physical rebound", () => {
+  it("shows retained touchdown, every short hop, and rest even when Watch frames arrive late", () => {
+    const resolved = hit();
+    const motion = motionOf(resolved);
+    const evidence: InvitedPreviewEvidence = {
+      id: "watch-rebound", holeId: "h1", holeIndex: 0, runSeed: 42, version: 1, courseName: "Rebound", holeFingerprint: "rebound",
+      group: [{ id: "preview-first", name: "Casey", archetype: "casual", reaction: "pleased", par: 4, strokes: 1,
+        expectedScore: 4, satisfaction: 75, thought: "", shots: [{ id: motion.identity.shotId, shotNumber: 1, intent: "safe",
+          club: motion.identity.club, from: motion.from.point, landing: motion.landing.point, rest: resolved.rest,
+          lieAfter: "fairway", penaltyStrokes: 0 }],
+        scoreEvidence: { version: 1, finish: null, swings: [{ motion, physicalRest: motion.physicalRest.point,
+          penaltyStrokes: 0, automaticPutts: 0, strokeCost: 1 }] } }],
+    };
+    const shots = openingShots(evidence);
+    const { strokeMs, totalMs } = openingStrokeTiming(shots, 0);
+    const contact = motion.groundPath[0].time;
+    let phase = (.16 + .70 * contact) * strokeMs / totalMs - 100 / totalMs;
+    const frames = [];
+    const frameLimit = Math.ceil(totalMs / 200) + motion.events.length + motion.rebound!.hops.length;
+    while (phase < 1 && frames.length < frameLimit) {
+      phase = advanceOpeningPlaybackPhase(shots, 0, phase, 420, 1);
+      frames.push(openingPlaybackFrame(evidence, 0, phase)!);
+    }
+    expect(frames[0].pose).toMatchObject({ phase: "touchdown", ball: motion.landing.point, heightPx: 0 });
+    for (const hop of motion.rebound!.hops) {
+      const middle = sampleAt(motion, (hop.startSeconds + hop.endSeconds) / 2);
+      const sampled = frames.find((frame) => Math.abs(frame.progress - middle.time) < 1e-9);
+      expect(sampled?.pose).toMatchObject({ phase: "rollout" });
+      expect(sampled?.pose?.heightPx).toBeCloseTo(reboundHeightPx(middle.reboundYards!), 9);
+    }
+    expect(phase).toBe(1);
+    expect(frames.at(-1)?.pose).toMatchObject({ phase: "rest", ball: resolved.rest, heightPx: 0 });
+  });
+
   it("resolves gravity and lossy impacts on the existing horizontal path, then rolls to the same score", () => {
     const shot = hit(), motion = motionOf(shot);
     const old = hit(course(), {}, false), historical = motionOf(old);

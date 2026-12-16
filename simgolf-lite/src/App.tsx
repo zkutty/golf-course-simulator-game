@@ -199,7 +199,7 @@ import {
   type TutorialProgress,
 } from "./game/onboarding/tutorial";
 import { currentOpeningFingerprint, validHoleCount } from "./game/onboarding/invitedPreview";
-import { newOpeningDemo, openingPlaybackFrame, openingShots, openingStrokeTiming, openingTargetTiles } from "./game/onboarding/openingDemo";
+import { advanceOpeningPlaybackPhase, newOpeningDemo, openingPlaybackFrame, openingShots, openingTargetTiles } from "./game/onboarding/openingDemo";
 import { hashCanonicalValue } from "./utils/canonical";
 import { loadAppProfile, saveAppProfile, updateAppProfile, type AppProfile } from "./game/onboarding/profile";
 import { advisorMessages, allowsMessage, type AdvisorMessage } from "./game/advisor/advisor";
@@ -899,6 +899,7 @@ export default function App() {
     // Only an explicit Watch or retest starts motion. Resume a saved visit paused.
     const running = openingAutoplayRef.current && !!openingEvidence && !appProfile.accessibility.reducedMotion;
     openingAutoplayRef.current = false;
+    openingFrameTime.current = null;
     setOpeningPlaybackUi((current) => ({ ...current, phase: 0, running, following: false }));
   }, [appProfile.accessibility.reducedMotion, openingPlaybackKey, openingEvidence]);
   useEffect(() => {
@@ -915,21 +916,27 @@ export default function App() {
     // Never advance the receipt inside another state updater. React may
     // evaluate an updater more than once, which used to skip every other shot.
     const cursor = activeTutorial.opening.cursor;
-    const duration = openingStrokeTiming(shots, cursor).totalMs;
-    // Count actual elapsed time across React commits. Cap a background stall
-    // so returning to the tab never skips an entire stroke or reaction.
-    const start = openingFrameTime.current ?? performance.now();
+    const resetFrameTime = () => {
+      openingFrameTime.current = document.visibilityState === "visible" ? performance.now() : null;
+    };
+    if (openingFrameTime.current === null) resetFrameTime();
     let timer: number;
     const tick = (now: number) => {
+      const elapsed = now - (openingFrameTime.current ?? now);
+      if (document.visibilityState !== "visible") {
+        openingFrameTime.current = null;
+        timer = window.requestAnimationFrame(tick);
+        return;
+      }
       // A queued callback can carry an earlier frame timestamp. Requeue
       // explicitly until a new frame is due, including after pause/resume.
-      if (now - start < 1000 / 30) {
+      openingFrameTime.current ??= now;
+      if (elapsed < 1000 / 30) {
         timer = window.requestAnimationFrame(tick);
         return;
       }
       openingFrameTime.current = now;
-      const dt = Math.min(100, now - start);
-      const phase = openingPlaybackUi.phase + dt * openingPlaybackUi.speed / duration;
+      const phase = advanceOpeningPlaybackPhase(shots, cursor, openingPlaybackUi.phase, elapsed, openingPlaybackUi.speed);
       const finished = phase >= 1;
       if (finished) {
         setTutorialProgress((progress) => progress?.active && progress.opening
@@ -940,8 +947,12 @@ export default function App() {
       const nextPhase = finished ? 0 : phase;
       setOpeningPlaybackUi((current) => current.running ? { ...current, phase: nextPhase } : current);
     };
+    document.addEventListener("visibilitychange", resetFrameTime);
     timer = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(timer);
+    return () => {
+      document.removeEventListener("visibilitychange", resetFrameTime);
+      window.cancelAnimationFrame(timer);
+    };
   }, [activeTutorial?.opening, activeTutorial?.stage, appProfile.accessibility.reducedMotion, openingEvidence, openingPlaybackUi.running, openingPlaybackUi.speed, openingPlaybackUi.phase]);
   // The same persisted row-major ids drive the gold outlines and the terrain
   // transaction. A gesture may pass over other tiles, but private-preview
@@ -6455,6 +6466,7 @@ export default function App() {
           }}
           onOpeningCursor={(cursor) => {
             if (!activeTutorial.opening) return;
+            openingFrameTime.current = null;
             setOpeningPlaybackUi((current) => ({ ...current, phase: cursor >= openingShots(openingEvidence).length ? 1 : 0 }));
             setTutorialProgress({ ...activeTutorial, opening: { ...activeTutorial.opening, cursor: Math.max(0, Math.min(24, cursor)) } });
           }}
@@ -6471,8 +6483,14 @@ export default function App() {
           validateIssue={tutorialValidation?.issue}
           canShowFixOverlay={tutorialValidation?.canShowFixOverlay}
           onShowFixOverlay={showTutorialFixOverlay}
-          onOpeningTogglePlaying={() => setOpeningPlaybackUi((current) => ({ ...current, running: !current.running }))}
-          onOpeningSpeed={(speed) => setOpeningPlaybackUi((current) => ({ ...current, speed }))}
+          onOpeningTogglePlaying={() => {
+            openingFrameTime.current = null;
+            setOpeningPlaybackUi((current) => ({ ...current, running: !current.running }));
+          }}
+          onOpeningSpeed={(speed) => {
+            openingFrameTime.current = null;
+            setOpeningPlaybackUi((current) => ({ ...current, speed }));
+          }}
           onOpeningToggleFollow={() => setOpeningPlaybackUi((current) => ({ ...current, following: !current.following }))}
           openingPaintRecovery={activeTutorial.stage === "improve-hole" ? paintError : null}
         />

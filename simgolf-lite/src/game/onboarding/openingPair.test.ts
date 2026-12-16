@@ -6,7 +6,7 @@ import { walkPathAuthority } from "../live/walkPath";
 import { openingGolferPose, openingPairRoutes } from "../render/openingGolfers";
 import { ISO_ROTATIONS, tileCenterIso } from "../render/iso";
 import type { InvitedPreviewEvidence, InvitedPreviewGolferEvidence, InvitedPreviewShotEvidence } from "./invitedPreview";
-import { diagnoseOpening, openingPlaybackFrame, openingShots, openingStrokeTiming } from "./openingDemo";
+import { advanceOpeningPlaybackPhase, diagnoseOpening, openingPlaybackFrame, openingShots, openingStrokeTiming } from "./openingDemo";
 
 const tee = { x: 4, y: 6 }, pin = { x: 18, y: 6 };
 const course = { ...DEFAULT_COURSE, width: 24, height: 15, tiles: Array(24 * 15).fill("fairway"), buildings: [], decorations: [] };
@@ -49,6 +49,21 @@ const visit: InvitedPreviewEvidence = {
 };
 
 describe("independent invited pair", () => {
+  it("recovers visible elapsed time without changing normal cadence or leaping into the next turn", () => {
+    const shots = openingShots(visit);
+    const { strokeMs, totalMs } = openingStrokeTiming(shots, 0);
+    const phase = (strokeMs + totalMs) / 2 / totalMs;
+    const next = (elapsed: number, speed: number) => advanceOpeningPlaybackPhase(shots, 0, phase, elapsed, speed);
+    expect(next(40, .5)).toBeCloseTo(phase + 20 / totalMs, 10);
+    expect(next(280, .5)).toBeCloseTo(phase + 140 / totalMs, 10);
+    expect(next(2_000, .5)).toBeCloseTo(phase + 200 / totalMs, 10);
+    expect(next(2_000, 1)).toBeCloseTo(next(100, 2), 10);
+    const finished = advanceOpeningPlaybackPhase(shots, 0, .995, 550, 2);
+    expect(finished).toBe(1);
+    expect(openingPlaybackFrame(visit, 0, finished)).toMatchObject({ shotId: "A1", progress: 1 });
+    expect(openingPlaybackFrame(visit, 1, 0)).toMatchObject({ shotId: "B1", progress: 0, addressProgress: 0, ball: tee });
+  });
+
   it("preserves swing and putt identities, tees in order, then plays away including consecutive turns", () => {
     const saved = JSON.stringify(visit);
     const turns = openingShots(visit);

@@ -1,8 +1,9 @@
 import { puttPresentationMs } from "../playerPro/shotPlayback";
 import type { RetainedShotMotionV1 } from "../rules/shotMotion";
+import { ROLLOUT_STEP_SECONDS } from "../greens/greenRollout";
 import { pairPlay, pairTravel, type OpeningPair } from "./openingPair";
 import type { ContactSurface } from "./invitedPreviewScore";
-import { retainedPreviewShotPose, type RetainedPreviewPose } from "../presentation/retainedPreviewShotPose";
+import { AIR_FRAC, retainedPreviewShotPose, type RetainedPreviewPose } from "../presentation/retainedPreviewShotPose";
 import type { Course, Point, World } from "../models/types";
 import { isOwnedTile } from "../estate/estate";
 import { hashCanonicalValue } from "../../utils/canonical";
@@ -132,6 +133,8 @@ export function openingShots(evidence: InvitedPreviewEvidence | null): OpeningSh
 }
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+const ADDRESS_FRACTION = .16;
+const MOTION_FRACTION = .70;
 /** Nominal presentation time. Slow and fast playback scale the entire stroke. */
 export function openingStrokeTiming(shots: OpeningShotMarker[], index: number) {
   const { shot, golferId, pair } = shots[index];
@@ -153,6 +156,41 @@ export function openingStrokeTiming(shots: OpeningShotMarker[], index: number) {
   return { strokeMs, totalMs: strokeMs + walkMs, walkTo: walkMs ? walkTo : undefined };
 }
 
+/** Place a retained motion sample on the full turn, including address and transfer. */
+function openingTurnPhase(progress: number, strokeMs: number, totalMs: number): number {
+  return (ADDRESS_FRACTION + progress * MOTION_FRACTION) * strokeMs / totalMs;
+}
+
+function openingMotionCheckpoints(shot: OpeningShotMarker["shot"]): number[] {
+  const motion = shot.motion;
+  if (!motion) return shot.club === "Putter" ? [0, 1] : [0, AIR_FRAC, 1];
+  const times = motion.events.map(({ time }) => time);
+  const terminalStep = motion.groundTiming?.steps.at(-1) ?? 0;
+  if (motion.rebound && terminalStep > 0) {
+    // Sample each retained hop in the air even when two slow frames span it.
+    const contact = motion.groundPath[0]!.time;
+    const groundSeconds = terminalStep * ROLLOUT_STEP_SECONDS;
+    for (const hop of motion.rebound.hops) {
+      const middle = (hop.startSeconds + hop.endSeconds) / 2;
+      times.push(contact + (1 - contact) * middle / groundSeconds);
+    }
+    times.sort((left, right) => left - right);
+  }
+  return times;
+}
+
+/** Recover elapsed visible time on slow frames without crossing a retained event. */
+export function advanceOpeningPlaybackPhase(shots: OpeningShotMarker[], index: number, phase: number, elapsedMs: number, speed: number): number {
+  const { strokeMs, totalMs } = openingStrokeTiming(shots, index);
+  // At 2× this is the previous 100ms wall-time cap. Apply the same maximum
+  // visual step at slower speeds so a slow renderer need not also slow the shot.
+  const next = clamp01(phase + Math.min(200, elapsedMs * speed) / totalMs);
+  if (elapsedMs <= 100) return next;
+  return openingMotionCheckpoints(shots[index].shot)
+    .map((time) => openingTurnPhase(time, strokeMs, totalMs))
+    .find((checkpoint) => checkpoint > phase && checkpoint <= next) ?? next;
+}
+
 /** Pure presentation projection. No additional shot solve or RNG. */
 export function openingPlaybackFrame(evidence: InvitedPreviewEvidence | null, cursor: number, phase: number): OpeningPlaybackFrame | null {
   const shots = openingShots(evidence);
@@ -163,7 +201,10 @@ export function openingPlaybackFrame(evidence: InvitedPreviewEvidence | null, cu
   const elapsed = complete ? 1 : clamp01(phase);
   const { strokeMs, totalMs, walkTo } = openingStrokeTiming(shots, index);
   const strokeTime = elapsed * totalMs / strokeMs;
-  const progress = clamp01((strokeTime - .16) / .70);
+  // Event poses use exact retained times. Restore that time when the clock
+  // stopped at a checkpoint to avoid a floating-point round trip at contact.
+  const exact = marker.shot.motion?.events.find(({ time }) => elapsed === openingTurnPhase(time, strokeMs, totalMs));
+  const progress = exact?.time ?? clamp01((strokeTime - ADDRESS_FRACTION) / MOTION_FRACTION);
   const pose = retainedPreviewShotPose(marker.shot, progress);
   const golfer = evidence!.group.find((entry) => entry.id === marker.golferId)!;
   const partner = evidence!.group.find((entry) => entry.id !== marker.golferId && entry.shots.length);
@@ -172,11 +213,11 @@ export function openingPlaybackFrame(evidence: InvitedPreviewEvidence | null, cu
   const last = !shots.slice(index + 1).some(entry => entry.golferId === marker.golferId);
   const reaction = progress === 1 && last ? golfer.reaction : "neutral";
   return {
-    ...marker, index, total: shots.length, progress, addressProgress: Math.min(1, strokeTime / .16),
+    ...marker, index, total: shots.length, progress, addressProgress: Math.min(1, strokeTime / ADDRESS_FRACTION),
     golfer: progress >= 1 ? { ...marker.shot.rest } : { ...marker.shot.from },
     ball: pose.ball, pose, walkTo,
     walkAim: walkTo && !last ? (shots[index + 1].shot.club === "Putter" ? shots[index + 1].shot.rest : shots[index + 1].shot.landing) : undefined,
-    transferProgress: clamp01((elapsed * totalMs - strokeMs * .86) / (totalMs - strokeMs * .86)),
+    transferProgress: clamp01((elapsed * totalMs - strokeMs * (ADDRESS_FRACTION + MOTION_FRACTION)) / (totalMs - strokeMs * (ADDRESS_FRACTION + MOTION_FRACTION))),
     ...(waiting ? { partner: { golferId: waiting.golferId, finished: waiting.finished, position: waiting.lie, ball: waiting.ball } }
       : partner ? { partner: { golferId: partner.id, finished: !!previous, position: { ...(previous?.shot.rest ?? partner.shots[0].from) } } } : {}),
     resultReaction: reaction === "neutral" ? undefined
