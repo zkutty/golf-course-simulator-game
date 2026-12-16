@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Request } from "@playwright/test";
 import type { SaveLoadFixture } from "./fixtures/zk382-save-load.fixture";
 import { readFile } from "node:fs/promises";
 
@@ -7,6 +7,16 @@ const fixture = "/e2e/fixtures/zk382-save-load.html";
 const longName = "Willow_Creek_Championship_Course_Complete_Saved_Progress_With_A_Very_Long_Unbroken_Name";
 
 test("Save Load has an explicit save name label and text scales with the root", async ({ page }) => {
+  const titleRendererRequests: string[] = [];
+  const observeTitleRequest = (request: Request) => {
+    if (/\/game\/render\/ballFlight\.ts(?:\?|$)/.test(request.url())) titleRendererRequests.push(request.url());
+  };
+  page.on("request", observeTitleRequest);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "New Game", exact: true })).toBeVisible();
+  page.off("request", observeTitleRequest);
+  expect(titleRendererRequests).toEqual([]);
+
   await page.goto(fixture);
   await page.getByTestId("open-save-load").click();
   const dialog = page.getByRole("dialog");

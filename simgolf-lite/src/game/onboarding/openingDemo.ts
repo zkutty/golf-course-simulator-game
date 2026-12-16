@@ -2,7 +2,7 @@ import { puttPresentationMs } from "../playerPro/shotPlayback";
 import type { RetainedShotMotionV1 } from "../rules/shotMotion";
 import { pairPlay, pairTravel, type OpeningPair } from "./openingPair";
 import type { ContactSurface } from "./invitedPreviewScore";
-import { retainedPreviewShotPose, type RetainedPreviewPose } from "../render/ballFlight";
+import { retainedPreviewShotPose, type RetainedPreviewPose } from "../presentation/retainedPreviewShotPose";
 import type { Course, Point, World } from "../models/types";
 import { isOwnedTile } from "../estate/estate";
 import { hashCanonicalValue } from "../../utils/canonical";
