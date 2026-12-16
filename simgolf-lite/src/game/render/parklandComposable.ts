@@ -11,6 +11,7 @@ import { isoDepth, worldToIso, type IsoRotation } from "./iso";
 import { buildingTiles } from "../models/buildings";
 import {
   buildParklandPairFringePlan,
+  scanParklandTurfAdjacencies,
   parklandPairFringeAssetRole,
   parklandPairFringeRotationMapping,
   type ParklandPairFringeAssetRole,
@@ -1121,22 +1122,20 @@ function parklandPairAssetSource(
   return { id, hash: PARKLAND_PAIR_FRINGE_SOURCE_HASHES[quality][role] };
 }
 
-function parklandPairTileMesh(
-  texture: PIXI.Texture,
-  item: ParklandPairFringeEdge | ParklandPairFringeCornerPatch,
+const PAIR_TILE_UVS = new Float32Array([0.5, 0.5, 0.5, 0, 1, 0.5, 0.5, 1, 0, 0.5]);
+const PAIR_TILE_INDICES = new Uint32Array([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1]);
+const PAIR_TILE_VERTICES = [[0.5, 0.5], [0, 0], [1, 0], [1, 1], [0, 1]] as const;
+
+function parklandPairTilePositions(
+  x: number,
+  y: number,
   heightfield: VisualHeightfield,
   rotation: IsoRotation,
   surface?: FairwaySurface,
-): PIXI.Mesh {
-  const { x, y } = item;
-  const world = [
-    [x + 0.5, y + 0.5],
-    [x, y],
-    [x + 1, y],
-    [x + 1, y + 1],
-    [x, y + 1],
-  ] as const;
-  const positions = world.flatMap(([u, v]) => {
+): Float32Array {
+  const positions = new Float32Array(PAIR_TILE_VERTICES.length * 2);
+  for (const [index, [dx, dy]] of PAIR_TILE_VERTICES.entries()) {
+    const u = x + dx, v = y + dy;
     const moved = surface?.(u, v);
     const worldX = moved?.x ?? u, worldY = moved?.y ?? v;
     const projected = worldToIso(
@@ -1145,27 +1144,10 @@ function parklandPairTileMesh(
       sampleLandscapeSurfaceHeight(heightfield, null, worldX, worldY),
       rotation,
     );
-    return [projected.x, projected.y];
-  });
-  return new PIXI.Mesh({
-    geometry: new PIXI.MeshGeometry({
-      positions: new Float32Array(positions),
-      uvs: new Float32Array([
-        0.5, 0.5,
-        0.5, 0,
-        1, 0.5,
-        0.5, 1,
-        0, 0.5,
-      ]),
-      indices: new Uint32Array([
-        0, 1, 2,
-        0, 2, 3,
-        0, 3, 4,
-        0, 4, 1,
-      ]),
-    }),
-    texture,
-  });
+    positions[index * 2] = projected.x;
+    positions[index * 2 + 1] = projected.y;
+  }
+  return positions;
 }
 
 export interface ParklandPairFringeRenderDiagnostics {
@@ -1245,12 +1227,11 @@ export function appendParklandPairFringes(
     blockedCells,
     includeDensityCrossovers: quality !== "low",
   });
-  const authoritativePlan = buildParklandPairFringePlan({
+  const authoritativeAdjacencies = authoritativeTiles === course.tiles ? plan.diagnostics : scanParklandTurfAdjacencies({
     tiles: authoritativeTiles,
     elevations: course.elevations,
     width: course.width,
     height: course.height,
-    blockedCells,
     includeDensityCrossovers: quality !== "low",
   });
   // The derived high/medium frames already contain bounded owner/neighbor
@@ -1262,6 +1243,9 @@ export function appendParklandPairFringes(
   const missingAssetSourceIds = new Set<string>();
   let emittedStrips = 0;
   let emittedCorners = 0;
+  // Multiple edges and corners of an owner cell have the same projected
+  // diamond. Share only the immutable streams, keeping a draw per owner.
+  const positionsByCell = new Map<number, Float32Array>();
   const append = (item: ParklandPairFringeEdge | ParklandPairFringeCornerPatch) => {
     const role = parklandPairFringeAssetRole(item);
     const asset = parklandPairAssetSource(quality, item);
@@ -1270,7 +1254,13 @@ export function appendParklandPairFringes(
       missingAssetSourceIds.add(asset.id);
       return;
     }
-    const mesh = parklandPairTileMesh(texture, item, heightfield, rotation, surface);
+    let positions = positionsByCell.get(item.ownerCell);
+    if (!positions) {
+      positions = parklandPairTilePositions(item.x, item.y, heightfield, rotation, surface);
+      positionsByCell.set(item.ownerCell, positions);
+    }
+    const geometry = new PIXI.MeshGeometry({ positions, uvs: PAIR_TILE_UVS, indices: PAIR_TILE_INDICES });
+    const mesh = new PIXI.Mesh({ geometry, texture });
     mesh.eventMode = "none";
     mesh.alpha = opacity;
     mesh.label = `parkland-pair-fringe:${role}:${item.ownerKey}`;
@@ -1289,11 +1279,11 @@ export function appendParklandPairFringes(
     rotation,
     ...plan.diagnostics,
     authoritativeDifferingTurfAdjacencies:
-      authoritativePlan.diagnostics.authoritativeDifferingTurfAdjacencies,
+      authoritativeAdjacencies.authoritativeDifferingTurfAdjacencies,
     sameElevationDifferingTurfAdjacencies:
-      authoritativePlan.diagnostics.sameElevationDifferingTurfAdjacencies,
-    omittedDifferentElevation: authoritativePlan.diagnostics.omittedDifferentElevation,
-    omittedSamePresentation: authoritativePlan.diagnostics.omittedSamePresentation,
+      authoritativeAdjacencies.sameElevationDifferingTurfAdjacencies,
+    omittedDifferentElevation: authoritativeAdjacencies.omittedDifferentElevation,
+    omittedSamePresentation: authoritativeAdjacencies.omittedSamePresentation,
     presentationDifferingTurfAdjacencies: plan.diagnostics.authoritativeDifferingTurfAdjacencies,
     presentationSameElevationDifferingTurfAdjacencies:
       plan.diagnostics.sameElevationDifferingTurfAdjacencies,

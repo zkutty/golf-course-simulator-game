@@ -173,12 +173,26 @@ function signedArea(ring: readonly HazardBankPoint[]): number {
   return area / 2;
 }
 
-function properSegmentIntersection(
-  a: HazardBankPoint,
-  b: HazardBankPoint,
-  c: HazardBankPoint,
-  d: HazardBankPoint,
-): boolean {
+function ringSegments(ring: readonly HazardBankPoint[]) {
+  return ring.map((a, index) => {
+    const b = ring[(index + 1) % ring.length];
+    return {
+      a, b, index,
+      minX: Math.min(a.x, b.x), minY: Math.min(a.y, b.y),
+      maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y),
+    };
+  }).sort((first, second) => first.minX - second.minX);
+}
+
+type HazardBankSegment = ReturnType<typeof ringSegments>[number];
+
+function properSegmentIntersection(first: HazardBankSegment, second: HazardBankSegment): boolean {
+  // Disjoint segment extents cannot cross. Retain the original orientation
+  // and tolerance test for every possible intersection, including touches.
+  if (first.maxX < second.minX || first.minX > second.maxX
+    || first.maxY < second.minY || first.minY > second.maxY) return false;
+  const { a, b } = first;
+  const { a: c, b: d } = second;
   const abC = signedCross(a, b, c);
   const abD = signedCross(a, b, d);
   const cdA = signedCross(c, d, a);
@@ -188,15 +202,17 @@ function properSegmentIntersection(
     (abC > 0) !== (abD > 0) && (cdA > 0) !== (cdB > 0);
 }
 
-function hasProperSelfIntersection(ring: readonly HazardBankPoint[]): boolean {
-  for (let first = 0; first < ring.length; first++) {
-    const firstNext = (first + 1) % ring.length;
-    for (let second = first + 1; second < ring.length; second++) {
-      const secondNext = (second + 1) % ring.length;
-      // Neighbouring edges meet by design. The first and final edge are also
-      // neighbours in a closed ring.
-      if (first === second || firstNext === second || secondNext === first) continue;
-      if (properSegmentIntersection(ring[first], ring[firstNext], ring[second], ring[secondNext])) return true;
+function hasProperSelfIntersection(segments: readonly HazardBankSegment[]): boolean {
+  for (let first = 0; first < segments.length - 1; first++) {
+    const edge = segments[first];
+    for (let second = first + 1; second < segments.length; second++) {
+      const other = segments[second];
+      if (other.minX > edge.maxX) break;
+      // Adjacent edges meet by design, including the closing edge and
+      // the first edge. Keep their adjacency even after sorting by x.
+      const separation = Math.abs(edge.index - other.index);
+      if (separation === 1 || separation === segments.length - 1) continue;
+      if (properSegmentIntersection(edge, other)) return true;
     }
   }
   return false;
@@ -224,6 +240,7 @@ function joinedInnerRing(
   // +y. Its inward normal is (-dy, dx), including oppositely wound hole rings.
   // Low's frozen silhouette adapter explicitly retains the old outward mask.
   const direction = legacyOutward ? -1 : 1;
+  const outerSegments = ringSegments(outerRing);
   for (let scale = 1; scale >= 0.1; scale *= 0.72) {
     const width = requestedWidth * scale;
     const innerRing: HazardBankPoint[] = [];
@@ -264,7 +281,9 @@ function joinedInnerRing(
       const miter = Math.min(localWidth / normalAlignment, localWidth * 1.6);
       innerRing.push({ x: current.x + bisector.x * miter, y: current.y + bisector.y * miter });
     }
-    if (innerRing.length !== outerRing.length || hasProperSelfIntersection(innerRing)) continue;
+    if (innerRing.length !== outerRing.length) continue;
+    const innerSegments = ringSegments(innerRing);
+    if (hasProperSelfIntersection(innerSegments)) continue;
     if (Math.abs(signedArea(innerRing)) <= HAZARD_EPSILON) continue;
     let valid = true;
     for (let index = 0; index < outerRing.length; index++) {
@@ -280,15 +299,18 @@ function joinedInnerRing(
     if (!valid) continue;
     // A valid skirt cannot cross the source contour: that would place a floor
     // vertex back through the grade at a tight concave turn.
-    for (let outer = 0; outer < outerRing.length && valid; outer++) {
-      const outerNext = (outer + 1) % outerRing.length;
-      for (let inner = 0; inner < innerRing.length; inner++) {
-        const innerNext = (inner + 1) % innerRing.length;
-        if (properSegmentIntersection(outerRing[outer], outerRing[outerNext], innerRing[inner], innerRing[innerNext])) {
+    let firstPossible = 0;
+    for (const outer of outerSegments) {
+      while (firstPossible < innerSegments.length && innerSegments[firstPossible].maxX < outer.minX) firstPossible++;
+      for (let index = firstPossible; index < innerSegments.length; index++) {
+        const inner = innerSegments[index];
+        if (inner.minX > outer.maxX) break;
+        if (properSegmentIntersection(outer, inner)) {
           valid = false;
           break;
         }
       }
+      if (!valid) break;
     }
     if (valid) return innerRing;
   }

@@ -60,7 +60,8 @@ export function isSameParklandFringePresentation(
 }
 
 export function isParklandPairFringeSemantic(terrain: Terrain): terrain is ParklandPairFringeSemantic {
-  return PARKLAND_PAIR_FRINGE_SEMANTICS.some((semantic) => semantic === terrain);
+  return terrain === "fairway" || terrain === "rough" || terrain === "deep_rough"
+    || terrain === "green" || terrain === "tee";
 }
 
 export function canonicalParklandFringePair(
@@ -155,7 +156,15 @@ function vertexForCorner(x: number, y: number, corner: ParklandPairFringeCorner)
   }
 }
 
-export function buildParklandPairFringePlan(input: ParklandPairFringePlanInput): ParklandPairFringePlan {
+type TurfAdjacencies = Pick<ParklandPairFringePlan["diagnostics"],
+  "authoritativeDifferingTurfAdjacencies" | "sameElevationDifferingTurfAdjacencies"
+  | "omittedDifferentElevation" | "omittedSamePresentation">;
+
+/** Diagnose the cardinal seams without allocating a second draw plan. */
+export function scanParklandTurfAdjacencies(
+  input: ParklandPairFringePlanInput,
+  onPair?: (cell: number, neighbor: number, a: ParklandPairFringeSemantic, b: ParklandPairFringeSemantic) => void,
+): TurfAdjacencies {
   const { tiles, elevations, width, height } = input;
   if (
     tiles.length !== width * height
@@ -164,73 +173,81 @@ export function buildParklandPairFringePlan(input: ParklandPairFringePlanInput):
   ) {
     throw new Error("Parkland fringe input dimensions are inconsistent");
   }
-  const blocked = input.blockedCells ?? new Set<number>();
-  const edges: ParklandPairFringeEdge[] = [];
   let authoritativeDifferingTurfAdjacencies = 0;
-  let sameElevationDifferingTurfAdjacencies = 0;
   let omittedDifferentElevation = 0;
   let omittedSamePresentation = 0;
-  let omittedBlocked = 0;
-  const pairCounts: Record<string, number> = {};
-  const directionCounts: Record<ParklandPairFringeDirection, number> = { n: 0, e: 0, s: 0, w: 0 };
-
-  // E/S scanning makes each physical cardinal join reachable exactly once.
+  // E/S scanning visits each cardinal join exactly once.
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const cell = y * width + x;
     const a = tiles[cell];
     if (!isParklandPairFringeSemantic(a)) continue;
-    for (const [dx, dy] of [[1, 0], [0, 1]] as const) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (nx >= width || ny >= height) continue;
-      const neighbor = ny * width + nx;
+    for (let axis = 0; axis < 2; axis++) {
+      if (axis === 0 ? x + 1 >= width : y + 1 >= height) continue;
+      const neighbor = cell + (axis === 0 ? 1 : width);
       const b = tiles[neighbor];
-      if (!isParklandPairFringeSemantic(b) || a === b) continue;
+      if (a === b || !isParklandPairFringeSemantic(b)) continue;
       authoritativeDifferingTurfAdjacencies++;
       if ((elevations[cell] ?? 0) !== (elevations[neighbor] ?? 0)) {
         omittedDifferentElevation++;
         continue;
       }
-      sameElevationDifferingTurfAdjacencies++;
-      // Low keeps the original compact presentation. High/medium consume the
-      // derived two-material crossover atlas without changing tile authority.
+      // Low retains its original rough/deep-rough material presentation.
       if (!input.includeDensityCrossovers && isSameParklandFringePresentation(a, b)) {
         omittedSamePresentation++;
         continue;
       }
-      if (blocked.has(cell) || blocked.has(neighbor)) {
-        omittedBlocked++;
-        continue;
-      }
-      const canonical = canonicalParklandFringePair(a, b);
-      const identityA = input.pairIdentityTiles?.[cell] ?? a;
-      const identityB = input.pairIdentityTiles?.[neighbor] ?? b;
-      const pairIdentity = isParklandPairFringeSemantic(identityA)
-        && isParklandPairFringeSemantic(identityB)
-        && identityA !== identityB
-        ? canonicalParklandFringePair(identityA, identityB).pair
-        : canonical.pair;
-      const ownerCell = a === canonical.first ? cell : neighbor;
-      const neighborCell = ownerCell === cell ? neighbor : cell;
-      const direction = directionBetween(ownerCell, neighborCell, width);
-      const ownerX = ownerCell % width;
-      const ownerY = Math.floor(ownerCell / width);
-      const ownerKey = `${Math.min(cell, neighbor)}:${Math.max(cell, neighbor)}`;
-      edges.push({
-        ownerKey,
-        pair: canonical.pair,
-        pairIdentity,
-        ownerCell,
-        neighborCell,
-        direction,
-        x: ownerX,
-        y: ownerY,
-        elevation: elevations[ownerCell] ?? 0,
-      });
-      pairCounts[canonical.pair] = (pairCounts[canonical.pair] ?? 0) + 1;
-      directionCounts[direction]++;
+      onPair?.(cell, neighbor, a, b);
     }
   }
+  return {
+    authoritativeDifferingTurfAdjacencies,
+    sameElevationDifferingTurfAdjacencies: authoritativeDifferingTurfAdjacencies - omittedDifferentElevation,
+    omittedDifferentElevation,
+    omittedSamePresentation,
+  };
+}
+
+export function buildParklandPairFringePlan(input: ParklandPairFringePlanInput): ParklandPairFringePlan {
+  const { elevations, width } = input;
+  const blocked = input.blockedCells ?? new Set<number>();
+  const edges: ParklandPairFringeEdge[] = [];
+  let omittedBlocked = 0;
+  const pairCounts: Record<string, number> = {};
+  const directionCounts: Record<ParklandPairFringeDirection, number> = { n: 0, e: 0, s: 0, w: 0 };
+
+  const adjacencies = scanParklandTurfAdjacencies(input, (cell, neighbor, a, b) => {
+    if (blocked.has(cell) || blocked.has(neighbor)) {
+      omittedBlocked++;
+      return;
+    }
+    const canonical = canonicalParklandFringePair(a, b);
+    const identityA = input.pairIdentityTiles?.[cell] ?? a;
+    const identityB = input.pairIdentityTiles?.[neighbor] ?? b;
+    const pairIdentity = isParklandPairFringeSemantic(identityA)
+      && isParklandPairFringeSemantic(identityB)
+      && identityA !== identityB
+      ? canonicalParklandFringePair(identityA, identityB).pair
+      : canonical.pair;
+    const ownerCell = a === canonical.first ? cell : neighbor;
+    const neighborCell = ownerCell === cell ? neighbor : cell;
+    const direction = directionBetween(ownerCell, neighborCell, width);
+    const ownerX = ownerCell % width;
+    const ownerY = Math.floor(ownerCell / width);
+    const ownerKey = `${Math.min(cell, neighbor)}:${Math.max(cell, neighbor)}`;
+    edges.push({
+      ownerKey,
+      pair: canonical.pair,
+      pairIdentity,
+      ownerCell,
+      neighborCell,
+      direction,
+      x: ownerX,
+      y: ownerY,
+      elevation: elevations[ownerCell] ?? 0,
+    });
+    pairCounts[canonical.pair] = (pairCounts[canonical.pair] ?? 0) + 1;
+    directionCounts[direction]++;
+  });
 
   edges.sort((a, b) => a.ownerCell - b.ownerCell || a.direction.localeCompare(b.direction) || a.pair.localeCompare(b.pair));
   const edgeByCellPairDirection = new Map<string, ParklandPairFringeEdge>();
@@ -247,10 +264,11 @@ export function buildParklandPairFringePlan(input: ParklandPairFringePlanInput):
       // visible material pair. A single L join is still one exact presentation
       // pair, but three incident sides would wrap a cell into the forbidden
       // near-full-diamond enclosure. Reject both corners of that compound cap.
-      const incidentPairEdges = edges.filter((candidate) => (
-        candidate.ownerCell === edge.ownerCell && candidate.pair === edge.pair
-      )).length;
-      if (other.pairIdentity !== edge.pairIdentity && incidentPairEdges > 2) {
+      const compound = other.pairIdentity !== edge.pairIdentity
+        && PARKLAND_PAIR_FRINGE_DIRECTIONS.some(direction => (
+          direction !== a && direction !== b && edgeByCellPairDirection.has(`${edge.ownerCell}:${edge.pair}:${direction}`)
+        ));
+      if (compound) {
         omittedMixedPairCorners++;
         continue;
       }
@@ -281,10 +299,7 @@ export function buildParklandPairFringePlan(input: ParklandPairFringePlanInput):
     edges,
     corners,
     diagnostics: {
-      authoritativeDifferingTurfAdjacencies,
-      sameElevationDifferingTurfAdjacencies,
-      omittedDifferentElevation,
-      omittedSamePresentation,
+      ...adjacencies,
       omittedBlocked,
       plannedStrips: edges.length,
       cornerCandidates: cornerCandidates.length,
