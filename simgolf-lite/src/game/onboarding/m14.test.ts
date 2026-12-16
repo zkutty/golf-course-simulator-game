@@ -378,6 +378,25 @@ describe("M14 advisor", () => {
     expect(messages.some((message) => message.priority === "celebration")).toBe(true);
   });
 
+  it("acknowledges unhappy guests when the first profit masks a difficult week", () => {
+    const report = { ...week(6972), visitors: 239, avgSatisfaction: 5.2 };
+    const message = advisorMessages(DEFAULT_COURSE, DEFAULT_WORLD, report, undefined)
+      .find((item) => item.id.startsWith("first-profit-"))!;
+    expect(message).toMatchObject({ priority: "info", expression: "neutral" });
+    expect(message.body).toContain("5%");
+    expect(message.body).toContain("Watch a group");
+    expect(allowsMessage("important", message)).toBe(false);
+    expect(advisorMessages(DEFAULT_COURSE, DEFAULT_WORLD, report, week(1))
+      .some((item) => item.id.startsWith("first-profit-"))).toBe(false);
+  });
+
+  it.each([[0, 0], [40, 49.6]])("avoids unsupported warnings for %i visits at %f satisfaction", (visitors, avgSatisfaction) => {
+    const last = { ...week(100), visitors, avgSatisfaction };
+    const profit = advisorMessages(DEFAULT_COURSE, DEFAULT_WORLD, last, undefined)
+      .find((item) => item.id.startsWith("first-profit-"));
+    expect(profit).toMatchObject({ priority: "celebration", expression: "excited" });
+  });
+
   it("offers a chatty hint before the course is complete", () => {
     const messages = advisorMessages(DEFAULT_COURSE, DEFAULT_WORLD, undefined, undefined);
     const hint = messages.find((message) => message.priority === "hint");

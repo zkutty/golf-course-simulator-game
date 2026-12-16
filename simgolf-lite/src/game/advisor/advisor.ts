@@ -135,12 +135,19 @@ export function advisorMessages(
       managementTarget: "maintenance",
     });
   }
-  if ((last?.profit ?? 0) > 0 && (previous?.profit ?? 0) <= 0) {
+  if (last && last.profit > 0 && (previous?.profit ?? 0) <= 0) {
+    // Match the rounded weekly report. A profitable week can still feel rough for guests.
+    const satisfaction = Math.round(last.avgSatisfaction);
+    const mixed = last.visitors > 0 && satisfaction < 50;
+    const profit = formatCurrency(last.profit);
     messages.push({
       id: `first-profit-${world.week}`,
-      title: t("advisor.profit.title"), body: t("advisor.profit.body", { profit: formatCurrency(last!.profit) }),
-      expression: "excited",
-      priority: "celebration",
+      title: mixed ? t("advisor.mixedProfit.title") : t("advisor.profit.title"),
+      body: mixed
+        ? t("advisor.mixedProfit.body", { profit, satisfaction: formatNumber(satisfaction) })
+        : t("advisor.profit.body", { profit }),
+      expression: mixed ? "neutral" : "excited",
+      priority: mixed ? "info" : "celebration",
     });
   }
   if ((last?.turnaways ?? 0) > 0) {
