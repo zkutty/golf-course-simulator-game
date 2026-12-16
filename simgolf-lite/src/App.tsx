@@ -33,7 +33,7 @@ import {
   saveToSlot,
 } from "./utils/saveStore";
 import { computeElevationChangeCost, computeTerrainChangeCost } from "./game/models/terrainEconomics";
-import { previewTerrainStroke } from "./game/models/terrainStroke";
+import { previewTerrainStroke, terrainStrokeHasChanges } from "./game/models/terrainStroke";
 import { appendSurfaceFeature, corridorFeature, rasterizeSurfaceFeatureDetailed, regionFeature, simplifySurfacePoints } from "./game/models/surfaceIntent";
 import type { SurfaceEditorTerrainPreview } from "./game/render/renderSnapshot";
 import { prepareSurfaceFeatureEdit } from "./game/models/surfaceFeatureEdit";
@@ -5109,11 +5109,7 @@ export default function App() {
       );
       return;
     }
-    if (
-      preview.changedCount === 0
-      && preview.elevationDeltas.length === 0
-      && preview.removedObstacles.length === 0
-    ) {
+    if (!terrainStrokeHasChanges(preview)) {
       if (preview.excluded.locked > 0) {
         setPaintFeedback(t("progression.locked", { reputation: terrainMinReputation(selected) }));
       } else if (preview.excluded.protected > 0) {
@@ -5220,7 +5216,7 @@ export default function App() {
     );
     if (feature.terrain !== "path") recordM35Metric("surfacePreview", performance.now() - startedAt);
     if (!prepared) return null;
-    if (feature.terrain !== "path") return prepared.preview;
+    if (feature.terrain !== "path") return { ...prepared.preview, surfaceCommitAllowed: prepared.commitAllowed };
     const originalCoverage = course.surfaceIntent?.features.find((current) => current.id === feature.id)?.coverage ?? [];
     const pathAffectedCoverage = [...new Set([...originalCoverage, ...prepared.feature.coverage])].sort((a, b) => a - b);
     const pathSource = { width: course.width, height: course.height, tiles: prepared.tiles, surfaceIntent: prepared.intent };

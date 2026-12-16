@@ -166,6 +166,7 @@ import {
   propertyAssetsRevisionDependencies,
   structuresPropsRevisionDependencies,
   surfaceEditorRevisionDependencies,
+  terrainQuoteInstructionKey,
   terrainWaterRevisionDependencies,
   type RenderSnapshot,
 } from "../game/render/renderSnapshot";
@@ -4594,9 +4595,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
             </div>
           )}
           <div style={{ opacity: 0.65, marginTop: 3 }}>
-            {terrainStrokePreview.affordable && terrainStrokePreview.changedCount > 0
-              ? t("terrainStroke.instructions")
-              : t("terrainStroke.noChangeInstructions")}
+            {t(terrainQuoteInstructionKey(terrainStrokePreview))}
             {!fullQuote && <span className="cc-quote-hint">{t("terrainStroke.hold")}</span>}
           </div>
         </div>

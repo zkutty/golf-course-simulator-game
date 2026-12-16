@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyAction } from "../../core/reducer";
 import type { GameState } from "../gameState";
+import { terrainQuoteInstructionKey } from "../render/renderSnapshot";
 import { DEFAULT_COURSE, DEFAULT_WORLD } from "./defaults";
 import type { Course, Terrain } from "./types";
 import { previewTerrainStroke } from "./terrainStroke";
@@ -81,6 +82,7 @@ describe("terrain paint strokes", () => {
     expect(preview.net).toBe(-preview.salvage);
     expect(preview.projectedCash).toBe(preview.salvage);
     expect(preview.affordable).toBe(true);
+    expect(terrainQuoteInstructionKey(preview)).toBe("terrainStroke.instructions");
   });
 
   it("commits an affordable batch once with the exact preview cash delta", () => {
@@ -179,6 +181,10 @@ describe("terrain paint strokes", () => {
     );
     expect(preview.changedCount).toBe(0);
     expect(preview.elevationDeltas).toEqual([{ x: 2, y: 1, delta: -2 }]);
+    expect(preview.net).toBeGreaterThan(0);
+    const blocked = previewTerrainStroke(c, [{ x: 1, y: 1 }], "water", 0, 1, before.world.reputation);
+    expect(blocked.affordable).toBe(false);
+    expect(terrainQuoteInstructionKey(blocked)).toBe("terrainStroke.noChangeInstructions");
 
     const after = applyAction(before, {
       type: "PAINT_TILES",
@@ -187,6 +193,12 @@ describe("terrain paint strokes", () => {
     expect(after.course.elevations[left]).toBe(5);
     expect(after.course.elevations[right]).toBe(5);
     expect(after.terrainVersion).toBe(before.terrainVersion + 1);
+    expect(after.world.cash).toBe(preview.projectedCash);
+    expect(terrainQuoteInstructionKey(preview)).toBe("terrainStroke.instructions");
+
+    const unchanged = previewTerrainStroke(after.course, [{ x: 1, y: 1 }], "water", after.world.cash, 1, after.world.reputation);
+    expect(unchanged.projectedCash).toBe(after.world.cash);
+    expect(terrainQuoteInstructionKey(unchanged)).toBe("terrainStroke.noChangeInstructions");
   });
 
   it("rejects unaffordable water without applying terrain or excavation", () => {
@@ -198,6 +210,23 @@ describe("terrain paint strokes", () => {
       tiles: [{ x: 1, y: 1, terrain: "water" }],
     });
     expect(after).toEqual(before);
+  });
+
+  it("offers to apply clearing an obstacle from a legacy pond at the quoted cost", () => {
+    const c = course();
+    c.elevations.fill(4);
+    const point = { x: 1, y: 1 };
+    const index = point.y * c.width + point.x;
+    c.tiles[index] = "water";
+    c.elevations[index] = 3;
+    c.obstacles = [{ ...point, type: "tree" }];
+    const before = state(c);
+    const preview = previewTerrainStroke(c, [point], "water", before.world.cash, 1, before.world.reputation);
+    expect(preview).toMatchObject({ changedCount: 0, elevationDeltas: [], removedObstacles: c.obstacles });
+    expect(terrainQuoteInstructionKey(preview)).toBe("terrainStroke.instructions");
+    const after = applyAction(before, { type: "PAINT_TILES", tiles: [{ ...point, terrain: "water" }] });
+    expect(after.course.obstacles).toEqual([]);
+    expect(after.world.cash).toBe(preview.projectedCash);
   });
 
   it("clears dry-land props inside only the touched water component", () => {

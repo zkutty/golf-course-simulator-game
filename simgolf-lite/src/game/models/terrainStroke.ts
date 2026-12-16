@@ -112,6 +112,10 @@ export interface TerrainBatchInput {
   waterPolicy?: WaterPolicy;
 }
 
+export function terrainStrokeHasChanges(preview: TerrainStrokePreview): boolean {
+  return preview.changedCount > 0 || preview.elevationDeltas.length > 0 || preview.removedObstacles.length > 0;
+}
+
 /**
  * The single source of truth for terrain-stroke validity and economics.
  * It is deliberately pure so pointer preview and reducer commit cannot drift.

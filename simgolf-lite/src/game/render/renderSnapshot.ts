@@ -1,6 +1,6 @@
 import type { PathPreviewComputeReceipt, PathPreviewResolution } from "./pathPreviewTelemetry";
 import { buildContinuousPathPlan, continuousPathPlanKey, type ContinuousPathInput, type ContinuousPathPlan } from "../paths/continuousPathPlan";
-import type { TerrainStrokePreview } from "../models/terrainStroke";
+import { terrainStrokeHasChanges, type TerrainStrokePreview } from "../models/terrainStroke";
 import type { GameState } from "../gameState";
 import type { ColorVisionMode } from "../onboarding/profile";
 import type { Course, Hole, Obstacle, Point, SurfaceFeature, TeeSet, Terrain, TerrainAuthoringTool } from "../models/types";
@@ -317,6 +317,14 @@ export type SurfaceEditorTerrainPreview = TerrainStrokePreview & {
   readonly pathAffectedCoverage?: readonly number[];
   readonly surfaceCommitAllowed?: boolean;
 };
+
+export function terrainQuoteInstructionKey(preview: SurfaceEditorTerrainPreview) {
+  const canApply = preview.previewKind === "surface-edit"
+    ? preview.surfaceCommitAllowed === true
+    : terrainStrokeHasChanges(preview);
+  return preview.affordable && canApply
+    ? "terrainStroke.instructions" : "terrainStroke.noChangeInstructions";
+}
 
 /** Cache only geometry inputs; camera, ticker and affordability never rebuild G. */
 export function createSurfacePathPreviewResolver(

@@ -3,6 +3,7 @@ import { buildContinuousPathPlan, PATH_WIDTH_PRESETS } from "../paths/continuous
 import { emptyEditorEditHistory, recordEditorEdit, undoEditorEdit, redoEditorEdit } from "../editor/editorHistory";
 import { applyAction } from "../../core/reducer";
 import { DEFAULT_STATE } from "../gameState";
+import { terrainQuoteInstructionKey } from "../render/renderSnapshot";
 import type { Course, SurfaceFeature, Terrain } from "./types";
 import { corridorFeature, rasterizeSurfaceFeatureDetailed } from "./surfaceIntent";
 import { prepareSurfaceFeatureEdit } from "./surfaceFeatureEdit";
@@ -45,6 +46,29 @@ function authoredCourse(terrain: Terrain = "fairway"): { course: Course; feature
 }
 
 describe("surface feature editing", () => {
+  it("offers to apply a free change to geometry when the raster stays the same", () => {
+    const { course, feature } = authoredCourse();
+    if (feature.geometry.kind !== "corridor") throw new Error("expected corridor fixture");
+    const moved: SurfaceFeature = {
+      ...feature,
+      geometry: {
+        ...feature.geometry,
+        knots: feature.geometry.knots.map((point, index) => index === 1 ? { ...point, x: point.x + 0.25 } : point),
+      },
+    };
+    const prepared = prepareSurfaceFeatureEdit(course, moved, 100_000, 1, 100)!;
+    expect(prepared.preview).toMatchObject({ changedCount: 0, affordable: true, net: 0, projectedCash: 100_000 });
+    const state = applyAction({
+      ...DEFAULT_STATE,
+      course,
+      world: { ...DEFAULT_STATE.world, cash: 100_000, reputation: 100 },
+    }, { type: "EDIT_SURFACE_FEATURE", feature: moved });
+    expect(state.course.tiles).toEqual(course.tiles);
+    expect(state.course.surfaceIntent?.features[0].geometry).toEqual(moved.geometry);
+    expect(state.world.cash).toBe(prepared.preview.projectedCash);
+    expect(terrainQuoteInstructionKey({ ...prepared.preview, surfaceCommitAllowed: prepared.commitAllowed })).toBe("terrainStroke.instructions");
+  });
+
   it("replaces persisted intent, restores the old underlay, and previews the exact atomic cost", () => {
     const { course, feature } = authoredCourse();
     if (feature.geometry.kind !== "corridor") throw new Error("expected corridor fixture");
@@ -89,9 +113,10 @@ describe("surface feature editing", () => {
         knots: feature.geometry.knots.map((point) => ({ x: point.x, y: point.y + 2 })),
       },
     };
-    const prepared = prepareSurfaceFeatureEdit(course, moved, 100_000, 1, 0);
-    expect(prepared?.commitAllowed).toBe(false);
-    expect(prepared?.preview.excluded.locked).toBeGreaterThan(0);
+    const prepared = prepareSurfaceFeatureEdit(course, moved, 100_000, 1, 0)!;
+    expect(prepared.commitAllowed).toBe(false);
+    expect(prepared.preview.excluded.locked).toBeGreaterThan(0);
+    expect(terrainQuoteInstructionKey({ ...prepared.preview, surfaceCommitAllowed: prepared.commitAllowed })).toBe("terrainStroke.noChangeInstructions");
 
     const state = applyAction({
       ...DEFAULT_STATE,
