@@ -5,6 +5,7 @@ export interface LocalStatus {
   holeIndex: number;
   open: boolean;
   playing: boolean;
+  playingNames?: readonly string[];
   visits: number;
   lastScores: readonly { name: string; strokes: number }[];
   reason?: string;
@@ -39,7 +40,7 @@ export function LocalHoleControls({ session, index, admission, onOpen, onClose, 
 export function LocalScore({ session, onClose, onReview, onInvite }: {
   session: LocalStatus; onClose: () => void; onReview: () => void; onInvite?: () => void;
 }) {
-  const label = session.lastScores.map(s => `${s.name} ${s.strokes}`).join(" · ");
+  const label = session.playingNames?.join(" · ") || session.lastScores.map(s => `${s.name} ${s.strokes}`).join(" · ");
   return <aside className="cc-practice" aria-label={t("localHole.practice")}>
     <button onClick={onReview}>{t("localHole.number", { hole: session.holeIndex + 1, status: t(session.open ? "localHole.free" : session.playing ? "localHole.finishing" : "localHole.closed") })}</button>
     {session.reason || label ? <small>{session.reason || label}</small> : null}

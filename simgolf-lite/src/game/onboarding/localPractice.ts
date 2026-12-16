@@ -26,7 +26,8 @@ export function localPracticeView(session?: LocalPractice) {
   if (!session) return null;
   const { holeIndex, open, visits, lastScores, reason, pair, cursor, phase } = session;
   return {
-    status: { holeIndex, open, visits, lastScores, reason, playing: !!pair },
+    status: { holeIndex, open, visits, lastScores, reason, playing: !!pair,
+      playingNames: pair?.evidence.group.map(golfer => golfer.name) },
     marker: pair ? openingPlaybackFrame(pair.evidence, cursor, phase) : null,
   };
 }

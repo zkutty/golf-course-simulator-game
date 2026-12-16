@@ -1278,7 +1278,7 @@ export function HUD(props: {
               </div>
               <div data-tooltip="Completed holes that currently fail route, placement, or shot-corridor validation." style={{ marginTop: 8, fontSize: 12, color: "#444" }}>
                 <T id="auto.ui.hud.layout.issues" />{holeSummary.holes.filter((h) => h.isComplete && !h.isValid).length} /{" "}
-                {course.holes.length}
+                {holeSummary.holes.filter((h) => h.isComplete).length}
               </div>
             </Section>
             <Section title={translateCurrent("auto.ui.hud.terrain.mix.maintenance.burden")}>

@@ -330,12 +330,13 @@ export function TutorialOverlay(props: {
           // During redesign the transparent space above the caddie can
           // overlap a highlighted tile. Only the visible children own input.
           pointerEvents: props.step.id === "improve-hole" ? "none" : "auto",
-          maxHeight: `calc(100vh - ${cardPosition.bottom + 12}px)`,
+          maxHeight: props.step.id === "place-hole" ? "40vh" : `calc(100vh - ${cardPosition.bottom + 12}px)`,
           maxWidth: "calc(100vw - 40px)",
           overflowY: "auto",
           ...cardPosition,
           ...(props.step.id === "place-hole" ? {
-            right: 12, left: "auto", bottom: "auto", top: 12, maxHeight: "40vh",
+            right: 12, left: "auto",
+            ...(window.innerWidth < 760 ? { bottom: 12, top: "auto" } : { bottom: "auto", top: 12 }),
           } : {}),
         }}
       >

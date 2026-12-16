@@ -5,7 +5,7 @@ import type { LivingClubState } from "./types";
 
 // One bounded public cohort per week and design. No points, cash or fees.
 const SAMPLE = 12;
-const MIN_PLEASED = 9;
+export const MIN_PLEASED = 9;
 interface Ballot {
   guest: string;
   round: string;

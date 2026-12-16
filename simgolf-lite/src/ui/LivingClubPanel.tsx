@@ -1,7 +1,8 @@
 import { useId, useMemo, useState } from "react";
 import type { Course, StaffRole, World } from "../game/models/types";
 import type { AppProfile } from "../game/onboarding/profile";
-import { CLUB_FAVORITE_SAMPLE_SIZE, favoriteLocation, type ClubFavorite } from "../game/livingClub/clubFavorite";
+import { layoutById } from "../game/models/courseLayouts";
+import { MIN_PLEASED, CLUB_FAVORITE_SAMPLE_SIZE, favoriteLocation, type ClubFavorite } from "../game/livingClub/clubFavorite";
 import { loadOpeningKeepsake, openingKeepsakeLocation, removeOpeningKeepsake } from "../game/livingClub/openingKeepsake";
 import { STORY_DEFINITION_BY_ID } from "../game/livingClub/content";
 import { livingPersonName, normalizeLivingClub, normalizeStaffCharacter, type StaffCommand } from "../game/livingClub/livingClub";
@@ -113,6 +114,10 @@ export function LivingClubPanel(props: {
   const [keepsakeRemovalFailed, setKeepsakeRemovalFailed] = useState(false);
   const keptLocation = keptVisit && openingKeepsakeLocation(keptVisit, props.course, props.world, props.previewEvidenceId);
   const selected = living.regulars.find((regular) => regular.id === selectedId) ?? living.regulars[0];
+  const route = selected?.favoriteCourseId ? layoutById(props.course, selected.favoriteCourseId) : undefined;
+  const holeId = selected?.favoriteHoleId;
+  const position = route && holeId ? route.publishedHoleIds.indexOf(holeId) : -1;
+  const favoriteHole = position >= 0 ? props.course.holes.find(h => h.id === holeId) : undefined;
   const activeMap = useMemo(() => new Map(props.activeGolferPersonIds.filter((item) => item.personId).map((item) => [item.personId!, item.id])), [props.activeGolferPersonIds]);
   const toggleFavorite = (id: string) => {
     const favorite = props.profile.favoritePersonIds.includes(id);
@@ -138,7 +143,7 @@ export function LivingClubPanel(props: {
           </button>) : <p>{t("livingClub.people.empty")}</p>}</div>
           {selected && <article style={{ background: "#fffdf6", border: "1px solid #b9aa91", borderRadius: 12, padding: 14 }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center" }}><Portrait name={selected.name} palette={selected.appearance.palette} accent={selected.appearance.accent}/><div><h3 style={{ margin: 0 }}>{selected.name}</h3><small>{t(`livingClub.archetype.${selected.archetype}` as MessageKey)} · {t("livingClub.loyalty", { value: formatNumber(Math.round(selected.loyalty), locale) })}</small></div></div>
-            <p>{t("livingClub.person.summary", { course: selected.favoriteCourseId ?? "—", hole: selected.favoriteHoleId ?? "—", score: formatNumber(selected.bestToPar, locale, { signDisplay: "exceptZero" }) })}</p>
+            <p>{t("livingClub.person.summary", { course: route?.name ?? "—", hole: favoriteHole?.name || (position >= 0 ? formatNumber(position + 1, locale) : "—"), score: formatNumber(selected.bestToPar, locale, { signDisplay: "exceptZero" }) })}</p>
             <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
               <button aria-pressed={props.profile.favoritePersonIds.includes(selected.id)} data-testid="favorite-regular" onClick={() => toggleFavorite(selected.id)}>{props.profile.favoritePersonIds.includes(selected.id) ? t("livingClub.unfavorite") : t("livingClub.favorite")}</button>
               <button disabled={!activeMap.has(selected.id)} onClick={() => { const liveId = activeMap.get(selected.id); if (liveId != null) props.onFollow(liveId); }}>{activeMap.has(selected.id) ? t("livingClub.follow") : t("livingClub.offCourse")}</button>
@@ -149,6 +154,10 @@ export function LivingClubPanel(props: {
           </article>}
         </div>}
 
+        {tab === "visits" && !living.clubFavorite && <article className="cc-living-club__visit">
+          <h3>{t("livingClub.signature.title")}</h3>
+          <p>{t("livingClub.signature.how", { count: MIN_PLEASED, total: CLUB_FAVORITE_SAMPLE_SIZE })}</p>
+        </article>}
         {tab === "visits" && living.clubFavorite && <ClubFavoriteEntry
           favorite={living.clubFavorite} course={props.course} onAcknowledge={props.onAcknowledgeFavorite} onInspect={props.onRevisitOpeningHole}
         />}

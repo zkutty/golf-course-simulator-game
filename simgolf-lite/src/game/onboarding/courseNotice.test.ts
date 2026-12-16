@@ -16,7 +16,8 @@ describe("course notice order", () => {
   it("holds the optional tee offer through marker placement without hiding milestones", () => {
     const afterMilestone = { ...crowded, milestone: undefined, achievement: false };
     expect(courseNotice({ ...crowded, placingMarker: true })).toBe("milestone");
-    expect(courseNotice({ ...afterMilestone, placingMarker: true })).toBe("advisor");
+    expect(courseNotice({ ...afterMilestone, placingMarker: true })).toBeNull();
+    expect(courseNotice({ ...afterMilestone, placingMarker: true, advisor: "warning" })).toBe("advisor");
     expect(courseNotice(afterMilestone)).toBe("tee");
   });
 

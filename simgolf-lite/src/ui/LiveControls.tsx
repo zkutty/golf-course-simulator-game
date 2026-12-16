@@ -22,6 +22,7 @@ function money(n: number): string {
 // stats. Overlays the bottom of the course view.
 export function LiveControls(props: {
   status: LiveStatus;
+  practicing?: boolean;
   speed: SpeedName;
   onSetSpeed: (s: SpeedName) => void;
   cash: number;
@@ -137,7 +138,7 @@ export function LiveControls(props: {
 
       <div style={{ width: 1, alignSelf: "stretch", background: "rgba(255,255,255,0.15)" }} />
 
-      <Stat label={translateCurrent("live.onCourse")} value={`${status.onCourse}`} testId="live-stat-on-course" />
+      <Stat label={translateCurrent(props.practicing ? "localHole.practice" : "live.onCourse")} value={props.practicing ? "2" : String(status.onCourse)} testId="live-stat-on-course" />
       <Stat label={translateCurrent("live.paidFinished")} value={`${status.paidStartsToday ?? "—"} / ${status.completedToday ?? "—"}`} testId="live-stat-starts-finished" />
       <Stat label={translateCurrent("live.feesToday")} value={money(status.greenFeesToday)} accent="#bbf7d0" />
       <Stat label={translateCurrent("live.shopsToday")} value={money(status.concessionsToday)} accent="#fde68a" />

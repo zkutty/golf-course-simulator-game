@@ -1448,3 +1448,82 @@ test("week-close report owns pointer and keyboard input across supported viewpor
     await expect.poll(() => page.evaluate(() => document.querySelector<HTMLElement>(".cc-main")?.inert)).toBe(false);
   }
 });
+
+test.describe("ZK-1649 · tee and flag from New Game", () => {
+  test.use({ hasTouch: true });
+  for (const input of ["keyboard", "touch"] as const) {
+    test(`${input} places both markers once and revisits skipped slots`, async ({ page }) => {
+      test.setTimeout(90_000);
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      const state = () => page.evaluate(() => ({
+        holes: window.__coursecraftTest!.terrainSurfaceState().holes.map(({ tee, green }) => ({ tee, green })),
+        cash: JSON.parse(window.render_game_to_text!()).economy.cash,
+      }));
+      await page.setViewportSize(input === "touch" ? { width: 390, height: 844 } : { width: 1360, height: 840 });
+      await page.goto("/");
+      await button("New Game").click();
+      await button("Next →").click();
+      await page.locator('input[type="number"]').fill("995458");
+      await button("Next →").click();
+      await page.getByTestId("experience-profile-relaxed").click();
+      await button("Next →").click();
+      await button("⛳ Start building").click();
+      await button("Start guided course").click();
+      await button("Place tee and flag").click();
+      const stage = await canvas(page);
+      const aim = page.getByLabel(/Hole placement\. Aim/);
+      const place = async (x: number, y: number) => {
+        const point = await pagePoint(page, stage, { x: input === "touch" ? x : x - 1, y });
+        if (input === "touch") {
+          const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, point);
+          expect(hit, JSON.stringify(point)).toBe("CANVAS");
+          await page.touchscreen.tap(point.x, point.y);
+        } else {
+          await aim.focus();
+          await page.mouse.move(point.x, point.y);
+          await page.keyboard.press("ArrowRight");
+          await page.keyboard.press("Enter");
+        }
+      };
+      // The narrow course pane crops the far west edge of the desktop route.
+      const teeY = input === "touch" ? 95 : 101;
+      const initial = await state();
+      await place(105, teeY);
+      await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
+      expect((await state()).cash).toBe(initial.cash);
+      await place(105, 75);
+      await expect(overlay(page).getByText("Open hole", { exact: true })).toBeVisible();
+      const saved = await state();
+      expect(saved.holes[0]).toEqual({ tee: { x: 105, y: teeY }, green: { x: 105, y: 75 } });
+      expect(saved.cash).toBeLessThan(initial.cash);
+      await overlay(page).getByText("Open hole", { exact: true }).click();
+      await expect(page.getByTestId("live-stat-on-course")).toContainText("2");
+      await expect(page.getByLabel("Local practice", { exact: true })).toContainText(/\w+ [A-Z]\./);
+      await button("Close hole").click();
+      await expect(page.getByLabel("Local practice", { exact: true })).toContainText("Finishing");
+      await button("Hole Wizard").click();
+      const pick = page.getByLabel("Choose hole");
+      await expect(pick).toHaveValue("0");
+      await button("Next hole").click();
+      await expect(pick).toHaveValue("1");
+      await expect(page.getByText("Draft: tee— • green —")).toBeVisible();
+      await pick.selectOption("8");
+      await button("Next hole").click();
+      await expect(pick).toHaveValue("1");
+      await pick.selectOption("0");
+      await expect(page.getByText(`Draft: tee(105,${teeY}) • green (105,75)`)).toBeVisible();
+      await pick.selectOption("2");
+      expect(await state()).toEqual(saved);
+      await aim.focus();
+      await page.keyboard.press("Control+KeyS");
+      await expect(page.locator('.sr-only[role="status"]')).toContainText("Quick save complete");
+      await page.reload();
+      await page.getByRole("button", { name: /Continue/ }).click();
+      await canvas(page);
+      await expect.poll(state).toEqual(saved);
+      await button("Hole Wizard").click();
+      await pick.selectOption("2");
+      await expect(page.getByText("Draft: tee— • green —")).toBeVisible();
+    });
+  }
+});

@@ -14,7 +14,8 @@ export function courseNotice({
   if (inspecting) return null;
   if (milestone) return "milestone";
   if (achievement) return "achievement";
-  if (teeOffer && !placingMarker) return "tee";
+  if (placingMarker) return null;
+  if (teeOffer) return "tee";
   return advisor ? "advisor" : null;
 }
 

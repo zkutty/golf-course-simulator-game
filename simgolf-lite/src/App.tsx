@@ -706,7 +706,7 @@ export default function App() {
   }, []);
 
   const publicWeekReviewRef = useRef<PublicWeekReview | null>(null);
-  const [watchGroupWeek, setWatchGroupWeek] = useState<number | null>(null);
+  const [watchGroup, setWatchGroup] = useState<{ week: number; target?: WeekCloseHoleReview } | null>(null);
   const [pendingWeekReport, setPendingWeekReportState] = useState<{
     week: number;
     result: WeekResult;
@@ -3035,7 +3035,7 @@ export default function App() {
   function startRun(newCourse: typeof course, newWorld: typeof world) {
     trainingCommandRef.current = null;
     publicWeekReviewRef.current = null;
-    setWatchGroupWeek(null);
+    setWatchGroup(null);
     setFrontNineAcknowledged(false);
     setTutorialMilestoneQueue([]);
     setAchievementQueue([]);
@@ -3220,7 +3220,7 @@ export default function App() {
     }
     trainingCommandRef.current = null;
     publicWeekReviewRef.current = null;
-    setWatchGroupWeek(null);
+    setWatchGroup(null);
     setFrontNineAcknowledged(false);
     setTutorialMilestoneQueue([]);
     setAchievementQueue([]);
@@ -6064,7 +6064,7 @@ export default function App() {
     milestone: upcomingMilestone,
     achievement: Boolean(nextAchievement && !live.localPlay?.playing),
     teeOffer: Boolean(teeSetupPrompt && editorMode !== "HOLE_WIZARD" && !live.localPlay?.playing),
-    placingMarker: editorMode === "HOLE_WIZARD" && wizardStep !== "TEE",
+    placingMarker: editorMode === "HOLE_WIZARD" || editorMode === "BUILDING" || Boolean(live.localPlay?.playing),
     advisor: advisorAvailable ? advisorMessage.priority === "warning" ? "warning" : "ordinary" : null,
   });
   const celebration = primaryNotice === "milestone" && upcomingMilestone ? `milestone-${upcomingMilestone}`
@@ -6100,14 +6100,20 @@ export default function App() {
   const liveGolfersRef = live.golfersRef;
   const selectLiveGolfer = live.selectGolfer;
   useEffect(() => {
-    if (watchGroupWeek === null) return;
-    const group = live.status.golfers[0];
-    if (watchGroupWeek === world.week && workspace === "operate" && !group && live.status.arrivalsRemaining > 0) return;
-    setWatchGroupWeek(null);
-    if (watchGroupWeek !== world.week || workspace !== "operate" || !group) return;
+    if (watchGroup === null) return;
+    const { week, target } = watchGroup;
+    const watching = week === world.week && workspace === "operate" && !live.status.selected
+      && (!target || !!weekCloseReviewTarget(target, course, world.runSeed, week - 1));
+    const group = target
+      ? live.status.golfers.find(g => g.courseId === target.scope.courseId && g.currentHoleId === target.holeId)
+      : live.status.golfers[0];
+    if (watching && !group && (live.status.arrivalsRemaining || live.status.golfers.length)) return;
+    setWatchGroup(null);
+    if (!watching || !group) return;
+    setShowLiveOverview(false);
     selectLiveGolfer(group.id);
     setFollowSelected(true);
-  }, [live.status.arrivalsRemaining, live.status.golfers, selectLiveGolfer, watchGroupWeek, workspace, world.week]);
+  }, [live.status.arrivalsRemaining, live.status.golfers, selectLiveGolfer, watchGroup, workspace, world.week, world.runSeed, course, live.status.selected]);
   const weekCloseHole = pendingWeekReport?.holeReview
     ? weekCloseReviewTarget(pendingWeekReport.holeReview, course, world.runSeed, pendingWeekReport.week)
     : null;
@@ -6417,7 +6423,7 @@ export default function App() {
           onWatch={upcomingMilestone === 9 && live.status.golfers.length > 0 ? () => {
             acknowledgeCourseMilestone(upcomingMilestone);
             selectWorkspace("operate");
-            setWatchGroupWeek(world.week);
+            setWatchGroup({ week: world.week });
             document.querySelector<HTMLElement>('[data-testid="workspace-operate"]')?.focus();
           } : undefined} />
       )}
@@ -6624,7 +6630,11 @@ export default function App() {
           {...biomeContextAttributes(contextualUiTheme, "course-frame")}
         >
           <div ref={canvasPaneRef} className="cc-course-pane" data-tutorial-target="course">
-            {live.localPlay && !activeTutorial && !photoMode && !showLiveOverview && !showLandOffice
+            {watchGroup?.target && workspace === "operate" && <aside className="cc-practice" role="status">
+              {t("localHole.waitFor", { hole: course.holes.findIndex(h => h.id === watchGroup.target?.holeId) + 1 })}
+              <button onClick={() => setWatchGroup(null)}>{t("localHole.stopWaiting")}</button>
+            </aside>}
+            {live.localPlay && (live.canOpenLocalHole || live.localPlay.playing) && !activeTutorial && !photoMode && !showLiveOverview && !showLandOffice
               && !live.status.selected && !showLivingClub && !pendingWeekReport && !activePlayerRound
               && editorMode !== "HOLE_WIZARD" && holeEditMode !== "hole" && workspace === "design" &&
               <LocalScore session={live.localPlay} onClose={live.closeLocalHole}
@@ -7051,6 +7061,7 @@ export default function App() {
               }}
             /></Suspense>}
             <Suspense fallback={null}><LiveControls
+              practicing={live.localPlay?.playing}
               status={live.status}
               speed={live.speed}
               onSetSpeed={(next) => {
@@ -7149,7 +7160,7 @@ export default function App() {
                         exitHoleEditMode();
                         selectWorkspace("operate");
                         setShowLiveOverview(live.status.golfers.length === 0);
-                        setWatchGroupWeek(world.week);
+                        setWatchGroup({ week: world.week, target: visitReview });
                       }}>{t("localHole.watch")}</button>
                     </section>}
                     {!activeTutorial && wizardComplete && localControls}
@@ -7364,7 +7375,7 @@ export default function App() {
               } else if (action === "watch") {
                 selectWorkspace("operate");
                 setShowLiveOverview(live.status.golfers.length === 0);
-                setWatchGroupWeek(current.world.week);
+                setWatchGroup({ week: current.world.week });
                 document.querySelector<HTMLElement>('[data-testid="workspace-operate"]')?.focus();
               }
             });

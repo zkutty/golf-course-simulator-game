@@ -352,9 +352,9 @@ describe("ViewportInputController", () => {
   it("owns one listener/ticker lifecycle and applies/culls its initialized frame", () => {
     const { app, config, controller, terrain, world } = harness();
     expect(app.ticker.add).toHaveBeenCalledTimes(1);
-    expect(app.stage.on).toHaveBeenCalledTimes(5);
+    expect(app.stage.on).toHaveBeenCalledTimes(3);
     expect(vi.mocked(app.stage.on).mock.calls.map(([name]) => name).sort()).toEqual(
-      ["pointercancel", "pointerdown", "pointermove", "pointerup", "pointerupoutside"]);
+      ["pointercancel", "pointerdown", "pointermove"]);
 
     controller.initializeDefault();
     expect(controller.cameraSnapshot()).toMatchObject({ cx: 12, cy: 8, tcx: 12, tcy: 8, zoom: 1.25, tzoom: 1.25, initialized: true });
@@ -364,28 +364,30 @@ describe("ViewportInputController", () => {
 
     controller.destroy();
     expect(app.ticker.remove).toHaveBeenCalledTimes(1);
-    expect(app.stage.off).toHaveBeenCalledTimes(5);
+    expect(app.stage.off).toHaveBeenCalledTimes(3);
     expect(vi.mocked(app.stage.off).mock.calls).toEqual(vi.mocked(app.stage.on).mock.calls);
     expect(controller.snapshot().attached).toBe(false);
   });
 
   it("previews touch placement before release and discards canceled markers", () => {
-    const onPrimaryPointer = vi.fn();
-    const { config, controller, stageListeners, overlay } = harness({ onPrimaryPointer });
-    controller.update({ ...config, editor: { ...config.editor, mode: "HOLE_WIZARD" } });
+    const onClickTile = vi.fn();
+    const { config, controller, element, overlay } = harness();
+    controller.update({ ...config, editor: { ...config.editor, mode: "HOLE_WIZARD", onClickTile } });
     controller.initializeDefault();
-    const touch = { button: 0, pointerId: 8, pointerType: "touch", global: { x: 400, y: 300 } } as never;
-    const send = (name: string) => stageListeners.get(name)!(touch);
+    const send = (name: string, clientX = 400) => element.dispatchEvent(pointerEvent(name, { pointerType: "touch", clientX }));
     send("pointerdown");
     expect(overlay.setHover).toHaveBeenCalledWith(expect.objectContaining({ x: 12, y: 8 }));
-    expect(onPrimaryPointer).not.toHaveBeenCalled();
+    expect(onClickTile).not.toHaveBeenCalled();
     send("pointercancel");
     send("pointerup");
-    expect(onPrimaryPointer).not.toHaveBeenCalled();
+    send("pointerdown");
+    send("pointerup", -5);
+    expect(onClickTile).not.toHaveBeenCalled();
     send("pointerdown");
     send("pointerup");
     send("pointerup");
-    expect(onPrimaryPointer).toHaveBeenCalledTimes(1);
+    expect(onClickTile).toHaveBeenCalledTimes(1);
+    expect(onClickTile).toHaveBeenCalledWith(12, 8);
     controller.destroy();
   });
 

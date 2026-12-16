@@ -887,8 +887,6 @@ export class ViewportInputController {
     window.removeEventListener("keyup", this.handleKeyUp);
     window.removeEventListener("blur", this.handleBlur);
     app.stage.off("pointerdown", this.handleStagePointerDown);
-    app.stage.off("pointerup", this.handleStagePointerUp);
-    app.stage.off("pointerupoutside", this.cancelTouchMarker);
     app.stage.off("pointermove", this.handleStagePointerMove);
     app.stage.off("pointercancel", this.handleStagePointerCancel);
     app.ticker.remove(this.tickFromTicker);
@@ -1231,10 +1229,30 @@ export class ViewportInputController {
     this.reportCamera();
   }
 
+  private previewTouchMarker(event: PointerEvent) {
+    const rect = this.ports.app.canvas.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = (event.clientY - rect.top) / rect.height;
+    const tile = x >= 0 && x < 1 && y >= 0 && y < 1
+      ? this.screenToTile(x * this.ports.app.screen.width, y * this.ports.app.screen.height) : null;
+    this.hover = tile;
+    if (this.ports.overlay()?.setHover(tile)) this.invalidateOverlay();
+    return tile;
+  }
+
   private handleEditorPointerDown = (event: PointerEvent): void => {
     if (this.destroyed) return;
     const editor = this.config.editor;
     if (event.button !== 0 || editor.playableShotMode || this.flyover) return;
+    if (editor.mode === "HOLE_WIZARD" && event.pointerType === "touch" && !this.config.openingWatch) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.isPrimary === false) return this.cancelTouchMarker();
+      this.touchMarker = event.pointerId;
+      this.ports.element.setPointerCapture?.(event.pointerId);
+      this.previewTouchMarker(event);
+      return;
+    }
     const point = this.canvasPoint(event);
     if (!point) return;
     if (editor.mode === "SCULPT") {
@@ -1334,6 +1352,11 @@ export class ViewportInputController {
 
   private handleEditorPointerMove = (event: PointerEvent): void => {
     if (this.destroyed) return;
+    if (this.touchMarker === event.pointerId) {
+      event.stopImmediatePropagation();
+      this.previewTouchMarker(event);
+      return;
+    }
     const point = this.canvasPoint(event);
     if (!point) return;
     const editor = this.config.editor;
@@ -1366,6 +1389,13 @@ export class ViewportInputController {
   private handleEditorPointerUp = (event: PointerEvent): void => {
     if (this.destroyed) return;
     const editor = this.config.editor;
+    if (this.touchMarker === event.pointerId) {
+      this.cancelTouchMarker();
+      event.stopImmediatePropagation();
+      const tile = this.previewTouchMarker(event);
+      if (tile && editor.mode === "HOLE_WIZARD" && !this.config.openingWatch) editor.onClickTile(tile.x, tile.y);
+      return;
+    }
     if (this.surfaceDrag?.pointerId === event.pointerId) {
       event.preventDefault(); event.stopImmediatePropagation();
       const point = this.canvasPoint(event);
@@ -1401,6 +1431,7 @@ export class ViewportInputController {
 
   private handleEditorPointerCancel = (event: PointerEvent): void => {
     if (this.destroyed) return;
+    if (this.touchMarker === event.pointerId) this.cancelTouchMarker();
     if (this.terrainStroke?.pointerId !== event.pointerId && this.fineGreenStroke?.pointerId !== event.pointerId && this.surfaceDrag?.pointerId !== event.pointerId) return;
     event.stopImmediatePropagation();
     this.cancelEditorGesture();
@@ -1617,13 +1648,6 @@ export class ViewportInputController {
   };
 
   private touchMarker: number | null = null;
-  private handleStagePointerUp = (event: PIXI.FederatedPointerEvent): void => {
-    if (this.touchMarker !== event.pointerId) return;
-    this.touchMarker = null;
-    if (this.config.editor.mode === "HOLE_WIZARD" && !this.config.openingWatch) {
-      this.config.onPrimaryPointer?.(event, this);
-    }
-  };
   private cancelTouchMarker = (): void => { this.touchMarker = null; };
 
   private handleStagePointerDown = (event: PIXI.FederatedPointerEvent): void => {
@@ -1634,8 +1658,7 @@ export class ViewportInputController {
       return;
     }
     if (this.config.editor.mode === "HOLE_WIZARD" && event.pointerType === "touch") {
-      this.touchMarker = event.pointerId;
-      this.handleStagePointerMove(event);
+      // Native pointer events own touch placement, including release outside the stage.
       return;
     }
     this.config.onPrimaryPointer?.(event, this);
@@ -1679,8 +1702,6 @@ export class ViewportInputController {
     window.addEventListener("keyup", this.handleKeyUp);
     window.addEventListener("blur", this.handleBlur);
     app.stage.on("pointerdown", this.handleStagePointerDown);
-    app.stage.on("pointerup", this.handleStagePointerUp);
-    app.stage.on("pointerupoutside", this.cancelTouchMarker);
     app.stage.on("pointermove", this.handleStagePointerMove);
     app.stage.on("pointercancel", this.handleStagePointerCancel);
     app.ticker.add(this.tickFromTicker);
