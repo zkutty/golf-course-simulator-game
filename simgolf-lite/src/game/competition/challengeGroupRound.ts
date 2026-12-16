@@ -55,6 +55,8 @@ const INVALID_SETUP = "Bad setup";
 // Only the specialized starter below may register its own canonical result.
 // Membership is never serialized or propagated to replacement rounds.
 const ownedReplayStarts = new WeakSet<ChallengeGroupRound>();
+// Start and commit register canonical, deeply frozen own-ball rounds.
+const shareableOwnBallRounds = new WeakSet<ChallengeGroupRound>();
 
 export type ChallengeGroupController = "player" | "ai";
 export type ChallengeGroupPhase = "awaiting_player" | "awaiting_ball_choice" | "complete";
@@ -304,6 +306,40 @@ function deepFreeze<T>(value: T): T {
 
 function freeze<T>(value: T): T {
   return deepFreeze(clone(value));
+}
+
+function freezeOwnBallTurn(previous: ChallengeGroupRound, next: ChallengeGroupRound): ChallengeGroupRound {
+  if (next.course !== previous.course) return freeze(next);
+  const savedShots = new Set(previous.golfers.flatMap((golfer) => golfer.shots));
+  const savedTurns = new Set(previous.turnEvidence);
+  // Earlier receipts already crossed the JSON boundary and are deeply frozen.
+  // Keep their slots so new receipts still receive the same JSON normalization.
+  const copied = clone({
+    ...next,
+    course: null,
+    golfers: next.golfers.map((golfer) => ({
+      ...golfer,
+      shots: golfer.shots.map((shot) => savedShots.has(shot) ? null : shot),
+    })),
+    turnEvidence: next.turnEvidence.map((turn) => savedTurns.has(turn) ? null : turn),
+  });
+  const frozen = deepFreeze<ChallengeGroupRound>({
+    ...copied,
+    course: previous.course,
+    golfers: copied.golfers.map((golfer, index) => ({
+      ...golfer,
+      shots: golfer.shots.map((shot, shotIndex) => {
+        const original = next.golfers[index].shots[shotIndex];
+        return savedShots.has(original) ? original : shot!;
+      }),
+    })),
+    turnEvidence: copied.turnEvidence.map((turn, index) => {
+      const original = next.turnEvidence[index];
+      return savedTurns.has(original) ? original : turn!;
+    }),
+  });
+  shareableOwnBallRounds.add(frozen);
+  return frozen;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -1263,6 +1299,10 @@ export function startChallengeGroupRound(args: StartChallengeGroupRoundArgs): Ch
   const started = runAiUntilPlayer(initial);
   const error = validateChallengeGroupRound(started);
   if (error) throw new Error(error);
+  if (!started.teamAuthority && started.individualAuthority?.format === "net-stroke"
+    && !started.individualAuthority.contests.length && !started.sideBets.length) {
+    shareableOwnBallRounds.add(started);
+  }
   return started;
 }
 
@@ -1372,7 +1412,10 @@ export function commitChallengeGroupPlayerShot(round: ChallengeGroupRound, golfe
   if (golferId !== round.playerGolferId) throw new Error("Only the player-controlled golfer accepts player shot input.");
   if (round.activeGolferId !== golferId) throw new Error("The player-controlled golfer does not own the current turn.");
   const committed = commitTurn(round, golferId, selection);
-  return committed === round ? round : runAiUntilPlayer(committed);
+  if (committed === round) return round;
+  return shareableOwnBallRounds.has(round)
+    ? freezeOwnBallTurn(round, runAiUntilPlayer(committed, false))
+    : runAiUntilPlayer(committed);
 }
 
 /**

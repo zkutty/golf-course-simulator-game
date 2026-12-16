@@ -93,6 +93,25 @@ function outcome(run: () => unknown) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("internally owned ChallengeGroup replay planning", () => {
+  it("normalizes new turns while reusing frozen prior receipts in own-ball commits", () => {
+    let owned = startChallengeGroupRound(args());
+    let detached = clone(owned);
+    for (let turn = 0; turn < 4; turn++) {
+      const previous = owned;
+      const previousDetached = detached;
+      const selection = recommendation(previous);
+      owned = commitChallengeGroupPlayerShot(previous, previous.playerGolferId, selection);
+      detached = commitChallengeGroupPlayerShot(detached, detached.playerGolferId, selection);
+      expect(JSON.stringify(owned)).toBe(JSON.stringify(detached));
+      expect(owned.turnEvidence.length).toBeGreaterThan(previous.turnEvidence.length);
+      expect(owned.course).toBe(previous.course);
+      expect(detached.course).not.toBe(previousDetached.course);
+      if (previous.turnEvidence.length) expect(owned.turnEvidence[0]).toBe(previous.turnEvidence[0]);
+      if (previous.golfers[0].shots.length) expect(owned.golfers[0].shots[0]).toBe(previous.golfers[0].shots[0]);
+      expect(recursivelyFrozen(owned)).toBe(true);
+    }
+  });
+
   it("retains complete modern transcript bytes and RNG across multiple player/AI bursts", () => {
     const input = args();
     const originalInput = JSON.stringify(input);
