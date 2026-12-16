@@ -3816,16 +3816,21 @@ export function PixiStage(requestedProps: PixiStageProps) {
     // The core material already projected this geometry. Relief only needs
     // a different UV stream over the same accepted triangles.
     const pathCoreLayer = pathScenePlan.layers.find((entry) => entry.role === "core");
-    const pathReliefUvs = pathCoreData && pathCoreLayer ? new Float32Array(pathCoreLayer.positions.length) : null;
-    if (pathReliefUvs && pathCoreLayer) {
-      for (let index = 0; index < pathReliefUvs.length; index += 2) {
-        pathReliefUvs[index] = pathCoreLayer.positions[index] / course.width;
-        pathReliefUvs[index + 1] = pathCoreLayer.positions[index + 1] / course.height;
+    const pathMacroData = pathCoreData && pathCoreLayer ? {
+      positions: pathCoreData.positions,
+      uvs: new Float32Array(pathCoreLayer.positions.length),
+      indices: pathCoreData.indices,
+    } : null;
+    if (pathMacroData && pathCoreLayer) {
+      const { uvs } = pathMacroData;
+      for (let index = 0; index < uvs.length; index += 2) {
+        uvs[index] = pathCoreLayer.positions[index] / course.width;
+        uvs[index + 1] = pathCoreLayer.positions[index + 1] / course.height;
       }
     }
     const appendPathRelief = (texture: PIXI.Texture, blendMode: "multiply" | "screen", label: string) => {
-      if (!pathCoreData || !pathReliefUvs) return;
-      const geometry = new PIXI.MeshGeometry({ positions: pathCoreData.positions, uvs: pathReliefUvs, indices: pathCoreData.indices });
+      if (!pathMacroData) return;
+      const geometry = new PIXI.MeshGeometry(pathMacroData);
       const mesh = new PIXI.Mesh({ geometry, texture });
       mesh.eventMode = "none"; mesh.blendMode = blendMode; mesh.label = label; pathMaterialLayer.addChild(mesh);
       observePathRelief?.(mesh);
