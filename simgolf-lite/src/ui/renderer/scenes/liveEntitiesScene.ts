@@ -137,6 +137,7 @@ export interface LiveEntityPopulation {
 }
 
 export interface LiveEntityTickInput {
+  readonly viewportWidth?: number;
   readonly nowMs: number;
   readonly animationsEnabled: boolean;
   readonly golfers: readonly GolferRenderData[];
@@ -288,6 +289,7 @@ export function createLiveEntitiesSceneSystem(
   // A single display caption. Score/hazard icons have priority, and the
   // speaker always comes from a witnessed action or committed sale.
   let caption: PIXI.Text | undefined;
+  let attendant: PIXI.Graphics | undefined;
   let scheduler = createEmoteScheduler();
   let simMovingAt = 0;
   let ripples: Array<{ x: number; y: number; t0: number; e?: number }> = [];
@@ -325,6 +327,11 @@ export function createLiveEntitiesSceneSystem(
       destroySceneSubtree(container);
     }
     bubbles.clear();
+    if (attendant) {
+      attendant.parent?.removeChild(attendant);
+      attendant.destroy();
+      attendant = undefined;
+    }
     if (caption) {
       caption.parent?.removeChild(caption);
       caption.destroy();
@@ -891,19 +898,26 @@ export function createLiveEntitiesSceneSystem(
       }
     }
     if (caption) caption.visible = false;
+    if (attendant) attendant.visible = false;
     if (speaker?.courseRemark) {
       const world = (g: GolferRenderData) => worldPointToScreen(g.x + .5, g.y + .5, surfaceHeightAt(g.x + .5, g.y + .5));
       const at = world(speaker);
-      const y = at.y - Math.max(32, Math.min(80, 42 * layers.objects.parent!.scale.x + 14));
+      // Keep the line clear of the 19rem inspector and the viewport edges.
+      const right = (input.viewportWidth ?? Infinity) - 104;
+      const left = selectedGolferId != null && right >= 430 ? 430 : 104;
+      const labelX = Math.max(left, Math.min(right, at.x));
+      const ownResult = scheduler.active.some(e => e.golferId === speaker.id);
+      const y = at.y - Math.max(32, Math.min(80, 42 * layers.objects.parent!.scale.x + 14)) - (ownResult ? 30 : 0);
       const crowded = scheduler.active.some(e => {
+        if (e.golferId === speaker.id) return false;
         const actor = golferById.get(e.golferId);
         if (!actor) return false;
         const other = world(actor);
-        return Math.abs(other.x - at.x) < 110 && Math.abs(other.y - at.y) < 66;
+        return Math.abs(other.x - labelX) < 110 && Math.abs(other.y - at.y) < 66;
       }) || golfers.some(g => {
         if (g.ballX == null || g.ballY == null || !g.ballMotion?.active) return false;
         const ball = worldPointToScreen(g.ballX + .5, g.ballY + .5, surfaceHeightAt(g.ballX + .5, g.ballY + .5));
-        return Math.abs(ball.x - at.x) < 110 && ball.y >= y - 25 && ball.y <= y + 120;
+        return (Math.abs(ball.x - labelX) < 110 || Math.abs(ball.x - at.x) < 40) && ball.y >= y - 25 && ball.y <= y + 120;
       });
       if (!crowded) {
         if (!caption) {
@@ -917,8 +931,37 @@ export function createLiveEntitiesSceneSystem(
         }
         const line = translateCurrent(`live.remark.${speaker.courseRemark}`, { guest: speaker.speaker ?? "" });
         caption.text = speaker.courseRemark === "served" ? line : [speaker.speaker, line].filter(Boolean).join(" · ");
-        caption.position.set(Math.round(at.x), Math.round(y));
+        caption.position.set(Math.round(labelX), Math.round(y));
         caption.visible = true;
+        // A single, clock-driven service pose. Declines, missed coverage,
+        // shots, reduced detail and crowded moments never spawn a second actor.
+        const progress = speaker.handoffProgress;
+        if (progress != null && progress >= 0 && progress < 1 && animationsEnabled
+          && (speaker.courseRemark === "drink" || speaker.courseRemark === "served")) {
+          if (!attendant) {
+            attendant = createGraphics();
+            attendant.label = "refreshment-handoff";
+            attendant.eventMode = "none";
+            layers.screenOverlay.addChild(attendant);
+          }
+          const reach = reducedMotion ? 1 : Math.sin(Math.PI * progress);
+          const stride = reducedMotion ? 0 : 1.7 * Math.sin(progress * Math.PI * 4);
+          const side = at.x > left ? -1 : 1;
+          const scale = Math.max(.7, Math.min(1.4, layers.objects.parent!.scale.x));
+          const hand = 5 + 7 * reach;
+          attendant.clear();
+          attendant.ellipse(0, 0, 6, 1.8).fill({ color: 0x192e25, alpha: .32 });
+          for (const k of [-1, 1]) attendant.moveTo(k, -8).lineTo(k * (2 + stride), -1)
+            .stroke({ width: 2.6, color: 0x353846, cap: "round" });
+          attendant.roundRect(-3.5, -15, 7, 9, 2).fill(0xeea13b);
+          attendant.circle(0, -18, 3.2).fill(0xbc7d50);
+          attendant.roundRect(-3.6, -22, 9, 3.8, 1).fill(0xffedc0);
+          attendant.moveTo(1, -13).lineTo(hand, -10 - reach * 2).stroke({ width: 2.3, cap: "round", color: 0xbc7d50 });
+          attendant.roundRect(hand - 1.8, -15 - reach * 2, 3.6, 5, .7).fill(0xf8fcf5);
+          attendant.scale.set(-side * scale, scale);
+          attendant.position.set(at.x + side * (24 - 7 * reach) * scale, at.y + 2);
+          attendant.visible = true;
+        }
       }
     }
     if (scheduler.active.length > 0) {

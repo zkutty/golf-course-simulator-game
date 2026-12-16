@@ -1,5 +1,5 @@
 import type { Course, CourseOperations, Terrain } from "../models/types";
-import type { Golfer, LiveState, Segment } from "./types";
+import type { Arrival, Golfer, LiveState, Segment } from "./types";
 
 export type ServiceResult = "served" | "satisfied" | "cost" | "unavailable" | "limit";
 export interface Refreshment {
@@ -150,7 +150,7 @@ export function courseRemark(g: Golfer, minute: number): CourseRemark | undefine
   if (g.finished || g.ball || g.segments[g.segIndex]?.kind === "flight") return;
   const drink = g.refreshment;
   if (drink?.result === "served" && minute >= drink.minute && minute < drink.minute + 5) {
-    return minute < drink.minute + 2.5 ? "drink" : "served";
+    return minute < drink.minute + 1.35 ? "drink" : "served";
   }
   if (drink?.result === "unavailable" && minute >= drink.minute && minute < drink.minute + 3) return "request";
   const shot = g.sharedShot;
@@ -159,4 +159,39 @@ export function courseRemark(g: Golfer, minute: number): CourseRemark | undefine
   if ((g.personId === shot.hitterId) !== reply) return;
   if (reply) return shot.previous ? "again" : "thanks";
   return shot.fairwayExtended ? "fairway" : shot.previous ? "welcome" : shot.surface === "sand" ? "sand" : "drive";
+}
+
+
+/** One regular can ask a previous playing partner to share a time. Both
+ * must independently qualify to return. Trade only an anonymous open seat,
+ * retaining every tee time, price, group size and all other reservations. */
+export function inviteReturningPair(arrivals: Arrival[], regulars: readonly { id: string; name: string }[]) {
+  for (const host of arrivals) {
+    const shot = host.lastSharedShot;
+    if (!host.personId || !host.groupId || !host.name || host.tournament || !shot || shot.courseId !== host.courseId
+      || !regulars.some(p => p.id === host.personId)) continue;
+    const partner = regulars.find(p => p.id === shot.partnerId && p.id !== host.personId);
+    if (!partner) continue;
+    host.invitedPartner = { id: partner.id, name: partner.name };
+    const guest = arrivals.find(a => a.personId === partner.id && !a.tournament && a.courseId === host.courseId);
+    if (!guest || guest.groupId === host.groupId || guest.lastSharedShot?.encounterId !== shot.encounterId
+      || guest.lastSharedShot.partnerId !== host.personId) return;
+    const seat = arrivals.find(a => !a.personId && !a.tournament && a.courseId === host.courseId && a.groupId === host.groupId);
+    if (!seat) return;
+    const oldGuest = { ...guest };
+    arrivals[arrivals.indexOf(guest)] = { ...seat, atMinute: guest.atMinute, groupId: guest.groupId };
+    arrivals[arrivals.indexOf(seat)] = { ...oldGuest, atMinute: seat.atMinute, groupId: seat.groupId };
+    return;
+  }
+}
+
+export function invitationStatus(state: Pick<LiveState, "arrivals" | "groups">) {
+  const host = state.arrivals.find(a => a.invitedPartner && a.personId && a.groupId && !a.tournament);
+  if (!host?.invitedPartner || !host.name) return;
+  const accepted = state.arrivals.some(a => a.personId === host.invitedPartner!.id && !a.tournament
+    && a.groupId === host.groupId && a.courseId === host.courseId && a.personId !== host.personId);
+  const group = state.groups?.find(g => g.id === host.groupId && g.courseId === host.courseId);
+  const started = accepted && group?.startedAt != null && group.golferIds.length >= 2;
+  const stage = started ? "arrived" : accepted ? "accepted" : "invited";
+  return { host: host.name, partner: host.invitedPartner.name, stage } as const;
 }

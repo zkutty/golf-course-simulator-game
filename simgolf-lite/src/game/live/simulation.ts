@@ -1018,6 +1018,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
       mood: g.mood,
       thought: g.thought,
       courseRemark: courseRemark(g, state.dayMinute),
+      handoffProgress: g.refreshment?.result === "served" ? (state.dayMinute - g.refreshment.minute) / 5 : undefined,
       speaker: g.name,
       archetype: g.archetype,
       teeSet: g.teeSet ?? preferredTeeForArchetype(g.archetype),

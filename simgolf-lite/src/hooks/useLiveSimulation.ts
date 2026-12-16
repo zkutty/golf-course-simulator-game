@@ -1,3 +1,4 @@
+import { invitationStatus } from "../game/live/courseEncounters";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Course, CourseOperations, PacePreset, PinRotation, TeeSet, WeekResult, World } from "../game/models/types";
 import { advanceLocalPractice, closeLocalPractice, localPracticeView, reconcileLocalPractice, startLocalPractice } from "../game/onboarding/localPractice";
@@ -109,6 +110,7 @@ export interface LiveStatus {
   paidStartsToday?: number;
   completedToday?: number;
   receipts?: LiveState["receipts"];
+  invitation?: ReturnType<typeof invitationStatus>;
   refreshments?: LiveState["refreshments"];
   receiptWeek?: number;
   greenFeesToday: number;
@@ -262,6 +264,7 @@ interface LiveSimulationInputs {
 
 function receiptStatus(live: LiveState, week: number) {
   return {
+    invitation: invitationStatus(live),
     paidStartsToday: live.paidStarts,
     completedToday: Object.values(live.perCourse ?? {}).reduce((sum, stats) => sum + stats.roundsFinished, 0),
     receipts: live.receipts,
@@ -746,7 +749,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       statusDirtyRef.current = true;
       liveRef.current = null;
       publishRenderPopulation(null, []);
-      setStatus(s => ({ ...s, receipts: undefined, paidStartsToday: 0, completedToday: 0 }));
+      setStatus(s => ({ ...s, invitation: undefined, receipts: undefined, paidStartsToday: 0, completedToday: 0 }));
       setPractice(null);
       pendingCashRef.current = 0;
       clockRemainderRef.current = 0;

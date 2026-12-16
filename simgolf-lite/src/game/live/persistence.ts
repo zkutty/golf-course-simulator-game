@@ -277,6 +277,10 @@ function golfer(value: unknown): value is Golfer {
 function arrival(value: unknown): value is Arrival {
   if (!isRecord(value) || !finite(value.atMinute) || typeof value.archetype !== "string") return false;
   if (value.courseId != null && typeof value.courseId !== "string") return false;
+  if (value.invitedPartner !== undefined && (!isRecord(value.invitedPartner)
+    || typeof value.invitedPartner.id !== "string" || typeof value.invitedPartner.name !== "string"
+    || !value.invitedPartner.name.trim() || !value.invitedPartner.id || value.invitedPartner.id === value.personId
+    || value.invitedPartner.name.length > 128 || value.invitedPartner.id.length > 512)) return false;
   if (value.returningPersonality !== undefined && !validReturningPersonality(value.returningPersonality)) return false;
   if (value.returningSeed !== undefined && !finite(value.returningSeed)) return false;
   if (value.lastSharedShot !== undefined && !validSharedShot(value.lastSharedShot)) return false;

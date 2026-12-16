@@ -4293,6 +4293,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         cullB = worldCull.pivot.y + halfH + margin;
       }
       liveEntities?.tickEntities({
+        viewportWidth: app.screen.width,
         nowMs,
         animationsEnabled: tickerAnimationsEnabled,
         golfers: list,

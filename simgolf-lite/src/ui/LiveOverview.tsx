@@ -115,6 +115,9 @@ export function LiveOverview(props: { course?: Course; cash?: number; reservedMo
       <GameTabs id={`${id}-tabs`} panelId={`${id}-panel`} tabs={availableTabs.map(name => t(TAB_LABELS[name]))} activeTab={t(TAB_LABELS[activeTab])} onTabChange={label => { const next = availableTabs.find(name => t(TAB_LABELS[name]) === label); if (next) setTab(next); }} />
     </nav>
     <div id={`${id}-panel`} className="cc-live-overview-body" role="tabpanel" tabIndex={0} aria-labelledby={`${id}-tabs-tab-${availableTabs.indexOf(activeTab)}`}>
+    {activeTab === "golfers" && props.status.invitation && <p data-testid="playing-invitation">
+      {t(`live.invite.${props.status.invitation.stage}`, { host: props.status.invitation.host, partner: props.status.invitation.partner })}
+    </p>}
     {activeTab === "golfers" && !!props.status.refreshments?.length && <details data-testid="refreshment-log" style={{ paddingBlock: 6, fontSize: ".8rem" }}>
       <summary>{t("live.cart.log")} · {props.status.refreshments.length}</summary>
       {props.status.refreshments.map(stop => <div key={stop.id} style={{ paddingBlock: 4 }}>

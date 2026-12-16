@@ -1,3 +1,4 @@
+import { inviteReturningPair } from "./courseEncounters";
 import type { Course, World } from "../models/types";
 import { mulberry32 } from "../../utils/rng";
 import { LIVE } from "./liveConfig";
@@ -148,6 +149,9 @@ export function planEstateDay(
       archetype: regular.archetype,
     };
   });
+  inviteReturningPair(arrivals, club.regulars);
+  claimedArrivalIndices.clear();
+  arrivals.forEach((a, i) => { if (a.personId) claimedArrivalIndices.add(i); });
   // Bring back a small number of known first-timers in existing public
   // spaces. A recorded playing pair can return together, but their booking
   // says nothing about friendship, an invitation, or acceptance.

@@ -4,7 +4,7 @@ import type { Course, Terrain } from "../models/types";
 import { recordLivingClubRound } from "../livingClub/livingClub";
 import { createLiveState, liveRenderData, stepLive } from "./simulation";
 import { restoreLiveSimulation, snapshotLiveSimulation } from "./persistence";
-import { courseRemark, offerRefreshment, witnessDrive } from "./courseEncounters";
+import { inviteReturningPair, invitationStatus, courseRemark, offerRefreshment, witnessDrive } from "./courseEncounters";
 import type { CompletedRound } from "../retention/types";
 import { refreshmentNote, sharedShotNote } from "../../ui/courseEncounterNotes";
 
@@ -103,6 +103,7 @@ describe("witnessed play and refreshment stops", () => {
     expect(live.concessionTransactions).toMatchObject([{ personId: "a", buildingType: "beverage_cart", holeId: "test-0", amount: 8 }]);
     expect(refreshmentNote(a.refreshment!)).toContain("Lee K.");
     expect(courseRemark(a, live.dayMinute)).toBe("drink");
+    expect(courseRemark(a, live.dayMinute + 1.5)).toBe("served");
     expect(courseRemark(a, live.dayMinute + 3)).toBe("served");
     a.scoredHoles = 2;
     live.dayMinute += 6;
@@ -142,4 +143,27 @@ describe("witnessed play and refreshment stops", () => {
     expect(live.concessionTransactions).toHaveLength(0);
     expect(live.refreshments).toHaveLength(2);
   });
+});
+
+it("separates a named invitation, shared booking, and actual start without adding demand", () => {
+  const { live, a, b, course } = pair();
+  for (let i = 0; i < 2000 && !a.sharedShot; i++) stepLive(live, course, .05);
+  const people = [{ id: "a", name: "Lee" }, { id: "b", name: "Sam" }];
+  const seats = [
+    { ...live.arrivals[0], courseId: a.courseId, name: "Lee", lastSharedShot: a.sharedShot },
+    { ...live.arrivals[1], courseId: a.courseId, personId: undefined, name: undefined },
+    { ...live.arrivals[1], courseId: a.courseId, name: "Sam", lastSharedShot: b.sharedShot, atMinute: 60, groupId: "later" },
+  ];
+  const solo = seats.slice(0, 1).map(s => ({ ...s }));
+  inviteReturningPair(solo, people);
+  expect(invitationStatus({ arrivals: solo })?.stage).toBe("invited");
+  const times = seats.map(s => [s.groupId, s.atMinute]);
+  inviteReturningPair(seats, people);
+  expect(seats.map(s => [s.groupId, s.atMinute])).toEqual(times);
+  expect(seats.map(s => s.personId)).toEqual(["a", "b", undefined]);
+  expect(invitationStatus({ arrivals: seats })).toEqual({ stage: "accepted", host: "Lee", partner: "Sam" });
+  const group = { ...live.groups![0], courseId: a.courseId!, id: "pair", startedAt: 5, golferIds: [1, 2] };
+  expect(invitationStatus({ arrivals: seats, groups: [group] })?.stage).toBe("arrived");
+  expect(invitationStatus({ arrivals: seats, groups: [{ ...group, startedAt: null, finishedAt: 9 }] })?.stage).toBe("accepted");
+  expect(invitationStatus({ arrivals: live.arrivals })).toBeUndefined();
 });
