@@ -126,6 +126,19 @@ async function expectComparisonReadable(page: Page) {
   await expect(comparison).toBeHidden();
 }
 
+async function dismissVisibleAchievementToast(page: Page): Promise<"absent" | "blocked" | "dismissed"> {
+  // The optional toast expires on its own. Check and dismiss it in the same
+  // browser turn so an expired toast cannot turn into a waiting locator click.
+  return page.getByTestId("achievement-toast").first().evaluateAll(([toast]) => {
+    if (!(toast instanceof HTMLElement) || !toast.checkVisibility({ checkVisibilityCSS: true })) return "absent";
+    const { left, top, width, height } = toast.getBoundingClientRect();
+    const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+    if (!toast.contains(hit)) return "blocked";
+    toast.click();
+    return "dismissed";
+  });
+}
+
 async function dismissAchievementToasts(page: Page) {
   const toast = page.getByTestId("achievement-toast");
   const timeout = 5_000;
@@ -137,12 +150,8 @@ async function dismissAchievementToasts(page: Page) {
     const empty = await toast.count() === 0;
     const settled = wasEmpty && empty;
     wasEmpty = empty;
-    if (!empty && dismissals < 6) {
-      const remaining = Math.floor(deadline - performance.now());
-      if (remaining > 0) {
-        dismissals++;
-        await toast.first().click({ timeout: remaining });
-      }
+    if (!empty && dismissals < 6 && performance.now() < deadline) {
+      if (await dismissVisibleAchievementToast(page) === "dismissed") dismissals++;
     }
     return settled;
   }, { timeout, intervals: [100], message: "achievement toast queue stays empty across two checks" }).toBe(true);
@@ -182,9 +191,13 @@ async function dismissPostOperationOverlays(page: Page, freezeLive = false) {
       closedLayer = true;
       await pause();
     }
-    const achievement = page.getByTestId("achievement-toast").first();
-    if (await achievement.isVisible()) {
-      await achievement.click();
+    let dismissedAchievement = false;
+    await expect.poll(async () => {
+      const result = await dismissVisibleAchievementToast(page);
+      dismissedAchievement = result === "dismissed";
+      return result;
+    }, { timeout: 30_000, message: "achievement toast becomes actionable or expires" }).not.toBe("blocked");
+    if (dismissedAchievement) {
       closedLayer = true;
       await pause();
     }
