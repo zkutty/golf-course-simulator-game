@@ -37,6 +37,7 @@ test("single-cell bunker and natural detail render as organic landscape", async 
 
   const canvas = page.locator(".cc-pixi-stage canvas");
   await expect(canvas).toBeVisible();
+  await expect(page.getByTestId("course-renderer-loading")).toBeHidden({ timeout: 120_000 });
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   if (!box) return;
