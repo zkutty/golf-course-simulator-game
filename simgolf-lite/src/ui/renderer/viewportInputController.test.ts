@@ -30,6 +30,17 @@ const course = {
   elevations: Array(40 * 24).fill(0),
 } as unknown as Course;
 
+const editableCourse: Course = { ...course, surfaceIntent: {
+  version: 1,
+  nextId: 2,
+  features: [{
+    id: "surface-1", terrain: "fairway", order: 1,
+    coverage: [8 * 40 + 12],
+    geometry: { kind: "corridor", width: 2,
+      knots: [{ x: 12, y: 8 }, { x: 16, y: 8 }, { x: 18, y: 10 }] },
+  }],
+} };
+
 function harness(overrides: Partial<ViewportInputConfig> = {}) {
   const element = new FakeEventSurface();
   const windowTarget = new EventTarget();
@@ -441,17 +452,7 @@ describe("ViewportInputController", () => {
   });
 
   it("owns surface node drag and affordability-gated delete", () => {
-    const { config, controller, element } = harness();
-    config.course = { ...config.course, surfaceIntent: {
-      version: 1,
-      nextId: 2,
-      features: [{
-        id: "surface-1", terrain: "fairway", order: 1,
-        coverage: [8 * 40 + 12],
-        geometry: { kind: "corridor", width: 2,
-          knots: [{ x: 12, y: 8 }, { x: 16, y: 8 }, { x: 18, y: 10 }] },
-      }],
-    } } as Course;
+    const { config, controller, element } = harness({ course: editableCourse });
     config.editor.terrainTool = "edit";
     config.editor.onPreviewSurfaceFeatureEdit = () => ({ affordable: true } as never);
     const commit = vi.fn();
@@ -467,6 +468,39 @@ describe("ViewportInputController", () => {
     });
     window.dispatchEvent(keyEvent("Delete", "Delete"));
     expect(commit).toHaveBeenCalledTimes(2);
+    controller.destroy();
+  });
+
+  it.each([
+    ["material", { selectedTerrain: "green" }],
+    ["mode", { mode: "SCULPT" }],
+  ] as const)("cancels a captured surface drag when the %s changes with Edit still selected", (_, changes) => {
+    const { config, controller, element } = harness({ course: editableCourse });
+    const commit = vi.fn();
+    config.editor.terrainTool = "edit";
+    config.editor.onPreviewSurfaceFeatureEdit = () => ({ affordable: true } as never);
+    config.editor.onCommitSurfaceFeatureEdit = commit;
+    controller.update(config);
+    controller.initializeDefault();
+
+    element.dispatchEvent(pointerEvent("pointerdown"));
+    element.dispatchEvent(pointerEvent("pointermove", { clientX: 430 }));
+    expect(element.hasPointerCapture(7)).toBe(true);
+    expect(controller.snapshot().input.editorGesture).toBe("surface");
+    expect(controller.editorPresentation().surfaceDraft).not.toBeNull();
+
+    controller.update({ ...config, editor: { ...config.editor, ...changes } });
+    const afterSwitch = controller.editorPresentation();
+    const gestureAfterSwitch = controller.snapshot().input.editorGesture;
+    expect(element.hasPointerCapture(7)).toBe(false);
+    element.dispatchEvent(pointerEvent("pointermove", { clientX: 435 }));
+    element.dispatchEvent(pointerEvent("pointerup", { clientX: 440 }));
+
+    expect(commit).not.toHaveBeenCalled();
+    expect(gestureAfterSwitch).toBeNull();
+    expect(afterSwitch).toMatchObject({
+      selectedFeatureId: "surface-1", selectedNode: 0, surfaceDraft: null, terrainPreview: null,
+    });
     controller.destroy();
   });
 

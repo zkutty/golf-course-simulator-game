@@ -421,6 +421,8 @@ export class ViewportInputController {
       this.config.updateCursor?.(null);
       this.terrainStroke = null;
       this.fineGreenStroke = null;
+      this.surfaceDrag = null;
+      this.surfaceDraft = null;
       this.terrainPreview = null;
       this.fineGreenPreview = null;
       if (changedMaterial || config.editor.terrainTool !== "spline") {
@@ -428,8 +430,6 @@ export class ViewportInputController {
         this.splineHover = null;
       }
       if (config.editor.terrainTool !== "edit") {
-        this.surfaceDrag = null;
-        this.surfaceDraft = null;
         this.selectSurface(null);
       }
       this.publishEditor();
