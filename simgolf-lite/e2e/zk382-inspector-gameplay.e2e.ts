@@ -84,6 +84,22 @@ for (const locale of ["en", "pseudo"] as const) {
     for (const width of [320, 768]) {
       await page.setViewportSize({ width, height: 800 });
       await checkParent(live, page);
+      // The closed history must not expose hidden actions. Expanding it by
+      // keyboard must make the first current guest reachable by Tab.
+      const history = live.getByTestId("visit-history");
+      const summary = history.locator("summary");
+      const visit = history.locator("button").first();
+      await expect(visit).toBeHidden();
+      await summary.focus();
+      await page.keyboard.press("Enter");
+      await expect(visit).toBeVisible();
+      await page.keyboard.press("Tab");
+      await expect(visit).toBeFocused();
+      await expect(visit).toBeInViewport();
+      await summary.focus();
+      await page.keyboard.press("Enter");
+      await expect(visit).toBeHidden();
+      await expect(summary).toBeFocused();
       await live.evaluate((element) => { element.scrollTop = 0; });
       await page.screenshot({ path: testInfo.outputPath(`live-${width}.png`) });
     }

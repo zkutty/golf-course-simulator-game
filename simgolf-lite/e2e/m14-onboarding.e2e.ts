@@ -941,9 +941,16 @@ for (const pathName of ["Watch", "Reduced motion", "Skip to reactions"] as const
     await guide.getByRole("button", { name: "Place tee and flag" }).click();
     await expectStep(page, "place-hole");
     const stage = await canvas(page);
-    await clickTile(page, stage, { x: 105, y: 101 });
+    // The tutorial mask updates after the wizard mounts. Wait for the
+    // actual tee tile to receive pointer input before sending the click.
+    const tee = { x: 105, y: 101 };
+    await expect.poll(async () => stage.evaluate((element, point) =>
+      document.elementFromPoint(point.x, point.y) === element, await pagePoint(page, stage, tee))).toBe(true);
+    await clickTile(page, stage, tee);
     await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
     await clickTile(page, stage, { x: 105, y: 75 });
+    await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState().holes[0]))
+      .toMatchObject({ tee: { x: 105, y: 101 }, green: { x: 105, y: 75 } });
     const invite = guide.getByRole("button", { name: "Invite group", exact: true });
     await expect(invite).toBeEnabled();
     const before = await state();

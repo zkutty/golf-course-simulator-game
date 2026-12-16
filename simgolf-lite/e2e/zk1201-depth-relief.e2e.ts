@@ -135,7 +135,8 @@ test("ZK-1201 keeps bunker, shoreline, and landform depth readable through four 
   }
 
   const finalHash = await page.evaluate(() => window.__coursecraftTest!.state().courseHash);
-  expect(initialHash).toBe("05b74d13");
+  // The full M35 snapshot includes live.state.paidStarts = 0. The course and world are unchanged.
+  expect(initialHash).toBe("e0de8fc6");
   expect(finalHash).toBe(initialHash);
   expect(errors).toEqual([]);
   expect(captures).toHaveLength(16);
@@ -208,7 +209,8 @@ test("ZK-1201 keeps bunker, shoreline, and landform depth readable through four 
     }
   }
   const m19FinalHash = await page.evaluate(() => window.__coursecraftTest!.state().courseHash);
-  expect(m19InitialHash).toBe("3cf67481");
+  // M19 includes the new live.state.paidStarts = 0 alongside the original course and world.
+  expect(m19InitialHash).toBe("f0518dc2");
   expect(m19FinalHash).toBe(m19InitialHash);
   expect(m19Captures).toHaveLength(16);
   expect(new Set(m19Captures.map((capture) => `${capture.rotation}:${capture.hazard}:${capture.quality}`)).size).toBe(16);

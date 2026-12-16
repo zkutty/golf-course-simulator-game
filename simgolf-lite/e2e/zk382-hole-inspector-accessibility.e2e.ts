@@ -108,7 +108,9 @@ test("missing, blocked and no-issues variants preserve distances, shots and mess
     const inspector = panel(page);
     await expect(inspector).toContainText("520");
     await expect(inspector.getByRole("combobox", { name: "Active daily pin rotation" })).toHaveValue("B");
-    await expect(inspector).toContainText(variant === "noissues" ? "No issues found" : "Not playable");
+    await expect(inspector).toContainText(variant === "noissues"
+      ? "Technical checks passed. Guest reactions are evaluated separately."
+      : "Not playable");
     if (variant === "blocked") await expect(inspector).toContainText("Not reachable in two");
     if (variant === "missing") { await expect(inspector).toContainText("Not erected"); await expect(inspector.getByRole("button", { name: "Remove Pin A" })).toHaveCount(0); }
     if (variant === "noissues") await expect(inspector.getByRole("checkbox")).toHaveCount(0);

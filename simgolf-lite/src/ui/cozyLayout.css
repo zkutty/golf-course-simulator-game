@@ -821,6 +821,11 @@ body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-d
   z-index: 15;
 }
 
+/* Follow the measured control bar when localized stats wrap to more rows. */
+.cc-minimap {
+  bottom: var(--cc-live-controls-clearance, 128px);
+}
+
 /* The minimap is a live terrain view, not a contextual illustration. Keep its
  * backing opaque while it draws so a slow or failed canvas never reads as a
  * theme-pattern placeholder. */
@@ -874,7 +879,7 @@ body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-d
 .cc-minimap-toggle {
   top: auto;
   right: 14px;
-  bottom: 128px;
+  bottom: var(--cc-live-controls-clearance, 128px);
   z-index: 15;
   width: 38px;
   height: 34px;

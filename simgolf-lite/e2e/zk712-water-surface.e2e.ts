@@ -33,7 +33,8 @@ test("ZK-712 keeps a connected lake level and solely owned through rotation and 
       elevations: surface.elevations,
     };
   });
-  expect(initialAuthority.courseHash).toBe("05b74d13");
+  // The full M35 snapshot includes live.state.paidStarts = 0. The course and world are unchanged.
+  expect(initialAuthority.courseHash).toBe("e0de8fc6");
 
   const basin = await page.evaluate(() => {
     const surface = window.__coursecraftTest!.terrainSurfaceState();
