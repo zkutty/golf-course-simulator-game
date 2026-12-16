@@ -53,6 +53,26 @@ describe("createNewGame (ZKU-162)", () => {
     for (const obstacle of preview.obstacles) expect(course.obstacles).toContainEqual(obstacle);
   });
 
+  it("isolates Parkland previews from edits, reserved sites and woodland versions", () => {
+    const preview = (seed = 7, wooded = true, version: 1 | 2 = 2) =>
+      generateNewGameLandscape(COURSE_WIDTH, COURSE_HEIGHT, seed, [], "parkland", wooded, version);
+    const first = preview();
+    const expected = structuredClone(first);
+    first.tiles[0] = "green";
+    first.elevations[0] += 1;
+    first.obstacles[0].x = -1;
+    first.obstacles.pop();
+    expect(preview()).toEqual(expected);
+    const tree = expected.obstacles.find(obstacle => obstacle.type === "tree")!;
+    const reserved = generateNewGameLandscape(COURSE_WIDTH, COURSE_HEIGHT, 7, [tree], "parkland", true);
+    expect(reserved.obstacles).not.toContainEqual(tree);
+    expect(preview()).toEqual(expected);
+    expect(preview(7, false).obstacles).not.toEqual(expected.obstacles);
+    expect(preview(7, true, 1)).not.toEqual(expected);
+    expect(preview(8).tiles).not.toEqual(expected.tiles);
+    expect(preview()).toEqual(expected);
+  });
+
   it("keeps Parkland's owned starter property visibly natural across representative seeds", () => {
     for (const seed of [1, 7, 42, 1234, 424242, 99001]) {
       const { course } = createNewGame(setup({ seed, theme: "parkland" }));

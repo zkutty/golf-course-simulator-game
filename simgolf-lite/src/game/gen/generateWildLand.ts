@@ -873,6 +873,25 @@ function plantStarterStands(
   return { ...land, tiles, obstacles: [...land.obstacles, ...planted] };
 }
 
+type StartingLandscape = ReturnType<typeof generateWildLandWithObstacles>;
+
+// The wizard renders all biome previews for one seed. Keep only its most
+// expensive Parkland layout, never the editable arrays held by a live course.
+let parklandPreview: {
+  seed: number;
+  starterWoodland: boolean;
+  woodlandVersion: 1 | 2;
+  land: StartingLandscape;
+} | undefined;
+
+function copyLandscape(land: StartingLandscape): StartingLandscape {
+  return {
+    tiles: land.tiles.slice(),
+    elevations: land.elevations.slice(),
+    obstacles: land.obstacles.map(obstacle => ({ ...obstacle })),
+  };
+}
+
 /**
  * Shared new-game landscape authority for both the setup preview and the
  * committed course. Generic generation remains available for scenarios and
@@ -887,6 +906,20 @@ export function generateNewGameLandscape(
   starterWoodland = false,
   woodlandVersion: 1 | 2 = 2,
 ): { tiles: Terrain[]; obstacles: Obstacle[]; elevations: number[] } {
+  const reusable = theme === "parkland" && width === COURSE_WIDTH && height === COURSE_HEIGHT && reservedZones.length === 0;
+  if (reusable && parklandPreview?.seed === seed && parklandPreview.starterWoodland === starterWoodland
+    && parklandPreview.woodlandVersion === woodlandVersion) return copyLandscape(parklandPreview.land);
+
+  const result = buildStartingLandscape(width, height, seed, reservedZones, theme, starterWoodland, woodlandVersion);
+  if (!reusable) return result;
+  parklandPreview = { seed, starterWoodland, woodlandVersion, land: result };
+  return copyLandscape(result);
+}
+
+function buildStartingLandscape(
+  width: number, height: number, seed: number, reservedZones: Point[], theme: LandTheme | undefined,
+  starterWoodland: boolean, woodlandVersion: 1 | 2,
+): StartingLandscape {
   const generated = generateWildLandWithObstacles(width, height, seed, reservedZones, theme);
   if (theme !== "parkland" || width !== COURSE_WIDTH || height !== COURSE_HEIGHT) return generated;
   const land = ensureParklandStarterLandscape(generated.tiles, generated.elevations, generated.obstacles, seed);
