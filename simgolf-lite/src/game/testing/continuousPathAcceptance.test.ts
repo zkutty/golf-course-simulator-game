@@ -46,6 +46,13 @@ function fakeScene() {
     const action = vi.fn(() => owned); operations.set(method, action);
     Object.assign(owned, { [method]: action });
   }
+  Object.assign(owned, { path: vi.fn((path: PIXI.GraphicsPath) => {
+    for (const instruction of path.instructions) {
+      expect(instruction.action).toBe("poly");
+      owned.poly(instruction.data[0]);
+    }
+    return owned;
+  }) });
   const layer = { addChild: vi.fn(() => owned), removeChild: vi.fn() } as unknown as PIXI.Container;
   return { owned, layer, operations };
 }

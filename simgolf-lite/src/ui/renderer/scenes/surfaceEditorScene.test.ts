@@ -39,6 +39,7 @@ interface FakeGraphics extends FakeDisplay {
   clearCount: number;
   clear: ReturnType<typeof vi.fn>;
   poly: ReturnType<typeof vi.fn>;
+  path: ReturnType<typeof vi.fn>;
   cut: ReturnType<typeof vi.fn>;
   fill: ReturnType<typeof vi.fn>;
   stroke: ReturnType<typeof vi.fn>;
@@ -83,7 +84,15 @@ function graphics(): FakeGraphics {
     operations.splice(0, operations.length, ["clear"]);
     return value;
   });
-  value.poly = record("poly");
+  const recordPolygon = record("poly");
+  value.poly = recordPolygon;
+  value.path = vi.fn((path: PIXI.GraphicsPath) => {
+    for (const instruction of path.instructions) {
+      expect(instruction.action).toBe("poly");
+      recordPolygon(instruction.data[0]);
+    }
+    return value;
+  });
   value.cut = record("cut");
   value.fill = record("fill");
   value.stroke = record("stroke");
@@ -317,6 +326,7 @@ describe("continuous path editor preview", () => {
     expect(polygons.length).toBeGreaterThan(0);
     expect(polygons.some((polygon) => pointInLandscapeRing(polygon, { x: 7.5, y: 7.5 }))).toBe(false);
     expect(owned.operations.filter(([name]) => name === "poly")).toEqual(polygons.map((polygon) => ["poly", polygon.flatMap((point) => { const p = worldToIso(point.x, point.y, 0, 0); return [p.x, p.y]; })]));
+    expect(owned.path).toHaveBeenCalledOnce();
     let finalArea = 0;
     for (const mesh of plan.layers) for (let index = 0; index < mesh.indices.length; index += 3) {
       const triangle = mesh.indices.slice(index, index + 3).map((vertex) => ({ x: mesh.positions[vertex * 2], y: mesh.positions[vertex * 2 + 1] }));

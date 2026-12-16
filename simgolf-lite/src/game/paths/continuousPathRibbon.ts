@@ -115,9 +115,24 @@ function difference(outer: readonly Interval[], inner: readonly Interval[]): Int
 
 /** Every boundary-order change is a sweep cut; interval union is then exact. */
 function prepareSweep(levels: CellShapes['levels']): { levels: SweepPolygon[][]; cuts: number[] } {
-  const lines: Line[] = []; const cuts: number[] = []; const seen = new Set<string>();
+  const lines: { line: Line; order: number }[] = [];
+  const cuts: number[] = [];
+  const edgeEnds: Set<number>[] = [];
+  const pointIds = new Map<number, Map<number, number>>();
+  let nextPointId = 0;
+  const vertexId = (point: Point): number => {
+    // Use the same rounded coordinate identity as pointKey without building
+    // a string for each vertex and a second string for every edge.
+    const x = Math.round(point.x * 1e7);
+    const y = Math.round(point.y * 1e7);
+    let column = pointIds.get(x);
+    if (!column) { column = new Map(); pointIds.set(x, column); }
+    let id = column.get(y);
+    if (id === undefined) { id = nextPointId++; column.set(y, id); }
+    return id;
+  };
   const prepared = levels.map(polygons => polygons.map(polygon => {
-    const keys = polygon.map(pointKey);
+    const vertices = polygon.map(vertexId);
     const sweep: SweepPolygon = { left: Infinity, right: -Infinity, lines: [] };
     for (let i = 0; i < polygon.length; i++) {
       const next = (i + 1) % polygon.length;
@@ -128,14 +143,26 @@ function prepareSweep(levels: CellShapes['levels']): { levels: SweepPolygon[][];
       sweep.left = Math.min(sweep.left, a.x);
       sweep.right = Math.max(sweep.right, a.x);
       if (Math.abs(line.dx) >= EPS) sweep.lines.push(line);
-      const ka = keys[i]; const kb = keys[next]; const lineKey = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
-      if (!seen.has(lineKey)) { lines.push(line); seen.add(lineKey); }
+      const first = Math.min(vertices[i], vertices[next]);
+      const second = Math.max(vertices[i], vertices[next]);
+      const ends = (edgeEnds[first] ??= new Set());
+      if (!ends.has(second)) {
+        ends.add(second);
+        lines.push({ line, order: lines.length });
+      }
     }
     return sweep;
   }));
+  lines.sort((a, b) => a.line.left - b.line.left);
   for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
-    const a = lines[i]; const b = lines[j];
-    if (a.left > b.right + EPS || b.left > a.right + EPS || a.top > b.bottom + EPS || b.top > a.bottom + EPS) continue;
+    const left = lines[i], right = lines[j];
+    if (right.line.left > left.line.right + EPS) break;
+    if (left.line.top > right.line.bottom + EPS || right.line.top > left.line.bottom + EPS) continue;
+    // Keep the original pair orientation for intersection arithmetic and
+    // its asymmetric endpoint tolerance.
+    const originalOrder = left.order < right.order;
+    const a = originalOrder ? left.line : right.line;
+    const b = originalOrder ? right.line : left.line;
     const determinant = a.dx * b.dy - a.dy * b.dx;
     if (Math.abs(determinant) < 1e-12) continue;
     const qx = b.a.x - a.a.x; const qy = b.a.y - a.a.y;

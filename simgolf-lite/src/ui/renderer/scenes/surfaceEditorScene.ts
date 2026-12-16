@@ -82,6 +82,34 @@ export function surfacePathPreviewPolygons(
   return polygons;
 }
 
+function projectPathPreview(
+  polygons: readonly (readonly Point[])[],
+  project: (point: Point) => Point,
+): PIXI.GraphicsPath {
+  const path = new PIXI.GraphicsPath();
+  const projectedByX = new Map<number, Map<number, Point>>();
+  for (const polygon of polygons) {
+    const positions = new Array<number>(polygon.length * 2);
+    for (let index = 0; index < polygon.length; index++) {
+      const point = polygon[index];
+      let projectedByY = projectedByX.get(point.x);
+      if (!projectedByY) {
+        projectedByY = new Map();
+        projectedByX.set(point.x, projectedByY);
+      }
+      let projected = projectedByY.get(point.y);
+      if (!projected) {
+        projected = project(point);
+        projectedByY.set(point.y, projected);
+      }
+      positions[index * 2] = projected.x;
+      positions[index * 2 + 1] = projected.y;
+    }
+    path.poly(positions);
+  }
+  return path;
+}
+
 function drawSurfaceEditor(
   graphics: PIXI.Graphics,
   state: SurfaceEditorRenderSnapshot | undefined,
@@ -185,28 +213,9 @@ function drawSurfaceEditor(
   // These disjoint polygons come only from the final G triangles intersecting
   // the edit footprint. Empty loop interiors stay empty without ring repair.
   if (pathPreviewPolygons.length) {
-    // Adjacent triangles share world vertices. Sample and project each exact
-    // coordinate once in this draw, with the current surface and rotation.
-    const projectedByX = new Map<number, Map<number, Point>>();
-    for (const polygon of pathPreviewPolygons) {
-      const positions = new Array<number>(polygon.length * 2);
-      for (let index = 0; index < polygon.length; index++) {
-        const point = polygon[index];
-        let projectedByY = projectedByX.get(point.x);
-        if (!projectedByY) {
-          projectedByY = new Map();
-          projectedByX.set(point.x, projectedByY);
-        }
-        let projected = projectedByY.get(point.y);
-        if (!projected) {
-          projected = project(point);
-          projectedByY.set(point.y, projected);
-        }
-        positions[index * 2] = projected.x;
-        positions[index * 2 + 1] = projected.y;
-      }
-      graphics.poly(positions);
-    }
+    // Submit a single Graphics path for polygons already in screen space.
+    // This avoids copying the same Graphics transform for each triangle.
+    graphics.path(projectPathPreview(pathPreviewPolygons, project));
     graphics.fill({ color: state.pathPreviewAffordable === false ? 0xff7664 : 0xffe28a, alpha: .38 });
   }
 

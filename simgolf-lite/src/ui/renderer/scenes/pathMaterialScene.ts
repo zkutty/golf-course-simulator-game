@@ -96,6 +96,54 @@ export function continuousPathGroundHeight(
   return null;
 }
 
+const CONTACT_STRIPS = 16;
+
+function contactStrip(x: number, column: number): number {
+  return Math.max(0, Math.min(CONTACT_STRIPS - 1, Math.floor((x - column) * CONTACT_STRIPS)));
+}
+
+/** Index dense cells by x so narrow sweep triangles can be skipped together. */
+function indexContactStrips(
+  width: number,
+  offsets: Uint32Array,
+  triangles: Uint32Array,
+  indices: readonly number[],
+  positions: readonly number[],
+  epsilon: number,
+): ReadonlyMap<number, { offsets: Uint32Array; triangles: Uint32Array }> {
+  const cells = new Map<number, { offsets: Uint32Array; triangles: Uint32Array }>();
+  for (let cell = 0; cell + 1 < offsets.length; cell++) {
+    const first = offsets[cell], end = offsets[cell + 1];
+    const count = end - first;
+    if (count < CONTACT_STRIPS) continue;
+    const column = cell % width;
+    const lists = Array.from({ length: CONTACT_STRIPS }, (): number[] => []);
+    let references = 0;
+    for (let index = first; index < end; index++) {
+      const triangle = triangles[index];
+      const a = positions[indices[triangle] * 2];
+      const b = positions[indices[triangle + 1] * 2];
+      const c = positions[indices[triangle + 2] * 2];
+      const low = contactStrip(Math.min(a, b, c) - epsilon, column);
+      const high = contactStrip(Math.max(a, b, c) + epsilon, column);
+      references += high - low + 1;
+      // Wide triangles use the original cell index instead of multiplying
+      // storage for little query benefit.
+      if (references > count * 4) break;
+      for (let strip = low; strip <= high; strip++) lists[strip].push(triangle);
+    }
+    if (references > count * 4) continue;
+    const packed = new Uint32Array(references);
+    const boundaries = new Uint32Array(CONTACT_STRIPS + 1);
+    for (let strip = 0; strip < CONTACT_STRIPS; strip++) {
+      packed.set(lists[strip], boundaries[strip]);
+      boundaries[strip + 1] = boundaries[strip] + lists[strip].length;
+    }
+    cells.set(cell, { offsets: boundaries, triangles: packed });
+  }
+  return cells;
+}
+
 /** Scene-owned contact on accepted core triangles, independent of camera/quality.
  * G clips each triangle to one cell. The CSR borrows immutable G arrays and
  * samples vertex heights once; queries allocate nothing and never retrace G.
@@ -149,6 +197,7 @@ export function createContinuousPathContactSampler(
     const cell = owner(offset);
     if (cell >= 0) triangles[offsets[cell] + counts[cell]++] = offset;
   }
+  const stripsByCell = indexContactStrips(width, offsets, triangles, indices, p, clipEpsilon);
   return (x, y) => {
     if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > width || y < 0 || y > height) return null;
     let chosen = Infinity, result: number | null = null;
@@ -156,13 +205,17 @@ export function createContinuousPathContactSampler(
     for (let cy = Math.max(0, Math.floor(y - clipEpsilon)); cy <= Math.min(height - 1, Math.floor(y + clipEpsilon)); cy++) {
       for (let cx = Math.max(0, Math.floor(x - clipEpsilon)); cx <= Math.min(width - 1, Math.floor(x + clipEpsilon)); cx++) {
         const cell = cy * width + cx;
-        for (let j = offsets[cell]; j < offsets[cell + 1]; j++) {
-          const offset = triangles[j];
-          // CSR offsets ascend: later entries cannot win; continue outer seam-owner cells.
+        const strips = stripsByCell.get(cell);
+        const strip = strips ? contactStrip(x, cx) : cell;
+        const candidates = strips?.triangles ?? triangles;
+        const bounds = strips?.offsets ?? offsets;
+        // Each strip keeps the original CSR order and includes the same
+        // conservative tolerance as the exact triangle check below.
+        for (let j = bounds[strip]; j < bounds[strip + 1]; j++) {
+          const offset = candidates[j];
           if (offset >= chosen) break;
           const ai = indices[offset], bi = indices[offset + 1], ci = indices[offset + 2];
           const a = ai * 2, b = bi * 2, c = ci * 2;
-          // In one-cell geometry, -1e-9 weights extend bounds by about2e-9; retain the clipEpsilon guard.
           if (x < Math.min(p[a], p[b], p[c]) - clipEpsilon || x > Math.max(p[a], p[b], p[c]) + clipEpsilon
             || y < Math.min(p[a + 1], p[b + 1], p[c + 1]) - clipEpsilon || y > Math.max(p[a + 1], p[b + 1], p[c + 1]) + clipEpsilon) continue;
           const denominator = (p[b + 1] - p[c + 1]) * (p[a] - p[c]) + (p[c] - p[b]) * (p[a + 1] - p[c + 1]);
