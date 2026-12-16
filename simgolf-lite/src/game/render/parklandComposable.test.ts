@@ -428,6 +428,10 @@ describe("certified opaque base fields", () => {
       const finish = active.meshes.filter((mesh) => mesh.label?.startsWith("parkland-fairway-finish:"));
       expect(finish.map((mesh) => mesh.label)).toEqual(["parkland-fairway-finish:mowing", "parkland-fairway-finish:collar"]);
       expect(finish.every((mesh) => mesh.geometry.indices.length > 0 && mesh.eventMode === "none")).toBe(true);
+      const mowing = finish[0];
+      expect(mowing.texture.source.height).toBe(32);
+      expect(mowing.texture.source.style.addressModeU).toBe("repeat");
+      expect(mowing.texture.source.style.addressModeV).toBe("clamp-to-edge");
       for (const rotation of [90, 180, 270] as const) {
         const rotated = presentationMeshes({ quality, rotation, proof: () => true });
         for (const mesh of finish) {

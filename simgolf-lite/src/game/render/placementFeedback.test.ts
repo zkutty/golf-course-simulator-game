@@ -30,6 +30,26 @@ describe("placement feedback", () => {
     expect(placementFeedback(state.course, at, { ...context, cash: 0, tool: { ...context.tool, free:true } })).toMatchObject({valid:true,cost:0});
     expect(state.course.obstacles.some(o => o.x === at.x && o.y === at.y)).toBe(false);
   });
+  it("shows the closest active pin for valid tree previews without changing price or restricting play", () => {
+    const course = structuredClone(state.course);
+    const cost = placementFeedback(course, at, context)?.cost;
+    const pin = { x: at.x - 1, y: at.y + 1 };
+    course.yardsPerTile = 10;
+    course.activePinRotation = "B";
+    course.holes = [
+      { tee: null, green: at, parMode: "AUTO" },
+      { tee: { x: 90, y: 70 }, green: { x: at.x + 3, y: at.y }, parMode: "AUTO" },
+      { tee: { x: 90, y: 75 }, green: { x: at.x + 7, y: at.y }, pinPositions: { B: pin }, parMode: "AUTO" },
+    ];
+    expect(placementFeedback(course, at, context)).toMatchObject({ cost, valid: true, nearbyPin: { pin, holeNumber: 3, yards: 14 } });
+    expect(placementFeedback(course, at, { ...context, cash: 0 })?.nearbyPin).toBeUndefined();
+    expect(placementFeedback(course, at, { ...context, tool: { kind: "nature", free: true, item: { type: "rock" } } })?.nearbyPin).toBeUndefined();
+    course.holes.pop();
+    expect(placementFeedback(course, at, context)?.nearbyPin).toMatchObject({ holeNumber: 2, yards: 30 });
+    course.holes[1].green = { x: at.x + 3, y: at.y + 2 };
+    expect(placementFeedback(course, at, context)?.nearbyPin).toBeUndefined();
+  });
+
   it("quotes the same bench and orientation that the editor commits", () => {
     const decoration = { ...at, kind:"bench" as const, rotation: 1 as const };
     const preview = placementFeedback(state.course, at, { ...context, tool: {kind:"decor", item:decoration, free:false} });

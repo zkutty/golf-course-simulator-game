@@ -201,6 +201,8 @@ interface RecoveryCandidateSpec {
   target: Point;
   technique: ShotTechnique;
   flightProfile: ShotFlightProfile;
+  club?: string;
+  key?: string;
 }
 
 interface LegalRecoverySelection {
@@ -220,6 +222,7 @@ function legalRecoverySelection(args: {
   capabilities: GolferCapabilities;
   yardsPerTile: number;
   snapshot?: PlayerRoundCourseSnapshot;
+  club?: string;
 }): LegalRecoverySelection | null {
   const targetYards = analyzeShotSlope({
     course: args.course,
@@ -230,6 +233,7 @@ function legalRecoverySelection(args: {
   const powerScale = .82 + args.capabilities.power / 500;
   const calibrated = plannerDistanceProfile(args.snapshot);
   const legal = availableShotClubs(args.lie).flatMap((club) => {
+    if (args.club && args.club !== club.label) return [];
     const result = calculateShotEffects({
       clubId: club.id,
       lie: args.lie,
@@ -257,6 +261,50 @@ function legalRecoverySelection(args: {
     || a.club.id.localeCompare(b.club.id),
   )[0];
   return selected ? { club: selected.club, effects: selected.effects, power: selected.power } : null;
+}
+
+function hasModernShortObstacleRecovery(course: Course, from: Point, pin: Point, snapshot?: PlayerRoundCourseSnapshot): boolean {
+  return usesClubShotModel(snapshot?.shotModel)
+    && distance(from, pin) * course.yardsPerTile <= SHORT_GAME_CUP_WINDOW_YARDS
+    && course.obstacles.some((obstacle) => segmentDistance(obstacle, from, pin).distance < 2);
+}
+
+/** Small physical escape lanes beside greenside obstacles. */
+function modernShortRecoverySpecs(course: Course, hole: Hole, from: Point, snapshot: PlayerRoundCourseSnapshot): RecoveryCandidateSpec[] {
+  const pin = hole.green!;
+  const landing = shortGreenTarget(course, pin, from, snapshot) ?? pin;
+  const specs: RecoveryCandidateSpec[] = [
+    { route: "safe", shape: "green", target: landing, technique: "normal", flightProfile: "low", club: "Chip", key: "cup-chip" },
+    { route: "safe", shape: "green", target: landing, technique: "normal", flightProfile: "standard", club: "Sand Wedge", key: "cup-wedge" },
+    { route: "advance", shape: "over", target: landing, technique: "normal", flightProfile: "high", club: "Sand Wedge", key: "cup-high" },
+    { route: "advance", shape: "under", target: landing, technique: "punch", flightProfile: "low", club: "Chip", key: "cup-punch" },
+    { route: "advance", shape: "green", target: landing, technique: "normal", flightProfile: "standard", club: "Pitching Wedge", key: "cup-pitching-wedge" },
+    { route: "advance", shape: "over", target: landing, technique: "normal", flightProfile: "high", club: "Pitching Wedge", key: "cup-pitching-high" },
+  ];
+  const longerRecovery = distance(from, pin) * course.yardsPerTile > 30
+    && !course.obstacles.some((obstacle) => distance(obstacle, from) < 1);
+  if (longerRecovery) {
+    // Keep useful full recovery routes when the ball has room to launch.
+    // Trade four local bearings for four existing around/under/over routes;
+    // the evaluation budget remains fourteen candidates.
+    specs.push(...recoverySpecs(course, hole, from).slice(0, 4)
+      .map((spec, index) => ({ ...spec, key: `long-${index}` })));
+  }
+  // Include both sides and outward departures from a prior trunk contact.
+  // Fractional targets preserve a short lane on a ten-yard cell grid.
+  const forward = unit(from, pin);
+  const step = Math.min(2, Math.max(.8, distance(from, pin) * .5));
+  for (let index = 0; index < 8; index++) {
+    if (longerRecovery && ![2, 3, 5, 6].includes(index)) continue;
+    const angle = index * Math.PI / 4;
+    const target = {
+      x: from.x + (forward.x * Math.cos(angle) - forward.y * Math.sin(angle)) * step,
+      y: from.y + (forward.y * Math.cos(angle) + forward.x * Math.sin(angle)) * step,
+    };
+    if (!inBounds(course, target) || !playable.has(terrainAt(course, target))) continue;
+    specs.push({ route: "safe", shape: "around", target, technique: "normal", flightProfile: "low", club: "Chip", key: `lane-${index}` });
+  }
+  return specs;
 }
 
 function recoverySpecs(course: Course, hole: Hole, from: Point): RecoveryCandidateSpec[] {
@@ -381,11 +429,13 @@ function recoveryCandidate(args: {
     capabilities: args.capabilities,
     yardsPerTile: args.course.yardsPerTile,
     snapshot: args.snapshot,
+    club: args.spec.club,
   });
   if (!selection) return null;
 
   const kind = recoveryKind(args.spec.route);
-  const id = `${args.hole.id ?? "hole"}-recovery-${args.shotNumber}-${args.spec.route}-${args.spec.shape}`;
+  const modernShortRecovery = usesClubShotModel(args.snapshot.shotModel) && args.spec.key !== undefined;
+  const id = `${args.hole.id ?? "hole"}-recovery-${args.shotNumber}-${args.spec.route}-${args.spec.shape}${args.spec.key ? `-${args.spec.key}` : ""}`;
   const clubSpec = args.profile.clubs.find((candidate) => candidate.name === selection.club.label) ?? args.profile.clubs[0];
   const expected = evalShotExpectedCost({
     course: args.course,
@@ -417,6 +467,7 @@ function recoveryCandidate(args: {
     power: selection.power,
     technique: args.spec.technique,
     flightProfile: args.spec.flightProfile,
+    ...(modernShortRecovery ? { style: shotStyleForTechnique(selection.club.id, args.spec.technique) } : {}),
     expectedStrokes: 1,
     variance: 0,
     hazardRisk: 0,
@@ -447,6 +498,7 @@ function recoveryCandidate(args: {
   const reliefCount = samples.filter((outcome) => outcome.relief?.status === "resolved").length;
   const averageRemaining = samples.reduce((sum, outcome) => sum + distance(outcome.finalPosition ?? outcome.rest, args.hole.green!), 0) / samples.length;
   const averageLieQuality = samples.reduce((sum, outcome) => sum + lieQuality(outcome.lieAfter), 0) / samples.length;
+  const stalledRate = samples.filter((outcome) => distance(outcome.finalPosition ?? outcome.rest, args.from) < .3).length / samples.length;
   const collisionRate = (obstacleHits + terrainHits * .65) / samples.length;
   const relevantClearance = plannedClearance.clearance
     .filter((evidence) => evidence.relationship !== "around" || (evidence.horizontalClearanceYards ?? 0) < args.course.yardsPerTile * 3)
@@ -485,7 +537,10 @@ function recoveryCandidate(args: {
     + penaltyCost
     + collisionRisk * (1.15 - args.capabilities.recovery / 260)
     + (1 - nextShotQuality) * .52
-    + routeCost;
+    + routeCost
+    // A tree near a line is not proof of a collision. Rank the actual shared
+    // outcome, including short outward escapes, and reject repeated contacts.
+    + (modernShortRecovery ? averageRemaining * args.course.yardsPerTile / 35 + stalledRate * 5 : 0);
   const collisionDetail = relevantClearance
     ? `obstacle:${relevantClearance.obstacleType ?? "terrain"} relationship:${relevantClearance.relationship ?? "clear"} clearance:${relevantClearance.clearanceYards.toFixed(1)}yd collision-risk:${Math.round(collisionRisk * 100)}%`
     : `obstacle:clear collision-risk:${Math.round(collisionRisk * 100)}%`;
@@ -572,7 +627,11 @@ export function generateRecoveryCandidates(args: {
   const priorDistanceYards = distance(prior?.rest ?? latest?.from ?? args.from, args.hole.green) * args.course.yardsPerTile;
   const cycleRisk = !!latest && currentDistanceYards >= priorDistanceYards - 4;
   const openCycleGuard = cycleRisk && routeObstacle(args.course, args.from, args.hole.green) === null;
-  const candidates = recoverySpecs(args.course, args.hole, args.from)
+  const modernShortRecovery = hasModernShortObstacleRecovery(args.course, args.from, args.hole.green, snapshot);
+  const specs = modernShortRecovery
+    ? modernShortRecoverySpecs(args.course, args.hole, args.from, snapshot)
+    : recoverySpecs(args.course, args.hole, args.from);
+  const candidates = specs
     .map((spec) => recoveryCandidate({
       ...args,
       lie,
@@ -585,7 +644,7 @@ export function generateRecoveryCandidates(args: {
     .filter((candidate): candidate is ShotIntent => candidate !== null);
   // An open repeated stall consumes only candidates that materially shorten
   // the intended leave. Obstructed routes retain their sideways choices.
-  const converging = openCycleGuard
+  const converging = openCycleGuard && !modernShortRecovery
     ? candidates.filter((candidate) => distance(candidate.target, args.hole.green!) <= Math.max(3, distance(args.from, args.hole.green!) * .5))
     : candidates;
   return (converging.length > 0 ? converging : candidates)
@@ -976,7 +1035,10 @@ export function followUpIntent(args: {
     }
   }
   const ordinaryLie = args.lie === "tee" || args.lie === "fairway" || args.lie === "green";
-  const recoveryCandidates = !ordinaryLie || args.obstacleRecoveryContext === true
+  const modernShortObstacleRecovery = hasModernShortObstacleRecovery(args.course, args.from, target, args.snapshot);
+  const modernObstacleLine = modernShortObstacleRecovery
+    && routeObstacle(args.course, args.from, target) !== null;
+  const recoveryCandidates = !ordinaryLie || args.obstacleRecoveryContext === true || modernObstacleLine
     ? generateRecoveryCandidates({ ...args, sampleCount: 1 })
     : [];
   if (recoveryCandidates.length > 0) {
@@ -985,7 +1047,7 @@ export function followUpIntent(args: {
     const stalledOpenRecovery = !!latest
       && distance(args.from, target) >= distance(prior?.rest ?? latest.from, target) - .4
       && routeObstacle(args.course, args.from, target) === null;
-    const chosen = args.capabilities.riskStyle === "conservative" && !stalledOpenRecovery
+    const chosen = args.capabilities.riskStyle === "conservative" && !stalledOpenRecovery && !modernShortObstacleRecovery
       ? recoveryCandidates.find((candidate) => candidate.facts.some((fact) => fact.code === "context" && fact.detail.includes("recovery:safe"))) ?? recoveryCandidates[0]
       : recoveryCandidates[0];
     const intent: ShotIntent = {

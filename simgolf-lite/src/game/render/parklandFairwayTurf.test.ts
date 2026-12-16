@@ -41,6 +41,24 @@ describe("Parkland fairway finish", () => {
     expect(light[3]).toBe(dark[3]);
   });
 
+  it("keeps broad fairway mowing and accessibility pixels while softening only narrow cuts", () => {
+    const { components, width, height } = rectangularFairway();
+    const frame = parklandMowingFrame(components[0], width, height, []);
+    expect(frame.narrowness).toBe(0);
+    expect(parklandMowingUv(frame, 3, 4)[1]).toBe(0);
+    expect(parklandMowingBandsPixel(.20, true, frame.narrowness)).toEqual(parklandMowingBandsPixel(0, true));
+    expect(parklandMowingBandsPixel(.30, true, frame.narrowness)).toEqual(parklandMowingBandsPixel(.5, true));
+    for (let i = 0; i <= 64; i++) {
+      const phase = i / 64;
+      expect(parklandMowingBandsPixel(phase, false, 1)).toEqual(parklandMowingBandsPixel(phase, false, 0));
+      expect(parklandMowingBandsPixel(phase, true, 1)).toEqual(parklandMowingBandsPixel(phase + 1, true, 1));
+    }
+    const narrowAlpha = parklandMowingBandsPixel(0, true, 1)[3];
+    const wideAlpha = parklandMowingBandsPixel(0, true, 0)[3];
+    expect(narrowAlpha / wideAlpha).toBeGreaterThan(.8);
+    expect(narrowAlpha / wideAlpha).toBeLessThan(.9);
+  });
+
   it("builds one tightly sampled, softly feathered collar on the natural exterior", () => {
     const { width, height, tiles, components } = rectangularFairway();
     // One side runs next to sand, which owns its own presentation.
@@ -51,7 +69,7 @@ describe("Parkland fairway finish", () => {
     expect(collar.uvs).toContain(0);
     expect(collar.uvs).toContain(0.5);
     expect(collar.uvs).toContain(1);
-    const outer = [...collar.positions].filter((_, index) => index % 4 === 1);
+    const outer = [...collar.positions].filter((_, index) => index % 6 === 1);
     expect(outer.some((y) => y > 7)).toBe(true);
     expect(parklandCollarPixel(0, 0.5, true)[3]).toBe(0);
     expect(parklandCollarPixel(0.28, 0.5, true)[3]).toBeGreaterThan(100);
@@ -76,18 +94,23 @@ describe("Parkland fairway finish", () => {
     for (let x = 1; x < width; x++) {
       expect(u(x, 1) - u(x - 0.25, 1)).toBeCloseTo(u(x + 0.25, 1) - u(x, 1));
     }
-    const light = parklandMowingBandsPixel(0, true);
-    const dark = parklandMowingBandsPixel(0.5, true);
+    expect(frame.narrowness).toBe(1);
+    expect(parklandMowingUv(frame, 2, 1)[1]).toBe(1);
+    const light = parklandMowingBandsPixel(0, true, frame.narrowness);
+    const dark = parklandMowingBandsPixel(0.5, true, frame.narrowness);
     const contrast = (light[1] - dark[1]) * light[3] / 255;
-    expect(contrast).toBeGreaterThan(18);
-    expect(contrast).toBeLessThan(22);
-    // A defined central cut stays legible on single-cell approaches.
-    expect(parklandMowingBandsPixel(.20, true)).toEqual(light);
-    expect(parklandMowingBandsPixel(.30, true)).toEqual(dark);
+    expect(contrast).toBeGreaterThan(16);
+    expect(contrast).toBeLessThan(19);
+    // The striped nap stays legible, but the transition now begins before
+    // the old plateau ends, so narrow approaches don't become hard blocks.
+    expect(parklandMowingBandsPixel(.20, true, 1)[1]).toBeLessThan(light[1]);
+    expect(parklandMowingBandsPixel(.30, true, 1)[1]).toBeGreaterThan(dark[1]);
+    expect(parklandMowingBandsPixel(.25, true, 1)[1]).toBe(Math.round((light[1] + dark[1]) / 2));
     const collar = parklandFairwayCollar(components, Object.freeze(tiles), width, height, point => point);
     const depths: number[] = [];
-    for (let i = 0; i < collar.positions.length; i += 4) {
-      const [x, outer, , inner] = collar.positions.subarray(i, i + 4);
+    for (let i = 0; i < collar.positions.length; i += 6) {
+      const [x, outer, , seam, , inner] = collar.positions.subarray(i, i + 6);
+      expect(seam).toBe(1);
       expect(outer).toBeGreaterThan(0.5);
       expect(outer).toBeLessThan(1);
       expect(inner).toBeGreaterThan(1);
@@ -96,8 +119,48 @@ describe("Parkland fairway finish", () => {
       if (depths.length) expect(Math.abs(outer - depths.at(-1)!)).toBeLessThan(0.04);
       depths.push(outer);
     }
-    expect(Math.max(...depths) - Math.min(...depths)).toBeGreaterThan(0.2);
+    expect(Math.max(...depths) - Math.min(...depths)).toBeGreaterThan(0.17);
     expect(parklandFairwayCollar(components, tiles, width, height, point => point)).toEqual(collar);
+  });
+
+  it("anchors the shoulder midtone to grade and gradually opens the approach to a finishing green", () => {
+    const width = 15, height = 7;
+    const tiles = Array<Terrain>(width * height).fill("rough");
+    for (let x = 2; x < 10; x++) tiles[3 * width + x] = "fairway";
+    tiles[3 * width + 10] = "green";
+    const original = [...tiles];
+    // Hold the authoritative contour fixed so the extra width is measured
+    // independently of material rounding at the green junction.
+    const run = Array.from({ length: 25 }, (_, i) => ({ x: 3 + i / 4, y: 3 }));
+    const components = buildLandscapeComponents(tiles, width, height);
+    const project = ({ x, y }: Point) => ({ x: x * 2 - y, y: y + x * x * 0.02 });
+    const collar = parklandFairwayCollar(components, Object.freeze(tiles), width, height, project, [run]);
+    expect(collar.positions.length).toBe(run.length * 6);
+    expect(collar.indices.length).toBe((run.length - 1) * 12);
+    expect(Math.max(...collar.indices)).toBe(run.length * 3 - 1);
+    for (let i = 0; i < run.length; i++) {
+      const seam = project(run[i]);
+      expect(collar.positions[i * 6 + 2]).toBeCloseTo(seam.x, 5);
+      expect(collar.positions[i * 6 + 3]).toBeCloseTo(seam.y, 5);
+      expect(collar.uvs[i * 6 + 2]).toBeCloseTo(0.6);
+    }
+    const baselineTiles = [...tiles];
+    baselineTiles[3 * width + 10] = "rough";
+    const baseline = parklandFairwayCollar(components, baselineTiles, width, height, point => point, [run]);
+    const flared = parklandFairwayCollar(components, tiles, width, height, point => point, [run]);
+    const extraWidth = run.map((_, i) => baseline.positions[i * 6 + 1] - flared.positions[i * 6 + 1]);
+    expect(extraWidth[0]).toBe(0);
+    expect(extraWidth.at(-1)).toBeGreaterThan(0.04);
+    for (let i = 1; i < extraWidth.length; i++) {
+      expect(extraWidth[i]).toBeGreaterThanOrEqual(extraWidth[i - 1] - 1e-6);
+      expect(extraWidth[i] - extraWidth[i - 1]).toBeLessThan(0.012);
+    }
+    // A larger authored green retains its existing surround treatment.
+    const broadGreen = [...tiles];
+    broadGreen[3 * width + 11] = "green";
+    const broad = parklandFairwayCollar(components, broadGreen, width, height, point => point, [run]);
+    expect(broad.positions).toEqual(baseline.positions);
+    expect(tiles).toEqual(original);
   });
 
   it("rounds both directions of a right-angle cut unless a protected cell touches it", () => {

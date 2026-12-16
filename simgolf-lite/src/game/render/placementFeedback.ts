@@ -2,6 +2,7 @@ import type { ConcessionType, Course, Decoration, Obstacle, Point } from "../mod
 import { BUILDING_SPECS, buildingAtTile, buildingVisualFrame, quoteBuildingPlacement } from "../models/buildings";
 import { canPlaceDecoration, decorationAtTile, decorationCost, decorationTiles, decorationVisual } from "../models/decorations";
 import { naturalFeatureInstallationQuote } from "../models/plantRegistry";
+import { nearbyPinForTree } from "../models/treeSiting";
 import { isOwnedTile } from "../estate/estate";
 import { isWaterHazard } from "../models/terrainRules";
 import { isConcessionUnlocked, isObstacleUnlocked } from "../progression/progression";
@@ -28,6 +29,7 @@ export interface PlacementFeedback {
   flip: boolean;
   cost: number;
   valid: boolean;
+  nearbyPin?: ReturnType<typeof nearbyPinForTree>;
 }
 export type PlacementReceipt = Point & { cost: number; at: number };
 
@@ -66,6 +68,7 @@ export function placementFeedback(course: Course, { x, y }: Point, context: Plac
       if (isWaterHazard(course.tiles[r * course.width + c])) nearWater = true;
   const { variant, scale } = pickNaturalProp({ theme: course.theme, runSeed: context.seed, obstacle, terrain,
     elevation: course.elevations[index] ?? 0, nearWater, cultivated: isCultivatedNaturalProp(obstacle, course.buildings ?? []) });
+  const valid = isOwnedTile(course, x, y) && !isWaterHazard(terrain) && isObstacleUnlocked(obstacle.type, reputation) && cash >= cost;
   return { fp: { x, y, w: 1, d: 1 }, frame: variant.frame, width: .72 * scale, anchor: variant.anchor, flip: false, cost,
-    valid: isOwnedTile(course, x, y) && !isWaterHazard(terrain) && isObstacleUnlocked(obstacle.type, reputation) && cash >= cost };
+    valid, nearbyPin: valid && obstacle.type === "tree" ? nearbyPinForTree(course, obstacle) : undefined };
 }

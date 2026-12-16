@@ -9,6 +9,7 @@ import type { MessageKey } from "../i18n/catalog";
 import "./HoleInspector.css";
 import { dailyPinFallbacks, getParSetting, getPinPosition, getTeeBox, PIN_ROTATIONS, TEE_SETS, validateHoleCourseSetup } from "../game/models/courseSetup";
 import { analyzePinFairness } from "../game/greens/pinFairness";
+import { GreenTreeReview, type GreenTreeReviewProps } from "./GreenTreeReview";
 
 interface HoleInspectorProps {
   holeIndex: number;
@@ -30,6 +31,7 @@ interface HoleInspectorProps {
   selectedTeeSet?: TeeSet;
   onSelectTeeSet?: (teeSet: TeeSet) => void;
   onSetTeePar?: (teeSet: TeeSet, setting: ParSetting) => void;
+  treeReview?: Pick<GreenTreeReviewProps, "cash" | "costMult" | "protectedTrees" | "editingLocked" | "onRemoveTree">;
 }
 
 function MarkerRow(props: { id: string; label: string; placed: boolean; onPlace: () => void; onRemove: () => void }) {
@@ -75,6 +77,7 @@ export function HoleInspector({
   selectedTeeSet = "member",
   onSelectTeeSet,
   onSetTeePar,
+  treeReview,
 }: HoleInspectorProps) {
   const { scratchShotsToGreen, bogeyShotsToGreen, autoPar, reachableInTwo, effectiveDistanceYards, issues } =
     evaluation;
@@ -208,6 +211,13 @@ export function HoleInspector({
       </div>
 
       {thumbnail}
+
+      <GreenTreeReview
+        course={course}
+        pin={getPinPosition(hole, pinFallback?.pinRotation ?? course.activePinRotation ?? "A")}
+        {...treeReview}
+        onMovePin={onBeginPinPlacement ? () => onBeginPinPlacement(pinFallback?.pinRotation ?? course.activePinRotation ?? "A") : undefined}
+      />
 
       <section aria-label={translateCurrent("courseSetup.region")} style={{ margin: "12px 0", padding: 10, background: "rgba(255,255,255,.72)", border: "1px solid #c9b999", borderRadius: 7 }}>
         <div className="cc-hole-setup-header">

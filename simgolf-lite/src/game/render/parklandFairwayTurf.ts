@@ -8,6 +8,7 @@ const MOWING_PERIOD_TILES = 3.8;
 export interface FairwayMowingFrame {
   acrossBands: Point;
   phase: number;
+  narrowness: number;
 }
 
 export function parklandMowingFrame(
@@ -53,21 +54,22 @@ export function parklandMowingFrame(
   // A shallow diagonal pass on narrow cuts avoids evenly spaced, tile-sized
   // blocks. Ease back to the route bearing as the surface opens up.
   const crossVariance = (xx + yy - Math.hypot(xx - yy, 2 * xy)) / (2 * component.cells.length);
-  bearing += 0.34 * (1 - smoothstep(0, 0.5, crossVariance));
+  const narrowness = 1 - smoothstep(0, 0.5, crossVariance);
+  bearing += 0.34 * narrowness;
   const phase = ((Math.imul(width, 31) ^ Math.imul(height, 113)) >>> 0) % 53 / 53;
-  return { acrossBands: { x: Math.cos(bearing), y: Math.sin(bearing) }, phase };
+  return { acrossBands: { x: Math.cos(bearing), y: Math.sin(bearing) }, phase, narrowness };
 }
 
 export function parklandMowingUv(frame: FairwayMowingFrame, x: number, y: number): readonly [number, number] {
-  return [(x * frame.acrossBands.x + y * frame.acrossBands.y) / MOWING_PERIOD_TILES + frame.phase, 0.5];
+  return [(x * frame.acrossBands.x + y * frame.acrossBands.y) / MOWING_PERIOD_TILES + frame.phase, frame.narrowness];
 }
 
 // Pinch the ribbon near a third material, including the diagonal cell at a
 // junction. A transparent endpoint alone still paints a triangular sliver.
 function shoulderClearance(point: Point, tiles: readonly Terrain[], width: number, height: number) {
-  let limit = 0.4;
-  for (let y = Math.max(0, Math.floor(point.y - 0.4)); y <= Math.min(height - 1, point.y + 0.4); y++) {
-    for (let x = Math.max(0, Math.floor(point.x - 0.4)); x <= Math.min(width - 1, point.x + 0.4); x++) {
+  let limit = 0.48;
+  for (let y = Math.max(0, Math.floor(point.y - 0.48)); y <= Math.min(height - 1, point.y + 0.48); y++) {
+    for (let x = Math.max(0, Math.floor(point.x - 0.48)); x <= Math.min(width - 1, point.x + 0.48); x++) {
       const terrain = tiles[y * width + x];
       if (terrain === "fairway" || terrain === "rough" || terrain === "deep_rough") continue;
       limit = Math.min(limit, Math.max(0, x - point.x, point.x - x - 1, y - point.y, point.y - y - 1));
@@ -87,6 +89,17 @@ export function parklandFairwayCollar(
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
+  // Only a finishing green with one authoritative cell receives an approach
+  // flare. Larger authored greens already have their own broad surrounds.
+  const finishingGreens: Point[] = [];
+  for (let cell = 0; cell < tiles.length; cell++) {
+    if (tiles[cell] !== "green") continue;
+    const x = cell % width, y = Math.floor(cell / width);
+    const neighbors = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]
+      .filter(([u, v]) => u >= 0 && u < width && v >= 0 && v < height)
+      .map(([u, v]) => tiles[v * width + u]);
+    if (!neighbors.includes("green") && neighbors.includes("fairway")) finishingGreens.push({ x: x + 0.5, y: y + 0.5 });
+  }
   for (const points of runs) {
     const last = points.length - 1;
     const closed = points[0].x === points[last].x && points[0].y === points[last].y;
@@ -97,15 +110,19 @@ export function parklandFairwayCollar(
       const dx = next.x - previous.x;
       const dy = next.y - previous.y;
       const length = Math.hypot(dx, dy) || 1;
-      // Both margins follow the same slow, world-space drift. The outer
-      // falloff never reaches halfway across the adjacent cell, and the
-      // inner falloff leaves a clear mown center even on one-cell strips.
+      // A broad, uneven first cut softens long straight brush passes. Keep
+      // its outer limit short of the neighboring lie center and leave the
+      // center of even a one-cell fairway available for the mowing bands.
       const drift = 0.68 * Math.sin(point.x * 0.67 + point.y * 0.91)
         + 0.32 * Math.sin(point.y * 1.49 - point.x * 1.28);
       const grain = Math.sin(point.x * 17.3 + point.y * 9.7) * Math.cos(point.y * 21.3 - point.x * 5.6);
       const clearance = shoulderClearance(point, tiles, width, height);
-      const outside = Math.min(clearance, 0.23 + 0.13 * drift + 0.012 * grain);
-      const inside = Math.min(clearance, 0.13 - 0.05 * drift + 0.012 * grain);
+      let approach = 0;
+      for (const green of finishingGreens) {
+        approach = Math.max(approach, 1 - smoothstep(0.75, 3.5, Math.hypot(point.x - green.x, point.y - green.y)));
+      }
+      const outside = Math.min(clearance, 0.31 + 0.11 * drift + 0.007 * grain + 0.075 * approach);
+      const inside = Math.min(clearance, 0.16 - 0.025 * drift + 0.008 * grain);
       const outer = project({
         x: Math.max(0, Math.min(width, point.x + dy / length * outside)),
         y: Math.max(0, Math.min(height, point.y - dx / length * outside)),
@@ -115,11 +132,18 @@ export function parklandFairwayCollar(
         y: Math.max(0, Math.min(height, point.y + dx / length * inside)),
       });
       const fade = !closed && (index === 0 || index === last) ? 0 : 0.5;
-      positions.push(outer.x, outer.y, inner.x, inner.y);
-      uvs.push(0, fade, 1, fade);
+      const seam = project(point);
+      // Pin the shared midtone to the actual boundary. With only two ribbon
+      // vertices, varying the outside width moved that midtone away from the
+      // seam and left a dark rail showing through on straight approaches.
+      positions.push(outer.x, outer.y, seam.x, seam.y, inner.x, inner.y);
+      uvs.push(0, fade, 0.6, fade, 1, fade);
       if (index === 0) continue;
-      const vertex = firstVertex + index * 2;
-      indices.push(vertex - 2, vertex, vertex + 1, vertex - 2, vertex + 1, vertex - 1);
+      const vertex = firstVertex + index * 3;
+      for (let band = 0; band < 2; band++) {
+        const v = vertex + band;
+        indices.push(v - 3, v, v + 1, v - 3, v + 1, v - 2);
+      }
     }
   }
   return { positions: new Float32Array(positions), uvs: new Float32Array(uvs), indices: new Uint32Array(indices) };
@@ -130,15 +154,19 @@ function smoothstep(lo: number, hi: number, value: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export function parklandMowingBandsPixel(phase: number, standardColorVision: boolean): [number, number, number, number] {
+export function parklandMowingBandsPixel(phase: number, standardColorVision: boolean, narrowness = 0): [number, number, number, number] {
+  // Narrow cuts should read as one mown route with a gentle change in nap,
+  // rather than disconnected blocks. Keep broad fairways and a11y intact.
+  const narrow = standardColorVision ? Math.max(0, Math.min(1, narrowness)) : 0;
   const light = standardColorVision ? [170, 194, 109] : [245, 245, 245];
   const dark = standardColorVision ? [54, 111, 58] : [46, 46, 46];
-  const mix = smoothstep(-0.21, 0.21, Math.cos(phase * Math.PI * 2));
+  const transition = 0.21 + 0.17 * narrow;
+  const mix = smoothstep(-transition, transition, Math.cos(phase * Math.PI * 2));
   return [
     Math.round(dark[0] + (light[0] - dark[0]) * mix),
     Math.round(dark[1] + (light[1] - dark[1]) * mix),
     Math.round(dark[2] + (light[2] - dark[2]) * mix),
-    standardColorVision ? 65 : 48,
+    standardColorVision ? Math.round(65 - 10 * narrow) : 48,
   ];
 }
 
@@ -147,9 +175,9 @@ export function parklandCollarPixel(across: number, along: number, standardColor
   // ways. A dark stroke here makes narrow holes look like parallel rails.
   const strength = smoothstep(0, 0.35, across) * (1 - smoothstep(0.66, 1, across));
   const ends = smoothstep(0, 0.4, Math.min(along, 1 - along));
-  const alpha = Math.round(strength * ends * (standardColorVision ? 167 : 80));
+  const alpha = Math.round(strength * ends * (standardColorVision ? 194 : 80));
   const cut = smoothstep(0.38, 0.84, across);
   return standardColorVision
-    ? [Math.round(60 + 26 * cut), Math.round(128 + 18 * cut), Math.round(65 + 9 * cut), alpha]
+    ? [Math.round(72 + 24 * cut), Math.round(133 + 18 * cut), Math.round(66 + 10 * cut), alpha]
     : [105, 105, 105, alpha];
 }

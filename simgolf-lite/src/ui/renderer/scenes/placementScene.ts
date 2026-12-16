@@ -1,4 +1,5 @@
 import * as PIXI from "pixi.js";
+import { translateCurrent as t } from "../../../i18n/core";
 import { formatCurrency } from "../../../i18n/format";
 import { getPropFrame } from "../../../render/atlas";
 import { frontCorner, placeObject } from "../../../game/render/objectPlacement";
@@ -38,6 +39,19 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
       const ring = tileDiamondCorners(x, y, input.surfaceHeightAt(x+.5,y+.5), input.rotation);
       footprint.poly(ring.flatMap(p=>[p.x,p.y])).fill({ color, alpha: .22 }).stroke({ color, width: 1.8 });
     }
+    if (quote.nearbyPin) {
+      const { pin } = quote.nearbyPin;
+      const center = (x: number, y: number) => tileCenterIso(x, y, input.surfaceHeightAt(x + .5, y + .5), input.rotation);
+      const start = center(fp.x, fp.y);
+      const end = center(pin.x, pin.y);
+      const steps = Math.ceil(Math.hypot(start.x - end.x, start.y - end.y) / 8);
+      for (let i = 1; i < steps; i++) {
+        const u = i / steps;
+        footprint.circle(start.x + u * (end.x - start.x), start.y + u * (end.y - start.y), 1.25);
+      }
+      footprint.fill({ color, alpha: .92 });
+      footprint.ellipse(end.x, end.y, 7, 3.5).stroke({ color, width: 1.4 });
+    }
     const texture = getPropFrame(input.course.theme, input.graphicsQuality, frame);
     if (!texture) return;
     const tree = input.firstFairway && tool.kind === "nature";
@@ -68,8 +82,12 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
         const at = input.worldPointToScreen(point.x+.5, point.y+.5, input.surfaceHeightAt(point.x+.5, point.y+.5));
         const valid = paid || (quote ? quote.valid : brush?.affordable && brush.changedCount > 0);
         const price = paid?.cost ?? quote?.cost ?? brush?.net ?? 0;
-        const text = !valid ? "× " + (price ? formatCurrency(price) : "") :
+        const priceText = !valid ? "× " + (price ? formatCurrency(price) : "") :
           (paid ? "✓ " : "") + (price < 0 ? "+" : "") + formatCurrency(Math.abs(price));
+        const near = !paid && quote?.nearbyPin;
+        const text = near
+          ? priceText + " · " + t("treeSiting.distance", { yards: near.yards, hole: near.holeNumber })
+          : priceText;
         if (label.text !== text) label.text = text;
         label.tint = valid ? 0xffffff : 0xff9990;
         label.alpha = paid && !input.reducedMotion ? Math.min(1, (940-age)/280) : 1;

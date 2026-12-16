@@ -755,25 +755,11 @@ export default function App() {
     markDirty();
   }, [capital, gameSession, markDirty]);
 
-  useEffect(() => {
-    if (screen !== "game" || (editorMode !== "PAINT" && editorMode !== "SCULPT")) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable=true]")) return;
-      const command = event.metaKey || event.ctrlKey;
-      if (!command || event.key.toLowerCase() !== "z") return;
-      event.preventDefault();
-      if (event.shiftKey) redoTerrainEdit();
-      else undoTerrainEdit();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editorMode, redoTerrainEdit, screen, undoTerrainEdit]);
+  const [holeEditMode, setHoleEditMode] = useState<ViewMode>("global"); // "global" or "hole"
   const [saveModalCanSave, setSaveModalCanSave] = useState(false);
   const payloadSequenceRef = useRef(0);
   const [showObstacles, setShowObstacles] = useState(true);
   const [viewMode, setViewMode] = useState<"COZY" | "ARCHITECT">(() => appProfile.graphics.gridOverlays ? "ARCHITECT" : "COZY");
-  const [holeEditMode, setHoleEditMode] = useState<ViewMode>("global"); // "global" or "hole"
   const [holeEditCamera, setHoleEditCamera] = useState<CameraState | null>(null);
   const [designDockCollapseSignal, setDesignDockCollapseSignal] = useState(0);
   const [minimapViewport] = useState(createMinimapViewport);
@@ -1186,6 +1172,21 @@ export default function App() {
   );
   const activePlayerRound = playerPro.activeRound;
   const playerRoundLocksEditing = (!!activePlayerRound && activePlayerRound.phase !== "round_complete" && activePlayerRound.phase !== "conceded") || Boolean(playerPro.activeChallengeGroupRound);
+  useEffect(() => {
+    if (screen !== "game" || playerRoundLocksEditing) return;
+    if (editorMode !== "PAINT" && editorMode !== "SCULPT" && editorMode !== "OBSTACLE" && holeEditMode !== "hole") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable=true]")) return;
+      const command = event.metaKey || event.ctrlKey;
+      if (!command || event.key.toLowerCase() !== "z") return;
+      event.preventDefault();
+      if (event.shiftKey) redoTerrainEdit();
+      else undoTerrainEdit();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editorMode, holeEditMode, playerRoundLocksEditing, redoTerrainEdit, screen, undoTerrainEdit]);
   const selectedPlant = selectedPlantId
     ? plantDefinition(selectedPlantId)
     : undefined;
@@ -6993,6 +6994,7 @@ export default function App() {
                   borderBottom: "1px solid rgba(0,0,0,0.1)",
                   display: "flex",
                   gap: 8,
+                  flexWrap: "wrap",
                   flexShrink: 0,
                 }}
               >
@@ -7011,6 +7013,18 @@ export default function App() {
                   style={holeEditorNavButtonStyle}
                 >
                   <T id="auto.app.next" /></button>
+                <button
+                  onClick={undoTerrainEdit}
+                  disabled={!editorHistoryRef.current.undo.length || playerRoundLocksEditing}
+                  style={holeEditorNavButtonStyle}
+                >
+                  <T id="holeInspector.undo" /></button>
+                <button
+                  onClick={redoTerrainEdit}
+                  disabled={!editorHistoryRef.current.redo.length || playerRoundLocksEditing}
+                  style={holeEditorNavButtonStyle}
+                >
+                  <T id="holeInspector.redo" /></button>
               </div>
               <div style={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
                 <Suspense fallback={<div aria-live="polite" style={{ padding: 16 }}><T id="courseSetup.loadingInspector" /></div>}>
@@ -7023,6 +7037,16 @@ export default function App() {
                   onFlyover={startFlyover}
                   course={course}
                   hole={course.holes[activeHoleIndex]}
+                  treeReview={{
+                    cash: world.cash,
+                    costMult,
+                    protectedTrees: world.constraints?.protectedTrees,
+                    editingLocked: playerRoundLocksEditing,
+                    onRemoveTree: playerRoundLocksEditing ? undefined : ({ x, y }) => {
+                      if (appProfile.gameplay.confirmBulldoze && !window.confirm(t("confirm.bulldoze"))) return;
+                      dispatch({ type: "REMOVE_OBSTACLE", x, y });
+                    },
+                  }}
                   thumbnail={<HoleMinimap course={course} hole={course.holes[activeHoleIndex]} holeIndex={activeHoleIndex} thumbnail />}
                   onSetHoleIndex={(newIndex: number) => {
                     // Update hole.holeIndex in course
