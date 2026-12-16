@@ -14,6 +14,7 @@ import { currentM27PhaseObservation, startM27PhaseObservation } from "../game/re
 import { destroySceneSubtree } from "../game/render/destroySceneSubtree";
 import { releaseIdleGraphicsPools } from "../game/render/releaseIdleGraphicsPools";
 import * as PIXI from "pixi.js";
+import { courseAntialias } from "./renderer/courseAntialias";
 import type { ConcessionType, Course, DecorationKind, DecorationRotation, Hole, Obstacle, Point, SurfaceFeature, TeeSet, Terrain, TerrainAuthoringTool } from "../game/models/types";
 import type { ShotRoutePresentation } from "../game/presentation/shotRoutePresentation";
 import type { GolferRenderData } from "../game/live/types";
@@ -2066,7 +2067,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         backgroundColor: 0xdfe8d8, // soft parchment-green backdrop
         // Avoid presenting empty frames while the scene modules and atlases load.
         autoStart: false,
-        antialias: true,
+        antialias: courseAntialias(PIXI.getTestContext),
         resolution: (window.devicePixelRatio || 1) * initialRendererConfigRef.current.resolutionScale,
         autoDensity: true,
       });
