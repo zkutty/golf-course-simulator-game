@@ -18,7 +18,7 @@ import {
 /** Optional, separately versioned presentation state. Never a reward authority. */
 export interface OpeningDemo {
   /** Absent in the operator utility and its legacy saves. */
-  returnTo?: "public-three";
+  returnTo?: "public-three" | "creative";
   version: 1;
   cursor: number;
   candidate: InvitedPreviewEvidence | null;
@@ -318,7 +318,7 @@ export function hasOpeningEdit(course: Course, opening: OpeningDemo): boolean {
  */
 export function retestOpening(course: Course, world: World, baseline: InvitedPreviewEvidence): InvitedPreviewEvidence | null {
   if ((world.runSeed >>> 0) !== baseline.runSeed) return null;
-  const result = createInvitedPreviewEvidence(course, { ...world, runSeed: baseline.runSeed }, !!baseline.playback);
+  const result = createInvitedPreviewEvidence(course, { ...world, runSeed: baseline.runSeed }, !!baseline.playback, baseline.holeIndex);
   if (!result || result.holeId !== baseline.holeId || result.holeIndex !== baseline.holeIndex) return null;
   const { id: _id, ...candidate } = result;
   candidate.group = candidate.group.map((golfer, index) => ({ ...golfer, name: baseline.group[index]?.name ?? golfer.name }));
@@ -343,6 +343,13 @@ export function openingRiskLeave(golfer: InvitedPreviewEvidence["group"][number]
       riskyLeaves: measure.riskyLeaves + Number(severity > 0),
     };
   }, { risk: 0, riskyLeaves: 0 });
+}
+
+/** Scores are recorded to hundredths of a percentage point. Differences
+ * under a tenth remain available in Details but cannot decide a retest. */
+export function satisfactionChange(row: OpeningComparison["measures"][number]): number {
+  const hundredths = Math.round(row.satisfactionAfter * 100) - Math.round(row.satisfactionBefore * 100);
+  return Math.abs(hundredths) < 10 ? 0 : hundredths;
 }
 
 export function compareOpening(
@@ -380,8 +387,8 @@ export function compareOpening(
   if (contextMatches) {
     if (candidate.holeFingerprint === baseline.holeFingerprint) status = "no-meaningful-change";
     else {
-      const improvements = measures.reduce((count, row) => count + Number(row.strokesAfter < row.strokesBefore) + Number(row.satisfactionAfter > row.satisfactionBefore) + Number(row.penaltiesAfter < row.penaltiesBefore) + Number(row.riskAfter < row.riskBefore) + Number(row.riskyLeavesAfter < row.riskyLeavesBefore), 0);
-      const harms = measures.reduce((count, row) => count + Number(row.strokesAfter > row.strokesBefore) + Number(row.satisfactionAfter < row.satisfactionBefore) + Number(row.penaltiesAfter > row.penaltiesBefore) + Number(row.riskAfter > row.riskBefore) + Number(row.riskyLeavesAfter > row.riskyLeavesBefore), 0);
+      const improvements = measures.reduce((count, row) => count + Number(row.strokesAfter < row.strokesBefore) + Number(satisfactionChange(row) > 0) + Number(row.penaltiesAfter < row.penaltiesBefore) + Number(row.riskAfter < row.riskBefore) + Number(row.riskyLeavesAfter < row.riskyLeavesBefore), 0);
+      const harms = measures.reduce((count, row) => count + Number(row.strokesAfter > row.strokesBefore) + Number(satisfactionChange(row) < 0) + Number(row.penaltiesAfter > row.penaltiesBefore) + Number(row.riskAfter > row.riskBefore) + Number(row.riskyLeavesAfter > row.riskyLeavesBefore), 0);
       status = improvements > harms ? "positive" : harms > improvements ? "negative" : "neutral";
     }
   }
@@ -416,7 +423,7 @@ export function normalizeOpeningDemo(value: unknown): OpeningDemo | undefined {
     ? comparisonCandidate : undefined;
   return {
     version: 1,
-    ...(candidate.returnTo === "public-three" ? { returnTo: candidate.returnTo } : {}),
+    ...(candidate.returnTo === "public-three" || candidate.returnTo === "creative" ? { returnTo: candidate.returnTo } : {}),
     cursor: typeof candidate.cursor === "number" && Number.isFinite(candidate.cursor) ? Math.max(0, Math.min(2 * (12 + 6), Math.floor(candidate.cursor))) : 0,
     candidate: normalizeInvitedPreviewEvidence(candidate.candidate),
     targetCells: Array.isArray(candidate.targetCells) ? [...new Set(candidate.targetCells.filter((cell) => Number.isInteger(cell) && cell >= 0 && cell < 1_000_000))].slice(0, 4) : [],

@@ -1,3 +1,4 @@
+import { recordFacilityVisit, recordFirstFee } from "./visitReceipts";
 import { stageGroupTurns } from "./groupTurns";
 import type { Course, Point, World } from "../models/types";
 import { bookedPinRotations, frozenCompletedPin, requestedPinForHole } from "./pinSetup";
@@ -39,7 +40,7 @@ import { observeM49Round } from "../m49/experience";
 import { observedM49MobilityEvidence } from "../m49/mobility";
 import { emptyM51LiveMobilityState } from "../m51/mobility";
 import { applyGolferMobilityReaction, reapplyGroupMobility, releaseFinishedMobilityGroups, reserveGroupMobility } from "../m51/operations";
-import { isCoursePlayable } from "../sim/isCoursePlayable";
+import { acceptsPublicStarts } from "../sim/isCoursePlayable";
 import { shotEnvironmentFromWeather } from "../rules/shotEnvironment";
 
 export interface PublicOperationPolicy {
@@ -70,10 +71,7 @@ function staffCoverageAtMinute(
 
 function eligibleArrivalViews(course: Course, policy?: PublicOperationPolicy) {
   return operatingCourseViews(course).filter(({ layout, course: view }) =>
-    layout.legacyPartial === true
-    || isCoursePlayable(view)
-    || (policy?.tutorialThreeHolePreview === true
-      && scoreCourseHoles(view).holes.filter((hole) => hole.isComplete && hole.isValid).length >= 3)
+    acceptsPublicStarts(view, layout, policy?.tutorialThreeHolePreview)
   );
 }
 
@@ -159,6 +157,7 @@ export function createLiveState(
     arrivals,
     nextArrivalIdx: 0,
     nextGolferId: 1,
+    paidStarts: 0,
     greenFeeCollected: 0,
     concessionCollected: 0,
     concessionTransactions: [],
@@ -500,6 +499,12 @@ export function stepLive(
       state.concessionCollected += mobility.cashDelta;
       state.concessionByType.cart_rental = (state.concessionByType.cart_rental ?? 0) + mobility.cashDelta;
       cashDelta += mobility.cashDelta;
+      for (const sale of mobility.concessionTransactions) {
+        const rental = state.m51?.transactions.find(t => t.id === sale.id);
+        const guest = golfers.find(g => g.id === sale.golferId);
+        if (guest && rental) recordFacilityVisit(state, world?.week ?? 1, sale, guest,
+          course.buildings.find(b => b.id === rental.buildingId));
+      }
     }
     state.roundsStarted += golfers.length;
     state.nextTeeFreeAtByCourse ??= {};
@@ -523,6 +528,15 @@ export function stepLive(
       state.greenFeeCollected += fee * golfers.length;
       golfers.forEach((golfer) => { golfer.spent += fee; });
       if (courseStats) courseStats.greenFees += fee * golfers.length;
+      if (fee > 0) {
+        if (state.paidStarts != null) state.paidStarts += golfers.length;
+        // Existing saves may already have banked a day or a whole season
+        // before receipts existed. Do not relabel their next start as first.
+        if (state.greenFeeCollected === fee * golfers.length && !state.receipts?.some(r => r.kind === "fee")
+          && !Object.values(world?.paceOperations?.courses ?? {}).some(history => history.samples.some(sample => sample.greenFeeRevenue > 0))) {
+          recordFirstFee(state, course, world?.week ?? 1, golfers, fee);
+        }
+      }
       if (state.pace) ensureCoursePaceMetrics(state.pace, courseId).greenFeeRevenue += fee * golfers.length;
     }
   }
@@ -676,6 +690,9 @@ export function stepLive(
       state.concessionByType[concession.buildingType] =
         (state.concessionByType[concession.buildingType] ?? 0) + concession.amount;
       cashDelta += concession.amount;
+      recordFacilityVisit(state, world?.week ?? 1, transaction, g, course.buildings.find(b =>
+        b.type === concession.buildingType && b.x === concession.buildingX && b.y === concession.buildingY
+        && (!concession.buildingId || b.id === concession.buildingId)));
     }
     if (g.scoredHoles > previousScored && (state.beverageCoverageByCourse?.[g.courseId ?? ""] ?? 0) > 0 && operations.beverage.menu !== "off" && operations.beverage.passes > 0) {
       const interval = Math.max(1, Math.ceil(g.holePar.length / operations.beverage.passes));

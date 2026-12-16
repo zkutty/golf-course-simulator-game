@@ -1,6 +1,6 @@
 import type { Course, WeekResult, World } from "../models/types";
 import { operatingCourseViews } from "../models/courseLayouts";
-import { computeCourseRatingAndSlope } from "./courseRating";
+import { computeRatingsByTee, isPublishableRating } from "./courseRating";
 import { scoreCourseHoles } from "./holes";
 import { demandIndex } from "./score";
 import { plannedGolfersForDay } from "../live/demand";
@@ -20,15 +20,16 @@ export interface CourseOperationalMetrics {
 
 export function courseOperationalMetrics(course: Course, world: World, courseId?: string): CourseOperationalMetrics[] {
   return operatingCourseViews(course).filter(({ layout }) => !courseId || layout.id === courseId).map(({ layout, course: view }) => {
-    const rating = computeCourseRatingAndSlope(view);
+    const rating = computeRatingsByTee(view).member;
+    const publish = isPublishableRating(rating, layout.roundLength);
     const score = scoreCourseHoles(view);
     return {
       courseId: layout.id,
       name: layout.name,
       greenFee: layout.greenFee,
       holes: view.holes.length,
-      rating: rating.courseRating,
-      slope: rating.slope,
+      rating: publish ? rating.courseRating : 0,
+      slope: publish ? rating.slope : 0,
       quality: score.courseQuality,
       demand: demandIndex(view, world),
       dailyVisitors: plannedGolfersForDay(view, world),

@@ -52,3 +52,5 @@
 .cc-objectives-mini-heading span { color: #6b7280; }
 .cc-objectives-mini-content > .cc-objective-progress { margin-top: 4px; }
 @media (prefers-reduced-motion: reduce) { .cc-objective-progress-fill { transition: none; } }
+.cc-objective-summary { display: grid; gap: 4px; padding: 12px; background: #e8efdf; color: #243f30; border-radius: 10px; font-size: .875rem; }
+.cc-objective-summary small { margin-top: 3px; }

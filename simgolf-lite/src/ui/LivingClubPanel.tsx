@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import type { Course, StaffRole, World } from "../game/models/types";
 import type { AppProfile } from "../game/onboarding/profile";
+import { CLUB_FAVORITE_SAMPLE_SIZE, favoriteLocation, type ClubFavorite } from "../game/livingClub/clubFavorite";
 import { loadOpeningKeepsake, openingKeepsakeLocation, removeOpeningKeepsake } from "../game/livingClub/openingKeepsake";
 import { STORY_DEFINITION_BY_ID } from "../game/livingClub/content";
 import { livingPersonName, normalizeLivingClub, normalizeStaffCharacter, type StaffCommand } from "../game/livingClub/livingClub";
@@ -46,6 +47,41 @@ function PendingStory(props: {
   </article>;
 }
 
+export function ClubFavoriteEntry(props: {
+  course: Course;
+  favorite: ClubFavorite;
+  onAcknowledge?: (nickname?: string) => void;
+  onInspect?: (courseId: string, holeId: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const { favorite } = props;
+  const [nickname, setNickname] = useState("");
+  const current = favoriteLocation(props.course, favorite);
+  const original = t("livingClub.signature.location", { course: favorite.courseName, hole: favorite.holeNumber });
+  const location = current && t("livingClub.signature.location", { course: current.courseName, hole: current.holeNumber });
+  return <article className="cc-living-club__visit" data-testid="club-favorite">
+    <small>{t("livingClub.weekDay", { week: formatNumber(favorite.week, locale), day: formatNumber(favorite.day + 1, locale) })} · {original}</small>
+    <h3>{[t("livingClub.signature.title"), favorite.nickname || favorite.holeName].filter(Boolean).join(" · ")}</h3>
+    <p>{t("livingClub.signature.reason", { count: favorite.pleased, total: CLUB_FAVORITE_SAMPLE_SIZE })}</p>
+    {current && props.onInspect
+      ? <button type="button" onClick={() => props.onInspect?.(current.courseId, current.holeId)}>
+          {t("livingClub.signature.inspect", { location: [location, current.holeName].filter(Boolean).join(" · ") })}
+        </button>
+      : !current && <small>{t("livingClub.signature.retired")}</small>}
+    {!favorite.acknowledged && props.onAcknowledge && <>
+      <label>{t("livingClub.signature.nickname")}
+        <input type="text" maxLength={36} value={nickname} onChange={(e) => setNickname(e.target.value)} />
+      </label>
+      <div>
+        <button type="button" disabled={!nickname.trim()} onClick={() => props.onAcknowledge?.(nickname)}>
+          {t("livingClub.signature.name")}
+        </button>
+        <button type="button" onClick={() => props.onAcknowledge?.()}>{t("livingClub.signature.decline")}</button>
+      </div>
+    </>}
+  </article>;
+}
+
 export function LivingClubPanel(props: {
   course: Course;
   world: World;
@@ -58,6 +94,7 @@ export function LivingClubPanel(props: {
   onDeferStory: (instanceId: string) => void;
   onClose: () => void;
   previewEvidenceId?: string;
+  onAcknowledgeFavorite?: (nickname?: string) => void;
   onRevisitOpeningHole?: (courseId: string, holeId: string) => void;
 }) {
   const { t, locale } = useI18n();
@@ -67,8 +104,9 @@ export function LivingClubPanel(props: {
   const living = normalizeLivingClub(props.world.livingClub);
   const staff = (props.world.staffRoster ?? []).map((item, index) => normalizeStaffCharacter(item, index, props.world.week));
   const unresolved = living.story.instances.filter((instance) => ["pending", "presented", "deferred"].includes(instance.status));
-  const tabLabels = tabs.map(item => item === "visits" ? t("opening.keepsake.book") : t(`livingClub.tab.${item}`) + (item === "stories" && unresolved.length ? ` · ${formatNumber(unresolved.length, locale)}` : ""));
-  const [tab, setTab] = useState<Tab>(unresolved.length ? "stories" : "people");
+  const newFavorite = living.clubFavorite?.acknowledged === false;
+  const tabLabels = tabs.map(item => item === "visits" ? t("opening.keepsake.book") + (newFavorite ? " · 1" : "") : t(`livingClub.tab.${item}`) + (item === "stories" && unresolved.length ? ` · ${formatNumber(unresolved.length, locale)}` : ""));
+  const [tab, setTab] = useState<Tab>(unresolved.length ? "stories" : newFavorite ? "visits" : "people");
   const [selectedId, setSelectedId] = useState(living.regulars[0]?.id ?? "");
   const [staffMessage, setStaffMessage] = useState("");
   const [keptVisit, setKeptVisit] = useState(loadOpeningKeepsake);
@@ -111,6 +149,9 @@ export function LivingClubPanel(props: {
           </article>}
         </div>}
 
+        {tab === "visits" && living.clubFavorite && <ClubFavoriteEntry
+          favorite={living.clubFavorite} course={props.course} onAcknowledge={props.onAcknowledgeFavorite} onInspect={props.onRevisitOpeningHole}
+        />}
         {tab === "visits" && (keptVisit ? <article className="cc-living-club__visit" data-testid="opening-keepsake-entry">
           <time dateTime={new Date(keptVisit.savedAt).toISOString()}>{formatDateTime(keptVisit.savedAt, locale)}</time>
           <h3>{t("opening.keepsake.entry", { name: keptVisit.golferName, course: keptVisit.courseName, hole: keptVisit.holeNumber })}</h3>
@@ -134,7 +175,7 @@ export function LivingClubPanel(props: {
             }}>{t("opening.keepsake.remove")}</button>
           </div>
           {keepsakeRemovalFailed && <p role="status">{t("opening.keepsake.removeFailed")}</p>}
-        </article> : <p role="status">{t("opening.keepsake.empty")}</p>)}
+        </article> : !living.clubFavorite && <p role="status">{t("opening.keepsake.empty")}</p>)}
 
         {tab === "staff" && <div>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginBottom: 10 }}>

@@ -1,4 +1,5 @@
 import type { Course, ExperienceProfile, WeekResult, World } from "../models/types";
+import { localHoleEligibility } from "./localHole";
 import type { HoleScore } from "../sim/holes";
 import type { MessageKey } from "../../i18n/catalog";
 import { compareOpening, diagnoseOpening, freezeOpeningContext, hasOpeningEdit, newOpeningDemo, normalizeOpeningDemo, openingShots, openingTargetCells, retestOpening, type OpeningDemo } from "./openingDemo";
@@ -56,6 +57,7 @@ export type TutorialStage =
   | "graduation";
 
 export interface TutorialContext {
+  holeIndex?: number;
   course: Course;
   world: World;
   last?: WeekResult;
@@ -207,7 +209,8 @@ export function resumeTutorialProgress(
 
 export function tutorialStep(progress: TutorialProgress): TutorialStep {
   if (progress.opening && progress.stage === "creative-reward") {
-    if (progress.opening.returnTo) return {
+    if (progress.opening.returnTo === "creative") return STEPS[progress.stage];
+    if (progress.opening.returnTo === "public-three") return {
       ...STEPS[progress.stage],
       actionLabelKey: progress.opening.targetCells.length ? "opening.improve.action" : "opening.keepDesign",
       bodyKey: progress.opening.targetCells.length ? "opening.classic.reward" : "opening.classic.noEdit",
@@ -224,16 +227,27 @@ export function tutorialStepIndex(progress: TutorialProgress): number {
   return TUTORIAL_STEPS.findIndex((step) => step.id === progress.stage);
 }
 
+/** A caller with an explicit selection must never invite to a different hole. */
+export function canInviteSelectedHole(context: TutorialContext): boolean {
+  return context.holeIndex == null ? validHoleCount(context.course) >= 1
+    : localHoleEligibility(context.course, context.holeIndex).canOpen;
+}
+
+function canReviseInvitation(course: Course, holeIndex?: number) {
+  return holeIndex != null && course.holes.filter(hole => hole.tee && hole.green).length === 1
+    && localHoleEligibility(course, holeIndex).canOpen;
+}
+
 export function tutorialCanAdvance(progress: TutorialProgress, context: TutorialContext): boolean {
   switch (progress.stage) {
     case "paint-fairway": return context.course.tiles.filter((tile) => tile === "fairway").length >= progress.baseline.fairwayTiles + 4;
     case "place-hole": return context.course.holes.some((hole) => !!hole.tee && !!hole.green);
     case "validate-hole":
-    case "invite-group": return validHoleCount(context.course) >= 1;
+    case "invite-group": return canInviteSelectedHole(context);
     case "observe-play": return progress.opening
       ? !!progress.receipts.preview.evidence && progress.opening.cursor >= openingShots(progress.receipts.preview.evidence).length
       : progress.receipts.preview.evidence != null;
-    case "improve-hole": return !!progress.opening && hasOpeningEdit(context.course, progress.opening) && validHoleCount(context.course) === 1;
+    case "improve-hole": return !!progress.opening && hasOpeningEdit(context.course, progress.opening) && canReviseInvitation(context.course, progress.receipts.preview.evidence?.holeIndex);
     case "retest-play": return !!progress.opening?.candidate && progress.opening.cursor >= openingShots(progress.opening.candidate).length;
     case "compare-preview": return !!progress.opening?.candidate;
     case "review-reaction": return progress.receipts.preview.evidence != null;
@@ -255,7 +269,7 @@ function nextStage(stage: TutorialStage): TutorialStage | null {
 /** Reuse the invitation receipt. A stale or incomplete receipt still has its ordinary scorecard route. */
 export function canWatchClassicInvitation(progress: TutorialProgress, fingerprint: string | null): boolean {
   const evidence = progress.receipts.preview.evidence;
-  return progress.active && progress.profile === "classic" && progress.stage === "observe-play" && !progress.opening
+  return progress.active && (progress.profile === "classic" || progress.profile === "relaxed") && progress.stage === "observe-play" && !progress.opening
     && !!evidence && evidence.holeFingerprint === fingerprint && evidence.group.length === 2
     && evidence.group.every((golfer) => golfer.shots.length > 0);
 }
@@ -269,10 +283,10 @@ export function watchClassicInvitation(progress: TutorialProgress, { course, wor
     ...progress,
     opening: {
       ...newOpeningDemo(),
-      returnTo: "public-three",
+      returnTo: progress.profile === "relaxed" ? "creative" : "public-three",
       context: freezeOpeningContext(evidence),
       diagnosis,
-      targetCells: diagnosis.kind === "supported" && validHoleCount(course) === 1 ? diagnosis.cells : [],
+      targetCells: diagnosis.kind === "supported" && (progress.profile === "relaxed" || canReviseInvitation(course, evidence.holeIndex)) ? diagnosis.cells : [],
     },
   };
 }
@@ -291,7 +305,7 @@ export function advanceTutorialProgress(progress: TutorialProgress, context: Tut
   if (progress.stage === "invite-group") {
     const spentPreviewId = context.world.onboardingRewards?.receipts.find((receipt) => receipt.id === "founders-preview-pennant")?.previewId;
     const retainedEvidence = progress.receipts.preview.evidence?.id === spentPreviewId ? progress.receipts.preview.evidence : null;
-    const evidence = retainedEvidence ?? createInvitedPreviewEvidence(context.course, context.world);
+    const evidence = retainedEvidence ?? createInvitedPreviewEvidence(context.course, context.world, true, context.holeIndex);
     if (!evidence) return progress;
     return {
       ...progress, stage: "observe-play",
@@ -305,7 +319,11 @@ export function advanceTutorialProgress(progress: TutorialProgress, context: Tut
       } } : {}),
     };
   }
-  if (progress.opening?.returnTo && (progress.stage === "compare-preview"
+  if (progress.stage === "creative-reward" && progress.profile === "relaxed" && progress.opening?.returnTo === "creative") {
+    const { opening: _opening, ...guide } = progress;
+    return { ...guide, active: false, completion: "creative", jitQueue: advancedJitLessons(progress.profile) };
+  }
+  if (progress.opening?.returnTo === "public-three" && (progress.stage === "compare-preview"
     || (progress.stage === "creative-reward" && !progress.opening.targetCells.length))) {
     return keepClassicDesign(progress, context.world);
   }

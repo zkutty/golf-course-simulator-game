@@ -12,7 +12,7 @@ import { usePlayerShotPlayback } from "./ui/playerPro/usePlayerShotPlayback";
 import { createPlayerShotPreviewReceiver } from "./ui/playerPro/shotPreviewReceiver";
 import { isValidRetainedShotMotionV1 } from "./game/rules/shotMotion";
 import type { SfxName } from "./audio/AudioManager";
-import { DesignDock } from "./ui/DesignDock";
+
 import { createObstacleEditingAction } from "./ui/obstacleEditingAction";
 import {
   buildDesignCatalog,
@@ -58,10 +58,12 @@ import {
 } from "./game/greens/fineGreenSculpt";
 import { normalizeGreenProgram } from "./game/greens/greenSurface";
 import { greenKeepingOverview } from "./game/greens/greenMaintenance";
-import { maxSlopeInRect } from "./game/models/elevation";
+import { holePlacement, markerSiteIssue } from "./game/editor/holePlacement";
+import { localHoleEligibility } from "./game/onboarding/localHole";
+import { LocalHoleControls, LocalScore } from "./ui/LocalHoleControls";
 import type { ObstacleType } from "./game/models/types";
 import { scoreCourseHoles, scoreSelectedCourseHole } from "./game/sim/holes";
-import { computeCourseRatingAndSlope, computeRatingForSetup, computeRatingsByTee } from "./game/sim/courseRating";
+import { qualifyingCourseRating, computeCourseRatingAndSlope, computeRatingForSetup, computeRatingsByTee } from "./game/sim/courseRating";
 import { releasePrivateRatingScoringOwner } from "./game/sim/privateRatingScoring";
 import { canTakeBridgeLoan, canTakeExpansionLoan } from "./game/sim/loanEligibility";
 import { legacyAwardForRun, loadLegacy, saveLegacy } from "./utils/legacy";
@@ -76,6 +78,10 @@ import { audioManager } from "./audio/AudioManager";
 import { resolveGreenTreeHighlight } from "./ui/greenTreeReviewModel";
 
 const HoleInspector = lazy(() => import("./ui/HoleInspector").then((module) => ({ default: module.HoleInspector })));
+const DesignDock = lazy(() => import("./ui/DesignDock").then((module) => ({ default: module.DesignDock })));
+const LandOfficePanel = lazy(() => import("./ui/LandOfficePanel").then((module) => ({ default: module.LandOfficePanel })));
+const LiveControls = lazy(() => import("./ui/LiveControls").then((module) => ({ default: module.LiveControls })));
+const CampaignSceneModal = lazy(() => import("./ui/CampaignSceneModal").then((module) => ({ default: module.CampaignSceneModal })));
 const HUD = lazy(() => import("./ui/HUD").then((module) => ({ default: module.HUD })));
 const HoleMinimap = lazy(() => import("./ui/HoleMinimap").then((module) => ({ default: module.HoleMinimap })));
 import { createMinimapViewport } from "./ui/minimapViewport";
@@ -113,7 +119,6 @@ import {
 } from "./game/editor/editorHistory";
 import { DEBUG_PERF, logReducerDispatch } from "./utils/performance";
 import { useLiveSimulation } from "./hooks/useLiveSimulation";
-import { LiveControls } from "./ui/LiveControls";
 import { createObjectiveState, type GoalDefinition, type RunOutcome } from "./game/models/objectives";
 import { createM20TerrainReferenceCourse, createM21BiomeReferenceCourse, createM22VisualReferenceCourse, createM23CourseSetupReferenceCourse, createM26MultiCourseReferenceCourse, createM27ReleaseReferenceCourse, createParklandVisualReferenceCourse, createPlayerProReferenceCourse, createReferenceCourse, createRenderPerfCourse, createTournamentStandardsCourse } from "./game/testing/referenceCourse";
 import { createMacroLandformFixture } from "./game/testing/macroLandformFixture";
@@ -221,7 +226,7 @@ import { PhotoModeOverlay } from "./ui/retention/PhotoModeOverlay";
 import { captureCourseCanvas, createCourseCard, downloadBlob, shareBlob } from "./utils/photoCapture";
 import { platformServices } from "./platform";
 import { usePwa } from "./hooks/usePwa";
-import { LandOfficePanel } from "./ui/LandOfficePanel";
+
 import { isOwnedTile } from "./game/estate/estate";
 import { isWaterHazard } from "./game/models/terrainRules";
 import {
@@ -373,6 +378,7 @@ function textHandicapProfile(profile: PlayerProCareer["handicapProfile"]) {
 }
 import {
   acknowledgeStoryEvent,
+  acknowledgeClubFavorite,
   advanceLivingClubDay,
   applyStaffCommand,
   normalizeLivingClub,
@@ -391,7 +397,6 @@ import {
   resolveCampaignChoice,
 } from "./game/campaign/campaign";
 import { CAMPAIGN_CHAPTER_BY_ID } from "./game/campaign/content";
-import { CampaignSceneModal } from "./ui/CampaignSceneModal";
 import { WorkspaceNav, type WorkspaceActionId, type WorkspaceId } from "./ui/WorkspaceNav";
 import { DeferredSurface, DeferredSurfaceLoading } from "./app/DeferredSurface";
 import { DeferredHudSurface } from "./app/DeferredHudSurface";
@@ -575,7 +580,7 @@ export default function App() {
     const controlledRound = previous.world.playerPro?.activeRound;
     const editingLocked = controlledRound && controlledRound.phase !== "round_complete" && controlledRound.phase !== "conceded";
     const physicalEdit = new Set([
-      "PAINT_TILES", "EDIT_SURFACE_FEATURE", "SCULPT_TILES", "SCULPT_GREEN", "PLACE_TEE", "MOVE_TEE", "PLACE_GREEN", "MOVE_GREEN",
+      "PAINT_TILES", "EDIT_SURFACE_FEATURE", "SCULPT_TILES", "SCULPT_GREEN", "PLACE_HOLE", "PLACE_TEE", "MOVE_TEE", "PLACE_GREEN", "MOVE_GREEN",
       "SET_TEE_BOX", "REMOVE_TEE_BOX", "SET_PIN_POSITION", "REMOVE_PIN_POSITION", "ADD_WAYPOINT",
       "UPDATE_WAYPOINT", "REMOVE_WAYPOINT", "PLACE_OBSTACLE", "REMOVE_OBSTACLE", "PLACE_BUILDING", "REPAIR_BUILDING_SITE",
       "REMOVE_BUILDING", "PLACE_DECORATION", "REMOVE_DECORATION", "ROTATE_DECORATION", "SET_COURSE_LAYOUTS",
@@ -616,6 +621,7 @@ export default function App() {
   const [fullPaintQuote, setFullPaintQuote] = useState(false);
   const [selectedSurfaceFeatureId, setSelectedSurfaceFeatureId] = useState<string | null>(null);
   const [pathWidthDraft, setPathWidthDraft] = useState<number | null>(null);
+  const [reviewedVisits, setReviewedVisits] = useState<WeekCloseHoleReview | null>(null);
   const [activeHoleIndex, setActiveHoleIndex] = useState(0); // 0..8
   const [selectedTeeSet, setSelectedTeeSet] = useState<TeeSet>("member");
   const [wizardStep, setWizardStepState] = useState<WizardStep>("TEE");
@@ -747,10 +753,16 @@ export default function App() {
       markersVersion: state.markersVersion + 1,
       economyVersion: state.economyVersion + 1,
     }));
+    if (editorMode === "HOLE_WIZARD") {
+      const restored = result.snapshot.course.holes[activeHoleIndex];
+      setWizardStep(restored?.tee ? restored.green ? "CONFIRM" : "GREEN" : "TEE");
+      setDraftTee(restored?.tee ?? null);
+      setDraftGreen(restored?.green ?? null);
+    }
     setCapital(result.snapshot.capital);
     setPaintFeedback({ notice: "terrainEdit.undone" });
     markDirty();
-  }, [capital, gameSession, markDirty]);
+  }, [activeHoleIndex, capital, editorMode, gameSession, markDirty]);
 
   const redoTerrainEdit = useCallback(() => {
     setPathWidthDraft(null);
@@ -768,10 +780,16 @@ export default function App() {
       markersVersion: state.markersVersion + 1,
       economyVersion: state.economyVersion + 1,
     }));
+    if (editorMode === "HOLE_WIZARD") {
+      const restored = result.snapshot.course.holes[activeHoleIndex];
+      setWizardStep(restored?.tee ? restored.green ? "CONFIRM" : "GREEN" : "TEE");
+      setDraftTee(restored?.tee ?? null);
+      setDraftGreen(restored?.green ?? null);
+    }
     setCapital(result.snapshot.capital);
     setPaintFeedback({ notice: "terrainEdit.redone" });
     markDirty();
-  }, [capital, gameSession, markDirty]);
+  }, [activeHoleIndex, capital, editorMode, gameSession, markDirty]);
 
   const [holeEditMode, setHoleEditMode] = useState<ViewMode>("global"); // "global" or "hole"
   const [saveModalCanSave, setSaveModalCanSave] = useState(false);
@@ -805,7 +823,7 @@ export default function App() {
     minimapViewport.publish(view);
     updateBugDiagnosticCamera(diagnosticCamera(view));
   }, [minimapViewport]);
-  const [minimapJump, setMinimapJump] = useState<{ center: Point; nonce: number } | null>(null);
+  const [minimapJump, setMinimapJump] = useState<{ center: Point; nonce: number; endpoints?: Point[] } | null>(null);
   const [m52ReferenceCamera, setM52ReferenceCamera] = useState<BiomeCameraBookmark | null>(null);
   const [audioCameraCenter, setAudioCameraCenter] = useState<Point>(() => ({ x: course.width / 2, y: course.height / 2 }));
   const handleAudioCameraCenter = useCallback((center: Point) => {
@@ -1267,7 +1285,9 @@ export default function App() {
   });
   const plantFree = (id?: PlantId) => !!id && !!globalThis.__ccRP?.eligible(playerPro, id, course.theme ?? "parkland");
   const placementTool: PlacementContext["tool"] | undefined =
-    editorMode === "OBSTACLE" ? { kind: "nature", item: { type: obstacleType, origin: "player", plantId: obstaclePlantId }, free: plantFree(obstaclePlantId) }
+    editorMode === "HOLE_WIZARD" && (wizardStep === "TEE" || wizardStep === "GREEN")
+      ? { kind: "hole", index: activeHoleIndex, tee: wizardStep === "GREEN" ? draftTee : null }
+    : editorMode === "OBSTACLE" ? { kind: "nature", item: { type: obstacleType, origin: "player", plantId: obstaclePlantId }, free: plantFree(obstaclePlantId) }
     : editorMode === "DECOR" && decorationAction === "place" ? { kind: "decor", item: decorationAt(0, 0), free: plantFree(semanticPlantId) }
     : editorMode === "BUILDING" ? { kind: "building", type: buildingType } : undefined;
   const placement = placementTool && !openingReadOnly && !playerRoundLocksEditing && !setupPlacement && !pendingTeePlacement && !photoMode
@@ -1319,7 +1339,7 @@ export default function App() {
     course: gameSession.getState().course,
     world: gameSession.getState().world,
     records: nextRecords,
-    rating: computeCourseRatingAndSlope(gameSession.getState().course).courseRating,
+    rating: qualifyingCourseRating(gameSession.getState().course) ?? 0,
     tutorialCompleted: loadAppProfile().tutorialCompleted,
     profitStreak: nextRecords.currentProfitStreak,
     sculpted: sculptedRef.current,
@@ -1384,7 +1404,7 @@ export default function App() {
         const nextRecords = recordWeek(recordsRef.current, {
           week: completedWeek.week,
           cash: completedWeek.cash,
-          rating: computeCourseRatingAndSlope(gameSession.getState().course).courseRating,
+          rating: qualifyingCourseRating(gameSession.getState().course) ?? 0,
           reputation: completedWeek.reputation,
           result: report,
         });
@@ -3244,13 +3264,15 @@ export default function App() {
       if (loaded.tutorial.stage === "improve-hole") prepareOpeningImprovement();
     }
     if (loaded.tutorial?.active && (loaded.tutorial.stage === "place-hole" || loaded.tutorial.stage === "public-three")) {
-      const nextIncompleteHole = loaded.course.holes.findIndex((hole) => !hole.tee || !hole.green);
+      const finished = loaded.tutorial.stage === "place-hole" ? loaded.course.holes.findIndex(hole => hole.tee && hole.green) : -1;
+      const nextIncompleteHole = finished >= 0 ? finished : loaded.course.holes.findIndex((hole) => !hole.tee || !hole.green);
       if (nextIncompleteHole >= 0) {
         setActiveHoleIndex(nextIncompleteHole);
         setEditorMode("HOLE_WIZARD");
-        setWizardStep("TEE");
-        setDraftTee(null);
-        setDraftGreen(null);
+        const restored = loaded.course.holes[nextIncompleteHole];
+        setWizardStep(restored.tee ? restored.green ? "CONFIRM" : "GREEN" : "TEE");
+        setDraftTee(restored.tee);
+        setDraftGreen(restored.green);
       }
     }
     markClean();
@@ -5445,65 +5467,43 @@ export default function App() {
     }
   }
 
+  function selectWizardHole(index: number) {
+    const hole = course.holes[index];
+    if (!hole) return;
+    setActiveHoleIndex(index);
+    setDraftTee(hole.tee);
+    setDraftGreen(hole.green);
+    setWizardStep(hole.tee ? (hole.green ? "CONFIRM" : "GREEN") : "TEE");
+    setPaintFeedback(null);
+  }
+
   function startWizard() {
     setEditorMode("HOLE_WIZARD");
-    const hole = course.holes[activeHoleIndex];
-    // If tee exists, start in MOVE_TEE mode; otherwise TEE mode
-    if (hole.tee) {
-      setWizardStep("MOVE_TEE");
-      setDraftTee(hole.tee);
-      setDraftGreen(hole.green);
-    } else {
-      setWizardStep("TEE");
-      setDraftTee(null);
-      setDraftGreen(null);
-    }
+    selectWizardHole(activeHoleIndex);
   }
-  
+
   function startPlaceTee() {
-    setEditorMode("HOLE_WIZARD");
-    const hole = course.holes[activeHoleIndex];
-    if (hole.tee) {
-      setWizardStep("MOVE_TEE");
-      setDraftTee(hole.tee);
-      setDraftGreen(hole.green);
-    } else {
-      setWizardStep("TEE");
-      setDraftTee(null);
-      setDraftGreen(hole.green);
-    }
+    startWizard();
+    setWizardStep(course.holes[activeHoleIndex]?.tee ? "MOVE_TEE" : "TEE");
   }
-  
+
   function startPlaceGreen() {
-    setEditorMode("HOLE_WIZARD");
+    startWizard();
     const hole = course.holes[activeHoleIndex];
-    if (hole.green) {
-      setWizardStep("MOVE_GREEN");
-      setDraftTee(hole.tee);
-      setDraftGreen(hole.green);
-    } else {
-      setWizardStep("GREEN");
-      setDraftTee(hole.tee);
-      setDraftGreen(null);
-    }
+    if (!hole.tee && draftTee) setDraftTee(draftTee);
+    setWizardStep(hole.green ? "MOVE_GREEN" : hole.tee || draftTee ? "GREEN" : "TEE");
   }
 
   function redoWizard() {
-    const hole = course.holes[activeHoleIndex];
-    if (hole.tee) {
-      setWizardStep("MOVE_TEE");
-      setDraftTee(hole.tee);
-      setDraftGreen(hole.green);
-    } else {
-      setWizardStep("TEE");
-      setDraftTee(null);
-      setDraftGreen(null);
-    }
+    selectWizardHole(activeHoleIndex);
+    if (course.holes[activeHoleIndex]?.tee) setWizardStep("MOVE_TEE");
   }
 
   function nextHoleWizard() {
-    setActiveHoleIndex((i) => Math.min(8, i + 1));
-    redoWizard();
+    const next = course.holes.findIndex((hole, i) => i > activeHoleIndex && (!hole.tee || !hole.green));
+    const earlier = course.holes.findIndex((hole, i) => i < activeHoleIndex && (!hole.tee || !hole.green));
+    const index = next >= 0 ? next : earlier;
+    if (index >= 0) selectWizardHole(index);
   }
 
   function moveMarker(markerType: "tee" | "green", newPos: Point) {
@@ -5549,60 +5549,32 @@ export default function App() {
   function confirmWizardWithValues(tee: Point, green: Point) {
     if (world.isBankrupt) return;
 
-    // Elevation check (ZKU-146): tee and green sites must be near-flat
-    // (max 1 step across their 3x3 footprint). Sculpt with Level first.
-    const teeSlope = maxSlopeInRect(course, tee.x - 1, tee.y - 1, tee.x + 1, tee.y + 1);
-    const greenSlope = maxSlopeInRect(course, green.x - 1, green.y - 1, green.x + 1, green.y + 1);
-    if (teeSlope > 1 || greenSlope > 1) {
-      setPaintFeedback(
-        t("error.siteSteep", { marker: teeSlope > 1 ? t("terrain.tee") : t("terrain.green") })
-      );
+    const { course: current, world: account } = gameSession.getState();
+    const plan = holePlacement(current, activeHoleIndex, tee, green, costMult, account.cash);
+    if (plan.error !== null) {
+      setPaintFeedback(plan.error);
+      setDraftGreen(null);
       return;
     }
-
-    // Two tile changes: tee + green. Check combined affordability.
-    const teeIdx = tee.y * course.width + tee.x;
-    const greenIdx = green.y * course.width + green.x;
-    const teePrev = course.tiles[teeIdx];
-    const greenPrev = course.tiles[greenIdx];
-    const teeCost = computeTerrainChangeCost(teePrev, "tee", costMult, course.theme);
-    const greenCost = computeTerrainChangeCost(greenPrev, "green", costMult, course.theme);
-    const totalNet = teeCost.net + greenCost.net;
-    if (totalNet > 0 && world.cash < totalNet) {
-      setPaintFeedback(t("error.insufficientConfirm", { amount: formatCurrency(Math.ceil(totalNet)) }));
-      return;
-    }
-
-    // Dispatch PLACE_TEE and PLACE_GREEN actions
-    dispatch({ type: "PLACE_TEE", holeIndex: activeHoleIndex, position: tee });
-    dispatch({ type: "PLACE_GREEN", holeIndex: activeHoleIndex, position: green });
+    dispatch({ type: "PLACE_HOLE", holeIndex: activeHoleIndex, tee, green });
+    if (!gameSession.getState().course.holes[activeHoleIndex]?.green) return;
     void audio.playSfx("confirm");
-
-    if (!activeTutorial && course.holes.filter((hole) => hole.tee && hole.green).length < 8) {
+    if (!activeTutorial && current.holes.filter(hole => hole.tee && hole.green).length < 8) {
       setTeeSetupPrompt((pending) => pending ?? { holeIndex: activeHoleIndex });
     }
     setSelectedTeeSet("member");
-    if (activeTutorial?.stage === "place-hole") {
-      // Keep the completed invited route authoritative and visible through
-      // readability, validation, preview, and reward. The public-three handoff
-      // deliberately selects the next incomplete hole in advanceTutorial().
-      setMinimapJump((current) => ({
-        center: { x: (tee.x + green.x) / 2, y: (tee.y + green.y) / 2 },
-        nonce: (current?.nonce ?? 0) + 1,
-      }));
-    } else {
-      setActiveHoleIndex((i) => Math.min(8, i + 1));
+    setPaintFeedback(null);
+    setWizardStep("CONFIRM");
+    setDraftTee(tee);
+    setDraftGreen(green);
+    setMinimapJump((previous) => ({
+      center: { x: (tee.x + green.x) / 2, y: (tee.y + green.y) / 2 },
+      nonce: (previous?.nonce ?? 0) + 1,
+    }));
+    if (activeTutorial?.stage === "public-three") {
+      const next = plan.course.holes.findIndex(hole => !hole.tee || !hole.green);
+      if (next >= 0) selectWizardHole(next);
     }
-    setWizardStep("TEE");
-    setDraftTee(null);
-    setDraftGreen(null);
-  }
-
-  function confirmWizard() {
-    const tee = draftTeeRef.current;
-    const green = draftGreenRef.current;
-    if (!tee || !green) return;
-    confirmWizardWithValues(tee, green);
   }
 
   function teePlacementCost(holeIndex: number, teeSet: TeeSet, point: Point): number {
@@ -5879,23 +5851,15 @@ export default function App() {
       }
       
       const newTee = { x, y };
+      const issue = markerSiteIssue(course, newTee);
+      if (issue) { setPaintFeedback(issue); return; }
+      setPaintFeedback(null);
       setDraftTee(newTee);
       
       // If moving tee, keep existing green and update immediately
       if (currentWizardStep === "MOVE_TEE") {
-        const hole = course.holes[activeHoleIndex];
-        const existingGreen = hole.green;
-        if (existingGreen) {
-          // Update tee position immediately, keep green
-          moveMarker("tee", newTee);
-          // If green exists, move to GREEN step for potential green move
-          setWizardStep("GREEN");
-          setDraftGreen(existingGreen);
-        } else {
-          // No green yet, move to GREEN step to place it
-          setWizardStep("GREEN");
-          setDraftGreen(null);
-        }
+        moveMarker("tee", newTee);
+        setWizardStep(course.holes[activeHoleIndex].green ? "CONFIRM" : "GREEN");
       } else {
         // Placing new tee, clear green
         setDraftGreen(null);
@@ -5920,13 +5884,12 @@ export default function App() {
       
       // If moving green, update immediately and stay on same hole
       if (currentWizardStep === "MOVE_GREEN") {
+        const issue = markerSiteIssue(course, newDraftGreen);
+        if (issue) { setPaintFeedback(issue); setDraftGreen(course.holes[activeHoleIndex]?.green); return; }
         moveMarker("green", newDraftGreen);
-        // Reset wizard state, stay on same hole
-        setWizardStep("TEE");
-        setDraftTee(null);
-        setDraftGreen(null);
+        setWizardStep("CONFIRM");
       } else {
-        // Placing new green, auto-confirm and move to next hole
+        // A finished hole stays selected until its builder chooses another.
         const tee = draftTeeRef.current;
         if (tee) {
           confirmWizardWithValues(tee, newDraftGreen);
@@ -5934,7 +5897,7 @@ export default function App() {
       }
       return;
     }
-    // CONFIRM step: ignore clicks (shouldn't reach here with auto-advance, but keep for safety)
+    // Committed markers only move after an explicit Move action.
   }
 
   function setActiveHoleParMode(mode: "AUTO" | "MANUAL") {
@@ -6011,7 +5974,7 @@ export default function App() {
 
   const showDefeat = world.isBankrupt || world.objectives?.outcome === "LOST";
   const outcomeRating = showDefeat || (showVictory && world.objectives && !world.isBankrupt)
-    ? computeCourseRatingAndSlope(course)
+    ? qualifyingCourseRating(course) == null ? { courseRating: 0, slope: 0 } : computeCourseRatingAndSlope(activeOperatingCourse)
     : null;
   const weeksSurvived = Math.max(0, world.week - 1);
   const photoRestoreRef = useRef<{ speed: SpeedName; center: Point; camera: CameraState | null } | null>(null);
@@ -6063,8 +6026,8 @@ export default function App() {
   async function captureCard(download = true): Promise<Blob | null> {
     const canvas = photoCanvas();
     if (!canvas) return null;
-    const rating = computeCourseRatingAndSlope(course);
-    const blob = await createCourseCard(canvas, course, world, recordsRef.current, rating.courseRating);
+    const rating = qualifyingCourseRating(course) ?? 0;
+    const blob = await createCourseCard(canvas, course, world, recordsRef.current, rating);
     lastCourseCardRef.current = blob;
     if (download) downloadBlob(blob, `${course.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-card.png`);
     setA11yMessage(t("photo.cardSaved"));
@@ -6097,10 +6060,10 @@ export default function App() {
   const primaryNotice = courseNotice({
     blocked: screen !== "game" || Boolean(activeTutorial || showTutorialOffer || pendingWeekReport || flow.modal
       || flow.paused || showVictory || showBridgePrompt || activeCampaignScene || pendingMajorStory || pendingTeePlacement || setupPlacement || photoMode),
-    inspecting: Boolean(live.status.selected || activePlayerRound || showContextualInspector || showArchitectureReview || showCourseManager || showLivingClub),
+    inspecting: Boolean(showLiveOverview || showLandOffice || holeEditMode === "hole" || live.status.selected || activePlayerRound || showContextualInspector || showArchitectureReview || showCourseManager || showLivingClub),
     milestone: upcomingMilestone,
-    achievement: Boolean(nextAchievement),
-    teeOffer: Boolean(teeSetupPrompt),
+    achievement: Boolean(nextAchievement && !live.localPlay?.playing),
+    teeOffer: Boolean(teeSetupPrompt && editorMode !== "HOLE_WIZARD" && !live.localPlay?.playing),
     placingMarker: editorMode === "HOLE_WIZARD" && wizardStep !== "TEE",
     advisor: advisorAvailable ? advisorMessage.priority === "warning" ? "warning" : "ordinary" : null,
   });
@@ -6149,12 +6112,21 @@ export default function App() {
     ? weekCloseReviewTarget(pendingWeekReport.holeReview, course, world.runSeed, pendingWeekReport.week)
     : null;
   const jumpToEvent = useCallback((event: RetentionEvent) => {
+    if (event.type === "first-green-fee" || event.type === "first-facility-sale") {
+      const guest = live.status.golfers.find(golfer => golfer.id === event.golferId
+        && golfer.name === event.golferName && golfer.courseId === event.courseId);
+      if (guest && event.week === world.week && event.day === liveDayIndex) {
+        selectLiveGolfer(guest.id);
+        setFollowSelected(true);
+        return;
+      }
+    }
     if (event.courseId) setCourse((current) => selectLayout(current, event.courseId!));
     const stableHole = event.holeId ? course.holes.find((hole) => hole.id === event.holeId) : undefined;
     const point = event.point ?? stableHole?.green ?? stableHole?.tee ?? (event.holeIndex != null ? course.holes[event.holeIndex]?.green ?? course.holes[event.holeIndex]?.tee : null);
-    if (event.week === world.week && event.day === liveDayIndex && event.golferId != null && liveGolfersRef.current.some((golfer) => golfer.id === event.golferId)) selectLiveGolfer(event.golferId);
+    if (event.type !== "first-green-fee" && event.type !== "first-facility-sale" && event.week === world.week && event.day === liveDayIndex && event.golferId != null && liveGolfersRef.current.some((golfer) => golfer.id === event.golferId)) selectLiveGolfer(event.golferId);
     if (point) setMinimapJump((current) => ({ center: point, nonce: (current?.nonce ?? 0) + 1 }));
-  }, [course.holes, liveDayIndex, liveGolfersRef, selectLiveGolfer, setCourse, world.week]);
+  }, [course.holes, live.status.golfers, liveDayIndex, liveGolfersRef, selectLiveGolfer, setCourse, world.week]);
 
   useEffect(() => subscribeRetentionEvents((event) => {
     if (!appProfile.gameplay.momentCamera || event.severity !== "major" || photoMode) return;
@@ -6204,12 +6176,16 @@ export default function App() {
     </DeferredSurface>
   ) : null;
 
-  function advanceTutorial(action: "advance" | "watch" | "keep" = "advance") {
+  function advanceTutorial(action: "advance" | "watch" | "keep" | "direct" | "invite" = "advance") {
     if (!activeTutorial) return;
-    const context = { course, world, last, onCourse: live.status.onCourse };
+    const context = { course, world, last, onCourse: live.status.onCourse, holeIndex: activeHoleIndex };
     if (action === "advance" && !tutorialCanAdvance(activeTutorial, context)) return;
     let next: TutorialProgress;
-    if (action === "watch") {
+    if (action === "direct" && activeTutorial.stage === "welcome") {
+      next = { ...activeTutorial, stage: "place-hole" };
+    } else if (action === "invite" && activeTutorial.stage === "place-hole") {
+      next = advanceTutorialProgress({ ...activeTutorial, stage: "invite-group" }, context);
+    } else if (action === "watch") {
       next = watchClassicInvitation(activeTutorial, context);
     } else if (action === "keep") {
       next = keepClassicDesign(activeTutorial, world);
@@ -6255,6 +6231,31 @@ export default function App() {
     setTutorialProgress(next);
     saveTutorialProgress(next);
   }
+
+  const wizardHole = course.holes[activeHoleIndex];
+  const wizardComplete = !!wizardHole?.tee && !!wizardHole.green;
+  const admission = useMemo(() => localHoleEligibility(course, activeHoleIndex), [course, activeHoleIndex]);
+  const visitReview = reviewedVisits && reviewedVisits.scope.courseId === activeLayout.id
+    && weekCloseReviewTarget(reviewedVisits, course, world.runSeed, world.week - 1)?.holeIndex === activeHoleIndex
+    ? reviewedVisits : null;
+  const finishPlacement = () => {
+    if (activeTutorial) finishTutorial(skipTutorial(activeTutorial));
+    if (wizardHole?.tee && wizardHole.green) {
+      const { tee, green } = wizardHole;
+      setMinimapJump(previous => ({ center: { x: (tee.x + green.x) / 2, y: (tee.y + green.y) / 2 },
+        endpoints: [tee, green], nonce: (previous?.nonce ?? 0) + 1 }));
+    }
+    setShowShotPlan(false);
+    exitHoleEditMode();
+    prepareTutorialPaintCorridor();
+  };
+  const localControls = live.canOpenLocalHole || live.localPlay?.playing ? <LocalHoleControls index={activeHoleIndex} admission={admission}
+    session={live.localPlay} onClose={live.closeLocalHole}
+    onOpen={() => {
+      if (live.openLocalHole(activeHoleIndex)) finishPlacement();
+      else setPaintFeedback(t("localHole.unavailable"));
+    }}
+    onBuild={finishPlacement} /> : <button onClick={finishPlacement}>{t("localHole.build")}</button>;
 
   if (
     import.meta.env.MODE === "e2e" &&
@@ -6437,10 +6438,16 @@ export default function App() {
         <TutorialOverlay
           step={tutorialStep(activeTutorial)}
           progress={activeTutorial}
-          canAdvance={tutorialCanAdvance(activeTutorial, { course, world, last, onCourse: live.status.onCourse })}
+          canAdvance={tutorialCanAdvance(activeTutorial, { course, world, last, onCourse: live.status.onCourse, holeIndex: activeHoleIndex })}
+          designActions={activeTutorial.stage === "welcome" ?
+            <button className="cc-tee-start" onClick={() => advanceTutorial("direct")}>{t("localHole.direct")}</button>
+            : activeTutorial.stage === "place-hole" && wizardComplete ? <>
+              {localControls}
+              {admission.canOpen && <button onClick={() => advanceTutorial("invite")}>{t("tutorial.preview.invite.action")}</button>}
+            </> : undefined}
           onAdvance={() => advanceTutorial()}
           onClassicWatch={canWatchClassicInvitation(activeTutorial, openingFingerprint) ? () => advanceTutorial("watch") : undefined}
-          onClassicKeep={activeTutorial.opening?.returnTo && (activeTutorial.stage === "improve-hole"
+          onClassicKeep={activeTutorial.opening?.returnTo === "public-three" && (activeTutorial.stage === "improve-hole"
             || (activeTutorial.stage === "creative-reward" && activeTutorial.opening.targetCells.length > 0))
             ? () => advanceTutorial("keep") : undefined}
           onSkip={() => finishTutorial(skipTutorial(activeTutorial))}
@@ -6617,6 +6624,18 @@ export default function App() {
           {...biomeContextAttributes(contextualUiTheme, "course-frame")}
         >
           <div ref={canvasPaneRef} className="cc-course-pane" data-tutorial-target="course">
+            {live.localPlay && !activeTutorial && !photoMode && !showLiveOverview && !showLandOffice
+              && !live.status.selected && !showLivingClub && !pendingWeekReport && !activePlayerRound
+              && editorMode !== "HOLE_WIZARD" && holeEditMode !== "hole" && workspace === "design" &&
+              <LocalScore session={live.localPlay} onClose={live.closeLocalHole}
+                onReview={() => enterHoleEditMode(live.localPlay!.holeIndex, "member")}
+                onInvite={tutorialProgress?.completion === "skipped" && !tutorialProgress.receipts.preview.rewardReceipt
+                  && localHoleEligibility(course, live.localPlay.holeIndex).canOpen ? () => {
+                    setActiveHoleIndex(live.localPlay!.holeIndex);
+                    const next = { ...tutorialProgress, active: true, completion: "none" as const, stage: "invite-group" as const };
+                    setTutorialProgress(next);
+                    saveTutorialProgress(next);
+                  } : undefined} />}
             <Suspense fallback={<div style={{ width: "100%", height: "100%" }}><DeferredSurfaceLoading label={course.name} /></div>}>
             <PixiStage
                 fullPaintQuote={fullPaintQuote}
@@ -6664,8 +6683,8 @@ export default function App() {
                 terrainPatterns={appProfile.accessibility.terrainPatterns}
                 keybindings={appProfile.accessibility.keybindings}
                 wizardStep={wizardStep}
-                draftTee={draftTee}
-                draftGreen={draftGreen}
+                draftTee={editorMode === "HOLE_WIZARD" && !wizardComplete ? draftTee : null}
+                draftGreen={editorMode === "HOLE_WIZARD" && !wizardComplete ? draftGreen : null}
                 onClickTile={(x, y) => {
                   if (openingReadOnly) return;
                   if (playerRoundLocksEditing) {
@@ -6708,7 +6727,7 @@ export default function App() {
                 playerShotAim={playerShotAim}
                 playerShotPlaybackRef={playerPlayback.frameRef}
                 playerShotPreview={playerShotPreview}
-                openingMarker={openingMarker}
+                openingMarker={openingMarker ?? live.localMarker}
                 openingWatch={openingMarker && !openingMarker.complete ? openingWatch : null}
                 openingTargets={openingTargets}
                 openingFollow={openingPlaybackUi.following}
@@ -6753,7 +6772,7 @@ export default function App() {
                 alerts={{
                   player: activePlayerRound != null,
                   tournaments: live.status.tournament != null,
-                  people: normalizeLivingClub(world.livingClub).story.instances.some((instance) =>
+                  people: world.livingClub?.clubFavorite?.acknowledged === false || normalizeLivingClub(world.livingClub).story.instances.some((instance) =>
                     ["pending", "presented", "deferred"].includes(instance.status)
                   ),
                   seasons: world.seasonal?.pendingYearbookId != null,
@@ -6763,6 +6782,7 @@ export default function App() {
               />
             )}
             {designDockVisible && (
+              <DeferredSurface label={t("workspace.design")}>
                 <DesignDock
                   fullPaintQuote={fullPaintQuote}
                   onFullPaintQuote={setFullPaintQuote}
@@ -6803,6 +6823,7 @@ export default function App() {
                   }}
                   biomeContext={contextualUiTheme}
                 />
+              </DeferredSurface>
               )}
             {showContextualInspector && !activeTutorial && (
               <DeferredSurface label={t("inspector.aria")}><ContextualInspectorPanel
@@ -6878,7 +6899,7 @@ export default function App() {
             {playerRoundLocksEditing && <div role="status" style={{ position: "absolute", left: "50%", top: 54, transform: "translateX(-50%)", zIndex: 112, padding: "6px 10px", borderRadius: 8, background: "rgba(54,69,48,.92)", color: "white", fontSize: 12 }}>{t("playerPro.round.editLocked")}</div>}
             {showProgression && !activeTutorial && <Suspense fallback={null}><ProgressionPanel reputation={world.reputation} onClose={() => setShowProgression(false)} /></Suspense>}
             {showTournaments && !activeTutorial && <Suspense fallback={null}><TournamentPanel course={activeOperatingCourse} world={world} currentDay={live.status.dayIndex} liveTournament={live.status.tournament} operationsFocus={operationsFocus?.system === "tournaments" ? operationsFocus as { system: "tournaments"; nonce: number } : undefined} onSchedule={bookTournament} onClose={() => { setShowTournaments(false); setOperationsFocus(undefined); }} /></Suspense>}
-            {showLandOffice && !activeTutorial && <LandOfficePanel course={course} world={world} selectedParcelId={selectedParcelId} onSelect={(parcelId) => setSelectedParcelId(parcelId)} onCenter={(center) => setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }))} onPurchase={purchaseParcel} onClose={() => setShowLandOffice(false)} />}
+            {showLandOffice && !activeTutorial && <DeferredSurface label={t("land.title")}><LandOfficePanel course={course} world={world} selectedParcelId={selectedParcelId} onSelect={(parcelId) => setSelectedParcelId(parcelId)} onCenter={(center) => setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }))} onPurchase={purchaseParcel} onClose={() => setShowLandOffice(false)} /></DeferredSurface>}
             {showCourseManager && !activeTutorial && <Suspense fallback={<div aria-live="polite" style={{ padding: 16 }}>{t("courseSetup.loadingInspector")}</div>}><CourseManagerPanel course={normalizeCourseLayouts(course)} world={world} onChange={(next) => { setCourse(() => next); setWorld((current) => revalidateScheduledTournaments(next, current)); }} onSelectHole={(holeId) => { const index = course.holes.findIndex((hole) => hole.id === holeId); if (index >= 0) { setActiveHoleIndex(index); setHoleEditMode("hole"); } }} onCenter={(center) => setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }))} onOpenGolfopedia={(entry) => { setGolfopediaEntry(entry); flowDispatch({ type: "OPEN_MODAL", modal: "golfopedia" }); }} onOpenArchitectureReview={() => { setShowArchitectureReview(true); setShowCourseManager(false); }} onClose={() => setShowCourseManager(false)} /></Suspense>}
             {architectureReview && !activeTutorial && <ArchitectureReviewPanel
               course={course}
@@ -6904,6 +6925,7 @@ export default function App() {
                 closeLivingClub();
               }}
               onStaffCommand={runStaffCommand}
+              onAcknowledgeFavorite={(nickname) => setWorld((current) => acknowledgeClubFavorite(current, nickname))}
               onChooseStory={chooseStory}
               onDeferStory={deferStory}
               previewEvidenceId={tutorialProgress?.receipts.preview.evidence?.id}
@@ -6954,13 +6976,13 @@ export default function App() {
               onAcknowledgeLegacyRecovery={acknowledgeCampaignLegacyRecovery}
               onClose={() => setShowCampaign(false)}
             /></DeferredSurface>}
-            {activeCampaignScene && world.campaign && !activeTutorial && <CampaignSceneModal
+            {activeCampaignScene && world.campaign && !activeTutorial && <Suspense fallback={null}><CampaignSceneModal
               campaign={world.campaign}
               scene={activeCampaignScene}
               course={course}
               world={world}
               onChoose={chooseCampaign}
-            />}
+            /></Suspense>}
             {showPropertyManagement && !activeTutorial && <DeferredSurface label={t("property.aria")}><PropertyManagementPanel course={course} world={world} operationsFocus={operationsFocus && ["memberships", "property", "resort", "community"].includes(operationsFocus.system) ? operationsFocus as { system: "memberships" | "property" | "resort" | "community"; nonce: number } : undefined} onCommand={runPropertyCommand} onClose={() => { setShowPropertyManagement(false); setOperationsFocus(undefined); }} /></DeferredSurface>}
             {showLiveOverview && !activeTutorial && <DeferredSurface label={t("live.overview")}><LiveOverview key={`live-overview-${liveOverviewInstanceRef.current}`} course={course} cash={world.cash} reservedMobilityFleetUnitIds={reservedMobilityFleetUnitIds(live.getSnapshot()?.state.m51)} operationsFocus={operationsFocus && ["staffing", "pace", "mobility"].includes(operationsFocus.system) ? operationsFocus as { system: "staffing" | "pace" | "mobility"; nonce: number } : undefined} status={live.status} reputation={world.reputation} staffLevel={world.staffLevel} staffRoster={normalizedStaff(world, course)} courses={normalizeCourseLayouts(course).layouts!.map((layout) => ({ id: layout.id, name: layout.name }))} paceVisibility={systemControlPolicy.systems.find((system) => system.id === "pace")?.visibility ?? "hidden"} mobilityVisibility={systemControlPolicy.systems.find((system) => system.id === "mobility")?.visibility ?? "hidden"} staffingVisibility={systemControlPolicy.systems.find((system) => system.id === "staffing")?.visibility ?? "hidden"} onOperationsFocusHandled={consumeOperationsFocus} onAssignStaff={(staffId, courseId) => { runStaffCommand({ type: "reassign", staffId, courseId }); }} onScheduleStaff={(staffId, shiftStart, shiftEnd) => { runStaffCommand({ type: "schedule", staffId, shiftStart, shiftEnd }); }} onConfigureMobility={(buildingId, mode, policy) => dispatch({ type: "CONFIGURE_MOBILITY_PRODUCT", buildingId, mode, ...policy })} onPurchaseMobility={(buildingId, mode, quantity) => dispatch({ type: "PURCHASE_MOBILITY_FLEET", buildingId, mode, quantity })} onSalvageMobility={(buildingId, mode, quantity) => dispatch({ type: "SALVAGE_MOBILITY_FLEET", buildingId, mode, quantity, reservedFleetUnitIds: reservedMobilityFleetUnitIds(live.getSnapshot()?.state.m51) })} onSetPacePreset={live.setPacePreset} onUpdatePaceOperations={live.updatePaceOperations} onFocusHole={(holeId) => { const index = course.holes.findIndex((hole) => hole.id === holeId); const point = course.holes[index]?.green ?? course.holes[index]?.tee; if (index >= 0) setActiveHoleIndex(index); if (point) setMinimapJump((current) => ({ center: point, nonce: (current?.nonce ?? 0) + 1 })); setShowLiveOverview(false); setOperationsFocus(undefined); }} onSelectGolfer={(id) => { live.selectGolfer(id); setFollowSelected(true); setShowLiveOverview(false); setOperationsFocus(undefined); }} onClose={() => { setShowLiveOverview(false); setOperationsFocus(undefined); }} /></DeferredSurface>}
             {primaryNotice === "tee" && teeSetupPrompt && (
@@ -7028,7 +7050,7 @@ export default function App() {
                 else setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }));
               }}
             /></Suspense>}
-            <LiveControls
+            <Suspense fallback={null}><LiveControls
               status={live.status}
               speed={live.speed}
               onSetSpeed={(next) => {
@@ -7047,7 +7069,7 @@ export default function App() {
               activePinRotation={course.activePinRotation ?? "A"}
               holes={course.holes}
               onSetActivePinRotation={(pinRotation) => dispatch({ type: "SET_ACTIVE_PIN_ROTATION", pinRotation })}
-            />
+            /></Suspense>
             {live.status.selected && <Suspense fallback={<div
               data-testid="golfer-inspector-loading"
               role="status"
@@ -7119,6 +7141,19 @@ export default function App() {
                 <Suspense fallback={<div aria-live="polite" style={{ padding: 16 }}><T id="courseSetup.loadingInspector" /></div>}>
                 <HoleInspector
                   holeIndex={activeHoleIndex}
+                  playActions={<>
+                    {visitReview && <section className="cc-guest-review" data-testid="guest-review">
+                      <strong>{t("localHole.review")}</strong>
+                      <p>{t("localHole.reviewDetail", { count: visitReview.frustrated, visits: visitReview.visits })}</p>
+                      <button onClick={() => {
+                        exitHoleEditMode();
+                        selectWorkspace("operate");
+                        setShowLiveOverview(live.status.golfers.length === 0);
+                        setWatchGroupWeek(world.week);
+                      }}>{t("localHole.watch")}</button>
+                    </section>}
+                    {!activeTutorial && wizardComplete && localControls}
+                  </>}
                   evaluation={activeHoleEvaluation}
                   showFixOverlay={showFixOverlay}
                   setShowFixOverlay={setShowFixOverlay}
@@ -7181,6 +7216,7 @@ export default function App() {
         prev={history.length >= 2 ? history[history.length - 2] : undefined}
         terrainBrushWidth={terrainBrushWidth}
         setTerrainBrushWidth={setTerrainBrushWidth}
+        publicThreeHoleOperation={tutorialPublicThreeHoleOperation(tutorialProgress, appProfile.tutorialCompleted, world)}
         onUndoTerrain={undoTerrainEdit}
         onRedoTerrain={redoTerrainEdit}
         setGreenFee={(n) => {
@@ -7223,13 +7259,14 @@ export default function App() {
           dispatch({ type: "UPGRADE_MOBILITY_RENTAL_TIER", buildingId, quotedTier });
         }}
         activeHoleIndex={activeHoleIndex}
-        setActiveHoleIndex={setActiveHoleIndex}
+        setActiveHoleIndex={editorMode === "HOLE_WIZARD" ? selectWizardHole : setActiveHoleIndex}
         onEnterHoleEditMode={enterHoleEditMode}
         wizardStep={wizardStep}
         draftTee={draftTee}
         draftGreen={draftGreen}
-        onWizardConfirm={confirmWizard}
+        wizardActions={!activeTutorial && wizardComplete ? localControls : undefined}
         onWizardRedo={redoWizard}
+        onWizardCancel={() => { selectWizardHole(activeHoleIndex); if (!activeTutorial) activateTerrainEditing(); }}
         onWizardNextHole={nextHoleWizard}
         setActiveHoleParMode={setActiveHoleParMode}
         setActiveHoleParManual={setActiveHoleParManual}
@@ -7299,7 +7336,7 @@ export default function App() {
           )}
         </div>
         </div>
-        <NewsTicker visible={!activeTutorial && !photoMode && appProfile.gameplay.tickerVisible} onJump={jumpToEvent} onHide={() => handleProfileChange({ ...appProfile, gameplay: { ...appProfile.gameplay, tickerVisible: false } })} />
+        <NewsTicker receipts={live.status.receipts} visible={!activeTutorial && !photoMode && appProfile.gameplay.tickerVisible} onJump={jumpToEvent} onHide={() => handleProfileChange({ ...appProfile, gameplay: { ...appProfile.gameplay, tickerVisible: false } })} />
         {pendingWeekReport && <DeferredSurface label={t("weekClose.title")}><WeekCloseReport week={pendingWeekReport.week} result={pendingWeekReport.result} course={course} world={world} biomeContext={contextualUiTheme} resumeSpeed={pendingWeekReport.resumeSpeed}
           showFollowup={!activeTutorial || activeTutorial.stage === "weekly-results"}
           holeReview={weekCloseHole && pendingWeekReport.holeReview ? { ...weekCloseHole, ...pendingWeekReport.holeReview } : undefined}
@@ -7320,6 +7357,7 @@ export default function App() {
                 if (!target) return;
                 if (current.course.activeCourseId !== target.courseId) setCourse((latest) => selectLayout(latest, target.courseId));
                 selectWorkspace("design");
+                setReviewedVisits(pendingWeekReport.holeReview);
                 enterHoleEditMode(target.holeIndex, "member");
                 const focusTarget = activeTutorial ? "tutorial-primary-action" : "workspace-design";
                 document.querySelector<HTMLElement>(`[data-testid="${focusTarget}"]`)?.focus();

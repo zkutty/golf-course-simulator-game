@@ -1,0 +1,48 @@
+.cc-local-hole, .cc-guest-review {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  margin: 4px 0 8px;
+  color: #244335;
+  font-size: 13px;
+  line-height: 1.35;
+  border-radius: 10px;
+  background: #eef4e7;
+  border: 1px solid #c4d5be;
+}
+.cc-local-hole > div:last-child { display: flex; gap: 6px; margin-top: 6px; }
+.cc-local-hole button, .cc-tee-start, .cc-practice button, .cc-guest-review button {
+  flex: 1;
+  background: #fffaf0;
+  border: 1px solid #a9b8a5;
+  color: #234634;
+  font: 600 13px/1.2 system-ui;
+  padding: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.cc-local-hole button:first-child, .cc-tee-start, .cc-guest-review button {
+  background: #24563d;
+  color: white;
+  border-color: #24563d;
+}
+.cc-local-hole button:disabled { opacity: .55; cursor: default; }
+.cc-practice {
+  position: absolute;
+  top: 68px;
+  left: 10px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: #fff9e6;
+  font-size: 14px;
+  padding: 4px;
+  border-radius: 12px;
+  max-width: min(420px, calc(100% - 28px));
+  background: #193e30ed;
+  box-shadow: 0 2px 8px #152b2533;
+}
+.cc-practice button { white-space: nowrap; }
+.cc-practice button:first-child { background: transparent; color: inherit; border: none; }

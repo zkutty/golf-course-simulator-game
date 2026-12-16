@@ -1,3 +1,5 @@
+import { validVisitReceipts } from "./visitReceipts";
+import { normalizeLocalPractice } from "../onboarding/localPractice";
 import type { Point } from "../models/types";
 import { LIVE, type SpeedName } from "./liveConfig";
 import { MAX_TRAINING_STEPS, type TrainingTimeRemainder } from "./clock";
@@ -329,6 +331,9 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
   if (!Array.isArray(state.golfers) || state.golfers.length > MAX_GOLFERS || state.golfers.some((g) => !golfer(g))) return null;
   if (!Array.isArray(state.arrivals) || state.arrivals.length > MAX_ARRIVALS || state.arrivals.some((a) => !arrival(a))) return null;
   if (!tournament(state.tournament)) return null;
+  if (state.receipts !== undefined && !validVisitReceipts(state.receipts)) return null;
+  if (state.paidStarts !== undefined && (!finite(state.paidStarts) || !Number.isInteger(state.paidStarts)
+    || state.paidStarts < 0 || !finite(state.roundsStarted) || state.paidStarts > state.roundsStarted)) return null;
   if (state.nextTeeFreeAtByCourse != null && (!isRecord(state.nextTeeFreeAtByCourse) || Object.values(state.nextTeeFreeAtByCourse).some((value) => !finite(value)))) return null;
   if (state.perCourse != null && (!isRecord(state.perCourse) || Object.values(state.perCourse).some((value) => {
     if (!isRecord(value) || typeof value.courseName !== "string") return true;
@@ -362,6 +367,11 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
   }
 
   const serializable = cloneSerializableState(state as unknown as Omit<LiveState, "walkCache">);
+  if (serializable.localPractice) {
+    const restored = normalizeLocalPractice(serializable.localPractice, shotOutcome);
+    if (restored) serializable.localPractice = restored;
+    else delete serializable.localPractice;
+  }
   const liveExperience = normalizeExperienceAxes(serializable);
   serializable.economicPressure = liveExperience.economicPressure;
   if (serializable.weather) {

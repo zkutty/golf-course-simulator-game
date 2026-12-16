@@ -9,7 +9,8 @@ import {
 } from "./demand";
 import type { Arrival } from "./types";
 import { activeCourseLayout, operatingCourseViews } from "../models/courseLayouts";
-import { courseOperations } from "./pace";
+import { courseOperations, PACE_PRESETS } from "./pace";
+import { resolveSystemControlPolicy } from "../experience/systemControl";
 import { normalizeLivingClub } from "../livingClub/livingClub";
 import { activeWeather, charterBenefits, seasonalState, weatherModifiers } from "../seasons/seasons";
 
@@ -52,6 +53,59 @@ export function planDay(course: Course, world: World, seed: number, dayIndex = 0
   return arrivals;
 }
 
+/**
+ * Respace only the admitted guests. Group draws, order, fees and the first
+ * opening start stay intact. A three-hole starter route clears one group
+ * roughly every half hour, much slower than the ten-minute booking minimum.
+ * Keep all actual blocking and walk/shot timing in the live simulation.
+ */
+export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: World): Arrival[] {
+  if (world.experienceProfile !== "relaxed" || arrivals.length < 2) return arrivals;
+  const layout = activeCourseLayout(course);
+  const built = course.holes.filter(hole => hole.tee && hole.green).length;
+  if (layout.legacyPartial || built < 3 || built >= 9) return arrivals;
+  const policy = resolveSystemControlPolicy(world);
+  if (policy.profile !== "relaxed" || !policy.systems.some(system => system.id === "pace" && system.mode === "automated")) return arrivals;
+  const ops = courseOperations(course, layout.id);
+  const defaults = PACE_PRESETS.balanced;
+  if (ops.preset !== defaults.preset || ops.teeIntervalMinutes !== defaults.teeIntervalMinutes
+    || ops.starterGapEveryGroups !== defaults.starterGapEveryGroups || ops.maxGroupSize !== defaults.maxGroupSize
+    || ops.lastTeeMinute !== defaults.lastTeeMinute || ops.daylightPolicy !== defaults.daylightPolicy) return arrivals;
+
+  const groups = new Map<string, Arrival[]>();
+  for (const guest of arrivals) {
+    if (!guest.groupId || guest.tournament) return arrivals;
+    const group = groups.get(guest.groupId) ?? [];
+    group.push(guest);
+    groups.set(guest.groupId, group);
+  }
+  if (groups.size < 2) return arrivals;
+  const bookings = [...groups.values()];
+  // Reserve one minute for the fixed-step clock crossing the inclusive cutoff.
+  const last = Math.min(ops.lastTeeMinute, LIVE.day.lastArrivalMinute) - 1;
+  const slack = last - bookings[bookings.length - 1][0].atMinute;
+  if (slack <= 0) return arrivals;
+  const history = world.paceOperations?.courses[layout.id]?.samples;
+  const previous = history?.[history.length - 1];
+  // Do not feed yesterday's queue back into tomorrow's service time.
+  const clearances = previous?.holes.filter(h => h.visits >= 3)
+    .map(h => (h.occupancyMinutes - h.queueMinutes) / h.visits) ?? [];
+  // Occupancy does not include the whole approach from the clubhouse. Keep
+  // the observed starter-route floor and extend it for slower bottlenecks.
+  const clearance = Math.min(45, Math.max(33, ...clearances));
+  // Staged larger parties need more time, but all groups share walking and
+  // setup overhead. Compress only the extra spacing when daylight runs out.
+  const extras = bookings.slice(0, -1).map(group =>
+    Math.max(0, clearance * (0.6 + group.length * 0.2) - ops.teeIntervalMinutes));
+  const scale = Math.min(1, slack / extras.reduce((sum, minutes) => sum + minutes, 0));
+  let added = 0;
+  return bookings.flatMap((group, i) => {
+    const offset = Math.round(added);
+    added += (extras[i] ?? 0) * scale;
+    return group.map(guest => ({ ...guest, atMinute: guest.atMinute + offset }));
+  });
+}
+
 /** Build one deterministic tee sheet per open published course. */
 export function planEstateDay(
   course: Course,
@@ -61,7 +115,7 @@ export function planEstateDay(
   dayIndex = 0,
 ): Arrival[] {
   const arrivals = views.flatMap(({ layout, course: view }, index) =>
-    planDay(view, world, seed + index * 104729, dayIndex).slice(0, layout.roundLength * 4).map((arrival) => ({ ...arrival, courseId: layout.id }))
+    spaceStarterSheet(planDay(view, world, seed + index * 104729, dayIndex).slice(0, layout.roundLength * 4), view, world).map((arrival) => ({ ...arrival, courseId: layout.id }))
   );
   // Persistent regulars reuse their stable person identity and appearance when
   // they revisit. They replace a bounded share of the ordinary tee sheet, so

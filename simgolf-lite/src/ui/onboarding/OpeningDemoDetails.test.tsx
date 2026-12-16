@@ -99,6 +99,26 @@ describe("OpeningDemoDetails retained comparison truth", () => {
     expect(html).toContain('data-testid="opening-comparison-risk-note"');
   });
 
+  it("shows the two tiny satisfaction changes from the 995458 retest without calling the $120 edit harmful", () => {
+    const fixture = previewFixture();
+    const { baseline } = fixture;
+    baseline.runSeed = 995458;
+    baseline.group[0].satisfaction = 29.90;
+    baseline.group[1].satisfaction = 48.02;
+    const { candidate } = comparisonFixture(baseline, 120, []);
+    candidate.group[0].satisfaction = 29.86;
+    candidate.group[1].satisfaction = 47.95;
+    const comparison = compareOpening(baseline, candidate, freezeOpeningContext(baseline), 120);
+    expect(comparison.status).toBe("neutral");
+    for (const status of ["negative", "neutral"] as const) {
+      const { html, visible } = previewMarkup(fixture, { opening: { candidate, comparison: { ...comparison, status } } });
+      expect(visible).toContain("essentially unchanged");
+      expect(html).not.toContain("Harmful");
+      expect(html).toContain("0 improved, 0 worsened");
+      for (const recorded of ["29.90%", "29.86%", "48.02%", "47.95%"]) expect(html).toContain(recorded);
+    }
+  });
+
   it("preserves a legacy verdict but withholds incomplete risk and debit claims", () => {
     const fixture = previewFixture();
     const opening = comparisonFixture(fixture.baseline, null, [{ strokes: -1 }]);

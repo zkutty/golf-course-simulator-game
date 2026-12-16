@@ -213,6 +213,8 @@ describe("property asset scene ownership", () => {
       expect(hasOperation(graphic, "stroke", { width: 14, color: 0xe0c595 })).toBe(true);
       expect(graphic.operations.filter(([op]) => op === "poly")).toHaveLength(4 + 5 * (parking.tier + 2));
     }
+    scene.update?.({ ...baseline, firstFairway: false, course: { ...course, property: { ...course.property!, arrivalVersion: 1 } } });
+    expect((objects.children[0] as FakeGraphics).zIndex).toBeLessThan(-course.width - course.height);
     scene.update?.({ ...baseline, firstFairway: true, course: { ...course, theme: "links" } });
     expect((objects.children[0] as FakeGraphics).operations).toEqual(baselineOps);
     scene.update?.(baseline);

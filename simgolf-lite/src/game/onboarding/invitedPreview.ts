@@ -6,6 +6,8 @@ import { createGolferCapabilities, stableGolferSeed } from "../live/capabilities
 import { buildStrategicGolferRound } from "../live/m47Round";
 import type { GolferArchetypeName } from "../live/types";
 import { rollPersonality } from "../live/personality";
+import { localHoleEligibility } from "./localHole";
+import type { LiveShotOutcome } from "../live/m47Types";
 import { scoreCourseHoles } from "../sim/holes";
 import { mulberry32 } from "../../utils/rng";
 import { hashCanonicalValue } from "../../utils/canonical";
@@ -144,7 +146,8 @@ function buildPreviewGolfer(
   archetype: GolferArchetypeName,
   salt: number,
   individualPlayback: boolean,
-): InvitedPreviewGolferEvidence {
+  practice?: { par: number; committed: readonly LiveShotOutcome[] },
+) {
   const seed = ((world.runSeed >>> 0) ^ Math.imul(salt, 0x45d9f3b)) >>> 0;
   const rng = mulberry32(seed);
   const definition = ARCHETYPES[archetype];
@@ -163,12 +166,13 @@ function buildPreviewGolfer(
     capabilities,
     skipPreRoundPurchases: true,
     individualPlayback,
+    practice,
   });
   const reaction = round.holeReactions?.[0];
   if (!reaction) throw new Error("Invited preview did not produce authoritative reaction evidence");
   const outcomes = (round.shotOutcomes ?? []).filter((shot) => shot.holeId === holeId);
   const retainedOutcomes = outcomes.slice(0, PREVIEW_SHOT_LIMIT);
-  return {
+  const golfer: InvitedPreviewGolferEvidence = {
     id: `preview-golfer:${salt}`,
     name: golferName(rng(), rng()),
     archetype,
@@ -181,11 +185,25 @@ function buildPreviewGolfer(
     shots: retainedOutcomes.map(invitedPreviewShot),
     scoreEvidence: captureInvitedPreviewScore(retainedOutcomes, retainedOutcomes.length === outcomes.length, course),
   };
+  return { golfer, outcomes: retainedOutcomes };
 }
 
 /** Run the private group through the shared strategic shot/reaction authority. */
-export function createInvitedPreviewEvidence(course: Course, world: World, individualPlayback = true): InvitedPreviewEvidence | null {
-  const holeIndex = firstValidHoleIndex(course);
+export function createInvitedPreviewEvidence(course: Course, world: World, individualPlayback = true, selectedIndex?: number): InvitedPreviewEvidence | null {
+  const holeIndex = selectedIndex ?? firstValidHoleIndex(course);
+  const safety = selectedIndex == null ? null : localHoleEligibility(course, holeIndex);
+  if (safety && !safety.canOpen) return null;
+  return planSelectedPair(course, world, holeIndex, individualPlayback,
+    safety?.advice.length ? { par: safety.par, visits: 0 } : undefined)?.evidence ?? null;
+}
+
+/** Private invitations and recurring local groups share the same physics.
+ * Practice retains the resolver outcomes so edited holes can re-plan only
+ * unplayed strokes. A nonzero visit counter separates its RNG and identity. */
+export function planSelectedPair(
+  course: Course, world: World, holeIndex: number, individualPlayback: boolean,
+  practice?: { par: number; visits: number; committed?: readonly LiveShotOutcome[][] },
+) {
   const sourceHole = course.holes[holeIndex];
   if (holeIndex < 0 || !sourceHole?.tee || !sourceHole.green) return null;
   const holeId = sourceHole.id ?? `hole-${holeIndex + 1}`;
@@ -195,6 +213,9 @@ export function createInvitedPreviewEvidence(course: Course, world: World, indiv
     layouts: undefined,
     holes: [{ ...sourceHole, id: holeId, tee: { ...sourceHole.tee }, green: { ...sourceHole.green } }],
   };
+  const plans = (["casual", "lowHandicap"] as const).map((archetype, index) =>
+    buildPreviewGolfer(previewCourse, world, holeId, archetype, index + 1 + 2 * (practice?.visits ?? 0), individualPlayback,
+      practice ? { par: practice.par, committed: practice.committed?.[index] ?? [] } : undefined));
   const evidence: Omit<InvitedPreviewEvidence, "id"> = {
     version: INVITED_PREVIEW_VERSION,
     runSeed: world.runSeed >>> 0,
@@ -203,17 +224,18 @@ export function createInvitedPreviewEvidence(course: Course, world: World, indiv
     holeIndex,
     courseName: course.name,
     ...(individualPlayback ? { playback: { version: 1 as const, pin: { ...(resolveCourseSetup(sourceHole, "member", course.activePinRotation ?? "A").pin ?? sourceHole.green) } } } : {}),
-    group: [
-      buildPreviewGolfer(previewCourse, world, holeId, "casual", 1, individualPlayback),
-      buildPreviewGolfer(previewCourse, world, holeId, "lowHandicap", 2, individualPlayback),
-    ],
+    group: plans.map(plan => plan.golfer),
   };
-  return { ...evidence, id: canonicalInvitedPreviewEvidenceId(evidence) };
+  const id = canonicalInvitedPreviewEvidenceId(evidence);
+  return { evidence: { ...evidence, id }, outcomes: plans.map(plan => plan.outcomes) };
 }
 
 /** Prove a carrier is the exact deterministic preview for this course/world. */
 export function invitedPreviewEvidenceMatchesAuthority(evidence: InvitedPreviewEvidence, course: Course, world: World): boolean {
-  const authoritative = createInvitedPreviewEvidence(course, world, !!evidence.playback);
+  // Retain v1 eligibility for historical receipts on the original first
+  // valid hole. An explicitly selected practice route must pass local safety.
+  const authoritative = createInvitedPreviewEvidence(course, world, !!evidence.playback,
+    evidence.holeIndex === firstValidHoleIndex(course) ? undefined : evidence.holeIndex);
   return authoritative != null
     && hashCanonicalValue(invitedPreviewReceipt(authoritative)) === hashCanonicalValue(invitedPreviewReceipt(evidence));
 }

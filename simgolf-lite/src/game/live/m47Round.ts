@@ -4,7 +4,7 @@ import { courseForRoundSetup, getParSetting, resolveCourseSetup } from "../model
 import { BALANCE } from "../balance/balanceConfig";
 import { LIVE } from "./liveConfig";
 import type { BuiltRound, WalkRouter } from "./golfer";
-import { M47_MAX_OUTCOMES, type GolferCapabilities } from "./m47Types";
+import { M47_MAX_OUTCOMES, type GolferCapabilities, type LiveShotOutcome } from "./m47Types";
 import { generateStrategicHolePlan, followUpIntent } from "./strategicOptions";
 import { liveCourseSnapshot, resolveLiveShot, terrainAt } from "./livePhysics";
 import { evaluateHoleReaction } from "./reactions";
@@ -102,6 +102,9 @@ export function buildStrategicGolferRound(args: {
   drainageLevel?: number;
   modernShotModel?: boolean;
   individualPlayback?: boolean;
+  /** A single locally admitted hole. Keep struck balls when the builder
+   * changes the lies available to subsequent swings. */
+  practice?: { par: number; committed: readonly LiveShotOutcome[] };
 }): BuiltRound {
   const teeSet = args.teeSet ?? "member";
   const pinRotation = args.pinRotation ?? args.course.activePinRotation ?? "A";
@@ -116,7 +119,9 @@ export function buildStrategicGolferRound(args: {
     modernShotModel: args.modernShotModel !== false,
     capabilities: args.capabilities,
   });
-  const summary = manualStrategicRoundHoleSummary(args.course, course, teeSet, pinRotation) ?? scoreCourseHoles(course);
+  const practice = course.holes.length === 1 ? args.practice : undefined;
+  const summary = practice ? { holes: [{ isComplete: true, isValid: true, par: practice.par }] }
+    : manualStrategicRoundHoleSummary(args.course, course, teeSet, pinRotation) ?? scoreCourseHoles(course);
   const itinerary = new TimedItineraryBuilder({ course, cursor: { ...args.entry }, personality: args.personality, rng: args.rng, route: args.route, wallet: args.wallet });
   const holePar: number[] = [];
   const holeStrokes: number[] = [];
@@ -171,7 +176,8 @@ export function buildStrategicGolferRound(args: {
             obstacleRecoveryContext: outcomes[shotNumber - 1]?.sharedOutcome?.collision.kind === "obstacle",
             recentOutcomes: outcomes.slice(-2),
           });
-      const outcome = resolveLiveShot({
+      const seed = (args.rng() * 0xffffffff) >>> 0;
+      const outcome = practice?.committed[shotNumber] ?? resolveLiveShot({
         individualPlayback: args.individualPlayback,
         snapshot,
         capabilities: args.capabilities,
@@ -180,7 +186,7 @@ export function buildStrategicGolferRound(args: {
         from,
         lie,
         intent,
-        seed: (args.rng() * 0xffffffff) >>> 0,
+        seed,
       });
       outcomes.push(outcome);
       // Long 36-hole rounds can legitimately produce more physical attempts
@@ -223,7 +229,8 @@ export function buildStrategicGolferRound(args: {
         }
       }
       from = { ...(strokes?.at(-1)?.physicalRest.point ?? outcome.rest) };
-      lie = outcome.lieAfter;
+      lie = practice && shotNumber + 1 === practice.committed.length
+        ? terrainAt(course, from) : outcome.lieAfter;
       holed = outcome.holed || !!outcome.greenPutting;
       shotNumber++;
     }

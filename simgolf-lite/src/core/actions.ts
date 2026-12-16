@@ -16,6 +16,7 @@ export type TerrainMutationAction =
   | { type: "EDIT_SURFACE_FEATURE"; feature: SurfaceFeature }
   | { type: "SCULPT_TILES"; deltas: Array<{ x: number; y: number; delta: number }> }
   | { type: "SCULPT_GREEN"; surface: GreenSurfaceV1 }
+  | { type: "PLACE_HOLE"; holeIndex: number; tee: Point; green: Point }
   | { type: "PLACE_TEE"; holeIndex: number; position: Point }
   | { type: "MOVE_TEE"; holeIndex: number; position: Point; oldPosition: Point }
   | { type: "PLACE_GREEN"; holeIndex: number; position: Point }
@@ -47,6 +48,7 @@ export type DecorationMutationAction =
 
 // Actions that mutate markers (increment markersVersion)
 export type MarkerMutationAction =
+  | { type: "PLACE_HOLE"; holeIndex: number; tee: Point; green: Point }
   | { type: "PLACE_TEE"; holeIndex: number; position: Point }
   | { type: "MOVE_TEE"; holeIndex: number; position: Point; oldPosition: Point }
   | { type: "PLACE_GREEN"; holeIndex: number; position: Point }
@@ -68,6 +70,7 @@ export type EconomyMutationAction =
   | { type: "EDIT_SURFACE_FEATURE"; feature: SurfaceFeature }
   | { type: "SCULPT_TILES"; deltas: Array<{ x: number; y: number; delta: number }> }
   | { type: "SCULPT_GREEN"; surface: GreenSurfaceV1 }
+  | { type: "PLACE_HOLE"; holeIndex: number; tee: Point; green: Point }
   | { type: "PLACE_TEE"; holeIndex: number; position: Point }
   | { type: "MOVE_TEE"; holeIndex: number; position: Point; oldPosition: Point }
   | { type: "PLACE_GREEN"; holeIndex: number; position: Point }

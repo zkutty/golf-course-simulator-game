@@ -435,6 +435,7 @@ export class ViewportInputController {
       this.invalidateOverlay();
     }
     if (changedMaterial || previousTerrainTool !== config.editor.terrainTool) {
+      this.cancelTouchMarker();
       const capture = this.terrainStroke?.pointerId ?? this.fineGreenStroke?.pointerId ?? this.surfaceDrag?.pointerId;
       if (capture !== undefined && this.ports.element.hasPointerCapture?.(capture)) {
         this.ports.element.releasePointerCapture(capture);
@@ -529,9 +530,13 @@ export class ViewportInputController {
     this.reportView();
   }
 
-  jump(center: Point): void {
+  jump(center: Point, endpoints?: Point[]): void {
     this.responsiveFitBounds = undefined;
     this.cancelGolferFollow();
+    if (endpoints?.length) {
+      this.framePoints(endpoints);
+      return;
+    }
     const next = this.clampCenter(center.x, center.y);
     this.camera.tcx = next.x;
     this.camera.tcy = next.y;
@@ -882,6 +887,8 @@ export class ViewportInputController {
     window.removeEventListener("keyup", this.handleKeyUp);
     window.removeEventListener("blur", this.handleBlur);
     app.stage.off("pointerdown", this.handleStagePointerDown);
+    app.stage.off("pointerup", this.handleStagePointerUp);
+    app.stage.off("pointerupoutside", this.cancelTouchMarker);
     app.stage.off("pointermove", this.handleStagePointerMove);
     app.stage.off("pointercancel", this.handleStagePointerCancel);
     app.ticker.remove(this.tickFromTicker);
@@ -1083,9 +1090,12 @@ export class ViewportInputController {
   /** Fit the retained visit above the playback strip, including its wrapped phone controls. */
   private frameWatch(): void {
     const watch = this.config.openingWatch;
-    if (!watch?.points.length) return;
+    if (watch?.points.length) this.framePoints(watch.points);
+  }
+
+  private framePoints(points: readonly Point[]) {
     const { width, height } = this.viewport();
-    const projected = watch.points.map(({ x, y }) => worldToIso(x + .5, y + .5,
+    const projected = points.map(({ x, y }) => worldToIso(x + .5, y + .5,
       getElevation(this.config.course, Math.floor(x), Math.floor(y)), this.rotation));
     const left = Math.min(...projected.map(p => p.x)), right = Math.max(...projected.map(p => p.x));
     const top = Math.min(...projected.map(p => p.y)), bottom = Math.max(...projected.map(p => p.y));
@@ -1550,6 +1560,26 @@ export class ViewportInputController {
       }
       return;
     }
+    if (this.config.editor.mode === "HOLE_WIZARD" && !this.config.openingWatch
+      && target === this.ports.element && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"].includes(event.key)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const { width, height } = this.ports.app.screen;
+      const tile = this.hover ?? this.screenToTile(width / 2, height / 2);
+      if (!tile) return;
+      if (event.key === "Enter") {
+        if (!event.repeat) this.config.editor.onClickTile(tile.x, tile.y);
+        return;
+      }
+      const x = tile.x + Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft");
+      const y = tile.y + Number(event.key === "ArrowDown") - Number(event.key === "ArrowUp");
+      if (x >= 0 && y >= 0 && x < this.config.course.width && y < this.config.course.height) {
+        this.hover = { x, y };
+        this.ports.overlay()?.setHover(this.hover);
+        this.invalidateOverlay();
+      }
+      return;
+    }
     if (this.handleEditorKeyDown(event)) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -1586,11 +1616,26 @@ export class ViewportInputController {
     }
   };
 
+  private touchMarker: number | null = null;
+  private handleStagePointerUp = (event: PIXI.FederatedPointerEvent): void => {
+    if (this.touchMarker !== event.pointerId) return;
+    this.touchMarker = null;
+    if (this.config.editor.mode === "HOLE_WIZARD" && !this.config.openingWatch) {
+      this.config.onPrimaryPointer?.(event, this);
+    }
+  };
+  private cancelTouchMarker = (): void => { this.touchMarker = null; };
+
   private handleStagePointerDown = (event: PIXI.FederatedPointerEvent): void => {
     if (event.button !== 0) return;
     if (this.flyover) {
       event.stopImmediatePropagation();
       this.endFlyover();
+      return;
+    }
+    if (this.config.editor.mode === "HOLE_WIZARD" && event.pointerType === "touch") {
+      this.touchMarker = event.pointerId;
+      this.handleStagePointerMove(event);
       return;
     }
     this.config.onPrimaryPointer?.(event, this);
@@ -1608,7 +1653,10 @@ export class ViewportInputController {
     }
   };
 
-  private handleStagePointerCancel = (event: PIXI.FederatedPointerEvent): void => this.config.onPointerCancel?.(event);
+  private handleStagePointerCancel = (event: PIXI.FederatedPointerEvent): void => {
+    this.cancelTouchMarker();
+    this.config.onPointerCancel?.(event);
+  };
   private tickFromTicker = (ticker: { deltaMS: number }): void => this.tick(ticker.deltaMS);
 
   private attach(): void {
@@ -1631,6 +1679,8 @@ export class ViewportInputController {
     window.addEventListener("keyup", this.handleKeyUp);
     window.addEventListener("blur", this.handleBlur);
     app.stage.on("pointerdown", this.handleStagePointerDown);
+    app.stage.on("pointerup", this.handleStagePointerUp);
+    app.stage.on("pointerupoutside", this.cancelTouchMarker);
     app.stage.on("pointermove", this.handleStagePointerMove);
     app.stage.on("pointercancel", this.handleStagePointerCancel);
     app.ticker.add(this.tickFromTicker);

@@ -1,3 +1,4 @@
+import { holePlacement } from "../game/editor/holePlacement";
 import type { GameState } from "../game/gameState";
 import type { Action } from "./actions";
 import { computeElevationChangeCost, computeTerrainChangeCost } from "../game/models/terrainEconomics";
@@ -475,6 +476,18 @@ export function applyAction(state: GameState, action: Action): GameState {
         },
       };
       terrainVersion++;
+      economyVersion++;
+      break;
+    }
+
+    case "PLACE_HOLE": {
+      if (state.world.isBankrupt) return state;
+      const plan = holePlacement(state.course, action.holeIndex, action.tee, action.green, costMult, state.world.cash);
+      if (plan.error !== null) return state;
+      const cash = state.world.cash - plan.cost;
+      newState = { ...newState, course: plan.course, world: { ...state.world, cash, isBankrupt: hitsLiquidityTrap(cash) } };
+      terrainVersion++;
+      markersVersion++;
       economyVersion++;
       break;
     }
@@ -1155,7 +1168,8 @@ export function applyAction(state: GameState, action: Action): GameState {
   if (
     newState.course !== state.course
     && (
-      action.type === "PLACE_TEE"
+      action.type === "PLACE_HOLE"
+      || action.type === "PLACE_TEE"
       || action.type === "MOVE_TEE"
       || action.type === "PLACE_GREEN"
       || action.type === "MOVE_GREEN"

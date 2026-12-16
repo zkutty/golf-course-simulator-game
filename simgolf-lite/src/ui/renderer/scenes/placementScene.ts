@@ -1,3 +1,6 @@
+import { holePlacement, markerSiteIssue } from "../../../game/editor/holePlacement";
+import { localHoleEligibility } from "../../../game/onboarding/localHole";
+import { computeTerrainChangeCost } from "../../../game/models/terrainEconomics";
 import * as PIXI from "pixi.js";
 import { translateCurrent as t } from "../../../i18n/core";
 import { formatCurrency } from "../../../i18n/format";
@@ -24,8 +27,40 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
   label.label = "placement-cost";
   layers.screenOverlay.addChild(label);
   let quote: PlacementFeedback | null = null;
+  let wizard: { label: string; valid: boolean } | null = null;
+  let previousPlacement: OverlayTickInput["placement"];
   const redraw = (input: OverlayTickInput, tile: Point | null) => {
     footprint.clear();
+    wizard = null;
+    if (tile && input.placement?.tool.kind === "hole") {
+      const { tool, multiplier, cash } = input.placement;
+      const { x, y } = tile;
+      const course = input.course;
+      const site = markerSiteIssue(course, tile);
+      if (site) wizard = { label: site, valid: false };
+      else if (tool.tee) {
+        const plan = holePlacement(course, tool.index, tool.tee, tile, multiplier, cash);
+        const yards = Math.round(Math.hypot(x - tool.tee.x, y - tool.tee.y) * course.yardsPerTile);
+        if (plan.error !== null) wizard = { label: plan.error, valid: false };
+        else {
+          const result = localHoleEligibility(plan.course, tool.index);
+          const details = [yards + " yd", result.par && "Par " + result.par, formatCurrency(plan.cost)].filter(Boolean).join(" · ");
+          wizard = { label: result.canOpen ? details : details + "\n" + result.blockers[0], valid: result.canOpen };
+        }
+      } else {
+        const cost = computeTerrainChangeCost(course.tiles[y * course.width + x], "tee", multiplier, course.theme).net;
+        wizard = { label: (cost > cash ? "Need " : "Tee · ") + formatCurrency(cost), valid: cost <= cash };
+      }
+      const color = wizard.valid ? 0xd5ff9e : 0xff9476;
+      const height = input.surfaceHeightAt(x + .5, y + .5);
+      const ring = tileDiamondCorners(x, y, height, input.rotation);
+      footprint.poly(ring.flatMap(p => [p.x, p.y])).fill({ color, alpha: .65 }).stroke({ color, width: 2 });
+      if (tool.tee) {
+        const c = tileCenterIso(x, y, height, input.rotation);
+        footprint.moveTo(c.x, c.y).lineTo(c.x, c.y - 25).stroke({ width: 2, color: 0xffffff });
+        footprint.poly([c.x, c.y - 25, c.x + 14, c.y - 21, c.x, c.y - 16]).fill({ color: 0xd54633 });
+      }
+    }
     prop.visible = false;
     quote = tile && input.placement ? placementFeedback(input.course, tile, input.placement) : null;
     if (!quote || !input.placement) return;
@@ -68,7 +103,10 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
   let lastReceipt = -1;
   return {
     tick(input: OverlayTickInput, tile: Point | null, dirty: boolean) {
-      if (dirty) redraw(input, tile);
+      if (dirty || previousPlacement !== input.placement) {
+        redraw(input, tile);
+        previousPlacement = input.placement;
+      }
       const receipt = input.placed;
       const age = receipt ? performance.now() - receipt.at : Infinity;
       const settled = receipt && age >= 0 && age < 940 ? receipt : null;
@@ -77,15 +115,15 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
       const hover = input.paintHover;
       const brush = input.terrainStrokePreview ?? (hover && tile && hover.tile.x === tile.x && hover.tile.y === tile.y
         && hover.preview.changedCount > 0 ? hover.preview : null);
-      const point = paid ?? (quote || brush ? tile : null);
+      const point = wizard ? tile : paid ?? (quote || brush ? tile : null);
       if (point) {
         const at = input.worldPointToScreen(point.x+.5, point.y+.5, input.surfaceHeightAt(point.x+.5, point.y+.5));
-        const valid = paid || (quote ? quote.valid : brush?.affordable && brush.changedCount > 0);
+        const valid = wizard ? wizard.valid : paid || (quote ? quote.valid : brush?.affordable && brush.changedCount > 0);
         const price = paid?.cost ?? quote?.cost ?? brush?.net ?? 0;
         const priceText = !valid ? "× " + (price ? formatCurrency(price) : "") :
           (paid ? "✓ " : "") + (price < 0 ? "+" : "") + formatCurrency(Math.abs(price));
         const near = !paid && quote?.nearbyPin;
-        const text = near
+        const text = wizard ? wizard.label : near
           ? priceText + " · " + t("treeSiting.distance", { yards: near.yards, hole: near.holeNumber })
           : priceText;
         if (label.text !== text) label.text = text;

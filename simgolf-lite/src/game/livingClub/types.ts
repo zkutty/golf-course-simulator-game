@@ -1,3 +1,4 @@
+import type { ClubFavorite, ClubFavoriteSample } from "./clubFavorite";
 import type { M48DesignComparison, M48DesignTestSession } from "../architecture/m48Types";
 import type { GreenRolloutV1 } from "../greens/greenRollout";
 import type { ShotSlopeContext } from "../models/shotSlope";
@@ -345,6 +346,8 @@ export interface ArchitectureEvidenceState {
 }
 
 export interface LivingClubState {
+  clubFavorite?: ClubFavorite;
+  favoriteSample?: ClubFavoriteSample;
   version: 1;
   sequence: number;
   candidates: RegularCandidate[];

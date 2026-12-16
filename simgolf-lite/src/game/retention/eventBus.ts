@@ -12,7 +12,7 @@ export function publishRetentionEvent(input: Omit<RetentionEvent, "id" | "create
   const now = Date.now();
   const cooldown = input.severity === "routine" ? 8_000 : 1_000;
   const last = lastByType.get(input.type) ?? 0;
-  if (now - last < cooldown) {
+  if (!input.receiptId && now - last < cooldown) {
     const existing = recent.find((event) => event.type === input.type && event.week === input.week && event.day === input.day);
     if (existing) {
       existing.count = (existing.count ?? 1) + 1;

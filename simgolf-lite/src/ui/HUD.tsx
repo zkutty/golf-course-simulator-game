@@ -25,7 +25,9 @@ import type { BuildingTier, ConcessionType, Course, DecorationKind, DecorationRo
 import { demandBreakdown, priceAttractiveness } from "../game/sim/score";
 import { scoreCourseHoles, scoreSelectedCourseHole } from "../game/sim/holes";
 import { computeHoleDistanceTiles } from "../game/sim/holeMetrics";
-import { computeCourseRatingAndSlope, computeRatingsByTee } from "../game/sim/courseRating";
+import { currentObjectiveFigures } from "../game/objectives/liveProgress";
+import { activeCourseLayout, courseForLayout } from "../game/models/courseLayouts";
+import { computeRatingsByTee, isPublishableRating } from "../game/sim/courseRating";
 import { canTakeBridgeLoan, canTakeExpansionLoan } from "../game/sim/loanEligibility";
 import { computeWeeklyPayment } from "../game/sim/loans";
 import type { LegacyState } from "../utils/legacy";
@@ -114,8 +116,9 @@ export function HUD(props: {
   wizardStep: "TEE" | "GREEN" | "CONFIRM" | "MOVE_TEE" | "MOVE_GREEN";
   draftTee: Point | null;
   draftGreen: Point | null;
-  onWizardConfirm: () => void;
+  wizardActions?: React.ReactNode;
   onWizardRedo: () => void;
+  onWizardCancel?: () => void;
   onWizardNextHole: () => void;
   setActiveHoleParMode: (m: "AUTO" | "MANUAL") => void;
   setActiveHoleParManual: (p: 3 | 4 | 5) => void;
@@ -146,6 +149,7 @@ export function HUD(props: {
   onOpenGolfopedia: (entry?: string) => void;
   onStartTutorial: () => void;
   tutorialTarget?: TutorialTarget;
+  publicThreeHoleOperation?: boolean;
   managementFocus?: { target: "pricing" | "maintenance" | "financing"; nonce: number };
   onManagementFocusHandled?: (nonce: number) => void;
   biomeContext?: BiomeUiTheme;
@@ -175,8 +179,9 @@ export function HUD(props: {
     wizardStep,
     draftTee,
     draftGreen,
-    onWizardConfirm,
+    wizardActions,
     onWizardRedo,
+    onWizardCancel,
     onWizardNextHole,
     setActiveHoleParMode,
     setActiveHoleParManual,
@@ -274,7 +279,6 @@ export function HUD(props: {
   const greenKeeping = useMemo(() => showUpgrades ? greenKeepingOverview(course, world) : null, [course, showUpgrades, world]);
   const greenProgram = useMemo(() => normalizeGreenProgram(course.greenProgram), [course.greenProgram]);
   const activeHole = useMemo(() => activeTab === "Editor" ? scoreSelectedCourseHole(course, activeHoleIndex) : undefined, [activeTab, activeHoleIndex, course]);
-  const wizardCanConfirm = editorMode === "HOLE_WIZARD" && wizardStep === "CONFIRM" && !!draftTee && !!draftGreen;
   const holeDef = course.holes[activeHoleIndex];
   const distanceTiles =
     holeDef?.tee && holeDef?.green ? computeHoleDistanceTiles(holeDef.tee, holeDef.green) : null;
@@ -296,8 +300,13 @@ export function HUD(props: {
   }, [course.theme, course.tiles, showMetrics]);
   const avgMaintWeight = totalMaintWeight / totalTiles;
   const needsRating = showMetrics || viewMode === "COZY";
-  const rating = useMemo(() => needsRating ? computeCourseRatingAndSlope(course) : null, [course, needsRating]);
-  const teeRatings = useMemo(() => showMetrics ? computeRatingsByTee(course) : null, [course, showMetrics]);
+  const route = useMemo(() => courseForLayout(course), [course]);
+  const routeLength = activeCourseLayout(course).roundLength;
+  const teeRatings = useMemo(() => needsRating ? computeRatingsByTee(route) : null, [route, needsRating]);
+  const rating = teeRatings && isPublishableRating(teeRatings.member, routeLength) ? teeRatings.member : null;
+  const figures = useMemo(() => objectivesOpen && world.objectives
+    ? currentObjectiveFigures(course, world, !!props.publicThreeHoleOperation)
+    : undefined, [course, world, objectivesOpen, props.publicThreeHoleOperation]);
 
   const vibe = useMemo(() => {
     const complete = holeSummary.holes.filter((h) => h.isComplete && h.isValid);
@@ -465,9 +474,10 @@ export function HUD(props: {
         )}
         {/* Pinned objective mini-tracker (ZKU-163); click for the full panel */}
         <div style={{ marginTop: 10 }}>
-          <ObjectiveMiniTracker objectives={world.objectives} onOpen={() => setObjectivesOpen(true)} />
+          <ObjectiveMiniTracker playableHoles={validHoles} objectives={world.objectives} onOpen={() => setObjectivesOpen(true)} />
         </div>
         <ObjectivesPanel
+          figures={figures}
           open={objectivesOpen}
           onClose={() => setObjectivesOpen(false)}
           objectives={world.objectives}
@@ -533,7 +543,7 @@ export function HUD(props: {
                 </div>
               </div>
               </Tooltip>
-              <Tooltip block label={translateCurrent("hud.openHolesHelp")} content="Valid holes with a tee, green, and safe playable corridor. Nine valid holes open the full course." learnMore={() => onOpenGolfopedia("management-demand")}>
+              <Tooltip block label={translateCurrent("hud.openHolesHelp")} content={translateCurrent("objectives.unlock", { count: props.publicThreeHoleOperation ? 3 : 9 })} learnMore={() => onOpenGolfopedia("management-demand")}>
               <div
                 style={{
                   display: "flex",
@@ -548,7 +558,7 @@ export function HUD(props: {
                 <IconHoles size={22} />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 11, letterSpacing: "0.08em", color: "#6b7280" }}><T id="auto.ui.hud.holes.open" /></div>
-                  <div style={{ fontSize: 16, fontWeight: 800 }}>{validHoles}/9</div>
+                  <div style={{ fontSize: 16, fontWeight: 800 }}>{validHoles}/{course.holes.length}</div>
                 </div>
               </div>
               </Tooltip>
@@ -952,6 +962,7 @@ export function HUD(props: {
                     {course.holes[activeHoleIndex]?.tee ? "Move Tee" : "Place Tee"}
                   </button>
                   <button
+                    disabled={!course.holes[activeHoleIndex]?.tee && !draftTee}
                     onClick={startPlaceGreen}
                     style={{
                       flex: 1,
@@ -972,7 +983,7 @@ export function HUD(props: {
                     ? "Click on the canvas to set tee position"
                     : wizardStep === "GREEN" || wizardStep === "MOVE_GREEN"
                       ? "Click on the canvas to set green position"
-                      : "Confirm to save this hole, or redo to try again."}
+                      : translateCurrent("localHole.moved")}
                 </div>
                 <div style={{ fontSize: 12, color: "#666", marginTop: 4 }}>
                   <T id="auto.ui.hud.draft.tee" />{draftTee ? `(${draftTee.x},${draftTee.y})` : "—"} <T id="auto.ui.hud.green" />{" "}
@@ -1224,7 +1235,7 @@ export function HUD(props: {
           </>
         )}
 
-        {showMetrics && liveDemand && rating && teeRatings && (
+        {showMetrics && liveDemand && teeRatings && (
           <>
             <Section title={translateCurrent("auto.ui.hud.course.metrics")}>
               <div data-tooltip={REPORT_HELP["Course quality"]}><T id="auto.ui.hud.course.quality" />{Math.round(holeSummary.courseQuality)}/100</div>
@@ -1232,6 +1243,7 @@ export function HUD(props: {
               <div data-tooltip="Rewards a course that mixes hole lengths, pars, shapes, hazards, and scenery."><T id="auto.ui.hud.variety" />{Math.round(holeSummary.variety)}/100</div>
               <div data-tooltip={REPORT_HELP.Price}><T id="auto.ui.hud.price.attractiveness" />{price}/100</div>
               <div data-tooltip="The combined demand factors before capacity and random visitor noise are applied."><T id="auto.ui.hud.demand.index" />{liveDemand.demandIndex.toFixed(2)}</div>
+              {rating ? <>
               <div style={{ marginTop: 8 }}>
                 <Tooltip
                   content="Rating estimates a scratch golfer's expected score; slope measures how much harder the course becomes for bogey golfers."
@@ -1243,9 +1255,26 @@ export function HUD(props: {
               <div data-tooltip="Expected scoring for scratch and bogey golfers; their gap drives the slope rating." style={{ fontSize: 12, color: "#6b7280" }}>
                 <T id="auto.ui.hud.scratch" />{rating.expectedScratchScore.toFixed(1)} <T id="auto.ui.hud.bogey.2" />{rating.expectedBogeyScore.toFixed(1)} <T id="auto.ui.hud.yards.tile" />{course.yardsPerTile}
               </div>
+              </> : <strong data-testid="provisional-rating">{translateCurrent("objectives.provisional", { count: routeLength })}</strong>}
+              <small style={{ display: "block" }}>{translateCurrent("objectives.ratingBasis")}</small>
               <div aria-label={translateCurrent("courseSetup.ratingMatrix")} style={{ display: "grid", gridTemplateColumns: "minmax(76px,1fr) repeat(4,auto)", gap: "3px 7px", marginTop: 9, padding: 7, background: "rgba(255,255,255,.55)", borderRadius: 6, fontSize: 10, overflowX: "auto" }}>
                 <b>{translateCurrent("auto.ui.holeinspector.tee")}</b><b>{translateCurrent("courseSetup.rating")}</b><b>{translateCurrent("courseSetup.slope")}</b><b>{translateCurrent("courseSetup.yards")}</b><b>{translateCurrent("courseSetup.rotations")}</b>
-                {(["forward", "member", "championship"] as const).map((teeSet) => { const row = teeRatings[teeSet]; const deltas = (["A", "B", "C"] as const).map((rotation) => row.rotationDeltas[rotation] == null ? "—" : `${row.rotationDeltas[rotation]! > 0 ? "+" : ""}${row.rotationDeltas[rotation]!.toFixed(1)}`).join("/"); return <span key={teeSet} style={{ display: "contents", opacity: row.setupComplete ? 1 : .72 }}><span>{teeSet[0].toUpperCase() + teeSet.slice(1)}<small style={{ display: "block" }}>{row.rotationsUsed.length}/3 {translateCurrent("courseSetup.complete")}</small></span><span>{row.courseRating.toFixed(1)}</span><span>{row.slope}</span><span>{row.effectiveYardage}</span><span title={translateCurrent("courseSetup.rotationDeltas")}>{deltas}</span></span>; })}
+                {(["forward", "member", "championship"] as const).map((teeSet) => {
+                  const row = teeRatings[teeSet];
+                  const publish = isPublishableRating(row, routeLength);
+                  const rotations = row.rotationsUsed.filter((rotation) => row.setups[rotation]?.validHoles === routeLength);
+                  const deltas = (["A", "B", "C"] as const).map((rotation) => {
+                    const delta = row.rotationDeltas[rotation];
+                    return delta == null ? "—" : `${delta > 0 ? "+" : ""}${delta.toFixed(1)}`;
+                  }).join("/");
+                  return <span key={teeSet} style={{ display: "contents", opacity: publish ? 1 : .72 }}>
+                    <span>{teeSet[0].toUpperCase() + teeSet.slice(1)}<small style={{ display: "block" }}>{rotations.length}/3 {translateCurrent("courseSetup.complete")}</small></span>
+                    <span>{publish ? row.courseRating.toFixed(1) : "—"}</span>
+                    <span>{publish ? row.slope : "—"}</span>
+                    <span>{publish ? row.effectiveYardage : "—"}</span>
+                    <span title={translateCurrent("courseSetup.rotationDeltas")}>{publish ? deltas : "—"}</span>
+                  </span>;
+                })}
               </div>
               <div data-tooltip="Completed holes that currently fail route, placement, or shot-corridor validation." style={{ marginTop: 8, fontSize: 12, color: "#444" }}>
                 <T id="auto.ui.hud.layout.issues" />{holeSummary.holes.filter((h) => h.isComplete && !h.isValid).length} /{" "}
@@ -1438,7 +1467,7 @@ export function HUD(props: {
                 <div data-tooltip="The average golfer experience score for visits completed this week."><T id="auto.ui.hud.avg.satisfaction" />{Math.round(last.avgSatisfaction)}/100</div>
                 <div data-tooltip="The lasting reputation change caused by this week's golfer experiences.">
                   <T id="auto.ui.hud.reputation.3" />{last.reputationDelta >= 0 ? "+" : ""}
-                  {last.reputationDelta}
+                  {formatNumber(last.reputationDelta, undefined, { maximumFractionDigits: 2 })}
                 </div>
                 {last.reputationMomentum && (
                   <div style={{ fontSize: 12, color: "#555" }}>{last.reputationMomentum}</div>
@@ -1914,28 +1943,20 @@ export function HUD(props: {
               <b><T id="auto.ui.hud.hole" />{activeHoleIndex + 1} / 9</b>
             </div>
             <div style={{ color: "#555" }}>
-              {wizardStep === "TEE"
-                ? "Click to place tee"
-                : wizardStep === "GREEN"
-                  ? "Click to place green"
-                  : "Confirm / redo"}
+              {wizardStep === "TEE" || wizardStep === "MOVE_TEE"
+                ? "Click to place tee" : wizardStep === "CONFIRM" ? translateCurrent("localHole.saved") : "Click to place green"}
             </div>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              onClick={onWizardConfirm}
-              disabled={!wizardCanConfirm}
-              style={{
-                flex: 1,
-                padding: 10,
-                borderRadius: 10,
-                border: wizardCanConfirm ? "1px solid #000" : "1px solid #ccc",
-                background: wizardCanConfirm ? "#000" : "#f6f6f6",
-                color: wizardCanConfirm ? "#fff" : "#555",
-                fontWeight: 600,
-              }}
-            >
-              <T id="auto.ui.hud.confirm" /></button>
+          {wizardActions}
+          {wizardStep === "GREEN" && draftTee && !holeDef?.tee &&
+            <button type="button" onClick={onWizardCancel}>{translateCurrent("localHole.cancel")}</button>}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <select aria-label={translateCurrent("localHole.choose")} value={activeHoleIndex} style={{ maxWidth: "42%" }}
+              onChange={event => setActiveHoleIndex(Number(event.target.value))}>
+              {course.holes.map((hole, index) => <option key={hole.id} value={index}>
+                {index + 1} · {hole.tee && hole.green ? translateCurrent("localHole.built") : translateCurrent("localHole.empty")}
+              </option>)}
+            </select>
             <button
               onClick={onWizardRedo}
               style={{
@@ -1948,6 +1969,7 @@ export function HUD(props: {
             >
               <T id="auto.ui.hud.redo" /></button>
             <button
+              disabled={!course.holes.some((h, i) => i !== activeHoleIndex && (!h.tee || !h.green))}
               onClick={onWizardNextHole}
               style={{
                 flex: 1,

@@ -45,6 +45,7 @@ export interface Segment {
   /** Fraction of this segment at which the retained ground path begins. */
   rolloutStartT?: number;
   concession?: {
+    buildingId?: string;
     buildingType: ConcessionType;
     buildingX: number;
     buildingY: number;
@@ -221,12 +222,15 @@ export interface CoursePaceDayMetrics {
 }
 
 export interface LiveState {
+  localPractice?: import("../onboarding/localPractice").LocalPractice;
   dayIndex: number; // 0-based day counter within the current week
   dayMinute: number; // current time of day (game-minutes past open)
   golfers: Golfer[]; // active + recently-finished (kept briefly for display)
   arrivals: Arrival[]; // scheduled, not yet spawned (sorted by atMinute)
   nextArrivalIdx: number;
   nextGolferId: number;
+  receipts?: import("./visitReceipts").VisitReceipt[];
+  paidStarts?: number;
   greenFeeCollected: number; // cash collected today (green fees)
   concessionCollected: number;
   concessionTransactions: ConcessionTransaction[];

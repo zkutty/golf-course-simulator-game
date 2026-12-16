@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Course, CourseOperations, PacePreset, PinRotation, TeeSet, WeekResult, World } from "../game/models/types";
+import { advanceLocalPractice, closeLocalPractice, localPracticeView, reconcileLocalPractice, startLocalPractice } from "../game/onboarding/localPractice";
 import { LIVE, type SpeedName } from "../game/live/liveConfig";
 import {
   createLiveState,
@@ -19,6 +20,8 @@ import {
   type LiveSimulationSnapshotV1,
 } from "../game/live/persistence";
 import { deriveLiveAudioEvents, type LiveAudioEvent } from "../audio/liveEvents";
+import { visitEvent } from "../game/retention/visitEvents";
+import { publishRetentionEvent } from "../game/retention/eventBus";
 import type { CompletedRound } from "../game/retention/types";
 import type { GolferCapabilities, HoleReaction, ShotIntent, StrategicHolePlan, LiveShotOutcome } from "../game/live/m47Types";
 import { completeTournament, prepareTournamentDay, sortedStandings } from "../game/tournaments/tournaments";
@@ -100,6 +103,10 @@ export interface LiveStatus {
   clockLabel: string;
   onCourse: number;
   roundsToday: number;
+  paidStartsToday?: number;
+  completedToday?: number;
+  receipts?: LiveState["receipts"];
+  receiptWeek?: number;
   greenFeesToday: number;
   concessionsToday: number;
   arrivalsRemaining: number;
@@ -247,6 +254,15 @@ interface LiveSimulationInputs {
   publicThreeHoleOperation?: boolean;
 }
 
+function receiptStatus(live: LiveState, week: number) {
+  return {
+    paidStartsToday: live.paidStarts,
+    completedToday: Object.values(live.perCourse ?? {}).reduce((sum, stats) => sum + stats.roundsFinished, 0),
+    receipts: live.receipts,
+    receiptWeek: week,
+  };
+}
+
 function initialLiveStatus(course: Course, world: World): () => LiveStatus {
   return () => ({
     speed: "paused",
@@ -255,6 +271,8 @@ function initialLiveStatus(course: Course, world: World): () => LiveStatus {
     clockLabel: clockLabel(0),
     onCourse: 0,
     roundsToday: 0,
+    paidStartsToday: 0,
+    completedToday: 0,
     greenFeesToday: 0,
     concessionsToday: 0,
     arrivalsRemaining: 0,
@@ -327,6 +345,8 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   // effect can never overwrite a just-selected tier at a day boundary.
   const speedRef = useRef<SpeedName>(speed);
   const liveRef = useRef<LiveState | null>(null);
+  const [practiceAvailable, setPracticeAvailable] = useState(false);
+  const [practice, setPractice] = useState<ReturnType<typeof localPracticeView>>(null);
   const golfersRef = useRef<GolferRenderData[]>([]);
   const populationPublisherRef = useRef<ReturnType<typeof createLivePopulationPublisher> | null>(null);
   if (populationPublisherRef.current === null) {
@@ -359,10 +379,13 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const skipNextReconcileRef = useRef(false);
   const operationPolicyRef = useRef({ tutorialThreeHolePreview: publicThreeHoleOperation });
   const courseCanReceiveArrivalsRef = useRef<boolean | null>(null);
-  const canReceiveArrivals = useCallback(() => (
-    courseCanReceiveArrivalsRef.current ??=
-      courseCanReceiveLiveArrivals(courseRef.current, operationPolicyRef.current)
-  ), []);
+  const canReceiveArrivals = useCallback(() => {
+    if (courseCanReceiveArrivalsRef.current == null) {
+      courseCanReceiveArrivalsRef.current = courseCanReceiveLiveArrivals(courseRef.current, operationPolicyRef.current);
+      setPracticeAvailable(!courseCanReceiveArrivalsRef.current);
+    }
+    return courseCanReceiveArrivalsRef.current;
+  }, []);
 
   const buildRenderData = useCallback((live: LiveState) => {
     renderBufferIndexRef.current = renderBufferIndexRef.current === 0 ? 1 : 0;
@@ -391,6 +414,12 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     courseCanReceiveArrivalsRef.current = null;
     if (enabled && live && ensureOpeningDayArrivals(live, course, worldRef.current, operationPolicyRef.current)) {
       statusDirtyRef.current = true;
+    }
+    if (!enabled || live?.arrivals.length || live?.roundsStarted) setPracticeAvailable(false);
+    if (enabled && live?.localPractice?.pair) {
+      if (live.arrivals.length || live.roundsStarted) closeLocalPractice(live.localPractice, "Public play is opening.");
+      else if (changed && !skipNextReconcileRef.current) reconcileLocalPractice(live.localPractice, course, worldRef.current);
+      setPractice(localPracticeView(live.localPractice));
     }
     if (!changed) return;
     geomRef.current = { tiles: course.tiles, holes: course.holes, obstacles: course.obstacles, buildings: course.buildings, activePinRotation: course.activePinRotation ?? "A" };
@@ -428,6 +457,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       clockLabel: clockLabel(live.dayMinute),
       onCourse: live.golfers.length,
       roundsToday: live.roundsStarted,
+      ...receiptStatus(live, worldRef.current.week),
       greenFeesToday: live.greenFeeCollected,
       concessionsToday: live.concessionCollected,
       arrivalsRemaining: Math.max(0, live.arrivals.length - live.nextArrivalIdx),
@@ -524,8 +554,10 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     setWorld(() => preparedNext.world);
     if (closesWeek) weekLedgerRef.current = createWeekLedger(preparedNext.world.week);
     const next = createLiveState(nextCourse, preparedNext.world, nextDayIndex, operationPolicyRef.current);
+    next.receipts = live.receipts;
     liveRef.current = next;
     publishRenderPopulation(next, []);
+    if (live.localPractice) setPractice(null);
     selectedIdRef.current = null;
     setSelectedId(null);
     const snapshot = snapshotLiveSimulation({
@@ -551,6 +583,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       clockLabel: clockLabel(next.dayMinute),
       onCourse: 0,
       roundsToday: 0,
+      ...receiptStatus(next, preparedNext.world.week),
       greenFeesToday: 0,
       concessionsToday: 0,
       arrivalsRemaining: next.arrivals.length,
@@ -574,6 +607,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     const previousRender = golfersRef.current;
     let consumed = 0;
     for (; consumed < steps && !live.dayOver; consumed++) {
+      const receiptCount = live.receipts?.length ?? 0;
       const ev = stepLive(live, courseRef.current, FIXED_GAME_STEP_MINUTES, worldRef.current);
       for (const round of ev.completedRounds) {
         const recordedWorld = recordLivingClubRound(worldRef.current, courseRef.current, round, live.dayIndex);
@@ -583,6 +617,12 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       }
       if (ev.cashDelta > 0) {
         pendingCashRef.current += ev.cashDelta;
+        // Publish only newly settled charges. Restoring a snapshot never replays these.
+        if (live.receipts && live.receipts.length > receiptCount) {
+          for (const receipt of live.receipts.slice(0, live.receipts.length - receiptCount).reverse()) {
+            publishRetentionEvent(visitEvent(receipt));
+          }
+        }
         onCashRef.current?.();
       }
     }
@@ -597,6 +637,15 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
 
   const advanceSimulation = useCallback((live: LiveState, realMs: number) => {
     if (trainingTimeRef.current) return;
+    // Free practice advances with the user's clock, including while the
+    // public day is held. Let the pair clear before the first paid start.
+    if (live.localPractice?.pair && speedRef.current !== "paused" && realMs > 0) {
+      const session = live.localPractice;
+      if (session.open && (live.arrivals.length || live.roundsStarted)) closeLocalPractice(session, "Public play is opening.");
+      advanceLocalPractice(session, courseRef.current, worldRef.current, realMs, LIVE.speed[speedRef.current] / LIVE.speed["1x"]);
+      setPractice(localPracticeView(session));
+    }
+    if (live.localPractice?.pair && !live.roundsStarted && live.arrivals.length) return;
     // A fresh course has no operating day to consume yet. Keep the opening
     // clock at the clubhouse while the player authors a valid layout, even if
     // their preferred default speed is 1x. Once any round has started, course
@@ -684,6 +733,8 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       statusDirtyRef.current = true;
       liveRef.current = null;
       publishRenderPopulation(null, []);
+      setStatus(s => ({ ...s, receipts: undefined, paidStartsToday: 0, completedToday: 0 }));
+      setPractice(null);
       pendingCashRef.current = 0;
       clockRemainderRef.current = 0;
       trainingTimeRef.current = undefined;
@@ -699,6 +750,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     statusDirtyRef.current = true;
     liveRef.current = restored.state;
     publishRenderPopulation(restored.state, buildRenderData(restored.state));
+    setPractice(localPracticeView(restored.state.localPractice));
     pendingCashRef.current = restored.pendingCash;
     clockRemainderRef.current = restored.clockRemainderMinutes;
     trainingTimeRef.current = restored.trainingTime;
@@ -718,6 +770,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       clockLabel: clockLabel(restored.state.dayMinute),
       onCourse: restored.state.golfers.length,
       roundsToday: restored.state.roundsStarted,
+      ...receiptStatus(restored.state, worldWeek),
       greenFeesToday: restored.state.greenFeeCollected,
       concessionsToday: restored.state.concessionCollected,
       arrivalsRemaining: Math.max(0, restored.state.arrivals.length - restored.state.nextArrivalIdx),
@@ -776,6 +829,25 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     setStatus((current) => ({ ...current, speed: next }));
   }, []);
 
+  const openLocalHole = useCallback((holeIndex: number) => {
+    if (!enabled || trainingTimeRef.current || canReceiveArrivals()) return false;
+    const live = getOrCreateLiveState();
+    if (live.arrivals.length || live.roundsStarted) return false;
+    const session = startLocalPractice(courseRef.current, worldRef.current, holeIndex, live.localPractice);
+    if (!session) return false;
+    live.localPractice = session;
+    setPractice(localPracticeView(session));
+    if (speedRef.current === "paused") setSpeed("1x");
+    return true;
+  }, [enabled, canReceiveArrivals, getOrCreateLiveState, setSpeed]);
+
+  const closeLocalHole = useCallback(() => {
+    const session = liveRef.current?.localPractice;
+    if (!session) return;
+    closeLocalPractice(session);
+    setPractice(localPracticeView(session));
+  }, []);
+
   const spendTrainingTime = useCallback((steps: number, resumeSpeed: SpeedName, settlementId: string) => {
     // Explicit practice spends time even when an unopened course holds walk-up operations.
     setSpeed("1x");
@@ -825,6 +897,11 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   }, [setCourse]);
 
   return {
+    canOpenLocalHole: enabled && practiceAvailable && !status.roundsToday && !status.arrivalsRemaining,
+    localPlay: practice?.status ?? null,
+    localMarker: enabled ? practice?.marker ?? null : null,
+    openLocalHole,
+    closeLocalHole,
     status,
     speed,
     setSpeed,

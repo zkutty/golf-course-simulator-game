@@ -1,3 +1,4 @@
+import { challengeCopy, projectCondition, type ObjectiveFigures } from "../game/objectives/liveProgress";
 import { formatCurrency, formatNumber, formatWeekLabel } from "../i18n/format";
 import type { Locale } from "../i18n/core";
 import type { ConditionProgress, GoalProgress, ObjectiveState } from "../game/models/objectives";
@@ -62,6 +63,7 @@ function ProgressBar({ fraction, met, label, valueText }: { fraction: number; me
 export function ObjectiveMiniTracker(props: {
   objectives: ObjectiveState | null | undefined;
   onOpen: () => void;
+  playableHoles?: number;
 }) {
   const { t, locale } = useI18n();
   const { objectives } = props;
@@ -76,8 +78,11 @@ export function ObjectiveMiniTracker(props: {
   const done = objectives.progress.filter((p) => p.met).length;
   const total = objectives.progress.length;
   const nextIdx = objectives.progress.findIndex((p) => !p.met);
-  const nextGoal = nextIdx >= 0 ? objectives.goals[nextIdx] : null;
+  const nextGoal = nextIdx >= 0 ? challengeCopy(objectives.goals[nextIdx]) : null;
   const nextProgress = nextIdx >= 0 ? objectives.progress[nextIdx] : null;
+  const nextFraction = nextProgress && nextProgress.conditions[0]?.metric === "holesBuilt" && nextProgress.conditions.length === 1 && props.playableHoles != null
+    ? conditionFraction({ ...nextProgress.conditions[0], met: false, value: props.playableHoles })
+    : nextProgress ? goalFraction(nextProgress) : 0;
   const label = objectives.outcome === "WON"
     ? t("objectives.allComplete")
     : nextGoal
@@ -88,7 +93,7 @@ export function ObjectiveMiniTracker(props: {
     <IconUi name={objectives.outcome === "WON" ? "completed" : "progression"} />
     <div className="cc-objectives-mini-content">
       <div className="cc-objectives-mini-heading"><b>{label}</b><span aria-label={t("objectives.completedCount", counts)}>{t("objectives.count", counts)}</span></div>
-      {nextProgress && <ProgressBar fraction={goalFraction(nextProgress)} met={false} label={label} valueText={t("objectives.progressPercent", { percent: formatNumber(Math.round(goalFraction(nextProgress) * 100), locale) })} />}
+      {nextProgress && <ProgressBar fraction={nextFraction} met={false} label={label} valueText={t("objectives.progressPercent", { percent: formatNumber(Math.round(nextFraction * 100), locale) })} />}
     </div>
   </button>;
 }
@@ -98,9 +103,10 @@ export function ObjectivesPanel(props: {
   onClose: () => void;
   objectives: ObjectiveState | null | undefined;
   week: number;
+  figures?: ObjectiveFigures;
 }) {
   const { t, locale } = useI18n();
-  const { open, onClose, objectives, week } = props;
+  const { open, onClose, objectives, week, figures } = props;
   const trapRef = useFocusTrap<HTMLDivElement>(open, onClose);
   if (!open) return null;
 
@@ -111,7 +117,15 @@ export function ObjectivesPanel(props: {
           {!objectives && <div className="cc-objectives-empty">{t("auto.ui.objectivespanel.free.play.no.goals.enjoy.the.course")}</div>}
           {objectives && objectives.goals.length === 0 && <div className="cc-objectives-empty">{t("objectives.empty")}</div>}
           {objectives && <div className="cc-objectives-goals">
-            {objectives.goals.map((goal, i) => {
+            {figures && <div className="cc-objective-summary" data-testid="objective-route">
+              <strong>{t(figures.publicOpen ? "objectives.publicOpen" : "objectives.publicClosed")}</strong>
+              <span>{t("objectives.routeProgress", { name: figures.routeName, count: figures.routeHoles, total: figures.roundLength })}</span>
+              {!figures.publicOpen && <span>{!figures.active ? t("objectives.routeClosed") : figures.routeHoles < figures.required
+                ? t("objectives.unlock", { count: figures.required }) : t("objectives.routeCondition")}</span>}
+              <small>{t("objectives.timing")}</small>
+            </div>}
+            {objectives.goals.map((savedGoal, i) => {
+              const goal = challengeCopy(savedGoal);
               const p = objectives.progress[i];
               const weeksLeft = goal.deadlineWeek != null ? goal.deadlineWeek - week + 1 : null;
               const label = goal.labelKey ? t(goal.labelKey) : goal.label;
@@ -127,11 +141,13 @@ export function ObjectivesPanel(props: {
                 </div>
                 {goal.description && <div className="cc-objective-description">{goal.descriptionKey ? t(goal.descriptionKey) : goal.description}</div>}
                 <div className="cc-objective-conditions">
-                  {p?.conditions.map((c, ci) => {
+                  {p?.conditions.map((settled, ci) => {
+                    const { condition: c, live, unavailable } = projectCondition(settled, figures);
                     const metric = t(METRIC_LABEL_KEYS[c.metric]);
-                    const valueText = t("objectives.progressValue", { value: formatMetricValue(c.metric, c.value, locale), comparator: c.comparator === "<=" ? "≤ " : "", target: formatMetricValue(c.metric, c.target, locale) });
+                    const valueText = t("objectives.progressValue", { value: unavailable ? "—" : formatMetricValue(c.metric, c.value, locale), comparator: c.comparator === "<=" ? "≤ " : "", target: formatMetricValue(c.metric, c.target, locale) });
                     return <div key={ci} className="cc-objective-condition" data-metric={c.metric}>
-                      <div className="cc-objective-metric-row"><span className="cc-objective-metric">{metric}</span><span className="cc-objective-value">{valueText}</span><span className="cc-objective-state">{t(c.met ? "objectives.met" : "objectives.pending")}</span></div>
+                      <div className="cc-objective-metric-row"><span className="cc-objective-metric">{metric}{figures && <small> · {t(live ? "objectives.live" : "objectives.settled")}</small>}</span><span className="cc-objective-value">{valueText}</span><span className="cc-objective-state">{t(!c.met ? "objectives.pending" : live && !p.met ? "objectives.onTrack" : "objectives.met")}</span></div>
+                      {unavailable && <small>{t("objectives.unrated")}</small>}
                       <ProgressBar fraction={conditionFraction(c)} met={c.met} label={t("objectives.conditionProgress", { goal: label, metric })} valueText={valueText} />
                     </div>;
                   })}

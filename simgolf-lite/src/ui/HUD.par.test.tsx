@@ -106,7 +106,6 @@ function renderParLabels(course: Course, activeHoleIndex = 0, overrides: Partial
     wizardStep: "TEE",
     draftTee: null,
     draftGreen: null,
-    onWizardConfirm: () => undefined,
     onWizardRedo: () => undefined,
     onWizardNextHole: () => undefined,
     setActiveHoleParMode: () => undefined,

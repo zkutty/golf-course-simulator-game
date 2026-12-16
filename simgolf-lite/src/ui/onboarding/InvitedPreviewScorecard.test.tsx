@@ -52,6 +52,12 @@ describe("invited scorecard", () => {
     expect(html.match(/role="region"[^>]* hidden=""/g)).toHaveLength(2);
   });
 
+  it("attributes a shared thought to both guests only once", () => {
+    const html = markup([par, { ...highScore, thought: par.thought }], true);
+    expect(html).toContain("Both golfers said");
+    expect(html.split(par.thought)).toHaveLength(2);
+  });
+
   it("preserves historical totals and identifies details the old receipt did not keep", () => {
     const { scoreEvidence: _scoreEvidence, ...legacy } = par;
     const html = markup([legacy]);

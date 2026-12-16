@@ -102,7 +102,7 @@ export function CourseManagerPanel(props: {
           </div>
           <p className="cc-course-manager__summary">{t("courses.routeSummary", { draft: active.draftHoleIds.length, published: active.publishedHoleIds.length })}</p>
         </section>
-        {metrics && <section data-testid="course-metrics" className="cc-course-manager__section" aria-labelledby={`${instanceId}-metrics`}><h3 id={`${instanceId}-metrics`}>{t("courses.metrics")}</h3><p>{t("courses.metricLine", { rating: metrics.rating.toFixed(1), slope: metrics.slope, quality: Math.round(metrics.quality), demand: metrics.demand.toFixed(2), visitors: metrics.dailyVisitors, capacity: metrics.dailyCapacity })}</p></section>}
+        {metrics && <section data-testid="course-metrics" className="cc-course-manager__section" aria-labelledby={`${instanceId}-metrics`}><h3 id={`${instanceId}-metrics`}>{t("courses.metrics")}</h3><p>{t("courses.metricLine", { rating: metrics.rating ? metrics.rating.toFixed(1) : "—", slope: metrics.slope || "—", quality: Math.round(metrics.quality), demand: metrics.demand.toFixed(2), visitors: metrics.dailyVisitors, capacity: metrics.dailyCapacity })}</p></section>}
         <section data-testid="architect-report" aria-labelledby={`${instanceId}-architecture`} className="cc-course-manager__section cc-course-manager__architecture">
           <div className="cc-course-manager__score-heading">
             <h3 id={`${instanceId}-architecture`}>{t("architecture.title")}</h3>

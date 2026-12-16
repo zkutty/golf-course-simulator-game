@@ -361,7 +361,7 @@ async function buildAdditionalHole(page: Page, freezeLive = false) {
   await clickTile(page, await canvas(page), end);
 }
 
-test("ZK-1155 repairs an invalid first hole through the authoritative fix overlay", async ({ page }) => {
+test("ZK-1155 offers optional repair of a rough first hole through the authoritative fix overlay", async ({ page }) => {
   await begin(page);
   await page.getByRole("button", { name: "Start designing" }).click();
   await expectStep(page, "paint-fairway");
@@ -383,7 +383,7 @@ test("ZK-1155 repairs an invalid first hole through the authoritative fix overla
   await page.getByRole("button", { name: "The route reads clearly" }).click();
   await expectStep(page, "validate-hole");
 
-  await expect(overlay(page).getByTestId("tutorial-primary-action")).toBeDisabled();
+  await expect(overlay(page).getByTestId("tutorial-primary-action")).toBeEnabled();
   await expect(page.getByTestId("tutorial-show-fix-overlay")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expectPanelInViewport(page);
@@ -880,6 +880,97 @@ test.describe("ZK-1106 private operator opening", () => {
   });
 });
 
+for (const pathName of ["Watch", "Reduced motion", "Skip to reactions"] as const) {
+  test(`ZK-1650 Relaxed New Game · ${pathName} preserves the private pair and one reward`, async ({ page }, testInfo) => {
+    const guide = overlay(page);
+    const state = () => page.evaluate(() => {
+      if (!window.render_game_to_text) throw new Error(document.querySelector("details")?.textContent ?? "Game state unavailable");
+      return JSON.parse(window.render_game_to_text());
+    });
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.setViewportSize({ width: 1360, height: 840 });
+    await page.goto("/");
+    if (pathName === "Reduced motion") {
+      await page.getByRole("button", { name: /Options/ }).click();
+      await page.getByRole("tab", { name: "Accessibility" }).click();
+      await page.getByLabel("Reduced motion").check();
+      await page.getByRole("button", { name: "Done" }).click();
+    }
+    await page.getByRole("button", { name: "New Game" }).click();
+    await page.getByRole("button", { name: "Next →" }).click();
+    await page.locator('input[type="number"]').fill("995458");
+    await page.getByRole("button", { name: "Next →" }).click();
+    await page.getByTestId("experience-profile-relaxed").click();
+    await page.getByRole("button", { name: "Next →" }).click();
+    await page.getByRole("button", { name: "⛳ Start building" }).click();
+    await page.getByRole("button", { name: "Start guided course" }).click();
+    await guide.getByRole("button", { name: "Place tee and flag" }).click();
+    await expectStep(page, "place-hole");
+    const stage = await canvas(page);
+    await clickTile(page, stage, { x: 105, y: 101 });
+    await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
+    await clickTile(page, stage, { x: 105, y: 75 });
+    const invite = guide.getByRole("button", { name: "Invite group", exact: true });
+    await expect(invite).toBeEnabled();
+    const before = await state();
+    expect(before.onboarding.profile).toBe("relaxed");
+    await invite.click();
+    await expectStep(page, "observe-play");
+    const invited = await state();
+    expect(invited.onboarding.preview.group).toHaveLength(2);
+    await expect(guide.getByRole("button", { name: "Watch", exact: true })).toBeVisible();
+    await expect(guide.getByRole("button", { name: "Skip to reactions" })).toBeVisible();
+    if (pathName === "Skip to reactions") {
+      await guide.getByRole("button", { name: pathName }).click();
+    } else {
+      await guide.getByRole("button", { name: "Watch", exact: true }).click();
+      if (pathName === "Reduced motion") {
+        await expect(page.getByTestId("opening-play-pause")).toHaveCount(0);
+        await page.getByTestId("opening-step").click();
+      } else {
+        await expect.poll(() => state().then(s => s.onboarding.openingPlayback?.running)).toBe(true);
+        await expect.poll(() => state().then(s => s.onboarding.opening.cursor), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
+        await page.getByTestId("opening-play-pause").click();
+      }
+      const paused = await state();
+      expect(paused.onboarding.openingPlayback.running).toBe(false);
+      expect(paused.onboarding.opening.cursor).toBeGreaterThan(0);
+      await expect(guide.getByText("Progress saved", { exact: true })).toBeVisible();
+      await page.reload();
+      await page.getByRole("button", { name: /Continue/ }).click();
+      await expectStep(page, "observe-play");
+      const restored = await state();
+      expect(restored.onboarding.opening).toEqual(paused.onboarding.opening);
+      expect(restored.onboarding.preview).toEqual(invited.onboarding.preview);
+      expect(restored.onboarding.openingPlayback.running).toBe(false);
+      if (pathName === "Watch") {
+        await page.getByTestId("opening-play-pause").click();
+        await expect.poll(() => state().then(s => s.onboarding.openingPlayback.running)).toBe(true);
+      }
+      await page.getByTestId("opening-skip").click();
+      await guide.getByRole("button", { name: "Review reactions", exact: true }).click();
+      await expect(page.getByTestId("opening-observed-golfer").first()).toBeVisible();
+    }
+    await expectStep(page, "review-reaction");
+    await expect(guide.getByTestId("opening-observed-golfer").first()).toContainText("rough");
+    await expect(guide).not.toContainText("There is no fairway edit");
+    expect((await state()).economy).toEqual(before.economy);
+    await page.screenshot({ path: testInfo.outputPath("relaxed-reactions.png") });
+    await guide.getByRole("button", { name: "Receive preview pennant" }).click();
+    await expectStep(page, "creative-reward");
+    await guide.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(guide).toHaveCount(0);
+    const after = await state();
+    expect(after.onboarding).toMatchObject({ profile: "relaxed", completion: "creative", active: false,
+      preview: invited.onboarding.preview, reward: { id: "founders-preview-pennant", cash: 750, reputation: 1 } });
+    expect(after.economy.cash).toBe(before.economy.cash + 750);
+    expect(after.economy.reputation).toBe(before.economy.reputation + 1);
+    expect(after.simulation).toMatchObject({ roundsToday: 0, arrivalsRemaining: 0, onCourse: 0 });
+    expect(errors).toEqual([]);
+  });
+}
+
 test("one-hole invited preview is save-safe, evidence-backed, and rewards exactly once", async ({ page }) => {
   await begin(page);
   await canvas(page);
@@ -918,7 +1009,7 @@ test("one-hole invited preview is save-safe, evidence-backed, and rewards exactl
 
   await page.getByRole("button", { name: "Invite group" }).click();
   await expectStep(page, "observe-play");
-  await expect(page.getByTestId("invited-preview-evidence")).toBeVisible();
+  await expect(overlay(page).getByRole("button", { name: "Watch", exact: true })).toBeVisible();
   const observed = await page.evaluate(() => JSON.parse(window.render_game_to_text!()));
   expect(observed.onboarding.preview.group).toHaveLength(2);
   expect(observed.onboarding.preview.group.every((golfer: { shots: number; thought: string }) => golfer.shots > 0 && golfer.thought.length > 0)).toBe(true);
@@ -929,9 +1020,10 @@ test("one-hole invited preview is save-safe, evidence-backed, and rewards exactl
   await page.reload();
   await page.getByRole("button", { name: /Continue/ }).click();
   await expectStep(page, "observe-play");
-  await expect(page.getByTestId("invited-preview-evidence")).toBeVisible();
-  await page.getByRole("button", { name: "Review reactions" }).click();
+  await expect(overlay(page).getByRole("button", { name: "Watch", exact: true })).toBeVisible();
+  await overlay(page).getByRole("button", { name: "Skip to reactions", exact: true }).click();
   await expectStep(page, "review-reaction");
+  await expect(page.getByTestId("invited-preview-evidence")).toBeVisible();
   await page.getByRole("button", { name: "Receive preview pennant" }).click();
   await expectStep(page, "creative-reward");
   await expect(page.getByTestId("invited-preview-reward-receipt")).toBeVisible();
@@ -977,7 +1069,7 @@ test("keyboard, modal, responsive, tooltip, restart, and Simulation JIT paths re
   await expectStep(page, "welcome");
   const welcomeDialog = page.getByRole("dialog", { name: /Shápë ôñë mëmôráblë hôlë/ });
   await expect(welcomeDialog).toBeVisible();
-  await expect(welcomeDialog).toContainText(/Wë wïll páïñt á fáïr rôütë/);
+  await expect(welcomeDialog).toContainText(/Sët á tëë áñd á flág/);
   await expectPanelInViewport(page);
   await expectLauncherClear(page);
   const pseudoPrimary = page.getByTestId("tutorial-primary-action");

@@ -53,7 +53,7 @@ export function createPropertyAssetsSceneSystem(
         asset.y + asset.height / 2,
       );
       const graphic = createGraphics();
-      if (snapshot.firstFairway && course.theme === "parkland" && asset.enabled && asset.surface === "gravel"
+      if ((snapshot.firstFairway || course.property?.arrivalVersion === 1) && course.theme === "parkland" && asset.enabled && asset.surface === "gravel"
         && !asset.constructionDaysRemaining && ((asset.kind === "parking" && asset.id === "property-parking-starter")
           || (asset.kind === "road" && asset.id === "property-road-starter"))) {
         drawFirstFairwayArrival(graphic, snapshot, asset, elevation);

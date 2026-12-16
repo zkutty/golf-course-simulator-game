@@ -1,0 +1,173 @@
+import { describe, expect, it } from "vitest";
+import { createNewGame } from "../gen/newGame";
+import { visitEvent, withVisitHistory } from "../retention/visitEvents";
+import { createSystemControlState } from "../experience/systemControl";
+import { restoreLiveSimulation, snapshotLiveSimulation } from "./persistence";
+import { createLiveState, stepLive } from "./simulation";
+import { planDay, spaceStarterSheet } from "./spawn";
+import { consumeClock, FIXED_GAME_STEP_MINUTES } from "./clock";
+import type { LiveState } from "./types";
+import { LIVE } from "./liveConfig";
+import { PACE_PRESETS } from "./pace";
+
+function opening(fee = 65) {
+  const { course, world } = createNewGame({
+    mode: "challenge", theme: "parkland", seed: 995458, courseName: "Morning",
+    experienceProfile: "relaxed", economicPressure: "friendly",
+  });
+  const tiles = course.tiles.slice();
+  const holes = course.holes.slice();
+  for (const [i, [x, y, gx, gy]] of [[110,101,109,75],[102,73,102,56],[95,56,95,85]].entries()) {
+    holes[i] = { ...holes[i], tee: { x, y }, green: { x: gx, y: gy } };
+    for (let j = 0; j <= Math.abs(gy - y); j++) {
+      const center = Math.round(x + (gx - x) * j / Math.abs(gy - y));
+      for (let dx = -1; dx <= 1; dx++) tiles[(y + j * Math.sign(gy - y)) * course.width + center + dx] = "fairway";
+    }
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) tiles[(gy + dy) * course.width + gx + dx] = "green";
+    tiles[y * course.width + x] = "tee";
+  }
+  const layouts = course.layouts!.map(layout => ({ ...layout, greenFee: fee }));
+  return { course: { ...course, holes, tiles, layouts }, world };
+}
+
+function reload(state: LiveState) {
+  const snapshot = snapshotLiveSimulation({state, speed: "1x", pendingCash: 0, selectedGolferId: null});
+  return restoreLiveSimulation(JSON.parse(JSON.stringify(snapshot)))!.state;
+}
+
+describe("automated starter tee sheet", () => {
+  it("preserves demand, minimum gaps, group membership, and the last tee across seeds", () => {
+    const { course, world } = opening();
+    for (let seed = 995458; seed < 995481; seed++) {
+      const initial = planDay(course, world, seed).slice(0, 36);
+      const spaced = spaceStarterSheet(initial, course, world);
+      expect(spaced.map(a => ({ ...a, atMinute: 0 }))).toEqual(initial.map(a => ({ ...a, atMinute: 0 })));
+      expect(spaced[0].atMinute).toBe(initial[0].atMinute);
+      expect(spaced.at(-1)!.atMinute).toBeLessThan(LIVE.day.lastArrivalMinute);
+      expect(spaced.at(-1)!.atMinute).toBeGreaterThan(initial.at(-1)!.atMinute);
+      for (let i = 1; i < spaced.length; i++) {
+        const gap = spaced[i].atMinute - spaced[i - 1].atMinute;
+        if (initial[i].groupId === initial[i - 1].groupId) expect(gap).toBe(0);
+        else expect(gap).toBeGreaterThanOrEqual(initial[i].atMinute - initial[i - 1].atMinute);
+      }
+    }
+  });
+
+  it("keeps manual controls, other profiles, long courses and single groups intact", () => {
+    const { course, world } = opening();
+    const initial = planDay(course, world, 995458);
+    const single = initial.filter(a => a.groupId === initial[0].groupId);
+    expect(spaceStarterSheet(single, course, world)).toEqual(single);
+    expect(spaceStarterSheet(initial, course, { ...world, experienceProfile: "classic" })).toBe(initial);
+    const controls = createSystemControlState("relaxed");
+    controls.overrides.pace = "manual";
+    expect(spaceStarterSheet(initial, course, { ...world, systemControl: controls })).toBe(initial);
+    const adjusted = { ...course, layouts: [{ ...course.layouts[0], operations: PACE_PRESETS.brisk }] };
+    expect(spaceStarterSheet(initial, adjusted, world)).toBe(initial);
+    const full = { ...course, holes: course.holes.map(h => ({ ...h, tee: course.holes[0].tee, green: course.holes[0].green })) };
+    expect(spaceStarterSheet(initial, full, world)).toBe(initial);
+  });
+
+  it("reaches the same paid starts and retained bookings at 1× and 2× with a mid-session reload", () => {
+    const { course, world } = opening();
+    const run = (speed: "1x" | "2x", restore: boolean) => {
+      let day = createLiveState(course, world, 0, { tutorialThreeHolePreview: true });
+      for (let n = 0; n < 4; n++) {
+        const { steps } = consumeClock(speed === "1x" ? 10000 : 5000, speed);
+        for (let j = 0; j < steps; j++) stepLive(day, course, FIXED_GAME_STEP_MINUTES, world);
+        if (n === 1 && restore) day = reload(day);
+      }
+      expect(day.paidStarts).toBeGreaterThan(1);
+      return [day.dayMinute, day.greenFeeCollected, day.groups, day.arrivals, day.receipts, day.pace];
+    };
+    expect(run("1x", false)).toEqual(run("2x", true));
+  });
+});
+
+describe("visitor receipts", () => {
+  it.each([1, 3])("records the actual opening payment once for a group of %i", size => {
+    const { course, world } = opening();
+    const live = createLiveState(course, world, 0, { tutorialThreeHolePreview: true });
+    live.arrivals = Array.from({length: size}, (_, i) => ({...live.arrivals[0], name: "Guest " + i}));
+    expect(stepLive(live, course, 20, world).cashDelta).toBe(65 * size);
+    expect(live.receipts).toHaveLength(1);
+    expect(live.receipts![0]).toMatchObject({kind:"fee", amount:65, holes:3, courseName:"Morning", golferName:"Guest 0", partySize:size, holeId:"hole-1"});
+    expect(live.paidStarts).toBe(size);
+    expect(live.perCourse!["course-primary"].greenFees).toBe(65 * size);
+    const event = visitEvent(live.receipts![0]);
+    expect(event.message).toContain("Guest 0 paid $65");
+    expect(event.message).toContain("3 holes");
+    if (size > 1) expect(event.message).toContain("$195");
+    const restored = reload(live);
+    expect(stepLive(restored, course, 0.1, world).cashDelta).toBe(0);
+    expect(restored.greenFeeCollected).toBe(size * 65);
+    expect(restored.receipts).toEqual(live.receipts);
+    expect(withVisitHistory([event], restored.receipts!.map(visitEvent))).toEqual([event]);
+    expect(withVisitHistory([], restored.receipts!.map(visitEvent))).toEqual([event]);
+    expect(withVisitHistory([event], [])).toEqual([]);
+  });
+
+  it("keeps the original charge distinct from a daylight refund and counts no finish", () => {
+    const { course, world } = opening();
+    const day = createLiveState(course, world, 0, { tutorialThreeHolePreview: true });
+    day.arrivals = day.arrivals.slice(0, 1);
+    expect(stepLive(day, course, 20, world).cashDelta).toBe(65);
+    day.operationsByCourse!["course-primary"].daylightPolicy = "strict_sunset";
+    day.dayMinute = LIVE.day.closeMinute - .05;
+    expect(stepLive(day, course, .05, world).cashDelta).toBe(0);
+    const metrics = day.pace!.perCourse["course-primary"];
+    expect(metrics).toMatchObject({ greenFeeRevenue: 65, roundsCompleted: 0, roundsIncomplete: 1, refunds: 65 });
+    expect(day.perCourse!["course-primary"].roundsFinished).toBe(0);
+    expect(day.receipts).toHaveLength(1);
+    expect(day.receipts![0].amount).toBe(65);
+  });
+
+  it("never relabels a later transaction as the first when loading legacy gross fees", () => {
+    const { course, world } = opening();
+    const day = createLiveState(course, world, 0, { tutorialThreeHolePreview: true });
+    stepLive(day, course, 20, world);
+    delete day.receipts;
+    delete day.paidStarts;
+    const recovered = reload(day);
+    const before = recovered.greenFeeCollected;
+    stepLive(recovered, course, 60, world);
+    expect(recovered.greenFeeCollected).toBeGreaterThan(before);
+    expect(recovered.receipts).toBeUndefined();
+  });
+
+  it("keeps free starts and declined, removed or replaced services out of the receipt history", () => {
+    const { course, world } = opening(0);
+    const day = createLiveState(course, world, 0, { tutorialThreeHolePreview: true });
+    day.arrivals = day.arrivals.slice(0, 1);
+    expect(stepLive(day, course, 20, world).cashDelta).toBe(0);
+    expect(day.paidStarts).toBe(0);
+    expect(day.receipts).toBeUndefined();
+    const guest = day.golfers[0];
+    const shop = { type: "snack_bar" as const, id: "kiosk", x: 103, y: 77 };
+    const addStop = () => {
+      guest.segments[guest.segIndex].concession = {
+        amount: 9, item: "Lunch", buildingId: shop.id, buildingType: shop.type, buildingX: shop.x, buildingY: shop.y,
+      };
+    };
+    addStop();
+    guest.wallet = 0;
+    course.buildings.push(shop);
+    expect(stepLive(day, course, 0.05, world).cashDelta).toBe(0);
+    expect(day.receipts).toBeUndefined();
+    guest.wallet = 30;
+    const pending = reload(day);
+    for (const buildings of [[], [{ ...shop, id:"replacement" }], [{ ...shop, x: 34 }]]) {
+      const stale = reload(pending);
+      stepLive(stale, {...course, buildings}, .05, world);
+      expect(stale.receipts).toBeUndefined();
+    }
+    expect(stepLive(day, course, 0.05, world).cashDelta).toBe(9);
+    expect(day.receipts).toHaveLength(1);
+    const receipt = day.receipts![0];
+    expect(receipt).toMatchObject({kind:"sale", amount:9, buildingId:"kiosk", point:{x:103,y:77}, golferId:guest.id});
+    expect(visitEvent(receipt).message).toContain(guest.name);
+    const restored = reload(day);
+    expect(stepLive(restored, course, .05, world).cashDelta).toBe(0);
+    expect(restored.receipts).toEqual(day.receipts);
+  });
+});

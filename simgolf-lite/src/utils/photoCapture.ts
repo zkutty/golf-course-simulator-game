@@ -33,7 +33,7 @@ export async function createCourseCard(source: HTMLCanvasElement, course: Course
   const complete = course.holes.filter((hole) => hole.tee && hole.green);
   const par = complete.reduce((sum, hole) => sum + (hole.parManual ?? 4), 0);
   context.fillStyle = "#263b2d"; context.font = "bold 30px Arial,sans-serif";
-  context.fillText(`CourseCraft  •  ${complete.length} holes  •  Par ${par}  •  Rating ${rating.toFixed(1)}`, 80, 835);
+  context.fillText(`CourseCraft  •  ${complete.length} holes  •  Par ${par}  •  Rating ${rating > 0 ? rating.toFixed(1) : "—"}`, 80, 835);
   context.font = "25px Arial,sans-serif";
   context.fillText(`Week ${world.week}  •  Founded by ${world.founderName || "The Player"}  •  ${records.totalRounds.toLocaleString()} rounds hosted`, 80, 890);
   return canvasBlob(card);

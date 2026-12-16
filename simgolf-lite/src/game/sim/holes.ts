@@ -8,6 +8,8 @@ import { solveShotsToGreen } from "./shots/solveShotsToGreen";
 import { courseWithEffectiveSurfaces } from "../conditions/surfaceCare";
 import { prepareShotSearchDomain, sameShotSearchDomain, shotSearchConfigUnchanged, withShotSearchDomain, type ShotSearchDomain } from "./shots/shotSearchDomain";
 
+export const ORDINARY_ROUGH_ADVICE = "Mostly rough on main line";
+
 export interface HoleScore {
   holeIndex: number;
   isComplete: boolean;
@@ -238,7 +240,7 @@ function scoreHoleUncached(course: Course, hole: Hole, holeIndex: number, mode?:
   const onBadLieFrac = roughFrac + deepRoughFrac + wasteFrac + onHazardFrac;
 
   if (waterFrac > 0.25) issues.push("Lots of water on main line");
-  if (roughFrac > 0.7) issues.push("Mostly rough on main line");
+  if (roughFrac > 0.7) issues.push(ORDINARY_ROUGH_ADVICE);
   if (deepRoughFrac > 0.25) issues.push("Deep rough dominates the main line");
 
   // "Near corridor" sampling (3x3 around each on-line point) for aesthetics.

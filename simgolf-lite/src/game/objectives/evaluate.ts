@@ -1,5 +1,5 @@
 import type { Course, World } from "../models/types";
-import { computeCourseRatingAndSlope } from "../sim/courseRating";
+import { qualifyingCourseRating } from "../sim/courseRating";
 import { scoreCourseHoles, type CourseHoleSummary } from "../sim/holes";
 import type {
   ConditionProgress,
@@ -76,7 +76,7 @@ function makeMetricReader(args: {
       case "publishedCourses":
         return courseLayouts(course).filter((layout) => layout.publishedHoleIds.length === layout.roundLength).length;
       case "courseRating": {
-        courseRating ??= computeCourseRatingAndSlope(course).courseRating;
+        courseRating ??= qualifyingCourseRating(course) ?? 0;
         return courseRating;
       }
       case "tournamentPlacement":
@@ -95,7 +95,9 @@ function evaluateGoal(
 ): GoalProgress {
   const conditions: ConditionProgress[] = goal.conditions.map((c) => {
     const value = read(c.metric);
-    return { ...c, value, met: conditionMet(c, value) };
+    // Zero is the unavailable sentinel. It must not beat even a <= goal.
+    const eligible = c.metric !== "courseRating" || value > 0;
+    return { ...c, value, met: eligible && conditionMet(c, value) };
   });
   const metNow =
     (goal.match ?? "all") === "all"

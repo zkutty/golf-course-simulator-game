@@ -21,6 +21,7 @@ interface HoleInspectorProps {
   course: Course;
   hole: Hole;
   thumbnail?: ReactNode;
+  playActions?: ReactNode;
   onSetHoleIndex?: (index: number) => void;
   onSmartPaintFairway?: (widthYards: number) => void;
   onBeginTeePlacement?: (teeSet: TeeSet) => void;
@@ -67,6 +68,7 @@ export function HoleInspector({
   course,
   hole,
   thumbnail,
+  playActions,
   onSetHoleIndex,
   onSmartPaintFairway,
   onBeginTeePlacement,
@@ -394,6 +396,7 @@ export function HoleInspector({
         </label>
       </div>}
 
+      {playActions}
       {/* Issues */}
       {issues.length === 0 && (
         <div

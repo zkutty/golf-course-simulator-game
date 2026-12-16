@@ -10,7 +10,8 @@ import { pickNaturalProp, isCultivatedNaturalProp } from "./naturalProps";
 import type { Footprint } from "./objectPlacement";
 import type { AtlasFrame } from "../../render/atlas";
 
-export type PlacementTool = { kind: "nature"; item: Omit<Obstacle,"x" | "y">; free: boolean }
+export type PlacementTool = { kind: "hole"; index: number; tee: Point | null }
+  | { kind: "nature"; item: Omit<Obstacle,"x" | "y">; free: boolean }
   | { kind: "decor"; item: Omit<Decoration,"x" | "y">; free: boolean }
   | { kind: "building"; type: ConcessionType };
 export interface PlacementContext {
@@ -37,6 +38,7 @@ export type PlacementReceipt = Point & { cost: number; at: number };
 export function placementFeedback(course: Course, { x, y }: Point, context: PlacementContext): PlacementFeedback | null {
   const { tool, cash, reputation, multiplier } = context;
   if (x < 0 || y < 0 || x >= course.width || y >= course.height) return null;
+  if (tool.kind === "hole") return null;
   if (tool.kind === "building") {
     if (buildingAtTile(course, x, y)) return null;
     const quote = quoteBuildingPlacement(course, tool.type, x, y, multiplier);

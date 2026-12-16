@@ -23,7 +23,7 @@ function ComparisonTable({ baseline, candidate, comparison }: {
   candidate: InvitedPreviewEvidence;
   comparison: OpeningComparison;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { improved, worsened, riskAvailable } = openingComparisonCounts(comparison);
   return <>
     <div data-testid="opening-comparison-summary">{t(riskAvailable ? "opening.comparisonSummary" : "opening.comparisonSummaryLegacy", { improved, worsened })}</div>
@@ -34,7 +34,7 @@ function ComparisonTable({ baseline, candidate, comparison }: {
         return <tr key={golfer.id} data-testid="opening-comparison-row" data-golfer-id={golfer.id}>
           <th scope="row">{golfer.name}</th>
           {[golfer, candidate.group[index]].map((visit, i) => <td key={i}>
-            <div>{t("opening.score", { strokes: visit.strokes, satisfaction: Math.round(visit.satisfaction) })}</div>
+            <div>{t("opening.score", { strokes: visit.strokes, satisfaction: visit.satisfaction.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}</div>
             <div>{t("opening.penaltyTotal", { penalties: i ? row.penaltiesAfter : row.penaltiesBefore })}</div>
             {riskAvailable && <div data-testid="opening-comparison-risk">{t("opening.comparisonRisk", i
               ? { risk: row.riskAfter!, riskyLeaves: row.riskyLeavesAfter! }
@@ -76,16 +76,18 @@ export function OpeningObservation({ baseline, opening, mode, currentFingerprint
   const diagnosis = baselineCurrent ? diagnosedOpeningShot(baseline, opening) : undefined;
   const retest = matched ? observeOpeningRetest(baseline, matched.candidate, opening) : [];
   const counts = matched ? openingComparisonCounts(matched.comparison) : null;
+  const tinyOnly = counts && !counts.improved && !counts.worsened
+    && matched?.comparison.measures.some(row => row.satisfactionBefore !== row.satisfactionAfter);
   const summary = !counts ? "opening.retestUnavailable"
     : counts.improved && counts.worsened ? "opening.retestSplit"
     : counts.improved ? "opening.retestBetter"
     : counts.worsened ? "opening.retestWorse"
-    : "opening.retestUnchanged";
+    : tinyOnly ? "opening.retestNearlyUnchanged" : "opening.retestUnchanged";
   // This is a saved receipt. For older saves a missing debit remains unknown.
   const retainedCost = matched?.comparison.terrainCost;
   const terrainCost = typeof retainedCost === "number" && Number.isFinite(retainedCost) && retainedCost >= 0
     ? formatCurrency(retainedCost, locale, { minimumFractionDigits: 0, maximumFractionDigits: 2 }) : null;
-  const comparisonState = matched?.comparison.status ?? "unsupported";
+  const comparisonState = tinyOnly ? "neutral" : matched?.comparison.status ?? "unsupported";
 
   return <div className="cc-opening-summary" data-testid="opening-observation">
     {comparisonMode ? <>
@@ -130,7 +132,7 @@ export function OpeningObservation({ baseline, opening, mode, currentFingerprint
           name: diagnosis.golfer.name, shot: opening.diagnosis.shotId, region: opening.diagnosis.regionId,
           x: opening.diagnosis.anchor?.x ?? "—", y: opening.diagnosis.anchor?.y ?? "—",
         })}</p>}
-      {comparisonMode && <p>{t(`opening.comparison.${comparisonState}`)}</p>}
+      {comparisonMode && !tinyOnly && <p>{t(`opening.comparison.${comparisonState}`)}</p>}
       {matched && <ComparisonTable baseline={baseline} candidate={matched.candidate} comparison={matched.comparison} />}
     </OpeningTechnicalDetails>
   </div>;

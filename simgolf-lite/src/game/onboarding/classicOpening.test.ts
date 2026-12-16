@@ -96,13 +96,11 @@ describe("ZK-1584 Classic invitation", () => {
     }
   });
 
-  it("leaves outdated, operator and non-Classic receipts on their own guide paths", () => {
+  it("leaves outdated, operator and Simulation receipts on their own guide paths", () => {
     const { context, invited } = invitation();
     const fingerprint = invited.receipts.preview.evidence!.holeFingerprint;
     expect(canWatchClassicInvitation(invited, fingerprint)).toBe(true);
-    for (const profile of ["relaxed", "simulation"] as const) {
-      expect(canWatchClassicInvitation({ ...invited, profile }, fingerprint)).toBe(false);
-    }
+    expect(canWatchClassicInvitation({ ...invited, profile: "simulation" }, fingerprint)).toBe(false);
     const changed = { ...context, course: { ...context.course, name: "Different club" } };
     expect(watchClassicInvitation(invited, changed)).toBe(invited);
     const operator = normalizeTutorialProgress({ ...invited, opening: newOpeningDemo() })!;
@@ -112,5 +110,33 @@ describe("ZK-1584 Classic invitation", () => {
     const restart = restartTutorialProgress(watchClassicInvitation(invited, context), context.course, context.world);
     expect(restart.opening).toBeUndefined();
     expect(restart.receipts).toBe(invited.receipts);
+  });
+});
+
+describe("ZK-1650 Relaxed invitation", () => {
+  it("offers Watch or Skip, resumes the same strokes and finishes after exactly one private reward", () => {
+    const { context, invited } = invitation();
+    const relaxed = { ...invited, profile: "relaxed" as const };
+    const evidence = relaxed.receipts.preview.evidence!;
+    expect(canWatchClassicInvitation(relaxed, evidence.holeFingerprint)).toBe(true);
+    expect(canWatchClassicInvitation(relaxed, null)).toBe(false);
+    const watched = watchClassicInvitation(relaxed, context);
+    expect(watched.opening?.returnTo).toBe("creative");
+    const resumed = normalizeTutorialProgress({ ...watched, opening: { ...watched.opening, cursor: 1 } })!;
+    expect(resumed.opening).toMatchObject({ returnTo: "creative", cursor: 1 });
+    expect(tutorialCanAdvance(resumed, context)).toBe(false);
+    const reviews = [relaxed, finishVisit(resumed)].map(visit => advanceTutorialProgress(visit, context));
+    for (const review of reviews) {
+      expect(review.stage).toBe("review-reaction");
+      expect(review.receipts.preview.evidence).toEqual(evidence);
+      const reward = claimTutorialPreviewReward(review, context.course, context.world);
+      expect(reward.world.cash).toBe(context.world.cash + 750);
+      expect(reward.world.reputation).toBe(context.world.reputation + 1);
+      expect(reward.world.onboardingRewards?.receipts).toHaveLength(1);
+      expect(claimTutorialPreviewReward(review, context.course, reward.world).world).toBe(reward.world);
+      const finished = advanceTutorialProgress(reward.progress, { ...context, world: reward.world });
+      expect(finished).toMatchObject({ active: false, completion: "creative" });
+      expect(finished.opening).toBeUndefined();
+    }
   });
 });

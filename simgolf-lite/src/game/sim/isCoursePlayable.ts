@@ -1,4 +1,4 @@
-import type { Course } from "../models/types";
+import type { Course, CourseLayout } from "../models/types";
 import { scoreCourseHoles } from "./holes";
 import { BALANCE } from "../balance/balanceConfig";
 
@@ -25,4 +25,11 @@ export function isCoursePlayable(course: Course): boolean {
   return true;
 }
 
-
+/** Shared by the live tee sheet and the selected route's opening status. */
+export function acceptsPublicStarts(view: Course, layout: CourseLayout, threeHolePreview = false): boolean {
+  return layout.state === "open" && layout.publishedHoleIds.length > 0 && (
+    layout.legacyPartial === true
+    || isCoursePlayable(view)
+    || (threeHolePreview && scoreCourseHoles(view).holes.filter((hole) => hole.isComplete && hole.isValid).length >= 3)
+  );
+}

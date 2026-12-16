@@ -1,5 +1,5 @@
 import type { InvitedPreviewEvidence, InvitedPreviewGolferEvidence, InvitedPreviewShotEvidence } from "./invitedPreview";
-import { freezeOpeningContext, openingRiskLeave, openingShotId, type OpeningComparison, type OpeningDemo } from "./openingDemo";
+import { freezeOpeningContext, satisfactionChange, openingRiskLeave, openingShotId, type OpeningComparison, type OpeningDemo } from "./openingDemo";
 
 export const openingLies = ["tee", "fairway", "green", "cup", "rough", "deep_rough", "sand", "waste_area", "water", "wetland", "path", "out_of_bounds"] as const;
 type OpeningLie = (typeof openingLies)[number];
@@ -96,7 +96,7 @@ export function openingComparisonCounts(comparison: OpeningComparison) {
     [row.riskBefore, row.riskAfter, row.riskyLeavesBefore, row.riskyLeavesAfter].every(Number.isFinite));
   const counts = { improved: 0, worsened: 0 };
   for (const row of comparison.measures) {
-    const deltas = [row.strokesBefore - row.strokesAfter, row.satisfactionAfter - row.satisfactionBefore, row.penaltiesBefore - row.penaltiesAfter];
+    const deltas = [row.strokesBefore - row.strokesAfter, satisfactionChange(row), row.penaltiesBefore - row.penaltiesAfter];
     if (riskAvailable) deltas.push(row.riskBefore! - row.riskAfter!, row.riskyLeavesBefore! - row.riskyLeavesAfter!);
     for (const delta of deltas) {
       if (delta > 0) counts.improved++;

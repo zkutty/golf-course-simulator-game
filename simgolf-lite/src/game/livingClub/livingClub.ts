@@ -1,3 +1,4 @@
+import { normalizeFavorite, normalizeFavoriteSample, observeClubFavorite } from "./clubFavorite";
 import { requestedPinForHole } from "../live/pinSetup";
 import type {
   Course,
@@ -346,6 +347,8 @@ export function normalizeLivingClub(raw: unknown): LivingClubState {
   return {
     version: 1,
     sequence: Math.max(1, Math.floor(finite(candidate.sequence, 1))),
+    clubFavorite: normalizeFavorite(candidate.clubFavorite),
+    favoriteSample: normalizeFavoriteSample(candidate.favoriteSample),
     candidates: Array.isArray(candidate.candidates)
       ? candidate.candidates.map(normalizeCandidate).filter((item): item is RegularCandidate => item != null).slice(-MAX_CANDIDATES)
       : [],
@@ -600,6 +603,7 @@ export function recordLivingClubRound(world: World, course: Course, round: Compl
   };
 
   const geometryVersion = courseGeometryVersion(routedCourse);
+  living = observeClubFavorite(living, routedCourse, round, world.week, day, geometryVersion);
   const sourceId = regular?.id ?? `candidate-${hashText(`${world.runSeed}:${key}`).toString(36)}`;
   const evidence = (round.shots ?? []).map((shot): ArchitectureShotEvidence => ({
     id: `evidence-${sourceId}-${world.week}-${day}-${shot.id}`,
@@ -652,6 +656,17 @@ export function recordLivingClubRound(world: World, course: Course, round: Compl
     holeIds: round.holeIds ?? [],
   });
   return { ...world, livingClub: living };
+}
+
+/** The nickname belongs to this journal entry only. Never replace a player's hole name. */
+export function acknowledgeClubFavorite(world: World, nickname?: string): World {
+  const living = world.livingClub;
+  const favorite = living?.clubFavorite;
+  if (!living || !favorite || favorite.acknowledged) return world;
+  return { ...world, livingClub: {
+    ...living,
+    clubFavorite: { ...favorite, acknowledged: true, nickname: nickname?.trim().slice(0, 36) || undefined },
+  } };
 }
 
 function playerShotType(club: string, lie: string, shotNumber: number): ArchitectureShotEvidence["shotType"] {

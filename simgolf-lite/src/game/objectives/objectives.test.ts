@@ -11,14 +11,13 @@ import { normalizeLoadedSave } from "../../utils/save";
 // A tiny but valid course: `holeCount` wide fairway holes on separate rows.
 function makeCourse(holeCount = 1): Course {
   const width = 60;
-  const height = 24;
+  const height = Math.max(24, 8 * holeCount);
   const tiles: Terrain[] = Array.from({ length: width * height }, () => "fairway" as Terrain);
   const set = (x: number, y: number, t: Terrain) => {
     tiles[y * width + x] = t;
   };
-  const rows = [4, 12, 20];
   const holes = Array.from({ length: holeCount }, (_, i) => {
-    const y = rows[i % rows.length];
+    const y = 4 + 8 * i;
     const tee = { x: 4, y };
     const green = { x: 50, y };
     set(tee.x, tee.y, "tee");
@@ -100,8 +99,8 @@ describe("objective conditions", () => {
     expect(s.outcome).toBe("WON");
   });
 
-  it("courseRating uses the sim's rating", () => {
-    const c = makeCourse(3);
+  it("a complete Member route uses the sim's rating", () => {
+    const c = makeCourse(9);
     const rating = computeCourseRatingAndSlope(c).courseRating;
     const goals: GoalDefinition[] = [
       { id: "g", label: "", conditions: [{ metric: "courseRating", comparator: ">=", target: rating }] },

@@ -165,6 +165,7 @@ export class TimedItineraryBuilder {
     if (!purchase) return false;
     this.appendWalk(this.currentCursor, purchase.entrance, holeIndex, LIVE.pace.interHoleWalkCap);
     this.appendPause(purchase.entrance, holeIndex, purchase.serviceMinutes, {
+      buildingId: purchase.building.id,
       buildingType: purchase.building.type,
       buildingX: purchase.building.x,
       buildingY: purchase.building.y,

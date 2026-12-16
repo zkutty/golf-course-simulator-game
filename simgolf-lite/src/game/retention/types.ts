@@ -10,6 +10,7 @@ export type RetentionEventSeverity = "routine" | "notable" | "major";
 
 export interface RetentionEvent {
   id: string;
+  receiptId?: string;
   type: string;
   category: RetentionEventCategory;
   severity: RetentionEventSeverity;

@@ -138,7 +138,7 @@ export function LiveControls(props: {
       <div style={{ width: 1, alignSelf: "stretch", background: "rgba(255,255,255,0.15)" }} />
 
       <Stat label={translateCurrent("live.onCourse")} value={`${status.onCourse}`} testId="live-stat-on-course" />
-      <Stat label={translateCurrent("live.roundsToday")} value={`${status.roundsToday}`} />
+      <Stat label={translateCurrent("live.paidFinished")} value={`${status.paidStartsToday ?? "—"} / ${status.completedToday ?? "—"}`} testId="live-stat-starts-finished" />
       <Stat label={translateCurrent("live.feesToday")} value={money(status.greenFeesToday)} accent="#bbf7d0" />
       <Stat label={translateCurrent("live.shopsToday")} value={money(status.concessionsToday)} accent="#fde68a" />
       <Stat label={translateCurrent("stat.cash")} value={money(cash)} accent={cash < 0 ? "#fca5a5" : "#e2e8f0"} />
@@ -161,7 +161,7 @@ export function LiveControls(props: {
 function Stat(props: { label: string; value: string; accent?: string; testId?: string }) {
   const help: Record<string, string> = {
     "On course": "Golfers currently playing or moving through the course.",
-    "Rounds today": "Rounds completed since the current in-game day began.",
+    [translateCurrent("live.paidFinished")]: translateCurrent("live.paidFinishedHelp"),
     "Fees today": "Green-fee revenue collected during the current in-game day.",
     "Shops today": "Concession revenue collected during the current in-game day.",
     Cash: "Available operating cash after live income and expenses.",

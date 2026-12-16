@@ -16,6 +16,7 @@ export const invitedPreviewScoreEn = {
   "invitedPreview.score.puttMade": "Putt {number} · {feet} ft · holed",
   "invitedPreview.score.puttMiss": "Putt {number} · {feet} ft · {left} ft left",
   "invitedPreview.score.pickup": "Picked up after the last recorded putt",
+  "invitedPreview.score.sharedReaction": "Both golfers said “{thought}”",
   "invitedPreview.score.reaction": "“{thought}”",
   "invitedPreview.score.swing": "Swing {number} · {club}",
   "invitedPreview.score.nextLie": "Next lie on {terrain}",

@@ -56,7 +56,7 @@ export const generatedEn = {
   "auto.ui.holeinspector.hole.index.stroke.index": "Hole Index / Stroke Index",
   "auto.ui.holeinspector.landing": "Landing",
   "auto.ui.holeinspector.no.area": "No area",
-  "auto.ui.holeinspector.no.issues.found.hole.looks.good": "No issues found. Hole looks good!",
+  "auto.ui.holeinspector.no.issues.found.hole.looks.good": "Technical checks passed. Guest reactions are evaluated separately.",
   "auto.ui.holeinspector.notes": "Notes",
   "auto.ui.holeinspector.obstacle": "Obstacle",
   "auto.ui.holeinspector.other": "Other:",

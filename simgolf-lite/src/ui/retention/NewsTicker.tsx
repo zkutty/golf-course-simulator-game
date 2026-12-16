@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
+import type { VisitReceipt } from "../../game/live/visitReceipts";
+import { visitEvent, withVisitHistory } from "../../game/retention/visitEvents";
 import { retentionFeed, subscribeRetentionEvents } from "../../game/retention/eventBus";
 import type { RetentionEvent, RetentionEventCategory } from "../../game/retention/types";
 import { useI18n } from "../../i18n/useI18n";
 
-export function NewsTicker(props: { visible: boolean; onJump: (event: RetentionEvent) => void; onHide: () => void }) {
+export function NewsTicker(props: { receipts?: VisitReceipt[]; visible: boolean; onJump: (event: RetentionEvent) => void; onHide: () => void }) {
   const { t } = useI18n();
-  const [feed, setFeed] = useState(() => retentionFeed());
+  const [recent, setFeed] = useState(() => retentionFeed());
+  const feed = useMemo(() => withVisitHistory(recent, props.receipts?.map(visitEvent)), [recent, props.receipts]);
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<RetentionEventCategory | "all">("all");
   useEffect(() => subscribeRetentionEvents(() => setFeed(retentionFeed())), []);

@@ -107,6 +107,8 @@
 }
 
 .cc-land-office__details {
+  align-self: start;
+  scroll-margin-top: 86px;
   min-width: 0;
 }
 
@@ -224,5 +226,47 @@
 @media (max-width: 480px) {
   .cc-land-office__body {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cc-land-office__survey {
+  margin: 8px 0;
+  font-size: .72rem;
+  line-height: 1.35;
+}
+
+.cc-land-office__survey svg {
+  display: block;
+  width: 100%;
+  max-height: 136px;
+  margin-bottom: 4px;
+  overflow: visible;
+}
+
+.cc-land-office__cash {
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-land-office__cash dd:last-child {
+  font-weight: 800;
+}
+
+.cc-land-office__cancel {
+  width: 100%;
+  min-height: 36px;
+  margin-top: 4px;
+  font: inherit;
+}
+
+@media (max-width: 768px) {
+  /* The phone shell splits the canvas and sidebar vertically. Let the
+     confirmation use the viewport so the quote and survey stay together. */
+  .cc-land-office {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    width: min(470px, calc(100vw - 24px));
+    max-height: calc(100dvh - 80px);
   }
 }

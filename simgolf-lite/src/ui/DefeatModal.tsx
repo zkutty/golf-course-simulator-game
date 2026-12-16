@@ -144,7 +144,7 @@ export function DefeatModal(props: {
             <Row label={t("defeat.weeksSurvived")} value={formatNumber(props.weeksSurvived, locale)} />
             <Row label={t("defeat.peakReputation")} value={formatNumber(props.peakRep, locale)} />
             <Row label={t("defeat.peakCash")} value={formatCurrency(props.peakCash, locale)} />
-            <Row label={t("defeat.ratingSlope")} value={`${formatNumber(props.courseRating, locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} / ${formatNumber(Math.round(props.slope), locale)}`} />
+            <Row label={t("defeat.ratingSlope")} value={props.courseRating <= 0 ? "—" : `${formatNumber(props.courseRating, locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} / ${formatNumber(Math.round(props.slope), locale)}`} />
           </dl>
           <div className="cc-outcome-actions">
             <label className="cc-outcome-seed"><T id="auto.ui.defeatmodal.seed" /><input type="number" value={seed} onChange={e => setSeed(Number(e.target.value))} /></label>

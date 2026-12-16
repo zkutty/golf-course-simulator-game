@@ -11,6 +11,9 @@ export interface EditorCapitalSnapshot {
 
 export type EditorEditSnapshot = Pick<GameState, "course" | "world"> & {
   capital: EditorCapitalSnapshot;
+  // An edit can be followed by a grant or a public fee before Undo.
+  // Keep the reversible cash movement separate from those transactions.
+  editCash?: number;
 };
 
 export interface EditorEditHistory {
@@ -21,7 +24,7 @@ export interface EditorEditHistory {
 const MAX_EDITOR_HISTORY = 20;
 const UNDOABLE_EDITOR_ACTIONS = new Set<Action["type"]>([
   "PAINT_TILES", "EDIT_SURFACE_FEATURE", "SCULPT_TILES", "SCULPT_GREEN",
-  "PLACE_TEE", "MOVE_TEE", "PLACE_GREEN", "MOVE_GREEN",
+  "PLACE_HOLE", "PLACE_TEE", "MOVE_TEE", "PLACE_GREEN", "MOVE_GREEN",
   "SET_TEE_BOX", "REMOVE_TEE_BOX", "SET_PIN_POSITION", "REMOVE_PIN_POSITION",
   "SET_ACTIVE_PIN_ROTATION", "ADD_WAYPOINT", "UPDATE_WAYPOINT", "REMOVE_WAYPOINT",
   "PLACE_OBSTACLE", "REMOVE_OBSTACLE", "PLACE_BUILDING", "REPAIR_BUILDING_SITE", "REMOVE_BUILDING",
@@ -42,9 +45,17 @@ export function recordEditorEdit(
 ): EditorEditHistory {
   if (next === previous || !UNDOABLE_EDITOR_ACTIONS.has(action.type)) return history;
   return {
-    undo: append(history.undo, { course: previous.course, world: previous.world, capital }),
+    undo: append(history.undo, { course: previous.course, world: previous.world, capital,
+      ...(["PLACE_HOLE", "PAINT_TILES", "EDIT_SURFACE_FEATURE", "MOVE_TEE", "MOVE_GREEN"].includes(action.type)
+        ? { editCash: previous.world.cash - next.world.cash } : {}),
+    }),
     redo: [],
   };
+}
+
+function restoreEdit(snapshot: EditorEditSnapshot, current: Pick<GameState, "world">): EditorEditSnapshot {
+  if (snapshot.editCash === undefined) return snapshot;
+  return { ...snapshot, world: { ...current.world, cash: current.world.cash + snapshot.editCash } };
 }
 
 export function undoEditorEdit(
@@ -55,10 +66,10 @@ export function undoEditorEdit(
   const snapshot = history.undo.at(-1);
   if (!snapshot) return null;
   return {
-    snapshot,
+    snapshot: restoreEdit(snapshot, current),
     history: {
       undo: history.undo.slice(0, -1),
-      redo: append(history.redo, { course: current.course, world: current.world, capital }),
+      redo: append(history.redo, { course: current.course, world: current.world, capital, editCash: snapshot.editCash === undefined ? undefined : -snapshot.editCash }),
     },
   };
 }
@@ -69,11 +80,11 @@ export function redoEditorEdit(
   capital: EditorCapitalSnapshot,
 ): { history: EditorEditHistory; snapshot: EditorEditSnapshot } | null {
   const snapshot = history.redo.at(-1);
-  if (!snapshot) return null;
+  if (!snapshot || current.world.cash + (snapshot.editCash ?? 0) < 0) return null;
   return {
-    snapshot,
+    snapshot: restoreEdit(snapshot, current),
     history: {
-      undo: append(history.undo, { course: current.course, world: current.world, capital }),
+      undo: append(history.undo, { course: current.course, world: current.world, capital, editCash: snapshot.editCash === undefined ? undefined : -snapshot.editCash }),
       redo: history.redo.slice(0, -1),
     },
   };

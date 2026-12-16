@@ -1,3 +1,4 @@
+import { activeCourseLayout, courseForLayout } from "../models/courseLayouts";
 import { RecentRatingGeometry } from "./recentRatingGeometry";
 import { RecentSetupRatings } from "./recentSetupRatings";
 import type { Course, PinRotation, Point, TeeSet } from "../models/types";
@@ -391,4 +392,24 @@ export function computeCourseRatingAndSlope(course: Course): RatingSummary {
     geometry.rating = result;
     return result;
   });
+}
+
+/** Incomplete placeholders still penalize design estimates, but are never
+ * published. A legacy Member/A route need not install optional B and C pins. */
+export function isPublishableRating(row: PublishedTeeRating, routeLength: number): boolean {
+  return row.holesUsed === routeLength
+    && row.rotationsUsed.length > 0
+    && row.rotationsUsed.every((rotation) => {
+      const setup = row.setups[rotation];
+      return setup?.setupComplete && setup.validHoles === routeLength;
+    });
+}
+
+/** Evaluate the selected published route, not the first nine estate slots. */
+export function qualifyingCourseRating(course: Course): number | null {
+  const layout = activeCourseLayout(course);
+  const route = courseForLayout(course, layout.id);
+  if (route.holes.length !== layout.roundLength || route.holes.some((h) => !h.tee || !h.green)) return null;
+  const row = computeRatingsByTee(route).member;
+  return isPublishableRating(row, layout.roundLength) ? row.courseRating : null;
 }

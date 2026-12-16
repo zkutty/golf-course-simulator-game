@@ -5,6 +5,7 @@ import { canPurchaseParcel } from "../game/estate/estate";
 import { formatCurrency, formatNumber } from "../i18n/format";
 import { useI18n } from "../i18n/useI18n";
 import type { MessageKey } from "../i18n/catalog";
+import { ParcelSurvey } from "./ParcelSurvey";
 import "./landOfficePanel.css";
 
 export function LandOfficePanel(props: {
@@ -18,8 +19,9 @@ export function LandOfficePanel(props: {
 }) {
   const { t, locale } = useI18n();
   const estate = props.course.estate;
-  const [confirming, setConfirming] = useState(false);
+  const [quote, setQuote] = useState<{ id: string; price: number } | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const detailsRef = useRef<HTMLElement>(null);
   const selected = useMemo(
     () => estate?.parcels.find((parcel) => parcel.id === props.selectedParcelId)
       ?? estate?.parcels[0],
@@ -32,6 +34,11 @@ export function LandOfficePanel(props: {
   useEffect(() => {
     closeRef.current?.focus();
   }, []);
+
+  const confirming = purchase.ok && quote !== null && selected?.id === quote.id && quote.price === selected.appraisal.total;
+  useEffect(() => {
+    if (confirming) detailsRef.current?.scrollIntoView({ block: "nearest" });
+  }, [confirming]);
 
   if (!estate || !selected) return null;
   const owned = estate.ownedParcelIds.includes(selected.id);
@@ -96,7 +103,7 @@ export function LandOfficePanel(props: {
                 data-testid={`parcel-${parcel.id}`}
                 aria-pressed={parcel.id === selected.id}
                 onClick={() => {
-                  setConfirming(false);
+                  setQuote(null);
                   props.onSelect(parcel.id);
                 }}
               >
@@ -121,7 +128,7 @@ export function LandOfficePanel(props: {
           })}
         </nav>
 
-        <article className="cc-land-office__details" aria-live="polite">
+        <article ref={detailsRef} className="cc-land-office__details" aria-live="polite">
           <div className="cc-land-office__parcel-heading">
             <div className="cc-land-office__parcel-identity">
               <h3>{parcelName(selected.id, selected.name)}</h3>
@@ -136,32 +143,39 @@ export function LandOfficePanel(props: {
             </button>
           </div>
 
-          <p className="cc-land-office__traits">
-            {selected.traits.map((trait) => t(`land.trait.${trait}` as MessageKey)).join(" · ")}
-          </p>
-          <dl className="cc-land-office__metrics">
-            <dt>{t("land.developable")}</dt><dd>{selected.developablePercent}%</dd>
-            <dt>{t("land.water")}</dt><dd>{selected.waterPercent}%</dd>
-            <dt>{t("land.elevation")}</dt><dd>{selected.elevationRange}</dd>
-            <dt>{t("land.scenery")}</dt><dd>{selected.sceneryScore}/100</dd>
-            <dt>{t("land.road")}</dt><dd>{selected.publicRoadAccess ? t("land.yes") : t("land.no")}</dd>
-          </dl>
+          <ParcelSurvey course={props.course} parcelId={selected.id} name={parcelName(selected.id, selected.name)} />
+          {!confirming && <>
+            <p className="cc-land-office__traits">
+              {selected.traits.map((trait) => t(`land.trait.${trait}` as MessageKey)).join(" · ")}
+            </p>
+            <dl className="cc-land-office__metrics">
+              <dt>{t("land.developable")}</dt><dd>{selected.developablePercent}%</dd>
+              <dt>{t("land.water")}</dt><dd>{selected.waterPercent}%</dd>
+              <dt>{t("land.elevation")}</dt><dd>{selected.elevationRange}</dd>
+              <dt>{t("land.scenery")}</dt><dd>{selected.sceneryScore}/100</dd>
+              <dt>{t("land.road")}</dt><dd>{selected.publicRoadAccess ? t("land.yes") : t("land.no")}</dd>
+            </dl>
 
-          <h4 className="cc-land-office__appraisal-title">{t("land.appraisal")}</h4>
-          <ul className="cc-land-office__appraisal">
-            {item(t("land.value.land"), selected.appraisal.landValue)}
-            {item(t("land.value.developable"), selected.appraisal.developableValue)}
-            {item(t("land.value.road"), selected.appraisal.roadAccessValue)}
-            {item(t("land.value.scenery"), selected.appraisal.sceneryValue)}
-            {item(t("land.value.water"), selected.appraisal.waterValue)}
-            {item(t("land.value.elevation"), selected.appraisal.elevationValue)}
-            {item(t("land.value.pressure"), selected.appraisal.pressureValue)}
-          </ul>
+            <h4 className="cc-land-office__appraisal-title">{t("land.appraisal")}</h4>
+            <ul className="cc-land-office__appraisal">
+              {item(t("land.value.land"), selected.appraisal.landValue)}
+              {item(t("land.value.developable"), selected.appraisal.developableValue)}
+              {item(t("land.value.road"), selected.appraisal.roadAccessValue)}
+              {item(t("land.value.scenery"), selected.appraisal.sceneryValue)}
+              {item(t("land.value.water"), selected.appraisal.waterValue)}
+              {item(t("land.value.elevation"), selected.appraisal.elevationValue)}
+              {item(t("land.value.pressure"), selected.appraisal.pressureValue)}
+            </ul>
+          </>}
           <div className="cc-land-office__total">
             <strong>{t("land.total")}</strong>
             <strong>{formatCurrency(selected.appraisal.total, locale)}</strong>
           </div>
 
+          {!owned && <dl className="cc-land-office__metrics cc-land-office__cash" data-testid="parcel-balance" aria-atomic="true">
+            <dt>{t("land.currentCash")}</dt><dd>{formatCurrency(props.world.cash, locale)}</dd>
+            <dt>{t("land.remainingCash")}</dt><dd>{formatCurrency(props.world.cash - selected.appraisal.total, locale)}</dd>
+          </dl>}
           {reason && (
             <p
               className={`cc-land-office__status${owned ? " is-owned" : ""}`}
@@ -178,7 +192,7 @@ export function LandOfficePanel(props: {
               disabled={!purchase.ok}
               onClick={() => confirming
                 ? props.onPurchase(selected.id)
-                : setConfirming(true)}
+                : setQuote({ id: selected.id, price: selected.appraisal.total })}
             >
               {confirming
                 ? t("land.confirmPurchase", {
@@ -187,6 +201,9 @@ export function LandOfficePanel(props: {
                 : t("land.purchase")}
             </button>
           )}
+          {confirming && <button type="button" className="cc-land-office__cancel" onClick={() => setQuote(null)}>
+            {t("land.cancelPurchase")}
+          </button>}
         </article>
       </div>
     </section>

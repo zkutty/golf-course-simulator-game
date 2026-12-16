@@ -7,14 +7,17 @@ import type { GoalDefinition } from "../models/objectives";
 export const CHALLENGE_GOALS: GoalDefinition[] = [
   {
     id: "open-the-course",
-    label: "Open for business",
+    label: "Expand to nine holes",
+    labelKey: "objectives.expand",
     description: "Build 9 playable holes.",
     conditions: [{ metric: "holesBuilt", comparator: ">=", target: 9 }],
   },
   {
     id: "build-a-bankroll",
-    label: "Build a bankroll",
-    description: "Bank $75,000 in cash.",
+    label: "Keep a cash reserve",
+    labelKey: "objectives.reserve",
+    description: "Hold $75,000 at a day or week close. Starting cash counts.",
+    descriptionKey: "objectives.reserveHelp",
     conditions: [{ metric: "cash", comparator: ">=", target: 75_000 }],
   },
   {

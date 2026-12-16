@@ -564,7 +564,7 @@ export interface PixiStageProps {
   /** Throttled pan/zoom/rotation telemetry for the north-up minimap. */
   onViewChange?: (view: IsoCameraSnapshot) => void;
   /** Imperative camera destination from minimap click-to-jump. */
-  cameraJump?: { center: Point; nonce: number } | null;
+  cameraJump?: { center: Point; nonce: number; endpoints?: Point[] } | null;
   /** Deterministic M52 reference-camera contract exercised by browser fixtures. */
   referenceCamera?: {
     id: string;
@@ -2285,7 +2285,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   ]);
 
   useEffect(() => {
-    if (appReady && props.cameraJump) viewportInputControllerRef.current?.jump(props.cameraJump.center);
+    if (appReady && props.cameraJump) viewportInputControllerRef.current?.jump(props.cameraJump.center, props.cameraJump.endpoints);
   }, [appReady, props.cameraJump]);
 
   // Wheel, gesture, pan, key, edge-scroll, smoothing and rotation input
@@ -4366,6 +4366,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     >
       <div
         ref={containerRef}
+        tabIndex={editorMode === "HOLE_WIZARD" ? 0 : undefined}
+        aria-label={editorMode === "HOLE_WIZARD" ? t("localHole.hint") : undefined}
         style={{
           width: "100%",
           height: "100%",

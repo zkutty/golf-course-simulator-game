@@ -137,7 +137,7 @@ export function VictoryModal(props: {
           <SummaryStat label={t("common.weekLabel")} value={formatNumber(props.week, locale)} />
           <SummaryStat label={t("stat.cash")} value={formatCurrency(props.cash, locale)} />
           <SummaryStat label={t("stat.reputation")} value={`${formatNumber(props.reputation, locale)}/100`} />
-          <SummaryStat label={t("stat.courseRating")} value={formatNumber(props.courseRating, locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} />
+          <SummaryStat label={t("stat.courseRating")} value={props.courseRating <= 0 ? "—" : formatNumber(props.courseRating, locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} />
         </dl>
         <ul className="cc-outcome-goals">
           {objectives.goals.map((g, i) => <li key={g.id}>

@@ -22,6 +22,7 @@ export function TutorialOverlay(props: {
   progress: TutorialProgress;
   canAdvance: boolean;
   onAdvance: () => void;
+  designActions?: ReactNode;
   onClassicWatch?: () => void;
   onClassicKeep?: () => void;
   onSkip: () => void;
@@ -252,7 +253,8 @@ export function TutorialOverlay(props: {
   const scorecard = (
     showEvidence ? (
       <div data-testid="invited-preview-evidence">
-        <InvitedPreviewScorecard key={`${evidence.id}:${props.step.id}`} evidence={evidence} showReactions={props.step.id === "review-reaction"} />
+        <InvitedPreviewScorecard key={`${evidence.id}:${props.step.id}`} evidence={evidence} showReactions={props.step.id === "review-reaction"}
+          showShot={!props.progress.opening && props.openingFingerprint === evidence.holeFingerprint} />
         {props.progress.receipts.preview.rewardReceipt && <b data-testid="invited-preview-reward-receipt">{t("tutorial.preview.rewardReceipt")}</b>}
       </div>
     ) : null
@@ -332,6 +334,9 @@ export function TutorialOverlay(props: {
           maxWidth: "calc(100vw - 40px)",
           overflowY: "auto",
           ...cardPosition,
+          ...(props.step.id === "place-hole" ? {
+            right: 12, left: "auto", bottom: "auto", top: 12, maxHeight: "40vh",
+          } : {}),
         }}
       >
         {watching ? openingDetails : <AdvisorPresenter
@@ -366,6 +371,7 @@ export function TutorialOverlay(props: {
                   {t("tutorial.preview.validate.showFix")}
                 </button>
               )}
+              {props.designActions}
               {inviting && (
                 <button data-testid="classic-skip-preview" onClick={props.onAdvance} style={presenterButtonStyle}>
                   {t("opening.classic.skip")}

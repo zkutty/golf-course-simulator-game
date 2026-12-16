@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { InvitedPreviewEvidence } from "../../game/onboarding/invitedPreview";
+import { openingLies } from "../../game/onboarding/openingObservation";
 import { invitedPreviewScoreBreakdown } from "../../game/onboarding/invitedPreviewScore";
 import { registerInvitedPreviewScoreCatalog } from "../../i18n/invitedPreviewScoreCatalog";
 import { useI18n } from "../../i18n/useI18n";
@@ -7,18 +8,24 @@ import "./InvitedPreviewScorecard.css";
 
 registerInvitedPreviewScoreCatalog();
 
-export function InvitedPreviewScorecard({ evidence, showReactions }: {
+export function InvitedPreviewScorecard({ evidence, showReactions, showShot = false }: {
   evidence: InvitedPreviewEvidence;
   showReactions: boolean;
+  showShot?: boolean;
 }) {
   const { t } = useI18n();
   const cardId = useId();
   const [expandedGolfer, setExpandedGolfer] = useState<string | null>(null);
 
+  const sharedThought = showReactions && evidence.group.length === 2
+    && evidence.group[0].thought === evidence.group[1].thought ? evidence.group[0].thought : null;
   return (
     <div className="cc-invited-scorecard" role="group" aria-label={t("invitedPreview.score.title")} data-testid="invited-preview-scorecard">
       {evidence.group.map((golfer, index) => {
         const score = invitedPreviewScoreBreakdown(golfer);
+        const observed = showShot && showReactions && golfer.shots.find(shot =>
+          ["rough", "deep_rough", "water", "sand", "out_of_bounds"].includes(shot.lieAfter));
+        const lie = observed && openingLies.find(terrain => terrain === observed.lieAfter);
         const expanded = expandedGolfer === golfer.id;
         const detailsId = `${cardId}-details-${index}`;
         const buttonId = `${cardId}-button-${index}`;
@@ -49,7 +56,11 @@ export function InvitedPreviewScorecard({ evidence, showReactions }: {
               </button>
             </div>
             <div>{summary}</div>
-            {showReactions && <div className="cc-invited-scorecard__reaction">{t("invitedPreview.score.reaction", { thought: golfer.thought })}</div>}
+            {observed && lie && <div data-testid="opening-observed-golfer">
+              {t(observed.penaltyStrokes ? "opening.observedAfterPenalty" : "opening.observedFinish",
+                { name: golfer.name, shot: observed.shotNumber, lie: t(`opening.lie.${lie}`) })}
+            </div>}
+            {showReactions && !sharedThought && <div className="cc-invited-scorecard__reaction">{t("invitedPreview.score.reaction", { thought: golfer.thought })}</div>}
             <div
               id={detailsId}
               className="cc-invited-scorecard__details"
@@ -94,6 +105,9 @@ export function InvitedPreviewScorecard({ evidence, showReactions }: {
           </div>
         );
       })}
+      {sharedThought && <div className="cc-invited-scorecard__reaction">
+        {t("invitedPreview.score.sharedReaction", { thought: sharedThought })}
+      </div>}
     </div>
   );
 }
