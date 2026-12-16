@@ -6385,7 +6385,7 @@ export default function App() {
             if (index === undefined) return;
             const hole = course.holes[index];
             if (!hole?.tee || !hole.green) return;
-            const camera = computeZoomPreset("fit", course, hole, index, paneSize.width, paneSize.height, tileSize);
+            const camera = computeZoomPreset("fit", course, hole, index, paneSize.width, paneSize.height, tileSize, openingTargets);
             if (!camera) return;
             setActiveHoleIndex(index);
             // Keep the guided Design dock mounted. The focus action recenters

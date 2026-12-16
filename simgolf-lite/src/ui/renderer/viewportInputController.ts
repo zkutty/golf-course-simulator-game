@@ -1,7 +1,7 @@
 import type * as PIXI from "pixi.js";
 import type { Keybindings, BindingAction } from "../../accessibility/keybindings";
 import { bindingFromEvent } from "../../accessibility/keybindings";
-import type { CameraState, IsoCameraSnapshot } from "../../game/render/camera";
+import type { BoundingBox, CameraState, IsoCameraSnapshot } from "../../game/render/camera";
 import { FLYOVER_DURATION_MS, sampleFlyover, type FlyoverKey } from "../../game/render/flyover";
 import {
   ELEVATION_STEP_PX,
@@ -364,6 +364,7 @@ export class ViewportInputController {
     courseHeight: number;
   } | null = null;
   private lastCameraState: CameraState | null | undefined;
+  private responsiveFitBounds?: BoundingBox;
   private lastReferenceId: string | null = null;
   private lastAutoFitSignature: string | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -507,6 +508,7 @@ export class ViewportInputController {
   }
 
   jump(center: Point): void {
+    this.responsiveFitBounds = undefined;
     const next = this.clampCenter(center.x, center.y);
     this.camera.tcx = next.x;
     this.camera.tcy = next.y;
@@ -540,6 +542,7 @@ export class ViewportInputController {
     this.cancelOpeningFollow();
     const frame = this.config.deriveFrame("overview", this.viewport(), this.rotation);
     if (!frame) return;
+    this.responsiveFitBounds = undefined;
     this.setFrame(frame, snap, false);
   }
 
@@ -905,6 +908,7 @@ export class ViewportInputController {
   }
 
   private reportCamera(): void {
+    this.responsiveFitBounds = undefined;
     const { tcx: x, tcy: y } = this.camera;
     const center = this.reportCameraCenter(x, y);
     const cameraState = this.config.cameraState;
@@ -962,6 +966,7 @@ export class ViewportInputController {
     if (!this.camera.initialized || this.lastCameraState === cameraState) return;
     const previousCameraState = this.lastCameraState;
     this.lastCameraState = cameraState;
+    this.responsiveFitBounds = cameraState?.refitOnResize ? cameraState.bounds : undefined;
     if (!cameraState) {
       // An absent camera only restores the default when leaving an actual one.
       if (previousCameraState) this.fitDefaultView(false);
@@ -971,22 +976,20 @@ export class ViewportInputController {
     this.camera.tcx = cameraState.center.x;
     this.camera.tcy = cameraState.center.y;
     if (cameraState.bounds) {
-      this.camera.tzoom = fitViewportZoomForTileBounds(
-        cameraState.bounds.minX,
-        cameraState.bounds.minY,
-        cameraState.bounds.maxX,
-        cameraState.bounds.maxY,
-        this.ports.app.screen.width,
-        this.ports.app.screen.height,
-        this.rotation,
-      );
+      this.camera.tzoom = this.fitBoundsZoom(cameraState.bounds);
     } else if (Number.isFinite(cameraState.zoom)) {
       this.camera.tzoom = Math.max(this.minimumZoom(), Math.min(MAX_ZOOM, cameraState.zoom));
     }
   }
 
+  private fitBoundsZoom({ minX, minY, maxX, maxY }: BoundingBox): number {
+    const { width, height } = this.viewport();
+    return fitViewportZoomForTileBounds(minX, minY, maxX, maxY, width, height, this.rotation);
+  }
+
   private panByScreenDelta(dx: number, dy: number, dtMs: number, speed: number): boolean {
     if (!dx && !dy) return false;
+    this.responsiveFitBounds = undefined;
     const step = KEY_PAN_SPEED * speed * dtMs / 1000 / this.camera.zoom;
     const centerIso = worldToIso(this.camera.tcx, this.camera.tcy, 0, this.rotation);
     const tile = isoToWorld(centerIso.x + dx * step, centerIso.y + dy * step, this.rotation);
@@ -1002,6 +1005,9 @@ export class ViewportInputController {
     this.ports.app.renderer.resize(width, height);
     this.ports.app.stage.hitArea = this.ports.app.screen;
     const minimum = this.minimumZoom();
+    if (this.responsiveFitBounds && !this.watchReturn && !this.flyover && !this.pan) {
+      this.camera.tzoom = this.fitBoundsZoom(this.responsiveFitBounds);
+    }
     this.camera.tzoom = Math.max(minimum, this.camera.tzoom);
     this.camera.zoom = Math.max(minimum, this.camera.zoom);
     const center = this.clampCenter(this.camera.tcx, this.camera.tcy, this.camera.tzoom);

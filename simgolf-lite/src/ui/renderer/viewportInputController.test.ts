@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { computeZoomPreset } from "../../game/render/camera";
 import { nextRotation, worldToIso, type IsoRotation } from "../../game/render/iso";
+import { DEFAULT_COURSE } from "../../game/models/defaults";
 import type { Course } from "../../game/models/types";
 import { DEFAULT_KEYBINDINGS } from "../../accessibility/keybindings";
 import {
@@ -599,6 +601,59 @@ describe("external camera lifecycle", () => {
     advance(1);
 
     expect(controller.snapshot().camera).toMatchObject({ center: { x: 12, y: 8 }, targetCenter: { x: 12, y: 8 }, zoom: 1.25, targetZoom: 1.25 });
+    controller.destroy();
+  });
+
+  it("fits the whole Classic hole and its downrange redesign targets, even after a narrower resize", () => {
+    // The seed 415001 browser trace put all four targets outside an 836px canvas.
+    const tee = { x: 59, y: 40 };
+    const green = { x: 69, y: 40 };
+    const targets = [8214, 8434, 8215, 8213].map(id => ({ x: id % 220, y: Math.floor(id / 220) }));
+    const hole = { ...DEFAULT_COURSE.holes[0], tee, green };
+    const openingCourse: Course = {
+      ...DEFAULT_COURSE, width: 220, height: 140, holes: [hole], obstacles: [],
+      tiles: Array(220 * 140).fill("rough"), elevations: Array(220 * 140).fill(0),
+    };
+    const { config, controller, element, resize, advance } = harness({ course: openingCourse });
+    controller.initializeDefault();
+    resize(836, 670);
+    const originalBounds = computeZoomPreset("fit", openingCourse, hole, 0, 836, 670, 4)!.bounds!;
+    const cameraState = computeZoomPreset("fit", openingCourse, hole, 0, 836, 670, 4, targets);
+    expect(cameraState!.bounds!.minX).toBeLessThanOrEqual(originalBounds.minX);
+    expect(cameraState!.bounds!.minY).toBeLessThanOrEqual(originalBounds.minY);
+    expect(cameraState!.bounds!.maxX).toBeGreaterThanOrEqual(originalBounds.maxX);
+    expect(cameraState!.bounds!.maxY).toBeGreaterThanOrEqual(originalBounds.maxY);
+    controller.update({ ...config, cameraState });
+    advance(17);
+
+    const expectVisible = () => {
+      const { width, height } = controller.viewport();
+      for (const { x, y } of [tee, green, ...targets]) {
+        const screen = controller.worldPointToScreen(x + .5, y + .5);
+        expect(screen.x, `tile (${x}, ${y}) must be inside the course canvas`).toBeGreaterThan(8);
+        expect(screen.x, `tile (${x}, ${y}) must be inside the course canvas`).toBeLessThan(width - 8);
+        expect(screen.y).toBeGreaterThan(8);
+        expect(screen.y).toBeLessThan(height - 8);
+        expect(controller.screenToTile(screen.x, screen.y)).toEqual({ x, y });
+      }
+    };
+    expectVisible();
+    resize(390, 844);
+    advance(17);
+    expectVisible();
+    for (const rotation of [90, 180, 270, 0]) {
+      window.dispatchEvent(keyEvent("e", "KeyE"));
+      expect(controller.snapshot().rotation.committed).toBe(rotation);
+      expectVisible();
+    }
+
+    element.dispatchEvent(Object.assign(new Event("wheel", { cancelable: true }), {
+      deltaY: -120, deltaMode: 0, clientX: 195, clientY: 422,
+    }));
+    const manualZoom = controller.snapshot().camera.targetZoom;
+    resize(836, 670);
+    advance(17);
+    expect(controller.snapshot().camera.targetZoom).toBe(manualZoom);
     controller.destroy();
   });
 });

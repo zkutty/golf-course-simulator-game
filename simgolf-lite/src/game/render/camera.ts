@@ -8,6 +8,7 @@ export interface CameraState {
   center: Point; // world coordinates (tile space)
   zoom: number;
   rotationDeg: number; // rotation in degrees (0 = no rotation, positive = clockwise)
+  refitOnResize?: boolean;
   bounds?: {
     minX: number;
     minY: number;
@@ -146,7 +147,8 @@ export function computeZoomPreset(
   holeIndex: number,
   canvasWidth: number,
   canvasHeight: number,
-  tileSize?: number // optional tileSize for accurate zoom calculation
+  tileSize?: number,
+  fitTargets: readonly Point[] = [],
 ): CameraState | null {
   if (!hole.tee || !hole.green) return null;
 
@@ -157,13 +159,26 @@ export function computeZoomPreset(
   
   let centerX: number;
   let centerY: number;
+  let refitOnResize = false;
 
   if (preset === "fit") {
     const result = computeHoleBoundingBox(course, hole, holeIndex, 0);
     if (!result) return null;
     bbox = result;
-    centerX = (bbox.minX + bbox.maxX) / 2;
-    centerY = (bbox.minY + bbox.maxY) / 2;
+    // Recorded shots can leave editable rough outside the planned corridor.
+    // Keep the full hole and leave one tile of room around the target outlines.
+    for (const { x, y } of fitTargets) {
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= course.width || y >= course.height) continue;
+      bbox.minX = Math.min(bbox.minX, x - 1);
+      bbox.minY = Math.min(bbox.minY, y - 1);
+      bbox.maxX = Math.max(bbox.maxX, x + 1);
+      bbox.maxY = Math.max(bbox.maxY, y + 1);
+      refitOnResize = true;
+    }
+    // The viewport fits the outer vertices of inclusive tile bounds.
+    const tileCenter = refitOnResize ? .5 : 0;
+    centerX = (bbox.minX + bbox.maxX) / 2 + tileCenter;
+    centerY = (bbox.minY + bbox.maxY) / 2 + tileCenter;
   } else if (preset === "tee") {
     // Center on tee with tight zoom
     const paddingTiles = 8; // ~80 yards buffer
@@ -235,6 +250,7 @@ export function computeZoomPreset(
     zoom,
     rotationDeg,
     bounds: bbox,
+    ...(refitOnResize && { refitOnResize }),
   };
 }
 
