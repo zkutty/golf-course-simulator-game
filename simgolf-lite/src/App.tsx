@@ -113,7 +113,7 @@ import {
 } from "./game/editor/editorHistory";
 import { DEBUG_PERF, logReducerDispatch } from "./utils/performance";
 import { useLiveSimulation } from "./hooks/useLiveSimulation";
-import { LiveControls } from "./ui/LiveControls";
+const LiveControls = lazy(() => import("./ui/LiveControls").then(({ LiveControls }) => ({ default: LiveControls })));
 import { createObjectiveState, type GoalDefinition, type RunOutcome } from "./game/models/objectives";
 import { createM20TerrainReferenceCourse, createM21BiomeReferenceCourse, createM22VisualReferenceCourse, createM23CourseSetupReferenceCourse, createM26MultiCourseReferenceCourse, createM27ReleaseReferenceCourse, createParklandVisualReferenceCourse, createPlayerProReferenceCourse, createReferenceCourse, createRenderPerfCourse, createTournamentStandardsCourse } from "./game/testing/referenceCourse";
 import { createMacroLandformFixture } from "./game/testing/macroLandformFixture";
@@ -7030,7 +7030,7 @@ export default function App() {
                 else setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }));
               }}
             /></Suspense>}
-            <LiveControls
+            <Suspense fallback={null}><LiveControls
               status={live.status}
               speed={live.speed}
               onSetSpeed={(next) => {
@@ -7049,7 +7049,7 @@ export default function App() {
               activePinRotation={course.activePinRotation ?? "A"}
               holes={course.holes}
               onSetActivePinRotation={(pinRotation) => dispatch({ type: "SET_ACTIVE_PIN_ROTATION", pinRotation })}
-            />
+            /></Suspense>
             {live.status.selected && <Suspense fallback={<div
               data-testid="golfer-inspector-loading"
               role="status"

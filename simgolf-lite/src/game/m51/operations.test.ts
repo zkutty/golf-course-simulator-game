@@ -15,6 +15,7 @@ import {
 import * as observedRouter from "./travelRouter";
 import * as observedAdapter from "../paths/pathMovementAdapter";
 import { mobilityRenderUnits } from "./mobilityRender";
+import { applyRentalCompany } from "../live/mixedCompany";
 import { corridorFeature, translateSurfaceIntent } from "../models/surfaceIntent";
 import { findWalkPath } from "../live/walkPath";
 import { createPathWalkingRouter } from "../paths/pathMovementAdapter";
@@ -89,6 +90,49 @@ function live(course: Course): LiveState {
 }
 
 describe("M51 coordinated group mobility operations", () => {
+  it("repeats real mixed reservations and stages the paid pickup without changing their books", () => {
+    const course = rentalCourse();
+    const state = live(course);
+    const walkers = [golfer(1, "walkers", 5), golfer(2, "walkers", 5)];
+    const renters = [golfer(3, "renters"), golfer(4, "renters")];
+    const walking = reserveGroupMobility(state, course, walkers);
+    const riding = reserveGroupMobility(state, course, renters);
+    expect(walking.selection.mode).toBe("walk");
+    expect(riding.selection.mode).toBe("riding_cart");
+    state.golfers = [...walkers, ...renters];
+    renters.forEach(g => { g.segElapsed = 1; });
+    const before = JSON.stringify(state);
+    const render = liveRenderData(state, [], course);
+    applyRentalCompany(state, render, course);
+    const queued = render.filter(row => renters.some(g => g.id === row.id));
+    expect(Math.hypot(queued[0].x - queued[1].x, queued[0].y - queued[1].y)).toBeCloseTo(1.9);
+    for (const row of queued) expect(Math.hypot(row.x - 2, row.y - 8)).toBeCloseTo(.95);
+    expect(queued.every(row => row.mobilityTravelMode === "walk")).toBe(true);
+    expect(JSON.stringify(state)).toBe(before);
+    expect(state.m51?.transactions).toHaveLength(2);
+    renters.forEach(g => { g.segElapsed = 0; });
+    const initial = liveRenderData(state, [], course);
+    applyRentalCompany(state, initial, course);
+    expect(initial.filter(row => row.id >= 3).every(row => row.x === 2 && row.y === 8)).toBe(true);
+    renters.forEach(g => { g.segElapsed = .11; });
+    const approach = liveRenderData(state, [], course);
+    applyRentalCompany(state, approach, course);
+    const approaching = approach.find(row => row.id === 4)!;
+    expect(approaching.steppingAside).toBe(true);
+    expect(Math.hypot(approaching.x - 2, approaching.y - 8)).toBeCloseTo(.475);
+    const blocked = { ...course, tiles: [...course.tiles] };
+    blocked.tiles[7 * course.width + 2] = "water";
+    blocked.tiles[9 * course.width + 2] = "water";
+    blocked.tiles[8 * course.width + 1] = "water";
+    blocked.tiles[8 * course.width + 3] = "water";
+    const safeFallback = initial.map(row => ({ ...row }));
+    applyRentalCompany(state, safeFallback, blocked);
+    expect(safeFallback.find(row => row.id === 4)).toMatchObject({ x: 2, y: 8 });
+    const repeatState = live(course);
+    const repeat = reserveGroupMobility(repeatState, course, [golfer(1, "walkers", 5), golfer(2, "walkers", 5)]);
+    expect(repeat.selection).toEqual(walking.selection);
+  });
+
   it("selects, reserves, assigns, and charges a group deterministically in golfer order", () => {
     const course = rentalCourse();
     const firstState = live(course); const firstGolfers = [golfer(4, "g-1"), golfer(1, "g-1"), golfer(3, "g-1"), golfer(2, "g-1")];
@@ -151,8 +195,20 @@ describe("M51 coordinated group mobility operations", () => {
     const restored = restoreLiveSimulation(snapshotLiveSimulation({ state, pendingCash: reservation.cashDelta, speed: "paused", selectedGolferId: 1 }))!;
     expect(restored.state.m51?.assignments[0]).toMatchObject({ status: "active", fleetUnitIds: ["cart-1"] });
     expect(mobilityRenderUnits(course, liveRenderData(restored.state)).filter((unit) => unit.id === "cart-1")).toEqual([
-      expect.objectContaining({ state: "riding_cart", riderIds: [1, 2] }),
+      expect.objectContaining({ state: "parked", riderIds: [] }),
     ]);
+    for (const member of restored.state.golfers) {
+      member.segIndex = member.segments.findIndex(segment => segment.kind === "walk" && segment.mobility?.resolvedMode === "riding_cart");
+      expect(member.segIndex).toBeGreaterThan(0);
+      const segment = member.segments[member.segIndex];
+      member.segElapsed = segment.dur * .5;
+      member.pos = { x: (segment.from.x + segment.to.x) / 2, y: (segment.from.y + segment.to.y) / 2 };
+    }
+    const ridingSnapshot = JSON.stringify(restored.state);
+    expect(mobilityRenderUnits(course, liveRenderData(restored.state, [], course)).filter(unit => unit.id === "cart-1")).toEqual([
+      expect.objectContaining({ state: "riding_cart", riderIds: [1, 2], riderColors: ["#fff", "#fff"] }),
+    ]);
+    expect(JSON.stringify(restored.state)).toBe(ridingSnapshot);
 
     course.tiles[8 * course.width + 20] = "water";
     members[0].segments = [{ kind: "walk", from: { x: 2, y: 8 }, to: { x: 56, y: 8 }, holeIndex: 0, dur: 180 }];

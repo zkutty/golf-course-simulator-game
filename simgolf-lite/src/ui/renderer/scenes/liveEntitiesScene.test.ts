@@ -786,6 +786,31 @@ describe("ZK-1498 population lifecycle controls", () => {
 });
 
 describe("live golfer pose authority", () => {
+  it("shows seated passengers through the cart while retaining selection and on-foot partners", () => {
+    const scene = fixture({ atlasReady: true });
+    scene.system.create!(snapshot());
+    const riders = [golfer(1, { x: 4, mobilityUnitId: "cart", mobilityUnitMode: "riding_cart", mobilityTravelMode: "riding_cart" }),
+      golfer(2, { x: 4.2, mobilityUnitId: "cart", mobilityUnitMode: "riding_cart", mobilityTravelMode: "riding_cart" }),
+      golfer(3, { x: 12, mobilityUnitId: "cart", mobilityUnitMode: "riding_cart", mobilityTravelMode: "riding_cart" })];
+    const show = () => scene.system.tickEntities({ nowMs: 1000, animationsEnabled: false, golfers: riders,
+      selectedGolferId: 1, followSelected: true, cullBounds: unbounded,
+      worldPointToScreen: (x, y) => ({ x, y }), followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() });
+    try {
+      show();
+      const holders = scene.objects.children.filter(node => (node as FakeContainer).children?.length === 4) as FakeContainer[];
+      expect(holders).toHaveLength(3);
+      expect(holders.map(holder => holder.children[2].visible)).toEqual([false, false, true]);
+      expect(holders[0].children[1].visible).toBe(true);
+      riders[0].mobilityTravelMode = "walk";
+      riders[1].mobilityTravelMode = "walk";
+      show();
+      expect(holders.map(holder => holder.children[2].visible)).toEqual([true, true, false]);
+      riders[2].segKind = "pause"; riders[2].shot = "swing";
+      show();
+      expect(holders[2].children[2].visible).toBe(true);
+    } finally { scene.system.destroy!(); }
+  });
+
   it("keeps selection quiet through a putt and restores it off the green", () => {
     const scene = fixture({ atlasReady: true });
     scene.system.create!(snapshot());

@@ -70,9 +70,14 @@ describe("room for playing partners", () => {
     for (const r of liveRenderData(state, [], course)) expect(r).toMatchObject(origin);
     course.obstacles = [];
     players[0].mobilityMode = "riding_cart";
+    players[0].segments = [{ ...walk, mobility: { requestedMode: "riding_cart", resolvedMode: "riding_cart", minutesSaved: 1, offPathTiles: 0 } }];
     players[1].groupId = "other";
     players[2].segments = [{ ...walk, from: walk.to, to: walk.from }];
     for (const r of liveRenderData(state, [], course)) expect(r).toMatchObject(origin);
+    players[0].segments = [{ ...walk, mobility: { requestedMode: "riding_cart", resolvedMode: "walk", minutesSaved: 0, offPathTiles: 0 } }];
+    const fallback = liveRenderData(state, [], course);
+    expect(fallback[0].mobilityTravelMode).toBe("walk");
+    expect(fallback[0].y).not.toBe(origin.y);
   });
   it("steps back only during staged tap-in waits, and returns before the player's address", () => {
     const { state, course, players } = party();

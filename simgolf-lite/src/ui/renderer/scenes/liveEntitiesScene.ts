@@ -1,6 +1,8 @@
+import { crossingSurface } from "../../../game/render/crossingSurface";
 import { destroySceneSubtree } from "../../../game/render/destroySceneSubtree";
 import * as PIXI from "pixi.js";
 import type { GolferRenderData, LiveBallMotionV1 } from "../../../game/live/types";
+import { cartPassengers, isCartTravel } from "../../../game/live/mixedCompany";
 import type { Terrain } from "../../../game/models/types";
 import { ELEVATION_STEP_YARDS } from "../../../game/rules/obstacleCollision";
 import type { ShotMotionEventKind } from "../../../game/rules/shotMotion";
@@ -109,6 +111,7 @@ interface LiveEntityAuthority {
   readonly course: RenderSnapshot["course"];
   readonly effectiveTiles: readonly Terrain[];
   readonly rotation: IsoRotation;
+  readonly deckHeightAt: RenderSnapshot["surfaceHeightAt"];
   readonly surfaceHeightAt: RenderSnapshot["surfaceHeightAt"];
   readonly reducedMotion: boolean;
 }
@@ -292,6 +295,7 @@ export function createLiveEntitiesSceneSystem(
       course: snapshot.course,
       effectiveTiles: snapshot.effectiveTiles,
       rotation: snapshot.rotation,
+      deckHeightAt: crossingSurface(snapshot.course, snapshot.surfaceHeightAt),
       surfaceHeightAt: snapshot.surfaceHeightAt,
       reducedMotion: snapshot.reducedMotion,
     };
@@ -412,7 +416,7 @@ export function createLiveEntitiesSceneSystem(
 
   function tickGolferEntities(
     input: LiveEntityTickInput,
-    { course, effectiveTiles, rotation, surfaceHeightAt, reducedMotion }: LiveEntityAuthority,
+    { course, effectiveTiles, rotation, surfaceHeightAt, deckHeightAt, reducedMotion }: LiveEntityAuthority,
     golfers: readonly GolferRenderData[],
     trackPopulation: boolean,
   ) {
@@ -432,6 +436,12 @@ export function createLiveEntitiesSceneSystem(
     }
     const seen = new Set<number>();
     const golferById = new Map<number, GolferRenderData>();
+    const cartGroups = new Map<string, GolferRenderData[]>();
+    for (const golfer of golfers) if (golfer.mobilityUnitId && golfer.mobilityUnitMode === "riding_cart") {
+      const riders = cartGroups.get(golfer.mobilityUnitId) ?? [];
+      riders.push(golfer); cartGroups.set(golfer.mobilityUnitId, riders);
+    }
+    const seated = new Set([...cartGroups.values()].flatMap(riders => cartPassengers(riders).map(rider => rider.id)));
     for (const golfer of golfers) {
       seen.add(golfer.id);
       let entry = pool.get(golfer.id);
@@ -547,7 +557,7 @@ export function createLiveEntitiesSceneSystem(
         showEmote("zzz");
       }
 
-      const grounded = groundedGolferFrame(golfer.x, golfer.y, rotation, surfaceHeightAt);
+      const grounded = groundedGolferFrame(golfer.x, golfer.y, rotation, deckHeightAt);
       const center = grounded.screen;
       entry.holder.position.set(center.x, center.y);
       const offscreen = center.x < cullBounds.left || center.x > cullBounds.right || center.y < cullBounds.top || center.y > cullBounds.bottom;
@@ -562,6 +572,7 @@ export function createLiveEntitiesSceneSystem(
       }
       if (!offscreen && entry.sprite) {
         const sprite = entry.sprite;
+        sprite.base.visible = sprite.tintLayer.visible = sprite.shadow.visible = !seated.has(golfer.id);
         if (golfer.scoredHoles > sprite.lastScored) {
           sprite.lastScored = golfer.scoredHoles;
           const reaction = reactionFor(golfer.lastHoleDelta);
@@ -571,7 +582,7 @@ export function createLiveEntitiesSceneSystem(
           }
         }
         if (!animationsEnabled || golfer.shot || golfer.segKind === "walk" || nowMs >= sprite.reactionUntil) sprite.reaction = null;
-        const riding = golfer.mobilityUnitMode === "riding_cart" && golfer.segKind === "walk";
+        const riding = isCartTravel(golfer);
         const teeTransition = golfer.teeCompany?.role === "approaching" || golfer.teeCompany?.role === "clearing";
         const displayWalking = golfer.steppingAside || (teeTransition && golfer.teeCompany?.moving);
         const waiting = golfer.heldForGroup || golfer.greenExit?.phase === "waiting";
@@ -653,6 +664,7 @@ export function createLiveEntitiesSceneSystem(
         } else if (sprite.ring.visible) sprite.ring.visible = false;
       } else if (!offscreen && entry.dot) {
         const dot = entry.dot;
+        dot.body.visible = !seated.has(golfer.id);
         const moodBucket = Math.round(Math.max(0, Math.min(1, golfer.mood)) * 10);
         if (dot.lastColor !== golfer.color || dot.lastMoodBucket !== moodBucket) {
           dot.lastColor = golfer.color;
@@ -908,7 +920,7 @@ export function createLiveEntitiesSceneSystem(
       const golfer = golfers.find((candidate) => candidate.id === id);
       const entry = pool.get(id);
       if (!golfer || !entry) return null;
-      const frame = groundedGolferFrame(golfer.x, golfer.y, authority.rotation, authority.surfaceHeightAt);
+      const frame = groundedGolferFrame(golfer.x, golfer.y, authority.rotation, authority.deckHeightAt);
       return {
         golfer: { x: golfer.x, y: golfer.y, segKind: golfer.segKind, segT: golfer.segT },
         sample: { x: golfer.x + 0.5, y: golfer.y + 0.5, elevation: frame.elevation },

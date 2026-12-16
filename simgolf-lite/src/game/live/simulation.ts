@@ -41,6 +41,7 @@ import { emptyM51LiveMobilityState } from "../m51/mobility";
 import { applyGolferMobilityReaction, reapplyGroupMobility, releaseFinishedMobilityGroups, reserveGroupMobility } from "../m51/operations";
 import { isCoursePlayable } from "../sim/isCoursePlayable";
 import { shotEnvironmentFromWeather } from "../rules/shotEnvironment";
+import { applyRentalCompany, mobilityPresentation } from "./mixedCompany";
 import { applyGreenExit } from "./greenExit";
 import { applyPartnerMoments } from "./partnerMoments";
 import { applyPreShotPoses } from "./preShotPose";
@@ -958,7 +959,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
     // Show the real ball during address, including the first tee where no
     // previous rest exists. Never infer one for aggregate or legacy strokes.
     const address = seg?.kind === "pause" && stroke?.kind === "flight" ? stroke.motion?.from.point : null;
-    const shortWalk = seg?.kind === "walk" && ((mobility?.mode ?? g.mobilityMode) === "pushcart"
+    const shortWalk = seg?.kind === "walk" && ((seg.mobility?.resolvedMode ?? mobility?.mode ?? g.mobilityMode) === "pushcart"
       || motion?.identity.club === "Putter" && motionSegment?.holeIndex === seg.holeIndex
       || Math.hypot(seg.to.x - seg.from.x, seg.to.y - seg.from.y) <= 1.5);
     // A tick ending exactly at a walk boundary advances the segment cursor
@@ -1016,6 +1017,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
       mobilityAssignmentId: mobility?.assignmentId ?? g.mobilityAssignmentId,
       mobilityUnitId: mobility?.unitId,
       mobilityUnitMode: mobility?.mode ?? g.mobilityMode,
+      ...mobilityPresentation(g, mobility?.mode ?? g.mobilityMode),
     };
     if (out[outIndex]) Object.assign(out[outIndex], next);
     else out.push(next);
@@ -1025,6 +1027,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
   separateSharedWalkers(state.golfers, out, course);
   applyTeeCompany(state, out, course);
   spacePuttingPartners(state.golfers, out, course);
+  applyRentalCompany(state, out, course);
   applyGroupAttention(state.golfers, out, state.dayMinute);
   applyPreShotPoses(state.golfers, out, course);
   applyGreenExit(state, out, course);

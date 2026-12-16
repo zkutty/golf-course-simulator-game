@@ -1,3 +1,4 @@
+import { drawCrossing } from "./timberCrossing";
 import * as PIXI from "pixi.js";
 import { getBiomeDefinition } from "../../../game/models/biomes";
 import { buildingSpec, buildingVisualFrame } from "../../../game/models/buildings";
@@ -24,7 +25,7 @@ import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 
 interface StructuresPropsEntry {
-  readonly sprite: PIXI.Sprite;
+  readonly sprite: PIXI.Sprite | PIXI.Graphics;
   shadow: PIXI.Graphics | null;
   foundation: PIXI.Graphics | null;
 }
@@ -180,14 +181,25 @@ export function createStructuresPropsSceneSystem(
             climate: seasonalClimate,
           })
           : null;
-        const texture = getAtlasTexture(course.theme, snapshot.graphicsQuality, visual.frame as AtlasFrame);
-        if (!texture) continue;
         const tiles = decorationTiles(decoration);
         const xs = tiles.map((tile) => tile.x);
         const ys = tiles.map((tile) => tile.y);
         const minX = Math.min(...xs); const maxX = Math.max(...xs);
         const minY = Math.min(...ys); const maxY = Math.max(...ys);
         const footprint = { x: minX, y: minY, w: maxX - minX + 1, d: maxY - minY + 1 };
+        if (decoration.kind === "bridge" || decoration.kind === "boardwalk") {
+          const deck = createGraphics();
+          const entry: StructuresPropsEntry = { sprite: deck, shadow: null, foundation: null };
+          entries.push(entry);
+          const shadow = entry.shadow = createGraphics();
+          deck.eventMode = shadow.eventMode = "none";
+          drawCrossing(deck, decoration.kind, footprint, snapshot.rotation, snapshot.surfaceHeightAt, shadow);
+          objects.addChild(deck);
+          terrainDecals.addChild(shadow);
+          continue;
+        }
+        const texture = getAtlasTexture(course.theme, snapshot.graphicsQuality, visual.frame as AtlasFrame);
+        if (!texture) continue;
         const anchor = frontCorner(footprint, snapshot.rotation);
         const placement = placeObject(
           footprint,
@@ -201,13 +213,12 @@ export function createStructuresPropsSceneSystem(
         entry.shadow = shadow;
         sprite.anchor.set(visual.anchor[0], visual.anchor[1]);
         sprite.position.set(placement.position.x, placement.position.y);
-        const structure = decoration.kind === "bridge" || decoration.kind === "boardwalk";
-        const logicalWidth = structure ? Math.max(2, tiles.length * 0.72) * TILE_W : TILE_W * visual.scale;
+        const logicalWidth = TILE_W * visual.scale;
         sprite.width = logicalWidth * (seasonal?.scaleX ?? 1);
         sprite.height = logicalWidth * texture.height / texture.width * (seasonal?.scaleY ?? 1);
         sprite.tint = seasonal?.tint ?? 0xffffff;
         sprite.alpha = seasonal?.alpha ?? 1;
-        if ((decoration.rotation + (structure ? snapshot.rotation / 90 : snapshot.rotation)) % 2 === 1) sprite.scale.x *= -1;
+        if ((decoration.rotation + snapshot.rotation) % 2 === 1) sprite.scale.x *= -1;
         sprite.zIndex = placement.zIndex + 0.05;
         sprite.eventMode = "none";
         objects.addChild(sprite);
@@ -215,17 +226,17 @@ export function createStructuresPropsSceneSystem(
         shadow.ellipse(
           0,
           0,
-          (structure ? logicalWidth * 0.38 : visual.shadow.radiusX)
+          visual.shadow.radiusX
             * (seasonal?.shadowScale ?? 1),
           visual.shadow.radiusY * (seasonal?.shadowScale ?? 1),
         );
         shadow.fill({ color: 0x000000, alpha: visual.shadow.alpha });
-        if (firstFairway && !structure) {
+        if (firstFairway) {
           const radius = logicalWidth * (decoration.kind === "lamp" ? 0.1 : 0.31);
           shadow.ellipse(-3, 1, radius, radius * 0.36);
           shadow.fill({ color: 0x243025, alpha: 0.3 });
         }
-        shadow.position.set(placement.position.x + 3, placement.position.y - (firstFairway && !structure ? 8 : TILE_H / 2 - 2));
+        shadow.position.set(placement.position.x + 3, placement.position.y - (firstFairway ? 8 : TILE_H / 2 - 2));
         shadow.eventMode = "none";
         terrainDecals.addChild(shadow);
       }

@@ -374,6 +374,11 @@ export interface GolferRenderData {
   mobilityAssignmentId?: string;
   mobilityUnitId?: string;
   mobilityUnitMode?: "walk" | "pushcart" | "riding_cart";
+  /** Actual travel for this leg and the rental's last known spot when on foot. */
+  mobilityTravelMode?: "walk" | "pushcart" | "riding_cart";
+  mobilityUnitX?: number;
+  mobilityUnitY?: number;
+  mobilityParkedDirection?: { x: number; y: number };
 }
 
 // Result of committing a finished day into the economy/reputation model.

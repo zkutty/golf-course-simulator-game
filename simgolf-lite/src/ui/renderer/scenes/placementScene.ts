@@ -1,3 +1,4 @@
+import { drawCrossing } from "./timberCrossing";
 import * as PIXI from "pixi.js";
 import { translateCurrent as t } from "../../../i18n/core";
 import { formatCurrency } from "../../../i18n/format";
@@ -15,7 +16,8 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
   root.label = "placement-preview";
   root.eventMode = "none";
   const footprint = new PIXI.Graphics(), prop = new PIXI.Sprite(), puff = new PIXI.Graphics();
-  root.addChild(footprint, prop, puff);
+  const deck = new PIXI.Graphics();
+  root.addChild(footprint, prop, puff, deck);
   layers.fx.addChild(root);
   const label = new PIXI.Text({ text: "", style: { fontFamily: "system-ui", fontSize: 14, fontWeight: "bold",
     fill: 0xfff8d6, stroke: { color: 0x193227, width: 4, join: "round" } } });
@@ -26,6 +28,7 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
   let quote: PlacementFeedback | null = null;
   const redraw = (input: OverlayTickInput, tile: Point | null) => {
     footprint.clear();
+    deck.clear();
     prop.visible = false;
     quote = tile && input.placement ? placementFeedback(input.course, tile, input.placement) : null;
     if (!quote || !input.placement) return;
@@ -52,13 +55,18 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
       footprint.fill({ color, alpha: .92 });
       footprint.ellipse(end.x, end.y, 7, 3.5).stroke({ color, width: 1.4 });
     }
+    if (tool.kind === "decor" && (tool.item.kind === "bridge" || tool.item.kind === "boardwalk")) {
+      drawCrossing(deck, tool.item.kind, fp, input.rotation, input.surfaceHeightAt);
+      deck.tint = valid ? 0xffffff : 0xff8875;
+      deck.alpha = valid ? .7 : .48;
+      return;
+    }
     const texture = getPropFrame(input.course.theme, input.graphicsQuality, frame);
     if (!texture) return;
     const tree = input.firstFairway && tool.kind === "nature";
     prop.texture = texture;
     const scale = width * TILE_W / texture.width * (tree ? firstFairwayPropScale(tool.item.type) : 1);
-    const along = tool.kind === "decor" && (tool.item.kind === "bridge" || tool.item.kind === "boardwalk");
-    prop.scale.set((flip !== (along && input.rotation % 180 !== 0) ? -1 : 1) * scale, scale);
+    prop.scale.set((flip ? -1 : 1) * scale, scale);
     prop.anchor.set(anchor[0], anchor[1]);
     prop.position.set(location.x, location.y);
     prop.tint = valid ? 0xffffff : 0xff8875;

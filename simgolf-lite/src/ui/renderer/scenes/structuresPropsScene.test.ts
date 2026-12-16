@@ -3,7 +3,7 @@ import type * as PIXI from "pixi.js";
 import { DEFAULT_STATE } from "../../../game/gameState";
 import type { Course, Decoration, LandTheme, Terrain } from "../../../game/models/types";
 import { plantDefinition } from "../../../game/models/plantRegistry";
-import { TILE_H, TILE_W, worldToIso } from "../../../game/render/iso";
+import { TILE_W, worldToIso } from "../../../game/render/iso";
 import { DECORATION_KINDS, decorationTiles } from "../../../game/models/decorations";
 import {
   seasonalDecorationPlantForm,
@@ -240,18 +240,15 @@ describe("structures and authored props scene ownership", () => {
     expect(scene.decals.children).toHaveLength(3);
     expect(scene.atlasCalls).toEqual([
       ["parkland", "high", "parkland_bench"],
-      ["parkland", "high", "parkland_bridge"],
       ["parkland", "high", "parkland_flower_bed"],
     ]);
 
-    const [bench, bridge, flower] = scene.sprites;
+    const [bench, flower] = scene.sprites;
     expect([bench.anchor.x, bench.anchor.y]).toEqual([0.5, 1]);
     expect(bench.width).toBeCloseTo(TILE_W * 0.95);
     expect(bench.height).toBeCloseTo(bench.width * 0.75);
     expect(bench.zIndex % 1).toBeCloseTo(0.05);
     expect(bench.eventMode).toBe("none");
-    expect(bridge.width).toBeCloseTo(5 * 0.72 * TILE_W);
-    expect(bridge.scale.x).toBe(-1);
     const flowerPlant = plantDefinition("parkland-perennial-bed");
     const flowerSeasonal = seasonalPlantPresentation({
       identity: flowerPlant.id,
@@ -269,16 +266,11 @@ describe("structures and authored props scene ownership", () => {
     expect(flower.tint).toBe(flowerSeasonal.tint);
     expect(flower.alpha).toBe(flowerSeasonal.alpha);
 
-    const bridgeShadow = scene.graphics[1];
-    expect(bridgeShadow.ellipse).toHaveBeenCalledWith(
-      0,
-      0,
-      bridge.width * 0.38,
-      8,
-    );
-    expect(bridgeShadow.position.y).toBe(bridge.position.y - TILE_H / 2 + 2);
+    const [, deck, bridgeShadow, flowerShadow] = scene.graphics;
+    expect(deck.poly).toHaveBeenCalled();
+    expect(bridgeShadow.poly).toHaveBeenCalledTimes(1);
     expect(bridgeShadow.eventMode).toBe("none");
-    expect(scene.graphics[2].ellipse).toHaveBeenCalledWith(
+    expect(flowerShadow.ellipse).toHaveBeenCalledWith(
       0,
       0,
       15 * flowerSeasonal.shadowScale,
@@ -295,8 +287,8 @@ describe("structures and authored props scene ownership", () => {
 
     expect(host.sync(snapshot(2, { rotation: 180 }))).toEqual(["structuresProps"]);
     expect(scene.system.rebuildCount()).toBe(2);
-    expect(scene.sprites.slice(0, 3).every((sprite) => vi.mocked(sprite.destroy).mock.calls.length === 1)).toBe(true);
-    expect(scene.graphics.slice(0, 3).every((graphic) => vi.mocked(graphic.destroy).mock.calls.length === 1)).toBe(true);
+    expect(scene.sprites.slice(0, 2).every((sprite) => vi.mocked(sprite.destroy).mock.calls.length === 1)).toBe(true);
+    expect(scene.graphics.slice(0, 4).every((graphic) => vi.mocked(graphic.destroy).mock.calls.length === 1)).toBe(true);
     expect(scene.texture.destroy).not.toHaveBeenCalled();
     expect(scene.objects.children).toHaveLength(3);
     expect(scene.decals.children).toHaveLength(3);
@@ -366,7 +358,7 @@ describe("structures and authored props scene ownership", () => {
     expect(decalLayers.estateSurvey.children).toEqual([estateMarker]);
     expect(decalLayers.naturalProps.children).toEqual([naturalMarker]);
     expect(decalLayers.structuresProps.children).toHaveLength(2);
-    expect(shadows.slice(0, 6).every((shadow) => (
+    expect(shadows.slice(0, 8).every((shadow) => (
       vi.mocked(shadow.destroy).mock.calls.length === 1
     ))).toBe(true);
 
@@ -377,12 +369,12 @@ describe("structures and authored props scene ownership", () => {
     expect(decalLayers.structuresProps.children).toHaveLength(0);
   });
 
-  it("skips missing shared atlas frames without creating orphan shadows", () => {
+  it("keeps the timber crossing when billboard textures are unavailable", () => {
     const scene = fixture({ getAtlasTexture: () => null });
     scene.system.create!(snapshot());
-    expect(scene.system.contentCount()).toBe(0);
-    expect(scene.objects.children).toHaveLength(0);
-    expect(scene.decals.children).toHaveLength(0);
+    expect(scene.system.contentCount()).toBe(1);
+    expect(scene.objects.children).toEqual([scene.graphics[0]]);
+    expect(scene.decals.children).toEqual([scene.graphics[1]]);
   });
 
   it("cleans partial ownership after failure and allows the host to retry the same revision", () => {
@@ -430,37 +422,30 @@ describe("structures and authored props scene ownership", () => {
 
 
 describe("bridge and boardwalk camera span orientation", () => {
-  it.each(["bridge", "boardwalk"] as const)("mirrors actual %s scene sprites with the independently projected span axis", (kind) => {
-    for (const decorationRotation of [0, 1] as const) for (const rotation of [0, 90, 180, 270] as const) {
-      const authored: Decoration = { kind, x: 7, y: 8, rotation: decorationRotation, span: 3, origin: "player" };
+  it.each(["bridge", "boardwalk"] as const)("joins both %s banks at path width in each orientation", kind => {
+    for (const span of [1, 3, 6]) for (const axis of [0, 1, 2, 3] as const) for (const rotation of [0, 90, 180, 270] as const) {
+      const authored: Decoration = { kind, x: 7, y: 8, rotation: axis, span, origin: "player" };
       const active = course("parkland", [authored]), before = JSON.stringify(active), scene = fixture();
-      try {
-        scene.system.create!(snapshot(1, { course: active, effectiveTiles: active.tiles, rotation }));
-        const sprite = scene.sprites[0]; expect(scene.sprites).toHaveLength(1);
-        // The reviewed source art's undirected long axis runs NW→SE before
-        // X reflection. This is a consumer-mirror proof, not a mock-texture
-        // deck/landmark or physical endpoint measurement.
-        const artAxis = { x: 2 * sprite.scale.x, y: sprite.scale.y };
-        const tiles = decorationTiles(authored), first = tiles[0], last = tiles.at(-1)!;
-        const start = worldToIso(first.x + .5, first.y + .5, 2, rotation);
-        const end = worldToIso(last.x + .5, last.y + .5, 2, rotation);
-        const spanAxis = { x: end.x - start.x, y: end.y - start.y };
-        expect(Math.hypot(spanAxis.x, spanAxis.y)).toBeGreaterThan(0);
-        expect(artAxis.x * spanAxis.y - artAxis.y * spanAxis.x,
-          `${kind} decoration${decorationRotation} camera${rotation} must share the projected span's undirected axis`).toBeCloseTo(0, 10);
-        expect(sprite.scale.y).toBe(1);
-        if (rotation === 0 || rotation === 180) expect(sprite.scale.x).toBe(decorationRotation === 0 ? 1 : -1);
-        expect([sprite.anchor.x, sprite.anchor.y]).toEqual([.5, 1]);
-        expect(sprite.width).toBeCloseTo(tiles.length * .72 * TILE_W);
-        expect(sprite.height).toBeCloseTo(sprite.width * .75);
-        expect(scene.graphics[0].ellipse).toHaveBeenCalledWith(0, 0, sprite.width * .38, 8);
-        expect(scene.graphics[0].position.y).toBe(sprite.position.y - TILE_H / 2 + 2);
-        expect(JSON.stringify(active)).toBe(before);
-      } finally { scene.system.destroy!(); }
-      expect(scene.texture.destroy).not.toHaveBeenCalled();
+      scene.system.create!(snapshot(1, { course: active, effectiveTiles: active.tiles, rotation }));
+      const [deck, shadow] = scene.graphics;
+      const tiles = decorationTiles(authored);
+      const ends = [tiles[0], tiles.at(-1)!].map(p => worldToIso(p.x + .5, p.y + .5, 2, rotation)).sort((a,b) => a.y - b.y);
+      const boards = vi.mocked(deck.poly).mock.calls.map(p => p[0] as number[]).filter(p => p.length === 8 && Math.abs(p[6]-p[0]) > 15);
+      const first = boards[0], last = boards.at(-1)!;
+      for (const [k, board] of [first, last].entries()) {
+        const i = k*2, j = 6-i;
+        expect((board[i]+board[j])/2).toBeCloseTo(ends[k].x);
+        expect((board[i+1]+board[j+1])/2).toBeCloseTo(ends[k].y);
+        expect(Math.abs(board[i]-board[j])/32).toBeCloseTo(.6);
+      }
+      expect(Math.max(...boards.map(p => Math.abs(p[6]-p[0])/32))).toBeCloseTo(.8);
+      expect(deck.zIndex).toBeLessThan(ends[0].y / 16 + 1);
+      expect(shadow.poly).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(active)).toBe(before);
+      scene.system.destroy!();
+      expect(deck.destroy).toHaveBeenCalledOnce();
     }
   });
-
   it.each(DECORATION_KINDS.filter(kind => kind !== "bridge" && kind !== "boardwalk"))("retains every existing %s billboard flip across all decoration and camera rotations", (kind) => {
     for (const decorationRotation of [0, 1, 2, 3] as const) for (const rotation of [0, 90, 180, 270] as const) {
       const authored: Decoration = { kind, x: 7, y: 8, rotation: decorationRotation, origin: "player" };

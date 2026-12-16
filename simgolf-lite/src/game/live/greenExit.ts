@@ -128,7 +128,7 @@ export function applyGreenExit(state: LiveState, display: GolferRenderData[], co
     }))) retained.delete(key);
   for (const g of state.golfers) {
     const r = renders.get(g.id);
-    if (!r || !g.groupId || g.finished || r.mobilityUnitMode === "riding_cart" || r.heldForGroup) continue;
+    if (!r || !g.groupId || g.finished || (r.mobilityTravelMode ?? r.mobilityUnitMode) === "riding_cart" || r.heldForGroup) continue;
     const ownRoute = route(g), active = ownRoute.legs.find(leg => g.segIndex >= leg.start && g.segIndex <= leg.end);
     if (!active) continue;
     const key = JSON.stringify([g.groupId, g.courseId, active.key]);
@@ -140,7 +140,7 @@ export function applyGreenExit(state: LiveState, display: GolferRenderData[], co
       for (const peer of state.golfers) {
         const row = renders.get(peer.id);
         if (!row || peer.finished || peer.groupId !== g.groupId || peer.courseId !== g.courseId
-          || row.mobilityUnitMode === "riding_cart" || row.heldForGroup) continue;
+          || (row.mobilityTravelMode ?? row.mobilityUnitMode) === "riding_cart" || row.heldForGroup) continue;
         const itinerary = route(peer), leg = itinerary.legs.find(next => next.key === active.key);
         if (!leg || peer.segIndex > leg.end) continue;
         const start = state.dayMinute + leg.minute - itinerary.prefix[peer.segIndex] - peer.segElapsed;
@@ -204,7 +204,7 @@ export function applyGreenExit(state: LiveState, display: GolferRenderData[], co
       const point = sample(current, progress, member.lane);
       const ahead = sample(current, Math.min(1, progress + .001), member.lane);
       // Keep the next tee's existing safe approach continuous at the handoff.
-      const terminal = waiting || clearing ? 0 : ease((individual - .3) / .7);
+      const terminal = final || waiting || clearing ? 0 : ease((individual - .3) / .7);
       const target = { x: point.x + (row.x - golfer.pos.x) * terminal, y: point.y + (row.y - golfer.pos.y) * terminal };
       if (!companyPath(course, point, target, true)) continue;
       row.x = target.x; row.y = target.y;
