@@ -65,11 +65,22 @@ for (const locale of ["en", "pseudo"] as const) {
     await page.goto("/?m47Fixture=1");
     await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").course?.name), { timeout: 45_000 }).toBe("M47 18-Hole Certification Course");
     await page.getByTestId("speed-1x").click();
-    for (let index = 0; index < 4; index++) await page.evaluate(() => window.advanceTime?.(2_000));
-    await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").simulation?.onCourse), { timeout: 30_000 }).toBeGreaterThan(0);
+    const onCourse = () => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").simulation?.onCourse ?? 0);
+    const minRosterSize = 16;
+    for (let step = 0; step < 24 && await onCourse() < minRosterSize; step++) {
+      await page.evaluate(() => window.advanceTime?.(2_000));
+    }
+    await expect.poll(onCourse, { timeout: 30_000 }).toBeGreaterThanOrEqual(minRosterSize);
+    // The ordered list is a live tee sheet. Pause with the player control
+    // so a group finishing or arriving cannot replace a focused row mid-check.
+    const pause = page.getByTestId("speed-paused");
+    await pause.click();
+    await expect(pause).toHaveAttribute("aria-pressed", "true");
     await page.locator('button[aria-label][aria-pressed]').filter({ hasText: "👥" }).click();
     const live = page.getByTestId("live-overview");
     await expect(live).toBeVisible();
+    const golferRows = live.locator("button:has(b)");
+    expect(await golferRows.count()).toBeGreaterThanOrEqual(minRosterSize);
     for (const width of [320, 768]) {
       await page.setViewportSize({ width, height: 800 });
       await checkParent(live, page);
@@ -77,7 +88,7 @@ for (const locale of ["en", "pseudo"] as const) {
       await page.screenshot({ path: testInfo.outputPath(`live-${width}.png`) });
     }
     await page.setViewportSize({ width: 1440, height: 900 });
-    await live.locator("button:has(b)").first().click();
+    await golferRows.first().click();
     const golfer = page.locator(".cc-golfer-inspector");
     await expect(golfer).toBeVisible();
     for (const width of [320, 768]) {
