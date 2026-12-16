@@ -34,6 +34,7 @@ describe("ZK-1200 terrain presentation policy", () => {
     expect(rough).toEqual([]);
     expect(course.tiles).toEqual(before);
     expect(result.authoritativeTiles).toBe(course.tiles);
+    expect(result.presentationTiles).toBe(course.tiles);
     expect(terrainCellCounts(result.authoritativeTiles)).toMatchObject({
       fairway: 182, rough: 1012, deep_rough: 275,
     });
@@ -51,7 +52,7 @@ describe("ZK-1200 terrain presentation policy", () => {
 
     const links = buildTerrainPresentationMap(course.tiles, course.width, course.height, "links");
     expect(links.mappings).toEqual([]);
-    expect(links.presentationTiles).toEqual(course.tiles);
+    expect(links.presentationTiles).toBe(course.tiles);
     expect(links.authoritativeBytes).toBe(links.presentationBytes);
   });
 
@@ -63,6 +64,7 @@ describe("ZK-1200 terrain presentation policy", () => {
       "rough", "rough", "rough", "rough", "fairway", "fairway",
     ];
     const { mappings, presentationTiles } = buildTerrainPresentationMap(tiles, 6, 4, "parkland");
+    expect(presentationTiles).not.toBe(tiles);
     expect(mappings.map(({ cell, from, to }) => [cell, from, to])).toEqual([
       [0, "deep_rough", "rough"],
       [10, "rough", "fairway"],

@@ -41,11 +41,11 @@ export interface TerrainPresentationMapping {
   readonly reason: TerrainPresentationMappingReason;
 }
 
-export interface TerrainPresentationMap {
+export interface TerrainPresentationMap<Tiles extends readonly Terrain[] = readonly Terrain[]> {
   /** The original authoritative array, retained by identity. */
   readonly authoritativeTiles: readonly Terrain[];
-  /** A deterministic visual-only copy. */
-  readonly presentationTiles: Terrain[];
+  /** The original array unless visual mappings need a separate copy. */
+  readonly presentationTiles: Tiles;
   readonly mappings: readonly TerrainPresentationMapping[];
   readonly authoritativeBytes: string;
   readonly presentationBytes: string;
@@ -130,6 +130,18 @@ function singletonCells(
  * the deep-rough mappings can never change which rough island qualifies.
  */
 export function buildTerrainPresentationMap(
+  authoritativeTiles: Terrain[],
+  width: number,
+  height: number,
+  theme: LandTheme | undefined,
+): TerrainPresentationMap<Terrain[]>;
+export function buildTerrainPresentationMap(
+  authoritativeTiles: readonly Terrain[],
+  width: number,
+  height: number,
+  theme: LandTheme | undefined,
+): TerrainPresentationMap;
+export function buildTerrainPresentationMap(
   authoritativeTiles: readonly Terrain[],
   width: number,
   height: number,
@@ -141,7 +153,6 @@ export function buildTerrainPresentationMap(
   const cacheKey = `${width}:${height}:${theme ?? "parkland"}`;
   const cached = presentationCache.get(authoritativeTiles)?.get(cacheKey);
   if (cached) return cached;
-  const presentationTiles = [...authoritativeTiles];
   const mappings: TerrainPresentationMapping[] = [];
   if ((theme ?? "parkland") === "parkland") {
     for (const cell of singletonCells(authoritativeTiles, width, height, "deep_rough")) {
@@ -180,7 +191,12 @@ export function buildTerrainPresentationMap(
     }
   }
   mappings.sort((a, b) => a.cell - b.cell || a.to.localeCompare(b.to));
-  for (const mapping of mappings) presentationTiles[mapping.cell] = mapping.to;
+  let presentationTiles = authoritativeTiles;
+  if (mappings.length > 0) {
+    const remapped = [...authoritativeTiles];
+    for (const mapping of mappings) remapped[mapping.cell] = mapping.to;
+    presentationTiles = remapped;
+  }
   const authoritativeBytes = terrainBytes(authoritativeTiles);
   const result = {
     authoritativeTiles,

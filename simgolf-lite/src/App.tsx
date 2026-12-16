@@ -445,6 +445,35 @@ const LivingClubPanel = lazy(() => import("./ui/LivingClubPanel").then(({ Living
 const SeasonsLegacyPanel = lazy(() => import("./ui/SeasonsLegacyPanel").then(({ SeasonsLegacyPanel }) => ({ default: SeasonsLegacyPanel })));
 const QUICK_SAVE_ANNOUNCEMENT_DURATION_MS = 2_500;
 
+function createSessionSetters(
+  session: GameSession,
+  changeSequence: { current: number },
+  setDirty: (dirty: boolean) => void,
+) {
+  // Live simulation keeps these callbacks across course changes. Create them
+  // outside App so their closure does not keep an old render's course alive.
+  const markDirty = () => {
+    changeSequence.current += 1;
+    setDirty(true);
+  };
+  const markClean = (sequence = changeSequence.current) => {
+    if (sequence === changeSequence.current) setDirty(false);
+  };
+  return {
+    markDirty,
+    markClean,
+    // These integration setters commit outside the serializable core actions.
+    setCourse: (updater: (course: Course) => Course) => {
+      markDirty();
+      session.updateCourse(updater);
+    },
+    setWorld: (updater: (world: World) => World) => {
+      markDirty();
+      session.updateWorld(updater);
+    },
+  };
+}
+
 export default function App() {
   const { t } = useI18n();
   const [flow, flowDispatch] = useReducer(reduceScreenFlow, INITIAL_SCREEN_FLOW);
@@ -466,18 +495,14 @@ export default function App() {
   const audioSurface = audioSurfaceFor({ screen, showVision });
   const changeSequenceRef = useRef(0);
   const [dirty, setDirty] = useState(false);
-  const markDirty = useCallback(() => {
-    changeSequenceRef.current += 1;
-    setDirty(true);
-  }, []);
-  const markClean = useCallback((sequence = changeSequenceRef.current) => {
-    if (sequence !== changeSequenceRef.current) return;
-    setDirty(false);
-  }, []);
   const [gameSession] = useState(() => new GameSession({
     initialState: DEFAULT_STATE,
     platform: platformServices,
   }));
+  const { markDirty, markClean, setCourse, setWorld } = useMemo(
+    () => createSessionSetters(gameSession, changeSequenceRef, setDirty),
+    [gameSession],
+  );
   const gameState = useGameSessionSelector(gameSession, (state) => state);
 
   useEffect(() => {
@@ -572,17 +597,6 @@ export default function App() {
     if (action.type !== "NEW_GAME" && action.type !== "LOAD_GAME" && !action.type.startsWith("SET_")) markDirty();
   }, [gameSession, markDirty]);
 
-  // Versioned integration setters for live-simulation and UI configuration
-  // commits that are intentionally outside the serializable core action list.
-  const setCourse = useCallback((updater: (c: typeof course) => typeof course) => {
-    markDirty();
-    gameSession.updateCourse(updater);
-  }, [gameSession, markDirty]);
-  
-  const setWorld = useCallback((updater: (w: typeof world) => typeof world) => {
-    markDirty();
-    gameSession.updateWorld(updater);
-  }, [gameSession, markDirty]);
   const [last, setLast] = useState<WeekResult | undefined>(undefined);
   const [history, setHistory] = useState<WeekResult[]>([]);
   const historyRef = useRef(history);

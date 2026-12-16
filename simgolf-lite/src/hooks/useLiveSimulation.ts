@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Course, CourseOperations, PacePreset, PinRotation, TeeSet, WeekResult, World } from "../game/models/types";
 import { LIVE, type SpeedName } from "../game/live/liveConfig";
 import {
@@ -228,10 +228,7 @@ function clockLabel(dayMinute: number): string {
   return `${hour12}:${minute.toString().padStart(2, "0")} ${period}`;
 }
 
-// Drives the real-time "living course": a game clock that spawns golfers, walks
-// them through their rounds, banks green fees live, and commits each finished
-// day into the economy/reputation model.
-export function useLiveSimulation(args: {
+interface LiveSimulationInputs {
   enabled: boolean;
   course: Course;
   world: World;
@@ -248,11 +245,10 @@ export function useLiveSimulation(args: {
   onAudioEvent?: (event: LiveAudioEvent) => void;
   onRoundCompleted?: (round: CompletedRound, dayIndex: number) => void;
   publicThreeHoleOperation?: boolean;
-}) {
-  const { enabled, course, world, setWorld, setCourse, onDayCommitted, onCashTick, onAudioEvent, onRoundCompleted, publicThreeHoleOperation = false } = args;
+}
 
-  const [speed, setSpeedState] = useState<SpeedName>("paused");
-  const [status, setStatus] = useState<LiveStatus>(() => ({
+function initialLiveStatus(course: Course, world: World): () => LiveStatus {
+  return () => ({
     speed: "paused",
     dayIndex: 0,
     dayMinute: 0,
@@ -278,14 +274,57 @@ export function useLiveSimulation(args: {
       refunds: 0, credits: 0, goodwillVouchers: 0,
     },
     mobility: buildMobilityOperationsReports({ course, world, week: world.week, dayIndex: 0 }),
-  }));
+  });
+}
+
+interface LiveInputRefs {
+  courseRef: RefObject<Course>;
+  worldRef: RefObject<World>;
+  onDayRef: RefObject<LiveSimulationInputs["onDayCommitted"]>;
+  onCashRef: RefObject<LiveSimulationInputs["onCashTick"]>;
+  onAudioRef: RefObject<LiveSimulationInputs["onAudioEvent"]>;
+  onRoundRef: RefObject<LiveSimulationInputs["onRoundCompleted"]>;
+  operationPolicyRef: RefObject<{ tutorialThreeHolePreview: boolean }>;
+  statusDirtyRef: RefObject<boolean>;
+}
+
+// Keep render inputs in this effect's scope. The longer-lived simulation
+// callbacks only need the refs and must release superseded course snapshots.
+function useCommitLiveInputs({
+  course, world, onDayCommitted, onCashTick, onAudioEvent, onRoundCompleted,
+  publicThreeHoleOperation = false,
+}: LiveSimulationInputs, {
+  courseRef, worldRef, onDayRef, onCashRef, onAudioRef, onRoundRef, operationPolicyRef, statusDirtyRef,
+}: LiveInputRefs) {
+  useEffect(() => {
+    if (courseRef.current !== course || worldRef.current !== world
+      || operationPolicyRef.current.tutorialThreeHolePreview !== publicThreeHoleOperation) {
+      statusDirtyRef.current = true;
+    }
+    courseRef.current = course;
+    worldRef.current = world;
+    onDayRef.current = onDayCommitted;
+    onCashRef.current = onCashTick;
+    onAudioRef.current = onAudioEvent;
+    onRoundRef.current = onRoundCompleted;
+    operationPolicyRef.current = { tutorialThreeHolePreview: publicThreeHoleOperation };
+  });
+}
+
+// Drives the real-time "living course": a game clock that spawns golfers, walks
+// them through their rounds, banks green fees live, and commits each finished
+// day into the economy/reputation model.
+export function useLiveSimulation(args: LiveSimulationInputs) {
+  const { enabled, course, world, setWorld, setCourse, publicThreeHoleOperation = false } = args;
+
+  const [speed, setSpeedState] = useState<SpeedName>("paused");
+  const [status, setStatus] = useState(initialLiveStatus(course, world));
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
-  // Latest inputs, mirrored into refs so the rAF loop never restarts. Speed is
-  // updated synchronously by setSpeed/restore so a stale React effect can never
-  // overwrite a just-selected tier at a day boundary.
   const courseRef = useRef(course);
   const worldRef = useRef(world);
+  // Speed is updated synchronously by setSpeed/restore so a stale React
+  // effect can never overwrite a just-selected tier at a day boundary.
   const speedRef = useRef<SpeedName>(speed);
   const liveRef = useRef<LiveState | null>(null);
   const golfersRef = useRef<GolferRenderData[]>([]);
@@ -313,10 +352,10 @@ export function useLiveSimulation(args: {
   const lastStatusAtRef = useRef(0);
   const statusDirtyRef = useRef(true);
   const selectedIdRef = useRef<number | null>(null);
-  const onDayRef = useRef(onDayCommitted);
-  const onCashRef = useRef(onCashTick);
-  const onAudioRef = useRef(onAudioEvent);
-  const onRoundRef = useRef(onRoundCompleted);
+  const onDayRef = useRef(args.onDayCommitted);
+  const onCashRef = useRef(args.onCashTick);
+  const onAudioRef = useRef(args.onAudioEvent);
+  const onRoundRef = useRef(args.onRoundCompleted);
   const skipNextReconcileRef = useRef(false);
   const operationPolicyRef = useRef({ tutorialThreeHolePreview: publicThreeHoleOperation });
   const courseCanReceiveArrivalsRef = useRef<boolean | null>(null);
@@ -330,18 +369,8 @@ export function useLiveSimulation(args: {
     return liveRenderData(live, renderBuffersRef.current[renderBufferIndexRef.current]);
   }, []);
 
-  useEffect(() => {
-    if (courseRef.current !== course || worldRef.current !== world
-      || operationPolicyRef.current.tutorialThreeHolePreview !== publicThreeHoleOperation) {
-      statusDirtyRef.current = true;
-    }
-    courseRef.current = course;
-    worldRef.current = world;
-    onDayRef.current = onDayCommitted;
-    onCashRef.current = onCashTick;
-    onAudioRef.current = onAudioEvent;
-    onRoundRef.current = onRoundCompleted;
-    operationPolicyRef.current = { tutorialThreeHolePreview: publicThreeHoleOperation };
+  useCommitLiveInputs(args, {
+    courseRef, worldRef, onDayRef, onCashRef, onAudioRef, onRoundRef, operationPolicyRef, statusDirtyRef,
   });
 
   // Detect course *geometry* edits (terrain/holes/obstacles) and re-plan any
@@ -350,6 +379,7 @@ export function useLiveSimulation(args: {
   // keep the same references — so identity comparison isolates real edits.
   const geomRef = useRef({ tiles: course.tiles, holes: course.holes, obstacles: course.obstacles, buildings: course.buildings, activePinRotation: course.activePinRotation ?? "A" });
   useEffect(() => {
+    const course = courseRef.current;
     const prev = geomRef.current;
     const pinChanged = prev.activePinRotation !== (course.activePinRotation ?? "A");
     const changed = pinChanged ||
