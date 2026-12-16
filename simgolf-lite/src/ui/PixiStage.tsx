@@ -219,6 +219,7 @@ const TERRAIN_LABEL_KEYS: Record<Terrain, MessageKey> = {
 
 const idleGraphicsPoolApi = {
   BigPool: PIXI.BigPool,
+  Batcher: PIXI.Batcher,
   GraphicsContextRenderData: PIXI.GraphicsContextRenderData,
   BatchableGraphics: PIXI.BatchableGraphics,
 };

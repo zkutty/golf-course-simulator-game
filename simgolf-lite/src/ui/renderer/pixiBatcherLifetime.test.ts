@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import * as PIXI from "pixi.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { releaseIdleGraphicsPools } from "../../game/render/releaseIdleGraphicsPools";
 
 const implementations = [
   ["esm", PIXI],
@@ -18,6 +19,58 @@ afterEach(() => vi.restoreAllMocks());
 
 for (const [format, pixi] of implementations) {
   describe(`installed Pixi ${format} batch storage lifetime`, () => {
+    it("releases idle batches without clearing checked-out batches or borrowed textures", () => {
+      const source = new pixi.TextureSource({ width: 2, height: 2 });
+      const texture = new pixi.Texture({ source });
+      const textureDestroy = vi.spyOn(texture, "destroy");
+      const sourceDestroy = vi.spyOn(source, "destroy");
+      const sprite = new pixi.Sprite(texture);
+      const owners = Array.from({ length: 3 }, () => {
+        const batcher = new pixi.DefaultBatcher({ maxTextures: 4 });
+        const instructions = new pixi.InstructionSet();
+        const element = new pixi.BatchableSprite();
+        element.renderable = sprite;
+        element.texture = texture;
+        element.transform = new pixi.Matrix();
+        element.bounds = { minX: 0, minY: 0, maxX: 2, maxY: 2 };
+        return { batcher, instructions, element };
+      });
+      const [retired, peer, reopened] = owners;
+      const build = ({ batcher, instructions, element }: (typeof owners)[number]) => {
+        batcher.begin();
+        batcher.add(element);
+        batcher.finish(instructions);
+        return batcher.batches[0];
+      };
+      try {
+        const retiredBatch = build(retired);
+        const peerBatch = build(peer);
+        const peerAttributes = [...peer.batcher.attributeBuffer.uint32View];
+        retired.batcher.destroy();
+        retired.instructions.destroy();
+        const retiredDestroy = vi.spyOn(retiredBatch, "destroy");
+        const peerDestroy = vi.spyOn(peerBatch, "destroy");
+        releaseIdleGraphicsPools(pixi);
+        expect(retiredDestroy).toHaveBeenCalledOnce();
+        expect(peerDestroy).not.toHaveBeenCalled();
+        expect(peerBatch.textures.textures[0]).toBe(source);
+        expect(peer.batcher.checkAndUpdateTexture(peer.element, texture)).toBe(true);
+        expect([...peer.batcher.attributeBuffer.uint32View]).toEqual(peerAttributes);
+        expect(build(reopened)).not.toBe(retiredBatch);
+        expect(textureDestroy).not.toHaveBeenCalled();
+        expect(sourceDestroy).not.toHaveBeenCalled();
+      } finally {
+        for (const { batcher, instructions } of [peer, reopened]) {
+          batcher.destroy();
+          instructions.destroy();
+        }
+        retired.batcher.destroy();
+        pixi.Batcher.releaseIdleBatches();
+        sprite.destroy();
+        texture.destroy(true);
+      }
+    });
+
     it("releases consumed scratch storage across large/small and split passes while preserving packed output and a live peer", () => {
       const source = new pixi.TextureSource({ width: 2, height: 2 });
       const texture = new pixi.Texture({ source });

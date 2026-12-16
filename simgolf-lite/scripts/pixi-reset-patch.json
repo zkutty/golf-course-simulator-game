@@ -126,9 +126,9 @@
     {
       "relativePath": "lib/rendering/batcher/shared/Batcher.mjs",
       "originalSha256": "82735cc25bb286519729145292d0b96a8086fcf14a12dde901d2f0c4e88cb490",
-      "patchedSha256": "2d7a3bdbb891306b2b2b9f441f48d3eb6842106d91c95f1d46d91f98aefc9f63",
+      "patchedSha256": "66eb719957a7ba9ef251a6949cde9b6fcf9c314568611d20a113df76912510cb",
       "originalBytes": 12165,
-      "patchedBytes": 12371,
+      "patchedBytes": 12298,
       "edits": [
         {
           "before": "  finish(instructionSet) {\n    this.break(instructionSet);\n  }",
@@ -145,18 +145,30 @@
         {
           "before": "    for (let i = 0; i < this.batchIndex; i++) {\n      returnBatchToPool(this.batches[i]);\n    }\n    this.batchIndex = 0;",
           "after": "    for (let i = 0; i < this.batchIndex; i++) {\n      returnBatchToPool(this.batches[i]);\n    }\n    this.batches.length = 0;\n    this.batchIndex = 0;"
+        },
+        {
+          "before": "const batchPool = [];\nlet batchPoolIndex = 0;\nGlobalResourceRegistry.register({\n  clear: () => {\n    if (batchPool.length > 0) {\n      for (const item of batchPool) {\n        if (item)\n          item.destroy();\n      }\n    }\n    batchPool.length = 0;\n    batchPoolIndex = 0;\n  }\n});\nfunction getBatchFromPool() {\n  return batchPoolIndex > 0 ? batchPool[--batchPoolIndex] : new Batch();\n}",
+          "after": "const batchPool = [];\nfunction releaseIdleBatches() {\n  for (const batch of batchPool) batch.destroy();\n  batchPool.length = 0;\n}\nGlobalResourceRegistry.register({ clear: releaseIdleBatches });\nfunction getBatchFromPool() {\n  return batchPool.pop() ?? new Batch();\n}"
+        },
+        {
+          "before": "  batchPool[batchPoolIndex++] = batch;",
+          "after": "  batchPool.push(batch);"
+        },
+        {
+          "before": "const _Batcher = class _Batcher {\n  constructor(options) {",
+          "after": "const _Batcher = class _Batcher {\n  static releaseIdleBatches() {\n    releaseIdleBatches();\n  }\n  constructor(options) {"
         }
       ],
       "inverseByteExact": true,
       "sourceMaps": "Stale sourceMappingURL removed; maps not modified.",
-      "purpose": "Preserve exclusive current-batch ownership and clear returned borrowed payload while releasing consumed scratch storage, without changing draw buffers or global-release behavior."
+      "purpose": "Keep live and idle batches exclusive, support releasing idle batches at a scene boundary, and clear returned payload and scratch storage without changing draw buffers."
     },
     {
       "relativePath": "lib/rendering/batcher/shared/Batcher.js",
       "originalSha256": "60564ba2b6c8ec3c2c7e15b6d3754b115e0c848f539eff5dd841cb0bb0c59170",
-      "patchedSha256": "e39d2083753fe565c5b146f5362f9b5b2adf61fe7d2d2b9d01c488b82f94d98f",
+      "patchedSha256": "4605ee7c2a36fc0a023c37c55c4aa77bb02e973cf71dc2f13fddd818baf58c8e",
       "originalBytes": 12366,
-      "patchedBytes": 12573,
+      "patchedBytes": 12500,
       "edits": [
         {
           "before": "  finish(instructionSet) {\n    this.break(instructionSet);\n  }",
@@ -173,11 +185,39 @@
         {
           "before": "    for (let i = 0; i < this.batchIndex; i++) {\n      returnBatchToPool(this.batches[i]);\n    }\n    this.batchIndex = 0;",
           "after": "    for (let i = 0; i < this.batchIndex; i++) {\n      returnBatchToPool(this.batches[i]);\n    }\n    this.batches.length = 0;\n    this.batchIndex = 0;"
+        },
+        {
+          "before": "const batchPool = [];\nlet batchPoolIndex = 0;\nGlobalResourceRegistry.GlobalResourceRegistry.register({\n  clear: () => {\n    if (batchPool.length > 0) {\n      for (const item of batchPool) {\n        if (item)\n          item.destroy();\n      }\n    }\n    batchPool.length = 0;\n    batchPoolIndex = 0;\n  }\n});\nfunction getBatchFromPool() {\n  return batchPoolIndex > 0 ? batchPool[--batchPoolIndex] : new Batch();\n}",
+          "after": "const batchPool = [];\nfunction releaseIdleBatches() {\n  for (const batch of batchPool) batch.destroy();\n  batchPool.length = 0;\n}\nGlobalResourceRegistry.GlobalResourceRegistry.register({ clear: releaseIdleBatches });\nfunction getBatchFromPool() {\n  return batchPool.pop() ?? new Batch();\n}"
+        },
+        {
+          "before": "  batchPool[batchPoolIndex++] = batch;",
+          "after": "  batchPool.push(batch);"
+        },
+        {
+          "before": "const _Batcher = class _Batcher {\n  constructor(options) {",
+          "after": "const _Batcher = class _Batcher {\n  static releaseIdleBatches() {\n    releaseIdleBatches();\n  }\n  constructor(options) {"
         }
       ],
       "inverseByteExact": true,
       "sourceMaps": "Stale sourceMappingURL removed; maps not modified.",
-      "purpose": "Preserve exclusive current-batch ownership and clear returned borrowed payload while releasing consumed scratch storage, without changing draw buffers or global-release behavior."
+      "purpose": "Keep live and idle batches exclusive, support releasing idle batches at a scene boundary, and clear returned payload and scratch storage without changing draw buffers."
+    },
+    {
+      "relativePath": "lib/rendering/batcher/shared/Batcher.d.ts",
+      "originalSha256": "91b9636ed54d3ec4ac9044dd40896f79498abd48599d17e0c198b890a103631b",
+      "patchedSha256": "3bbb01532e26286fa5b0c397ba3c3d93fcb96a0a6d4c1d331008dbde6865342b",
+      "originalBytes": 10070,
+      "patchedBytes": 10179,
+      "edits": [
+        {
+          "before": "    constructor(options: BatcherOptions);\n    begin(): void;",
+          "after": "    /** Releases returned batches without touching a live batcher. */\n    static releaseIdleBatches(): void;\n    constructor(options: BatcherOptions);\n    begin(): void;"
+        }
+      ],
+      "inverseByteExact": true,
+      "sourceMaps": "No source map.",
+      "purpose": "Type the exact runtime idle-batch release API for the app teardown boundary."
     },
     {
       "relativePath": "lib/rendering/batcher/shared/BatchTextureArray.mjs",

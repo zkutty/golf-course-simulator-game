@@ -1,6 +1,6 @@
 import type * as PIXI from "pixi.js";
 
-type GraphicsPoolApi = Pick<typeof PIXI, "BigPool" | "GraphicsContextRenderData" | "BatchableGraphics">;
+type GraphicsPoolApi = Pick<typeof PIXI, "BigPool" | "Batcher" | "GraphicsContextRenderData" | "BatchableGraphics">;
 
 /** Release cross-session allocation capacity only after an application has finished teardown. */
 export function releaseIdleGraphicsPools(pixi: GraphicsPoolApi): void {
@@ -8,4 +8,5 @@ export function releaseIdleGraphicsPools(pixi: GraphicsPoolApi): void {
     // Pool.clear resets accounting, so a live peer must keep its entire pool.
     if (pool.totalUsed === 0) pool.clear();
   }
+  pixi.Batcher.releaseIdleBatches();
 }
