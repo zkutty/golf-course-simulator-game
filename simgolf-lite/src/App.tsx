@@ -6099,21 +6099,22 @@ export default function App() {
   const liveDayIndex = live.status.dayIndex;
   const liveGolfersRef = live.golfersRef;
   const selectLiveGolfer = live.selectGolfer;
+  const reviewedStarterId = live.reviewedStarterId;
   useEffect(() => {
     if (watchGroup === null) return;
     const { week, target } = watchGroup;
     const watching = week === world.week && workspace === "operate" && !live.status.selected
       && (!target || !!weekCloseReviewTarget(target, course, world.runSeed, week - 1));
-    const group = target
-      ? live.status.golfers.find(g => g.courseId === target.scope.courseId && g.currentHoleId === target.holeId)
-      : live.status.golfers[0];
-    if (watching && !group && (live.status.arrivalsRemaining || live.status.golfers.length)) return;
+    const golferId = target
+      ? reviewedStarterId(target.scope.courseId, target.holeId)
+      : live.status.golfers[0]?.id;
+    if (watching && golferId == null && (live.status.arrivalsRemaining || live.status.golfers.length)) return;
     setWatchGroup(null);
-    if (!watching || !group) return;
+    if (!watching || golferId == null) return;
     setShowLiveOverview(false);
-    selectLiveGolfer(group.id);
+    selectLiveGolfer(golferId);
     setFollowSelected(true);
-  }, [live.status.arrivalsRemaining, live.status.golfers, selectLiveGolfer, watchGroup, workspace, world.week, world.runSeed, course, live.status.selected]);
+  }, [live.status.arrivalsRemaining, live.status.golfers, selectLiveGolfer, reviewedStarterId, watchGroup, workspace, world.week, world.runSeed, course, live.status.selected]);
   const weekCloseHole = pendingWeekReport?.holeReview
     ? weekCloseReviewTarget(pendingWeekReport.holeReview, course, world.runSeed, pendingWeekReport.week)
     : null;

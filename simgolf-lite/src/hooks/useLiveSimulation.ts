@@ -12,6 +12,7 @@ import {
   shouldHoldUnopenedLiveDay,
   stepLive,
 } from "../game/live/simulation";
+import { approachingReviewedTee } from "../game/m49/weekCloseReview";
 import { commitDay } from "../game/live/commitDay";
 import type { DayResult, GolferRenderData, LiveState } from "../game/live/types";
 import {
@@ -490,6 +491,10 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     setStatus(nextStatus);
   }, [status.lastDay]);
 
+  // The throttled HUD can still show the previous hole at a handoff.
+  const reviewedStarterId = useCallback((courseId: string, holeId: string) =>
+    liveRef.current?.golfers.find(g => approachingReviewedTee(g, courseId, holeId))?.id, []);
+
   const selectGolfer = useCallback((id: number | null) => {
     statusDirtyRef.current = true;
     selectedIdRef.current = id;
@@ -907,6 +912,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     setSpeed,
     golfersRef,
     readLivePopulation,
+    reviewedStarterId,
     liveActive,
     selectGolfer,
     selectedId,

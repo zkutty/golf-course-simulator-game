@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_COURSE } from "../models/defaults";
 import type { Course } from "../models/types";
 import type { CompletedRound } from "../retention/types";
-import { directTreeYards, recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview } from "./weekCloseReview";
+import { approachingReviewedTee, directTreeYards, recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview } from "./weekCloseReview";
 
 const fixture: Course = {
   ...DEFAULT_COURSE,
@@ -88,4 +88,20 @@ describe("guest review sight line", () => {
     expect(directTreeYards(course, { ...hole, tee: null })).toBeNull();
     expect(directTreeYards(course, { ...hole, green: null })).toBeNull();
   });
+});
+
+it("joins a reviewed tee before the drive, even if the prior golfer is still listed on that hole", () => {
+  const point = { x: 1, y: 1 };
+  const leg = (holeIndex: number, kind: "walk" | "pause" | "flight") =>
+    ({ holeIndex, kind, from: point, to: point, dur: 1 });
+  const golfer = {
+    courseId: "front", currentHoleId: "second", finished: false, holeIds: ["first", "second", "third"],
+    segments: [leg(0, "flight"), leg(1, "walk"), leg(1, "pause"), leg(1, "flight"),
+      leg(1, "walk"), leg(1, "pause"), leg(2, "walk"), leg(-1, "walk")],
+  };
+  const at = (segIndex: number) => approachingReviewedTee({ ...golfer, segIndex }, "front", "second");
+  expect(golfer.segments.map((_, i) => at(i))).toEqual([false, true, true, false, false, false, false, false]);
+  expect(approachingReviewedTee({ ...golfer, segIndex: 1 }, "back", "second")).toBe(false);
+  expect(approachingReviewedTee({ ...golfer, segIndex: 1, finished: true }, "front", "second")).toBe(false);
+  expect(at(golfer.segments.length)).toBe(false);
 });

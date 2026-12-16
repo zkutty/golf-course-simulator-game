@@ -1,5 +1,6 @@
 import { activeCourseLayout, layoutById } from "../models/courseLayouts";
 import { resolveCourseSetup } from "../models/courseSetup";
+import type { Golfer } from "../live/types";
 import type { Course, Hole } from "../models/types";
 import type { CompletedRound } from "../retention/types";
 
@@ -47,6 +48,23 @@ export function directTreeYards(course: Course, hole: Hole): number | null {
     }
   }
   return Number.isFinite(nearest) ? Math.round(nearest * (course.yardsPerTile ?? 10)) : null;
+}
+
+type WatchCandidate = Pick<Golfer, "courseId" | "currentHoleId" | "finished" | "segments" | "segIndex" | "holeIds">;
+
+/** Joining at the cup can put the next hole on screen before the camera arrives.
+ * Use the current itinerary, including the walk to this tee, before the first shot. */
+export function approachingReviewedTee(golfer: WatchCandidate, courseId: string, holeId: string): boolean {
+  if (golfer.finished || golfer.courseId !== courseId || golfer.currentHoleId !== holeId) return false;
+  const current = golfer.segments[golfer.segIndex];
+  if (!current || current.holeIndex < 0 || current.kind === "flight"
+    || (current.holeId ?? golfer.holeIds?.[current.holeIndex]) !== holeId) return false;
+  for (let i = golfer.segIndex - 1; i >= 0; i--) {
+    const prior = golfer.segments[i];
+    if (prior.holeIndex !== current.holeIndex) break;
+    if (prior.kind === "flight") return false;
+  }
+  return true;
 }
 
 function routeIdentity(course: Course, courseId: string): string | null {
