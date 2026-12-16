@@ -1,6 +1,23 @@
 /// <reference lib="webworker" />
 
+import type { AtlasQuality } from "../../render/atlasManifest";
+import { compactedPathSize, paintCompactedPath, PARKLAND_PATH_COLOR } from "./compactedPathMaterial";
 import { buildParklandMeadowPixels } from "./parklandMeadowTurf";
 
-const pixels = buildParklandMeadowPixels();
-(self as unknown as DedicatedWorkerGlobalScope).postMessage(pixels, [pixels.buffer]);
+const worker = self as unknown as DedicatedWorkerGlobalScope;
+worker.onmessage = ({ data }: MessageEvent<{ kind: "meadow" } | { kind: "path"; quality: AtlasQuality }>) => {
+  if (data.kind === "meadow") {
+    const pixels = buildParklandMeadowPixels();
+    worker.postMessage(pixels, [pixels.buffer]);
+  } else {
+    const size = compactedPathSize(data.quality);
+    const context = new OffscreenCanvas(size, size).getContext("2d");
+    if (!context) {
+      worker.postMessage(null);
+      return;
+    }
+    paintCompactedPath(context, PARKLAND_PATH_COLOR, data.quality);
+    const pixels = context.getImageData(0, 0, size, size).data.buffer;
+    worker.postMessage(pixels, [pixels]);
+  }
+};

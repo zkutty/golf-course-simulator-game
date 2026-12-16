@@ -65,6 +65,9 @@ import type { ColorVisionMode } from "../game/onboarding/profile";
 import type { ResortOperations } from "../game/property/types";
 import type { Keybindings } from "../accessibility/keybindings";
 import { buildFlyoverKeys } from "../game/render/flyover";
+import { colorCss, mixColor, terrainMaterialSeed } from "../game/render/terrainMaterialColors";
+import { compactedPathSize, paintCompactedPath, PARKLAND_PATH_COLOR } from "../game/render/compactedPathMaterial";
+import { prepareParklandPath, preparedParklandPath } from "../game/render/prepareParklandPath";
 import { recordM35Metric } from "../game/render/m35Telemetry";
 import { computeAutoPar, computeHoleDistanceTiles } from "../game/sim/holeMetrics";
 import { getBiomeDefinition } from "../game/models/biomes";
@@ -103,7 +106,7 @@ import {
   shouldRenderLegacyElevationFace,
   type LandscapeComponent,
 } from "../game/render/landscapeGeometry";
-import { buildWasteAreaField } from "../game/render/wasteAreaField";
+import { createWasteAreaFieldCache } from "../game/render/wasteAreaField";
 import { createBankRamp, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
 import { buildHazardBankFacePlan, hazardChunkUnderlay, hazardDepthProfile, isInteriorBankFacingViewer } from "../game/render/hazardDepth";
 import { buildLandscapeBoundaryRuns } from "../game/render/landscapeEdges";
@@ -345,29 +348,6 @@ function shade(color: number, factor: number): number {
   return (lerp(r) << 16) | (lerp(g) << 8) | lerp(b);
 }
 
-function mixColor(color: number, target: number, amount: number): number {
-  const t = Math.max(0, Math.min(1, amount));
-  const mix = (shift: number) => Math.round(
-    ((color >> shift) & 0xff) * (1 - t) + ((target >> shift) & 0xff) * t,
-  );
-  return (mix(16) << 16) | (mix(8) << 8) | mix(0);
-}
-
-const colorCss = (color: number, alpha = 1) => {
-  const r = (color >> 16) & 0xff;
-  const g = (color >> 8) & 0xff;
-  const b = color & 0xff;
-  return `rgba(${r},${g},${b},${alpha})`;
-};
-
-function terrainMaterialSeed(terrain: Terrain, color: number): number {
-  let seed = color ^ 0x9e3779b9;
-  for (let index = 0; index < terrain.length; index++) {
-    seed = Math.imul(seed ^ terrain.charCodeAt(index), 0x45d9f3b);
-  }
-  return seed >>> 0;
-}
-
 /**
  * Deterministic, seamless world material used by the connected mesh. The
  * canvas is authored at the selected fidelity and repeated every eight world
@@ -483,113 +463,19 @@ function createLandscapeMaterialTexture(
   return texture;
 }
 
-/**
- * Fine, repeat-safe mineral grain for the path core. This intentionally skips
- * the broad organic ellipses used by landscape fields: compacted aggregate
- * should read as dense dust and irregular small stones, never as panels.
- */
 function createCompactedPathCoreTexture(
   baseColor: number,
   quality: "high" | "medium" | "low",
 ): PIXI.Texture {
-  const size = quality === "high" ? 512 : quality === "medium" ? 256 : 128;
+  const size = compactedPathSize(quality);
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const context = canvas.getContext("2d");
   if (!context) return PIXI.Texture.WHITE;
-
-  const compactedBase = mixColor(baseColor, 0x9f957f, 0.1);
-  let state = (terrainMaterialSeed("path", compactedBase) ^ 0xc0a5e71d) >>> 0;
-  const nextRandom = () => {
-    state ^= state << 13;
-    state ^= state >>> 17;
-    state ^= state << 5;
-    return state >>> 0;
-  };
-  const random = () => nextRandom() / 0x1_0000_0000;
-
-  // A bounded per-pixel mineral noise floor prevents broad flat plateaus.
-  // Linear texture sampling blends it into dust rather than square pixels.
-  const pixels = context.createImageData(size, size);
-  const baseRed = (compactedBase >> 16) & 0xff;
-  const baseGreen = (compactedBase >> 8) & 0xff;
-  const baseBlue = compactedBase & 0xff;
-  const clampChannel = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
-  for (let offset = 0; offset < pixels.data.length; offset += 4) {
-    const sample = nextRandom();
-    const grain = ((sample & 0xff) / 255 - 0.5) * 14;
-    const warmth = (((sample >>> 8) & 0xff) / 255 - 0.5) * 3;
-    pixels.data[offset] = clampChannel(baseRed + grain + warmth);
-    pixels.data[offset + 1] = clampChannel(baseGreen + grain + warmth * 0.35);
-    pixels.data[offset + 2] = clampChannel(baseBlue + grain - warmth);
-    pixels.data[offset + 3] = 255;
-  }
-  context.putImageData(pixels, 0, 0);
-  const repeatShape = (
-    x: number,
-    y: number,
-    margin: number,
-    draw: (dx: number, dy: number) => void,
-  ) => {
-    const offsetsX = [0, ...(x < margin ? [size] : []), ...(x > size - margin ? [-size] : [])];
-    const offsetsY = [0, ...(y < margin ? [size] : []), ...(y > size - margin ? [-size] : [])];
-    for (const ox of offsetsX) for (const oy of offsetsY) {
-      draw(x + ox, y + oy);
-    }
-  };
-
-  // Low-contrast dust clumps give the core body without creating large blobs.
-  const dustCount = quality === "high" ? 950 : 520;
-  for (let index = 0; index < dustCount; index++) {
-    const x = random() * size;
-    const y = random() * size;
-    const radius = (quality === "high" ? 1.2 : 0.8) + random() * (quality === "high" ? 3.8 : 2.7);
-    const warm = random() > 0.42;
-    const color = mixColor(compactedBase, warm ? 0xc8b98f : 0x5f625f, 0.2 + random() * 0.16);
-    const alpha = 0.12 + random() * 0.11;
-    const stretch = 0.55 + random() * 0.75;
-    const angle = random() * Math.PI;
-    context.fillStyle = colorCss(color, alpha);
-    repeatShape(x, y, radius * 1.35, (dx, dy) => {
-      context.beginPath();
-      context.ellipse(dx, dy, radius, radius * stretch, angle, 0, Math.PI * 2);
-      context.fill();
-    });
-  }
-
-  // Dense sub-tile grains stay legible at 1x and 2.25x while their irregular
-  // silhouettes avoid square chips, aligned seams, and per-cell repetition.
-  const aggregateCount = quality === "high" ? 1800 : 1100;
-  for (let index = 0; index < aggregateCount; index++) {
-    const x = random() * size;
-    const y = random() * size;
-    const radius = (quality === "high" ? 0.65 : 0.5) + random() * (quality === "high" ? 1.7 : 1.3);
-    const colorRoll = random();
-    const color = mixColor(
-      compactedBase,
-      colorRoll < 0.4 ? 0xd8ceb4 : colorRoll < 0.77 ? 0x6b6961 : 0xa98e62,
-      0.38 + random() * 0.32,
-    );
-    const alpha = 0.36 + random() * 0.3;
-    const vertices = 3 + Math.floor(random() * 3);
-    const rotation = random() * Math.PI * 2;
-    const radii = Array.from({ length: vertices }, () => radius * (0.65 + random() * 0.55));
-    context.fillStyle = colorCss(color, alpha);
-    repeatShape(x, y, radius * 1.25, (dx, dy) => {
-      context.beginPath();
-      for (let vertex = 0; vertex < vertices; vertex++) {
-        const angle = rotation + vertex / vertices * Math.PI * 2;
-        const px = dx + Math.cos(angle) * radii[vertex];
-        const py = dy + Math.sin(angle) * radii[vertex];
-        if (vertex === 0) context.moveTo(px, py);
-        else context.lineTo(px, py);
-      }
-      context.closePath();
-      context.fill();
-    });
-  }
-
+  const pixels = baseColor === PARKLAND_PATH_COLOR ? preparedParklandPath(quality) : undefined;
+  if (pixels) context.putImageData(new ImageData(pixels, size, size), 0, 0);
+  else paintCompactedPath(context, baseColor, quality);
   const texture = new PIXI.Texture({ source: new PIXI.CanvasSource({ resource: canvas }) });
   texture.source.style.addressMode = "repeat";
   texture.source.style.scaleMode = "linear";
@@ -911,10 +797,16 @@ function fitZoomForTileBounds(
 
 export function PixiStage(requestedProps: PixiStageProps) {
   const { t } = useI18n();
+  const standardPath = useMemo(() => requestedProps.course.theme === "parkland"
+    && requestedProps.colorVision === "standard" && !requestedProps.terrainPatterns
+    && requestedProps.course.tiles.includes("path"), [
+    requestedProps.course.theme, requestedProps.course.tiles, requestedProps.colorVision, requestedProps.terrainPatterns,
+  ]);
   const initialRendererConfigRef = useRef({
     resolutionScale: requestedProps.resolutionScale,
     theme: getBiomeDefinition(requestedProps.course.theme).key,
     graphicsQuality: requestedProps.graphicsQuality,
+    standardPath,
     season: requestedProps.season,
     seasonalVisualState: requestedProps.seasonalVisualState,
   });
@@ -2096,11 +1988,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
       }
 
       m27Phases?.stamp("atlasStart");
-      const activation = await loadAtlases(
-        initialRendererConfigRef.current.theme,
-        initialRendererConfigRef.current.graphicsQuality,
-        initialRendererConfigRef.current.season,
-      );
+      const { theme, graphicsQuality, season, standardPath } = initialRendererConfigRef.current;
+      const [activation] = await Promise.all([
+        loadAtlases(theme, graphicsQuality, season),
+        standardPath ? prepareParklandPath(graphicsQuality) : undefined,
+      ]);
       m27Phases?.stamp("atlasEnd");
       if (cancelled) {
         app.stage.removeChildren().forEach(destroySceneSubtree);
@@ -2328,11 +2220,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
       return;
     }
     let cancelled = false;
-    void loadAtlases(
-      requestedTheme,
-      requestedQuality,
-      requestedSeason,
-    ).then((activation) => {
+    void Promise.all([
+      loadAtlases(requestedTheme, requestedQuality, requestedSeason),
+      standardPath ? prepareParklandPath(requestedQuality) : undefined,
+    ]).then(([activation]) => {
       if (!cancelled && activation.context) {
         setRenderContext({
           atlas: activation.context,
@@ -2359,6 +2250,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     requestedProps.resolutionScale,
     requestedProps.season,
     requestedProps.seasonalVisualState,
+    standardPath,
   ]);
 
   // Controller owns resize, initialization, external camera and reporting.
@@ -3137,6 +3029,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   ]);
 
   const buildMacroLandformRaster = useMemo(createLandformLightingCache, []);
+  const buildWasteAreaField = useMemo(createWasteAreaFieldCache, []);
 
   // Connected landscape presentation. Gameplay remains whole-tile. The
   // original chunk renderer remains the failure fallback, while Low receives
@@ -3203,7 +3096,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
 
     const textureFor = (terrain: Terrain, finePathCore = false) => {
       const parklandPath = finePathCore && course.theme === "parkland" && props.colorVision === "standard" && !props.terrainPatterns;
-      const baseColor = parklandPath ? 0xc5ad86 : themedColors[terrain];
+      const baseColor = parklandPath ? PARKLAND_PATH_COLOR : themedColors[terrain];
       const authored = quality !== "low" && !finePathCore && props.colorVision === "standard" && !props.terrainPatterns
         ? getLandscapeMaterialField(course.theme, terrain, quality)
         : null;
@@ -3282,6 +3175,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
       }
       return total / Math.max(1, samples);
     };
+
+    const waste = buildWasteAreaField(
+      composableActive ? presentationTiles : [], course.width, quality, themedColors.waste_area, props.terrainPatterns,
+    );
 
     // Links and Desert Low retain the economical chunk renderer for ordinary
     // terrain. Maintained components receive one joined, one-subdivision top
@@ -3415,9 +3312,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
     if (presentationLayer !== layer) terrainScene.lowPresentationLayer = presentationLayer;
     // Dry waste follows the surrounding grade. A single sparse mesh keeps
     // its gravel continuous across painted cells and feathers into the turf.
-    const waste = composableActive
-      ? buildWasteAreaField(presentationTiles, course.width, quality, themedColors.waste_area, props.terrainPatterns)
-      : null;
     let wasteTexture: PIXI.Texture | null = null;
     if (waste) {
       const source = new PIXI.BufferImageSource({
@@ -3981,6 +3875,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   }, [
     atlasContext,
     buildMacroLandformRaster,
+    buildWasteAreaField,
     appReady,
     atlasRevision,
     effectiveTiles,

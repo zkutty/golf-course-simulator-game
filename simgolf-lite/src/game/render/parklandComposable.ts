@@ -794,6 +794,7 @@ export function prepareParklandMeadowTexture(): Promise<void> {
     };
     worker.onerror = fail;
     worker.onmessageerror = fail;
+    worker.postMessage({ kind: "meadow" });
   }).catch(() => buildParklandMeadowPixels()).then((pixels) => {
     if (!meadowFinishTexture || meadowFinishTexture.destroyed) {
       meadowFinishTexture = createMeadowFinishTexture(pixels);
