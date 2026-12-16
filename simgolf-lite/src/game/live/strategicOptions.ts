@@ -16,6 +16,7 @@ import {
   type ShotTechnique,
 } from "../rules/shotEffects";
 import { DISPERSION_CLUBS } from "../rules/dispersionRegistry";
+import { resolveBivariateDispersionRuntime } from "../rules/dispersionRuntime";
 import { resolveObstacleCollision, type FlightObstacle } from "../rules/obstacleCollision";
 import type { GolferCapabilities, RejectedAlternative, ShotIntent, StrategicHolePlan, StrategicIntentKind, StrategyFact } from "./m47Types";
 import type { Personality } from "./personality";
@@ -1017,6 +1018,24 @@ interface ShortGreenChip {
   style: "chip" | "straight_run";
 }
 
+function hasFlatChipCorridor(snapshot: PlayerRoundCourseSnapshot, from: Point, center: Point, lie: ShotLie): boolean {
+  if (lie !== "rough" && lie !== "fairway") return false;
+  const pinX = Math.floor(center.x), pinY = Math.floor(center.y);
+  const left = Math.min(pinX - 1, Math.floor(from.x)), right = Math.max(pinX + 1, Math.floor(from.x));
+  const top = Math.min(pinY - 1, Math.floor(from.y)), bottom = Math.max(pinY + 1, Math.floor(from.y));
+  if (left < 0 || right >= snapshot.width || top < 0 || bottom >= snapshot.height) return false;
+  const elevation = snapshot.elevations[pinY * snapshot.width + pinX];
+  for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
+    const cell = y * snapshot.width + x;
+    const terrain = x === pinX && y === pinY ? "green" : lie;
+    if (snapshot.tiles[cell] !== terrain || snapshot.elevations[cell] !== elevation) return false;
+  }
+  const inside = ({ x, y }: Point) => x >= left && x < right + 1 && y >= top && y < bottom + 1;
+  // Also exclude obstacles whose volume can extend into the tile corridor.
+  const near = ({ x, y }: Point) => x >= left - 1 && x < right + 2 && y >= top - 1 && y < bottom + 2;
+  return !snapshot.greenSnapshot?.surface.tiles.some(inside) && !snapshot.obstacles.some(near);
+}
+
 /** Centerline landing search; no preview or committed outcome RNG is consulted. */
 function physicalShortGreenChip(args: {
   course: Course; pin: Point; from: Point; snapshot: PlayerRoundCourseSnapshot;
@@ -1035,8 +1054,20 @@ function physicalShortGreenChip(args: {
     greenLocalState: args.snapshot.greenSnapshot?.localState,
   });
   const skills = capabilitiesToPlayerSkills(args.capabilities);
-  const search = (flightProfile: ShortGreenChip["flightProfile"], style: ShortGreenChip["style"]) => {
-    const best: { value: (ShortGreenChip & { rest: Point; cost: number; onGreen: boolean }) | null } = { value: null };
+  const strikeSkill = args.lie === "sand" || args.lie === "deep_rough" || args.lie === "waste_area" ? skills.recovery : skills.shortGame;
+  const landingSpread = (dispersionTiles: number) => {
+    const dispersion = resolveBivariateDispersionRuntime({
+      clubId: "chip",
+      effectiveDispersionTiles: Math.max(.05, dispersionTiles * (args.snapshot.weather?.dispersionMultiplier ?? 1)),
+      accuracy: strikeSkill,
+      consistency: args.capabilities.consistency,
+    });
+    return dispersion.ok ? { along: Math.sqrt(dispersion.value.covariance.longitudinalVariance),
+      across: Math.sqrt(dispersion.value.covariance.lateralVariance) } : null;
+  };
+  const search = (flightProfile: ShortGreenChip["flightProfile"], style: ShortGreenChip["style"], incumbent?: Point) => {
+    const best: { value: (ShortGreenChip & { rest: Point; cost: number; onGreen: boolean; dispersionTiles: number; greenSamples: number }) | null } = { value: null };
+    let spread: ReturnType<typeof landingSpread>;
     const evaluate = (target: Point) => {
       if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))) return;
       const selection = legalRecoverySelection({ ...args, target, route: "safe", technique: "normal", flightProfile,
@@ -1044,28 +1075,54 @@ function physicalShortGreenChip(args: {
       if (!selection) return;
       const styled = calculateShotStyleEffects({ clubId: "chip", lie: args.lie, style, flightProfile, power: selection.power,
         recoverySkill: skills.recovery, shortGameSkill: skills.shortGame,
-        strikeQuality: .7 + (args.lie === "sand" || args.lie === "deep_rough" || args.lie === "waste_area"
-          ? skills.recovery : skills.shortGame) / 333.333333 });
+        strikeQuality: .7 + strikeSkill / 333.333333 });
       if (!styled.ok) return;
-      const rollout = context.resolve({ holeId,
-        landing: target, direction: unit(args.from, target), requestedRollYards: styled.value.effects.rolloutYards,
+      const line = unit(args.from, target);
+      const settle = (landing: Point) => context.resolve({ holeId,
+        landing, direction: line, requestedRollYards: styled.value.effects.rolloutYards,
         yardsPerTile: args.snapshot.yardsPerTile, club: "Chip", sourceLie: args.lie,
         launchAngleDegrees: styled.value.impact.launchAngleDegrees, landingAngleDegrees: styled.value.impact.landingAngleDegrees,
         impact: styled.value.impact, trajectory: flightProfile, spin: "neutral", weather: args.snapshot.weather,
         drainageLevel: args.snapshot.greenDrainageLevel, seed: 0 });
-      const onGreen = rollout.lieAfter === "green"
-        && Math.floor(rollout.rest.x) === Math.floor(args.pin.x)
-        && Math.floor(rollout.rest.y) === Math.floor(args.pin.y);
-      const cost = distance(rollout.rest, center) + (onGreen ? 0 : 1);
-      if (!best.value || cost < best.value.cost) best.value = { target, power: selection.power, rest: rollout.rest, cost, onGreen, flightProfile, style };
+      const holdsGreen = (rollout: ReturnType<typeof settle>) => rollout.lieAfter === "green"
+        && Math.floor(rollout.rest.x) === Math.floor(center.x)
+        && Math.floor(rollout.rest.y) === Math.floor(center.y);
+      const rollout = settle(target);
+      const onGreen = holdsGreen(rollout);
+      let greenSamples = Number(onGreen);
+      let cost = distance(rollout.rest, center) + (onGreen ? 0 : 1);
+      if (incumbent) {
+        spread ??= landingSpread(styled.value.effects.dispersionTiles);
+        if (spread) {
+          const { along, across } = spread;
+          // Probe the expected landing spread, independently of the shot seed.
+          // Landing on a fringe next to the green changes the bounce and roll.
+          for (const forward of [-along, 0, along]) for (const side of [-across, 0, across]) {
+            if (forward === 0 && side === 0) continue;
+            const sample = settle({ x: target.x + line.x * forward - line.y * side,
+              y: target.y + line.y * forward + line.x * side });
+            const sampleOnGreen = holdsGreen(sample);
+            greenSamples += Number(sampleOnGreen);
+            cost += distance(sample.rest, center) + (sampleOnGreen ? 0 : 1);
+          }
+          cost /= 9;
+        }
+      }
+      if (!best.value || (spread && best.value.greenSamples !== greenSamples
+        ? greenSamples > best.value.greenSamples : cost < best.value.cost)) {
+        best.value = { target, power: selection.power, rest: rollout.rest, cost, onGreen, flightProfile, style,
+          dispersionTiles: styled.value.effects.dispersionTiles, greenSamples };
+      }
     };
+    if (incumbent) evaluate(incumbent);
+    const incumbentSamples = best.value?.greenSamples;
     // A direct bump has a full tile of landing width from the side.
     // Near a corner, search all landing points when minimum carry dominates.
     const sideOn = Math.floor(args.from.x) === Math.floor(center.x)
       || Math.floor(args.from.y) === Math.floor(center.y);
     if (flightProfile === "low" && (sideOn || distance(args.from, args.pin) >= .5)) {
       evaluate(inset);
-      if (best.value?.onGreen && best.value.cost <= .25) return best.value;
+      if (!incumbent && best.value?.onGreen && best.value.cost <= .25) return best.value;
     }
     // A partial chip still rolls forward. Permit fringe run-up landings.
     const retreat = Math.min(1.6, distance(args.from, center) * .8);
@@ -1080,9 +1137,22 @@ function physicalShortGreenChip(args: {
       if (distance(corrected, args.from) > distance(center, args.from) + .5) break;
       evaluate(corrected);
     }
-    return best.value;
+    // Keep the nominal plan when only one edge sample favors the adjustment.
+    return incumbentSamples !== undefined && (best.value?.greenSamples ?? 0) < incumbentSamples + 2 ? null : best.value;
   };
   const low = search("low", "chip");
+  if (low?.onGreen && Math.floor(args.from.x) !== Math.floor(center.x) && Math.floor(args.from.y) !== Math.floor(center.y)
+    && hasFlatChipCorridor(args.snapshot, args.from, center, args.lie)) {
+    const spread = landingSpread(low.dispersionTiles);
+    if (spread) {
+      const line = unit(args.from, low.target);
+      const cornerX = center.x - Math.sign(direction.x) * .5 - low.target.x;
+      const cornerY = center.y - Math.sign(direction.y) * .5 - low.target.y;
+      const cornerOffset = Math.hypot((cornerX * line.x + cornerY * line.y) / spread.along,
+        (-cornerX * line.y + cornerY * line.x) / spread.across);
+      if (cornerOffset <= 1) return search("low", "chip", low.target) ?? low;
+    }
+  }
   if (!low || low.onGreen) return low;
   // A minimum-power bump can still run beyond a tiny putting surface. Only
   // then consider the legal higher flight, with its own impact/roll budget.

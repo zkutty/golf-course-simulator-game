@@ -29,6 +29,44 @@ function fixedInsetIntent(args: ReturnType<typeof fixture>, from: Point, selecte
 }
 
 describe("small-green physical landing selection", () => {
+  it.each([
+    { approach: "side", from: { x: 14.8, y: 10.5 } },
+    { approach: "corner", from: { x: 15.35, y: 9.35 } },
+  ])("holds the active one-tile green from the $approach under independent dispersion", ({ from }) => {
+    const args = fixture("rough");
+    const selected = followUpIntent({ ...args, from });
+    const input = { ...args, from, holeId: args.hole.id!, intent: selected };
+    expect(selected.club).toBe("Chip");
+    const committed = resolveLiveShot({ ...input, seed: selected.previewSeed! });
+    expect(committed.rest).toEqual(selected.previewRest);
+    expect(committed.lieAfter).toBe("green");
+
+    let arrivals = 0;
+    for (let seed = 1300; seed < 1340; seed++) {
+      const outcome = resolveLiveShot({ ...input, seed });
+      expect(outcome.penaltyStrokes).toBe(0);
+      if (outcome.lieAfter === "green" || outcome.holed) arrivals++;
+    }
+    expect(arrivals).toBeGreaterThanOrEqual(30);
+    const otherIdentity = followUpIntent({ ...args, from, capabilities: { ...args.capabilities, seed: 552 } });
+    expect(otherIdentity.target).toEqual(selected.target);
+    expect(otherIdentity.power).toBe(selected.power);
+  });
+
+  it.each(["mixed turf", "elevation", "obstacle"] as const)("keeps the established corner landing beside %s", (feature) => {
+    const args = fixture("rough");
+    const fringe = 9 * args.course.width + 17;
+    if (feature === "mixed turf") args.course.tiles[fringe] = "fairway";
+    if (feature === "elevation") args.course.elevations[fringe] = 1;
+    if (feature === "obstacle") args.course.obstacles.push({ type: "tree", x: 17.5, y: 9.3 });
+    const snapshot = liveCourseSnapshot({ ...args, teeSet: "member", pinRotation: "A", modernShotModel: true });
+    const selected = followUpIntent({ ...args, snapshot, from: { x: 15.35, y: 9.35 } });
+    expect(selected.club).toBe("Chip");
+    expect(selected.flightProfile).toBe("low");
+    expect(Math.floor(selected.target.x)).toBe(16);
+    expect(Math.floor(selected.target.y)).toBe(10);
+  });
+
   it.each(["fairway", "rough", "deep_rough"] as const)("improves independent-seed green arrivals from %s without changing physical outcomes", (lie) => {
     const args = fixture(lie);
     let arrivals = 0, priorArrivals = 0;
