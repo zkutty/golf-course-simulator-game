@@ -28,7 +28,8 @@ export async function loadParklandComposableFields(
     texture.source.style.addressMode = "repeat";
     texture.source.style.scaleMode = "nearest";
     return [role, texture] as const;
-  })), Assets.load(urls.pairAtlas) as Promise<Texture>]);
+  })), Assets.load(urls.pairAtlas) as Promise<Texture>,
+  quality === "low" ? Promise.resolve() : runtime.prepareParklandMeadowTexture()]);
   for (const [role, texture] of fields) destination.set(`${bundleKey}:${role}`, texture);
   pairAtlas.source.style.addressMode = "clamp-to-edge";
   pairAtlas.source.style.scaleMode = "nearest";

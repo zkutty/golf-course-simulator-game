@@ -8,32 +8,50 @@ function random(x: number, y: number): number {
   return ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
 }
 
-function noise(x: number, y: number, frequency: number): number {
+function noiseLattice(frequency: number) {
+  const stride = frequency + 1;
+  const values = new Float64Array(stride * stride);
+  // Repeat the first row and column at the wrap so every sample can read
+  // four adjacent lattice entries, including those on the seam.
+  for (let y = 0; y <= frequency; y++) for (let x = 0; x <= frequency; x++) {
+    values[y * stride + x] = random(x % frequency, y % frequency);
+  }
+  return { frequency, stride, values };
+}
+
+const warpLattice = noiseLattice(4);
+const patchLattice = noiseLattice(5);
+const edgeLattice = noiseLattice(11);
+const grainLattice = noiseLattice(23);
+
+function noise(x: number, y: number, { frequency, stride, values }: ReturnType<typeof noiseLattice>): number {
   const px = x * frequency / PARKLAND_MEADOW_PERIOD_TILES;
   const py = y * frequency / PARKLAND_MEADOW_PERIOD_TILES;
   const ix = Math.floor(px);
   const iy = Math.floor(py);
-  const wrap = (value: number) => (value % frequency + frequency) % frequency;
   const fx = px - ix;
   const fy = py - iy;
   const sx = fx * fx * (3 - 2 * fx);
   const sy = fy * fy * (3 - 2 * fy);
-  const a = random(wrap(ix), wrap(iy));
-  const b = random(wrap(ix + 1), wrap(iy));
-  const c = random(wrap(ix), wrap(iy + 1));
-  const d = random(wrap(ix + 1), wrap(iy + 1));
+  const col = ix >= 0 && ix < frequency ? ix : (ix % frequency + frequency) % frequency;
+  const row = iy >= 0 && iy < frequency ? iy : (iy % frequency + frequency) % frequency;
+  const offset = row * stride + col;
+  const a = values[offset];
+  const b = values[offset + 1];
+  const c = values[offset + stride];
+  const d = values[offset + stride + 1];
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
 
 /** Warped broad patches, with smaller broken edges instead of circular stamps. */
 export function parklandMeadowField(x: number, y: number): number {
-  const warpX = 3.6 * (noise(x + 9, y - 7, 4) - 0.5);
-  const warpY = 3.6 * (noise(x - 5, y + 11, 4) - 0.5);
+  const warpX = 3.6 * (noise(x + 9, y - 7, warpLattice) - 0.5);
+  const warpY = 3.6 * (noise(x - 5, y + 11, warpLattice) - 0.5);
   // The larger swath survives the playing camera's reduction. Broken edges
   // stay subordinate to the grass mass instead of becoming little islands.
-  return 0.52 * noise(x + warpX, y + warpY, 5)
-    + 0.34 * noise(x - warpY, y + warpX, 11)
-    + 0.14 * noise(x + warpY, y - warpX, 23);
+  return 0.52 * noise(x + warpX, y + warpY, patchLattice)
+    + 0.34 * noise(x - warpY, y + warpX, edgeLattice)
+    + 0.14 * noise(x + warpY, y - warpX, grainLattice);
 }
 
 export function parklandMeadowUv(x: number, y: number): readonly [number, number] {

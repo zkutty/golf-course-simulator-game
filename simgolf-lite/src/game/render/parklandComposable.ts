@@ -745,6 +745,55 @@ function fairwayFinishTexture(role: "mowing" | "collar" | "meadow", standardColo
 }
 
 let meadowFinishTexture: PIXI.Texture | null = null;
+let meadowPreparation: Promise<void> | null = null;
+
+function createMeadowFinishTexture(resource: Uint8Array): PIXI.Texture {
+  const source = new PIXI.BufferImageSource({
+    resource,
+    width: PARKLAND_MEADOW_TEXTURE_SIZE,
+    height: PARKLAND_MEADOW_TEXTURE_SIZE,
+    format: "rgba8unorm",
+    alphaMode: "premultiplied-alpha",
+  });
+  source.style.addressMode = "repeat";
+  source.style.scaleMode = "linear";
+  return new PIXI.Texture({ source });
+}
+
+/** Prepare the same static motif as atlas assets, off the interactive renderer. */
+export function prepareParklandMeadowTexture(): Promise<void> {
+  if (meadowFinishTexture && !meadowFinishTexture.destroyed) return Promise.resolve();
+  meadowPreparation ??= new Promise<Uint8Array>((resolve, reject) => {
+    const worker = new Worker(new URL("./parklandMeadow.worker.ts", import.meta.url), {
+      type: "module", name: "coursecraft-parkland-meadow",
+    });
+    const timeout = setTimeout(() => {
+      release();
+      reject(new Error("Parkland meadow worker timed out"));
+    }, 4000);
+    function release() {
+      clearTimeout(timeout);
+      worker.terminate();
+    }
+    worker.onmessage = ({ data }) => {
+      release();
+      if (data instanceof Uint8Array && data.length === PARKLAND_MEADOW_TEXTURE_SIZE ** 2 * 4) resolve(data);
+      else reject(new Error("Parkland meadow worker returned invalid pixels"));
+    };
+    const fail = (error: Event) => {
+      error.preventDefault();
+      release();
+      reject(error);
+    };
+    worker.onerror = fail;
+    worker.onmessageerror = fail;
+  }).catch(() => buildParklandMeadowPixels()).then((pixels) => {
+    if (!meadowFinishTexture || meadowFinishTexture.destroyed) {
+      meadowFinishTexture = createMeadowFinishTexture(pixels);
+    }
+  }).finally(() => { meadowPreparation = null; });
+  return meadowPreparation;
+}
 
 function appendParklandMeadowFinish(
   layer: PIXI.Container,
@@ -760,16 +809,7 @@ function appendParklandMeadowFinish(
   ).flatMap(({ cells }) => cells);
   if (!cells.length) return;
   if (!meadowFinishTexture || meadowFinishTexture.destroyed) {
-    const source = new PIXI.BufferImageSource({
-      resource: buildParklandMeadowPixels(),
-      width: PARKLAND_MEADOW_TEXTURE_SIZE,
-      height: PARKLAND_MEADOW_TEXTURE_SIZE,
-      format: "rgba8unorm",
-      alphaMode: "premultiplied-alpha",
-    });
-    source.style.addressMode = "repeat";
-    source.style.scaleMode = "linear";
-    meadowFinishTexture = new PIXI.Texture({ source });
+    meadowFinishTexture = createMeadowFinishTexture(buildParklandMeadowPixels());
   }
   const geometry = buildParklandComposableMeshGeometry(cells, width, subdivisions, (cell) => cell,
     (_cell, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation),

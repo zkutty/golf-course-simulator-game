@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { buildParklandMeadowPixels, parklandMeadowField, parklandMeadowUv, PARKLAND_MEADOW_PERIOD_TILES } from "./parklandMeadowTurf";
 
 describe("Parkland meadow finish", () => {
+  it("preserves all premultiplied pixels in the production-size meadow source", () => {
+    const hash = createHash("sha256").update(buildParklandMeadowPixels()).digest("hex");
+    expect(hash).toBe("b5b25b525e0a8eace74485c17a0e503621f459769cfb0cec21674f7477093a8f");
+  });
+
   it("keeps one continuous field across tile boundaries and the large texture wrap", () => {
     for (const [x, y] of [[0, 0], [3.3, 7.8], [31.4, 50.2], [-4.1, 8.3]]) {
       expect(parklandMeadowField(x + PARKLAND_MEADOW_PERIOD_TILES, y)).toBeCloseTo(parklandMeadowField(x, y), 10);
