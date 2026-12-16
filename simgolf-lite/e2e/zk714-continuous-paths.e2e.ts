@@ -951,8 +951,13 @@ test("P714 [ui-custom-load] same-ID public custom-width load clears an existing 
 
 test("P714 [ui-paint] each path width paints through actual spline UI and excludes protected gap", async ({ page }) => {
   const file = normalizedFixture(fixture("editor")); await editorReady(page, file);
-  await page.getByRole("button", { name: "Collapse course minimap", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Open course minimap", exact: true })).toBeVisible();
+  const openMap = page.getByRole("button", { name: "Open course minimap", exact: true });
+  await expect(openMap).toBeVisible();
+  await openMap.click();
+  const closeMap = page.getByRole("button", { name: "Collapse course minimap", exact: true });
+  await expect(closeMap).toBeVisible();
+  await closeMap.click();
+  await expect(openMap).toBeVisible();
   let currentCourse = file.course;
   for (const [index, width] of [1, 1.5, 2.5].entries()) {
     await page.evaluate(y => window.__coursecraftPixiTest!.focusTileForTest(13, y, 1.5), 14.5 + index * 3); await frame(page);

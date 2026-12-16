@@ -29,7 +29,7 @@ function overlaps(a: Awaited<ReturnType<typeof box>>, b: Awaited<ReturnType<type
 async function expectDockClear(page: Page) {
   const dock = await box(page.getByTestId("design-dock"));
   const navigation = await box(page.getByRole("navigation", { name: "Primary game workspaces" }));
-  for (const persistent of [page.locator(".cc-live-controls"), page.locator(".cc-minimap")]) {
+  for (const persistent of [page.locator(".cc-live-controls"), page.locator(".cc-minimap, .cc-minimap-toggle")]) {
     if (await persistent.isVisible()) expect(overlaps(dock, await box(persistent))).toBe(false);
   }
   expect(overlaps(dock, navigation)).toBe(false);
@@ -103,7 +103,12 @@ test("narrow dock remains a bounded scrollable drawer with touch and keyboard af
 
   await page.getByRole("button", { name: "Expand design dock" }).tap({ timeout: 15_000 });
   await expect(page.locator(".cc-live-controls")).toBeHidden();
+  const openMap = page.getByRole("button", { name: "Open course minimap", exact: true });
+  await expect(openMap).toBeVisible();
+  await expectDockClear(page);
+  await openMap.tap({ timeout: 15_000 });
   await expect(page.locator(".cc-minimap")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Collapse course minimap", exact: true })).toBeVisible();
   await expectDockClear(page);
 
   const palette = page.getByRole("listbox");
