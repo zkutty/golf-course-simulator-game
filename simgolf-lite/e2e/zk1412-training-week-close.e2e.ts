@@ -38,6 +38,8 @@ test("ZK-1412 resumes a paid Sunday training session only after the restored wee
     const course = { ...createPlayerProReferenceCourse(), property };
     const world = {
       ...DEFAULT_WORLD, cash: 250_000, reputation: 75,
+      // The opening group includes a pro-shop buyer before play forms a tee queue.
+      runSeed: 1338,
       staffRoster: [{ id: "coach", name: "Morgan", role: "club_pro" as const, shiftStart: 0, shiftEnd: 840, weeklyWage: 500 }],
       playerPro: createDefaultPlayerPro({ seed: DEFAULT_WORLD.runSeed }),
     };
