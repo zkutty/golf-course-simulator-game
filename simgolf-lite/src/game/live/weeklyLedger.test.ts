@@ -21,6 +21,14 @@ describe("live weekly ledger", () => {
     expect(result.revenueBreakdown).toMatchObject({ greenFees: 5_600, concessions: 1_400, byConcession: { snack_bar: 1_400 } });
   });
 
+  it("keeps shop and beverage cart revenue separate when a day is recommitted", () => {
+    const mixed = day(0, { revenueBreakdown: {
+      greenFees: 800, concessions: 200, byConcession: { snack_bar: 184, beverage_cart: 16 }, transactions: [],
+    } });
+    const ledger = appendDayToLedger(appendDayToLedger(createWeekLedger(1), mixed), mixed);
+    expect(weekResultFromLedger(ledger).revenueBreakdown).toMatchObject(mixed.revenueBreakdown);
+  });
+
   it("replaces rather than duplicates a repeated day commit", () => {
     const ledger = appendDayToLedger(appendDayToLedger(createWeekLedger(1), day(0)), day(0, { revenue: 500, profit: -100 }));
     expect(ledger.days).toHaveLength(1);

@@ -52,6 +52,8 @@ export interface PersonMemory {
 }
 
 export interface RegularVisit {
+  sharedShot?: import("../live/courseEncounters").SharedShot;
+  refreshment?: import("../live/courseEncounters").Refreshment;
   id: string;
   week: number;
   day: number;
@@ -64,6 +66,10 @@ export interface RegularVisit {
 }
 
 export interface RegularCandidate {
+  personId?: string;
+  guestPersonality?: import("../live/personality").Personality;
+  guestSeed?: number;
+  firstVisit?: RegularVisit;
   key: string;
   name: string;
   archetype: LivingGolferArchetype;
@@ -77,6 +83,8 @@ export interface RegularCandidate {
 }
 
 export interface RegularGolfer {
+  guestPersonality?: import("../live/personality").Personality;
+  guestSeed?: number;
   id: string;
   kind: "regular";
   name: string;
@@ -303,6 +311,8 @@ export interface ArchitectureShotEvidence {
   waitMinutes: number;
   lieBefore?: string;
   lieAfter?: string;
+  /** Overall reaction, never inferred from the tee shot. */
+  holeThought?: string;
   /** Original immutable slope facts; absent on historical evidence. */
   shotSlope?: ShotSlopeContext;
   slopeExplanation?: string;

@@ -5,8 +5,8 @@ import type { PlayerPlayableRound, PlayerProSkills, PlayerRoundCourseSnapshot, P
 import { biomeCompatibilityMetadataFor, getBiomeDefinition } from "../models/biomes";
 import { courseGeometryVersion } from "../livingClub/livingClub";
 import { activeCourseLayout, courseForLayout, layoutById } from "../models/courseLayouts";
-import { getParSetting, resolveCourseSetup } from "../models/courseSetup";
-import { computeAutoPar } from "../sim/holeMetrics";
+import { courseForRoundSetup, getParSetting, resolveCourseSetup } from "../models/courseSetup";
+import { scoreSelectedCourseHole } from "../sim/holes";
 import { computeRatingForSetup } from "../sim/courseRating";
 import { activeWeather, absoluteDayFor, seasonalState, weatherModifiers } from "../seasons/seasons";
 import { effectiveSurfaceTiles } from "../conditions/surfaceCare";
@@ -23,18 +23,23 @@ import type { TournamentActivationSnapshot } from "../tournaments/types";
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const ARCHITECT_SKILLS: PlayerProSkills = { power: 40, driving: 40, irons: 44, shortGame: 42, putting: 40, recovery: 40 };
 
-function snapshotCourse(course: Course, world: World, day: number, layoutId: string, teeSet: TeeSet, pinRotation: PinRotation): PlayerRoundCourseSnapshot | null {
+function snapshotCourse(course: Course, world: World, day: number, layoutId: string, teeSet: TeeSet, pinRotation: PinRotation, practiceHoleId?: string): PlayerRoundCourseSnapshot | null {
   const layout = layoutById(course, layoutId);
   if (!layout || layout.state !== "open") return null;
-  const view = courseForLayout(course, layout.id);
+  const routed = courseForLayout(course, layout.id);
+  const view = practiceHoleId ? { ...routed, holes: routed.holes.filter(h => h.id === practiceHoleId) } : routed;
+  if (!view.holes.length || (practiceHoleId && view.holes.length !== 1)) return null;
+  const resolvedView = courseForRoundSetup(view, teeSet, pinRotation);
   const holes = view.holes.map((hole, index) => {
     const setup = resolveCourseSetup(hole, teeSet, pinRotation);
     if (!setup.tee || !setup.pin) return null;
     const parSetting = getParSetting(hole, setup.teeSet);
+    const scored = practiceHoleId || parSetting.mode === "AUTO" ? scoreSelectedCourseHole(resolvedView, index) : null;
+    if (practiceHoleId && (!scored?.isValid || setup.usedTeeFallback || setup.usedPinFallback)) return null;
     return {
       id: hole.id ?? `hole-${index + 1}`,
       name: hole.name ?? `Hole ${index + 1}`,
-      par: parSetting.mode === "MANUAL" ? parSetting.par : computeAutoPar(Math.hypot(setup.pin.x - setup.tee.x, setup.pin.y - setup.tee.y)),
+      par: parSetting.mode === "MANUAL" ? parSetting.par : scored!.autoPar,
       tee: { ...setup.tee },
       pin: { ...setup.pin },
       waypoints: hole.waypoints?.map((candidate) => ({ ...candidate })) ?? [],
@@ -146,6 +151,7 @@ export interface StartPlayableRoundArgs {
   course: Course;
   world: World;
   kind?: PlayerRoundKind;
+  practiceHoleId?: string;
   layoutId?: string;
   teeSet?: TeeSet;
   pinRotation?: PinRotation;
@@ -161,12 +167,14 @@ export interface StartPlayableRoundArgs {
 export function startPlayableRound(args: StartPlayableRoundArgs): { ok: true; round: PlayerPlayableRound } | { ok: false; reason: string } {
   const layout = args.tournamentSnapshot ? undefined : args.layoutId ? layoutById(args.course, args.layoutId) : activeCourseLayout(args.course);
   if (!args.tournamentSnapshot && !layout) return { ok: false, reason: "The selected routing no longer exists." };
-  if (layout && layout.publishedHoleIds.length < 3) return { ok: false, reason: "Publish at least three complete holes before starting a Player Pro round." };
+  const practice = args.kind === "exhibition" && !!args.practiceHoleId && !args.tournament && !args.tournamentSnapshot;
+  if (args.practiceHoleId && !practice) return { ok: false, reason: "Single-hole play requires an exhibition." };
+  if (layout && !practice && layout.publishedHoleIds.length < 3) return { ok: false, reason: "Publish at least three complete holes before starting a Player Pro round." };
   const teeSet = args.tournamentSnapshot?.teeSet ?? args.teeSet ?? "member";
   const pinRotation = args.tournamentSnapshot?.pinRotation ?? args.pinRotation ?? args.course.activePinRotation ?? "A";
   const snapshot = args.tournamentSnapshot
     ? tournamentCourseSnapshot(args.course, args.world, args.day ?? 0, args.tournamentSnapshot)
-    : snapshotCourse(args.course, args.world, args.day ?? 0, layout!.id, teeSet, pinRotation);
+    : snapshotCourse(args.course, args.world, args.day ?? 0, layout!.id, teeSet, pinRotation, args.practiceHoleId);
   if (!snapshot) return { ok: false, reason: "Every routed hole needs a valid tee, pin, and playable setup." };
   const rulesSnapshot = rulesSnapshotForRound(args.course, snapshot);
   const frozenCourse = {
@@ -178,7 +186,12 @@ export function startPlayableRound(args: StartPlayableRoundArgs): { ok: true; ro
   const handicapProfile = args.world.playerPro?.handicapProfile ?? createHandicapProfile(args.world.playerPro?.skills ?? ARCHITECT_SKILLS);
   const confidence = confidenceAtDay(args.world.playerPro?.confidence ?? createPlayerConfidence(), absoluteDayFor(args.world.week, args.day ?? 0));
   const roundOrdinal = Math.max(args.world.playerPro?.rounds.length ?? 0, handicapProfile.scoreRecords.length) + 1;
-  const id = `pro-round-${args.world.runSeed >>> 0}-${args.world.week}-${args.day ?? 0}-${args.kind ?? "casual"}-${roundOrdinal}`;
+  const practiceKey = `practice-${args.world.runSeed >>> 0}-${args.world.week}-${snapshot.courseId}-${args.practiceHoleId}#`;
+  const latest = practice ? args.world.livingClub?.architecture.evidence.reduce((highest, item) => {
+    const n = item.roundId?.startsWith(practiceKey) ? Number(item.roundId.slice(practiceKey.length)) : 0;
+    return Number.isSafeInteger(n) ? Math.max(highest, n) : highest;
+  }, 0) ?? 0 : 0;
+  const id = practice ? practiceKey + (latest + 1) : `pro-round-${args.world.runSeed >>> 0}-${args.world.week}-${args.day ?? 0}-${args.kind ?? "casual"}-${roundOrdinal}`;
   const handicapSnapshot = captureRoundHandicapSnapshot({
     roundId: id,
     handicapIndex: handicapProfile.handicapIndex,

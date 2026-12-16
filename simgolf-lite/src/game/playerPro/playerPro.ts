@@ -1609,6 +1609,7 @@ export function autoFinishPlayerRound(round: PlayerPlayableRound, skills: Player
       next = finishPlayerShot(next);
     }
   }
+  if (round.id.startsWith("practice-") && next !== round) return { ...next, autoPlay: true };
   return next;
 }
 
@@ -1647,6 +1648,9 @@ export interface PlayerRoundSettlement {
 }
 
 export function settlePlayerRound(career: PlayerProCareer, round: PlayerPlayableRound, event?: TournamentEvent): PlayerRoundSettlement {
+  if (round.kind === "exhibition" && round.id.startsWith("practice-")) {
+    return { career, cashDelta: 0, reputationDelta: 0, round: null };
+  }
   const ledgerId = `round:${round.id}`;
   if ((round.phase !== "round_complete" && round.phase !== "conceded") || career.settlementLedger.includes(ledgerId)) {
     return { career, cashDelta: 0, reputationDelta: 0, round: null };

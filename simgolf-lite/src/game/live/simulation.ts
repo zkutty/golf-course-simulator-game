@@ -1,3 +1,4 @@
+import { courseRemark, witnessDrive, offerRefreshment } from "./courseEncounters";
 import { recordFacilityVisit, recordFirstFee } from "./visitReceipts";
 import { stageGroupTurns } from "./groupTurns";
 import type { Course, Point, World } from "../models/types";
@@ -136,6 +137,9 @@ export function createLiveState(
     const courseId = arrival.courseId ?? tournamentEvent?.courseId ?? activeCourseLayout(course).id;
     return {
       ...arrival,
+      ...(!arrival.tournament && !arrival.personId ? {
+        personId: ["guest", world.runSeed, world.week, dayIndex, index].join("-"), firstBooking: true,
+      } : {}),
       groupId: arrival.groupId ?? `${courseId}-solo-${index + 1}`,
       paceIdentityAtVisit: paceIdentity(world, courseId).score,
     };
@@ -159,6 +163,7 @@ export function createLiveState(
   }])).values()];
   return {
     economicPressure: economicPressureForWorld(world),
+    bookingWeek: world.week,
     dayIndex,
     dayMinute: LIVE.day.openMinute,
     golfers: [],
@@ -280,10 +285,10 @@ function spawnGolfer(state: LiveState, course: Course, arrival: Arrival): Golfer
   });
   const personality = arrival.tournament
     ? { ...rolledPersonality, skill: Math.max(0, Math.min(1, arrival.tournament.skill)), consistency: Math.max(rolledPersonality.consistency, .62) }
-    : rolledPersonality;
+    : arrival.returningPersonality ?? rolledPersonality;
   const capabilities = createGolferCapabilities({
     personality,
-    seed: stableGolferSeed(arrival.personId ?? arrival.tournament?.entrantId ?? `${state.seed}:${id}`, state.seed + id),
+    seed: arrival.returningSeed ?? stableGolferSeed((arrival.firstBooking ? undefined : arrival.personId) ?? arrival.tournament?.entrantId ?? `${state.seed}:${id}`, state.seed + id),
   });
   const courseId = arrival.courseId ?? state.tournament?.courseId ?? activeCourseLayout(course).id;
   const roundCourse = courseForLayout(course, courseId);
@@ -341,6 +346,7 @@ function spawnGolfer(state: LiveState, course: Course, arrival: Arrival): Golfer
   return {
     id,
     personId: arrival.personId,
+    lastSharedShot: arrival.lastSharedShot,
     name: arrival.tournament?.name ?? arrival.name ?? golferName(rng(), rng()),
     archetype: arch.name,
     teeSet,
@@ -675,9 +681,13 @@ export function stepLive(
     }
     if (state.tournament) updateTournamentStanding(state.tournament, g);
     for (let i = previousSegment; i <= Math.min(g.segIndex, g.segments.length - 1); i++) {
+      if (i < g.segIndex && g.segments[i]?.kind === "flight" && !g.sharedShot) {
+        witnessDrive(state, course, g, g.segments[i]);
+      }
       const concession = g.segments[i]?.concession;
       if (!concession || g.purchasedSegmentIndexes.includes(i) || g.wallet < concession.amount) continue;
       g.purchasedSegmentIndexes.push(i);
+      if (concession.buildingType === "snack_bar") g.lastRefreshmentAt = state.dayMinute;
       g.wallet -= concession.amount;
       g.spent += concession.amount;
       g.thought = `Bought ${concession.item.toLowerCase()} for $${concession.amount}`;
@@ -702,30 +712,19 @@ export function stepLive(
         b.type === concession.buildingType && b.x === concession.buildingX && b.y === concession.buildingY
         && (!concession.buildingId || b.id === concession.buildingId)));
     }
-    if (g.scoredHoles > previousScored && (state.beverageCoverageByCourse?.[g.courseId ?? ""] ?? 0) > 0 && operations.beverage.menu !== "off" && operations.beverage.passes > 0) {
-      const interval = Math.max(1, Math.ceil(g.holePar.length / operations.beverage.passes));
-      if (g.scoredHoles % interval === 0 && g.wallet >= operations.beverage.price) {
-        const alcoholic = operations.beverage.menu === "beer_wine" && g.archetype !== "junior";
-        if (alcoholic && (g.alcoholUnits ?? 0) >= operations.beverage.alcoholLimit) {
-          if (state.pace) state.pace.serviceRefusals++;
-          g.thought = "Beverage service declined another drink"; g.thoughtUntil = state.dayMinute + 18;
-        } else {
-          const amount = operations.beverage.price;
-          g.wallet -= amount; g.spent += amount; g.drinksServed = (g.drinksServed ?? 0) + 1;
-          g.hospitalityDelay = (g.hospitalityDelay ?? 0) + 2;
-          if (alcoholic) { g.alcoholUnits = (g.alcoholUnits ?? 0) + 1; if (state.pace) state.pace.alcoholicDrinks++; }
-          g.mood = Math.min(1, g.mood + .025);
-          const transaction = { id: `${state.seed}-${g.id}-bev-${g.scoredHoles}`, golferId: g.id, golferName: g.name, buildingType: "snack_bar" as const, buildingX: Math.round(g.pos.x), buildingY: Math.round(g.pos.y), item: alcoholic ? "Beer & snack" : "Refreshment", amount, atMinute: state.dayMinute };
-          state.concessionTransactions.push(transaction); state.concessionCollected += amount; state.concessionByType.snack_bar = (state.concessionByType.snack_bar ?? 0) + amount;
-          cashDelta += amount;
-          if (state.pace) state.pace.beverageRevenue += amount;
-          if (state.pace && g.courseId) ensureCoursePaceMetrics(state.pace, g.courseId).beverageRevenue += amount;
-          if ((g.alcoholUnits ?? 0) >= 3 && ((state.seed + g.id * 17 + g.scoredHoles * 13) % 11 === 0)) {
-            g.disorderIncidents = (g.disorderIncidents ?? 0) + 1; g.mood = Math.max(0, g.mood - .1); g.hospitalityDelay += 5;
-            g.thought = "The group became disruptive"; g.thoughtUntil = state.dayMinute + 25;
-            if (state.pace) state.pace.disorderIncidents++;
-            if (state.pace && g.courseId) ensureCoursePaceMetrics(state.pace, g.courseId).incidents++;
-          }
+    if (g.scoredHoles > previousScored) {
+      const amount = offerRefreshment(state, g, operations.beverage);
+      if (amount > 0) {
+        cashDelta += amount;
+        if (state.pace) state.pace.beverageRevenue += amount;
+        if (state.pace && g.courseId) ensureCoursePaceMetrics(state.pace, g.courseId).beverageRevenue += amount;
+        if ((g.alcoholUnits ?? 0) >= 3 && ((state.seed + g.id * 17 + g.scoredHoles * 13) % 11 === 0)) {
+          g.disorderIncidents = (g.disorderIncidents ?? 0) + 1;
+          g.mood = Math.max(0, g.mood - .1);
+          g.hospitalityDelay = (g.hospitalityDelay ?? 0) + 5;
+          g.thought = "The group became disruptive"; g.thoughtUntil = state.dayMinute + 25;
+          if (state.pace) state.pace.disorderIncidents++;
+          if (state.pace && g.courseId) ensureCoursePaceMetrics(state.pace, g.courseId).incidents++;
         }
       }
     }
@@ -809,6 +808,10 @@ export function stepLive(
       }
       finishedThisStep++;
       if (completed) completedRounds.push({
+        personId: g.personId,
+        guestPersonality: g.personality,
+        sharedShot: g.sharedShot,
+        refreshment: g.refreshment,
         golferId: g.id,
         golferName: g.name,
         archetype: g.archetype,
@@ -1014,6 +1017,8 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
       color: g.color,
       mood: g.mood,
       thought: g.thought,
+      courseRemark: courseRemark(g, state.dayMinute),
+      speaker: g.name,
       archetype: g.archetype,
       teeSet: g.teeSet ?? preferredTeeForArchetype(g.archetype),
       pinRotation: g.pinRotation ?? "A",

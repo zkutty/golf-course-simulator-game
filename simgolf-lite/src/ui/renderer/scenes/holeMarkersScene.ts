@@ -1,12 +1,13 @@
 import * as PIXI from "pixi.js";
-import { getPinPosition, getTeeBox } from "../../../game/models/courseSetup";
-import { PIN_ROTATIONS, TEE_SETS, type Point } from "../../../game/models/types";
-import { TILE_H, TILE_W, tileCenterIso, worldToIso } from "../../../game/render/iso";
+import { getPinPosition, getTeeBox, resolveCourseSetup } from "../../../game/models/courseSetup";
+import { PIN_ROTATIONS, TEE_SETS, type Point, type TeeSet } from "../../../game/models/types";
+import { TILE_H, TILE_W, tileCenterIso } from "../../../game/render/iso";
 import { entityDepth } from "../../../game/render/objectPlacement";
+import { drawTeeDeck, drawTeeWalk, teeWalkClearance } from "./teeDecks";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 
-type LivePosition = Point & { currentHoleId?: string };
+type LivePosition = Point & { currentHoleId?: string; teeSet?: TeeSet };
 
 const MARKER_LABEL = "hole-marker";
 const FLAG_LABEL = "hole-pin-flag";
@@ -35,6 +36,7 @@ export function createHoleMarkersSceneSystem(
   const flags = new Map<number, PIXI.Graphics>();
   let current: RenderSnapshot | null = null;
   let rebuilds = 0;
+  const liveDecks = new Map<string, { marker: PIXI.Graphics; point: Point; set: TeeSet }[]>();
 
   const acquireMarker = () => {
     const index = activeMarkerCount++;
@@ -42,6 +44,7 @@ export function createHoleMarkersSceneSystem(
     if (!markerPool[index]) markerPool.push(graphic);
     graphic.clear();
     graphic.visible = true;
+    graphic.alpha = 1;
     graphic.label = MARKER_LABEL;
     // The legacy effect recreated marker graphics as direct terrain-decal
     // children. Re-appending on every marker revision preserves its stacking
@@ -69,34 +72,6 @@ export function createHoleMarkersSceneSystem(
     graphic.ellipse(center.x, center.y, TILE_W * 0.18, TILE_H * 0.36);
     graphic.fill({ color: fill, alpha });
     graphic.stroke({ width: 2, color: 0xffffff, alpha });
-  };
-
-  const drawTee = (snapshot: RenderSnapshot, tee: Point, green: Point | null, alpha = 1) => {
-    const graphic = acquireMarker();
-    const elevation = snapshot.surfaceHeightAt(tee.x + 0.5, tee.y + 0.5);
-    const center = tileCenterIso(tee.x, tee.y, elevation, snapshot.rotation);
-    graphic.ellipse(center.x, center.y, TILE_W * 0.3, TILE_H * 0.3);
-    graphic.fill({ color: 0x9a7a58, alpha: 0.9 * alpha });
-    let perpendicularX = 0.7;
-    let perpendicularY = -0.7;
-    if (green) {
-      const deltaX = green.x - tee.x;
-      const deltaY = green.y - tee.y;
-      const length = Math.max(1e-6, Math.hypot(deltaX, deltaY));
-      perpendicularX = -deltaY / length;
-      perpendicularY = deltaX / length;
-    }
-    for (const side of [-0.28, 0.28]) {
-      const marker = worldToIso(
-        tee.x + 0.5 + perpendicularX * side,
-        tee.y + 0.5 + perpendicularY * side,
-        elevation,
-        snapshot.rotation,
-      );
-      graphic.circle(marker.x, marker.y - 2, 2.2);
-      graphic.fill({ color: 0xe8c15a, alpha });
-      graphic.stroke({ width: 1, color: 0x6b5426, alpha });
-    }
   };
 
   const drawCup = (snapshot: RenderSnapshot, green: Point, alpha = 1) => {
@@ -166,13 +141,33 @@ export function createHoleMarkersSceneSystem(
     current = snapshot;
     rebuilds++;
     activeMarkerCount = 0;
+    liveDecks.clear();
     if (snapshot.showMarkers !== false) {
-      for (const hole of snapshot.holes) {
+      let clear: ReturnType<typeof teeWalkClearance> | undefined;
+      for (const [index, hole] of snapshot.holes.entries()) {
         const activeRotation = snapshot.course.activePinRotation ?? "A";
         const activePin = getPinPosition(hole, activeRotation) ?? getPinPosition(hole, "A");
-        for (const teeSet of TEE_SETS) {
-          const tee = getTeeBox(hole, teeSet);
-          if (tee) drawTee(snapshot, tee, activePin, teeSet === (snapshot.selectedTeeSet ?? "member") ? 1 : 0.34);
+        const target = hole.waypoints?.[0] ?? (snapshot.activeTeeHoleIndex === index
+          ? snapshot.activeShotDestinations?.[0] : null) ?? activePin;
+        const selected = resolveCourseSetup(hole, snapshot.playerRound?.teeSet ?? snapshot.selectedTeeSet);
+        const anchor = getTeeBox(hole, "member") ?? selected.tee;
+        const pads = TEE_SETS.flatMap(set => {
+          const tee = getTeeBox(hole, set);
+          return tee ? [{ set, tee, graphic: acquireMarker(), needsSign: true }] : [];
+        });
+        // Ground strokes go below every deck, including the anchor. A split
+        // arrangement retains matching numbered posts instead of a fake path.
+        if (anchor && pads.length > 1) {
+          if (hole.id) liveDecks.set(hole.id, pads.map(p => ({ marker: p.graphic, point: p.tee, set: p.set })));
+          clear ??= teeWalkClearance(snapshot);
+          for (const pad of pads) {
+            if (pad.tee === anchor || !clear(anchor, pad.tee, index)) continue;
+            drawTeeWalk(pads[0].graphic, snapshot, anchor, pad.tee);
+            pad.needsSign = false;
+          }
+        }
+        for (const { set, tee, graphic, needsSign } of pads) {
+          drawTeeDeck(graphic, snapshot, tee, target, set, set === selected.teeSet, needsSign ? index + 1 : null);
         }
         for (const pinRotation of PIN_ROTATIONS) {
           const pin = getPinPosition(hole, pinRotation);
@@ -183,7 +178,7 @@ export function createHoleMarkersSceneSystem(
           }
         }
       }
-      if (snapshot.draftTee) drawTee(snapshot, snapshot.draftTee, snapshot.draftGreen, 0.55);
+      if (snapshot.draftTee) drawTeeDeck(acquireMarker(), snapshot, snapshot.draftTee, snapshot.draftGreen, snapshot.selectedTeeSet ?? "member", true, null, true);
       if (snapshot.draftGreen) drawMarker(snapshot, snapshot.draftGreen, 0x1b5e20, 0.55);
     }
     hideUnusedMarkers();
@@ -216,6 +211,7 @@ export function createHoleMarkersSceneSystem(
 
   const destroy = () => {
     current = null;
+    liveDecks.clear();
     for (const graphic of markerPool) {
       graphic.parent?.removeChild(graphic);
       graphic.destroy();
@@ -238,6 +234,18 @@ export function createHoleMarkersSceneSystem(
     destroy,
     tick(nowMs, golfers) {
       if (!current) return;
+      if (liveDecks.size) {
+        // The player at address can use a different deck from the inspector.
+        // Dim the other pads slightly without rebuilding geometry on a tick.
+        for (const pads of liveDecks.values()) for (const pad of pads) pad.marker.alpha = 1;
+        for (const golfer of golfers ?? []) {
+          if (!golfer.currentHoleId || !golfer.teeSet) continue;
+          const pads = liveDecks.get(golfer.currentHoleId);
+          const occupied = pads?.find(p => p.set === golfer.teeSet);
+          if (!pads || !occupied || Math.hypot(occupied.point.x - golfer.x, occupied.point.y - golfer.y) > .65) continue;
+          for (const pad of pads) pad.marker.alpha = pad === occupied ? 1 : .73;
+        }
+      }
       for (const [holeIndex, graphic] of flags) drawFlag(graphic, current, holeIndex, nowMs, golfers);
     },
     markerCount: () => activeMarkerCount,

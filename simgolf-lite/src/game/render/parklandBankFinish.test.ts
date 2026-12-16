@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+import { fairwayUnderSand, bankExposure, BANK_RAMP_SIZE, parklandBunkerRamp } from "./parklandBankFinish";
+import { DEEP_WEAVE_SIZE, buildDeepWeave } from "./parklandMeadowTurf";
+
+describe("connected terrain finishes", () => {
+  it("keeps a grass lip, dark undercut and exposed warm sand face on the one shared skirt", () => {
+    const ramp = parklandBunkerRamp();
+    const pixel = (x: number, y: number) => Array.from(ramp.slice(4 * (BANK_RAMP_SIZE * y + x), 4 * (BANK_RAMP_SIZE * y + x + 1)));
+    for (const x of [0, 12, 31]) {
+      expect(pixel(x, 0)[1]).toBeGreaterThan(pixel(x, 0)[0]);
+      expect(pixel(x, 6)[0]).toBeLessThan(pixel(x, 22)[0] / 2);
+      expect(pixel(x, 22)[0]).toBeGreaterThan(pixel(x, 22)[2]);
+    }
+    expect(pixel(31, 22)[0]).toBeGreaterThan(pixel(0, 22)[0]);
+    expect(bankExposure(1, 0)).toBeGreaterThan(bankExposure(-1, 0));
+    expect(bankExposure(0, 0)).toBe(.5);
+    expect(bankExposure(.8, -.6)).toBeCloseTo(1);
+  });
+  it("retains the base lie between sparse, directional stems", () => {
+    const pixels = buildDeepWeave();
+    expect(pixels.length).toBe(DEEP_WEAVE_SIZE ** 2 * 4);
+    const alpha = pixels.filter((_, i) => i % 4 === 3);
+    expect(alpha.filter(a => a === 0).length).toBeGreaterThan(alpha.length * .7);
+    expect(alpha.filter(a => a > 100).length).toBeGreaterThan(500);
+    expect(pixels.every((value, i) => value <= pixels[i | 3])).toBe(true);
+  });
+});
+
+it("carries the surrounding cut beneath a double bank without crossing a surviving rough cell", () => {
+  const tiles = Array<string>(16).fill("fairway");
+  tiles[5] = tiles[6] = "sand";
+  expect(fairwayUnderSand([5,6], tiles, 4)).toBe(4);
+  tiles[10] = "rough";
+  expect(fairwayUnderSand([5,6], tiles, 4)).toBeUndefined();
+  expect(fairwayUnderSand([0], tiles, 4)).toBeUndefined();
+});

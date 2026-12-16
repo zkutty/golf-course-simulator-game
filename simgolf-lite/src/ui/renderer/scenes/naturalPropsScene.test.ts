@@ -1005,3 +1005,39 @@ describe("natural props scene ownership", () => {
     }
   });
 });
+
+it("roots named plantings through turns, sheds oak leaves in autumn and respects motion and surface edits", () => {
+  const { course, world } = createNewGame({ seed: 424242, theme: "parkland", mode: "sandbox", courseName: "Oak and pine" });
+  course.obstacles = [
+    { type: "tree", origin: "player", plantId: "parkland-oak", x: 67, y: 55 },
+    { type: "tree", origin: "player", plantId: "parkland-white-pine", x: 72, y: 55 },
+  ];
+  for (let x = 65; x <= 74; x++) for (let y = 54; y <= 56; y++) course.tiles[y * course.width + x] = "rough";
+  const objects = new FakeContainer(), decals = new FakeContainer();
+  const scene = createNaturalPropsSceneSystem(
+    objects as unknown as PIXI.Container, decals as unknown as PIXI.Container, undefined,
+    { getAtlasTexture: fakeTexture, createGraphics: fakeGraphics, createSprite: fakeSprite },
+  );
+  const frame = snapshot({ course, holes: course.holes, obstacles: course.obstacles, effectiveTiles: course.tiles, surfaceHeightAt: () => 0,
+    seasonalVisualState: seasonalVisualState({ course, world: { ...world, week: 20 }, day: 0 }) });
+  const leaves = () => (objects.children as PIXI.Graphics[]).filter(g => g.label === "oak-leaf");
+  for (const rotation of ISO_ROTATIONS) {
+    scene.update!({ ...frame, rotation });
+    expect(leaves()).toHaveLength(1);
+    const oak = objects.children[0] as PIXI.Sprite;
+    const center = worldToIso(67.5, 55.5, 0, rotation);
+    expect([oak.position.x, oak.position.y]).toEqual([center.x, center.y]);
+    const [oakBase, pineBase] = decals.children as PIXI.Graphics[];
+    expect(vi.mocked(oakBase.ellipse).mock.calls.length).toBeGreaterThan(vi.mocked(pineBase.ellipse).mock.calls.length);
+    scene.tick({ nowMs: 2000, animationsEnabled: false, treeSway: true, focus: null });
+    expect(leaves()[0].visible).toBe(false);
+  }
+  const leaf = leaves()[0];
+  scene.update!({ ...frame, reducedMotion: true });
+  expect(leaf.destroy).toHaveBeenCalledOnce();
+  expect(leaves()).toHaveLength(0);
+  scene.update!({ ...frame, effectiveTiles: course.tiles.map(() => "sand") });
+  expect(leaves()).toHaveLength(0);
+  scene.destroy!();
+  expect(objects.children).toHaveLength(0);
+});

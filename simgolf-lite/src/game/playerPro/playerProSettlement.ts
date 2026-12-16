@@ -15,7 +15,7 @@ import { createHandicapScoreRecord, postCompletedHandicapRound } from "../compet
 import { applyRoundConfidence, confidenceAtDay } from "./confidence";
 import { completeTournamentRoundEvidence, scoreTournamentRoundCard } from "../tournaments/tournamentLifecycle";
 
-const XP_PER_LEVEL = 12;
+export const XP_PER_LEVEL = 12;
 const MAX_HISTORY = 40;
 const TECHNIQUE_GATES: Record<Exclude<PlayerShotTechnique, "normal">, { skill: PlayerProSkill; value: number }> = {
   draw: { skill: "driving", value: 48 },
@@ -43,7 +43,7 @@ function unlockTechniques(skills: PlayerProSkills): PlayerShotTechnique[] {
   ];
 }
 
-function projectedOpponentStrokes(round: PlayerPlayableRound, skill: number, salt: number): number {
+export function projectedOpponentStrokes(round: PlayerPlayableRound, skill: number, salt: number): number {
   const par = round.scorecard.reduce((sum, hole) => sum + hole.par, 0);
   const rng = mulberry32(round.rngSeed ^ salt);
   const handicap = Math.round((1 - clamp(skill, 0, 1)) * round.scorecard.length * 1.15);
@@ -104,6 +104,9 @@ export interface PlayerRoundSettlement {
 }
 
 export function settlePlayerRound(career: PlayerProCareer, round: PlayerPlayableRound, event?: TournamentEvent): PlayerRoundSettlement {
+  if (round.kind === "exhibition" && round.id.startsWith("practice-")) {
+    return { career, cashDelta: 0, reputationDelta: 0, round: null };
+  }
   const ledgerId = `round:${round.id}`;
   if ((round.phase !== "round_complete" && round.phase !== "conceded") || career.settlementLedger.includes(ledgerId)) {
     return { career, cashDelta: 0, reputationDelta: 0, round: null };

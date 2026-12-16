@@ -310,3 +310,29 @@ describe("atmosphere scene lifecycle", () => {
     expect(scene.objects.children).toHaveLength(0);
   });
 });
+
+it("owns a single responsive mallard family and releases it for quiet motion and dry edits", () => {
+  const scene = fixture();
+  const c = { ...course(), theme: "parkland", tiles: Array(25).fill("water"),
+    holes: [{ tee: { x: 0, y: 0 }, green: { x: 3, y: 0 } }] } as Course;
+  const state = snapshot(1, { course: c });
+  scene.system.create!(state);
+  const birds = scene.objects.children.filter(b => b.label === "pond-mallard");
+  expect(birds).toHaveLength(3);
+  scene.system.tick({ dtMs: 16, nowMs: 0, ambienceFx: false });
+  expect(birds.every(b => !b.visible)).toBe(true);
+  scene.system.tick({ dtMs: 16, nowMs: 100, ambienceFx: true, golfers: [{ x: 1, y: 2 }] });
+  expect(birds.every(b => b.visible)).toBe(true);
+  const first = birds.map(b => [b.x, b.y]);
+  scene.system.tick({ dtMs: 16, nowMs: 2_000, ambienceFx: true });
+  expect(birds.map(b => [b.x, b.y])).not.toEqual(first);
+  scene.system.update!({ ...state, rotation: 90 });
+  expect(scene.system.objectCount()).toBe(5);
+  scene.system.update!({ ...state, reducedMotion: true });
+  expect(birds.every(b => b.destroyed)).toBe(true);
+  scene.system.update!(state);
+  scene.system.update!({ ...state, effectiveTiles: c.tiles.map(() => "rough") });
+  expect(scene.system.objectCount()).toBe(2);
+  scene.system.destroy!();
+  expect(scene.objects.children).toHaveLength(0);
+});

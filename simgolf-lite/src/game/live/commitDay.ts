@@ -1,4 +1,4 @@
-import type { ConcessionTransaction, ConcessionType, Course, World } from "../models/types";
+import type { ConcessionTransaction, ConcessionSource, Course, World } from "../models/types";
 import { terrainMaintenanceWeight } from "../models/terrainEconomics";
 import { economicPressureForWorld, getEconomicPressure, getEffectiveBalance } from "../balance/experience";
 import { hitsLiquidityTrap } from "../sim/runState";
@@ -76,7 +76,7 @@ export function commitDay(args: {
   concessionRevenue?: number;
   tournamentRevenue?: number;
   tournamentReputation?: number;
-  concessionByType?: Partial<Record<ConcessionType, number>>;
+  concessionByType?: Partial<Record<ConcessionSource, number>>;
   transactions?: ConcessionTransaction[];
   perCourse?: LiveState["perCourse"];
   reactions: RoundReactions; // real observed reactions from finished rounds

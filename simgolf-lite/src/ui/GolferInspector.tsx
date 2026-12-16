@@ -1,3 +1,4 @@
+import { refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
 import type { SelectedGolferDetail } from "../hooks/useLiveSimulation";
 import { formatCurrency } from "../i18n/format";
 import { ARCHETYPES } from "../game/live/archetypes";
@@ -89,6 +90,11 @@ export function GolferInspector(props: {
         {translateCurrent("courseSetup.golfer", { tee: translateCurrent(`playerPro.play.tee.${selected.teeSet}`), pin: selected.pinRotation })}
         {props.setupDifficulty != null ? ` · ${translateCurrent("courseSetup.difficultyDelta", { delta: props.setupDifficulty.toFixed(1) })}` : ""}
       </div>
+
+      {(selected.refreshment || selected.sharedShot) && <section className="cc-golfer-section" data-testid="golfer-encounters">
+        {selected.refreshment && <div>{refreshmentNote(selected.refreshment)}</div>}
+        {selected.sharedShot && <div>{sharedShotNote(selected.sharedShot)}</div>}
+      </section>}
 
       {selected.mobilityMode && <div data-testid="golfer-mobility-inspector" className="cc-golfer-section cc-golfer-mobility">
         <b>{translateCurrent("golfer.mobility.mode", { mode: mobilityLabel })}</b>

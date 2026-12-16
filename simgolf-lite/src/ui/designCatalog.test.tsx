@@ -276,8 +276,17 @@ describe("registry-driven Design dock catalog", () => {
     )!;
     expect(importedOak.ecologicalFit).toBe("imported");
     expect(importedOak.atlasFrame.startsWith("desert_")).toBe(true);
-    expect(importedOak.fallbackReason).toContain("preserving Oak economics and semantics");
+    expect(importedOak.fallbackReason).toContain("preserving White oak economics and semantics");
     expect(importedOak.seasonalRisk.level).toBe("high");
+  });
+
+  it("uses distinct native evergreen and deciduous frames from the same Parkland atlas", () => {
+    const catalog = buildDesignCatalog({ theme: "parkland", season: "autumn", weatherKind: "clear" });
+    const pine = catalog.nature.find(item => item.plantId === "parkland-white-pine");
+    const oak = catalog.nature.find(item => item.plantId === "parkland-oak");
+    expect(pine).toMatchObject({ label: "Eastern white pine", ecologicalFit: "native", atlasFrame: "parkland_tree_pine" });
+    expect(oak).toMatchObject({ label: "White oak", ecologicalFit: "native", atlasFrame: "parkland_tree_oak" });
+    expect(pine?.buildPrice).toEqual(oak?.buildPrice);
   });
 
   it("keeps the collapsed design dock accessible without mounting its palette", () => {

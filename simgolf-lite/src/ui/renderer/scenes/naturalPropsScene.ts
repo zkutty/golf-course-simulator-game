@@ -630,6 +630,7 @@ export function createNaturalPropsSceneSystem(
   const entries = new Map<string, NaturalPropSceneEntry>();
   const habitatDetails: PIXI.Sprite[] = [];
   const groveAccents = new Map<PIXI.Sprite, number>();
+  const fallingLeaves: { leaf: PIXI.Graphics; parent: PIXI.Sprite; phase: number; drift: number }[] = [];
   let gardenShadows: PIXI.Graphics | null = null;
   let woodland: PIXI.Mesh | null = null;
   let blossoms: PIXI.Texture | null = null;
@@ -650,6 +651,11 @@ export function createNaturalPropsSceneSystem(
       entry.habitat?.destroy();
     }
     entries.clear();
+    for (const { leaf } of fallingLeaves) {
+      leaf.parent?.removeChild(leaf);
+      leaf.destroy();
+    }
+    fallingLeaves.length = 0;
     for (const sprite of groveAccents.keys()) {
       sprite.parent?.removeChild(sprite);
       sprite.destroy();
@@ -695,7 +701,7 @@ export function createNaturalPropsSceneSystem(
     const course = snapshot.course;
     const firstFairway = snapshot.firstFairway && course.theme === "parkland";
     const seasonalClimate = seasonalPlantClimate(snapshot.seasonalVisualState);
-    const season = firstFairway ? woodlandSeason(seasonalClimate) : undefined;
+    const season = course.theme === "parkland" ? woodlandSeason(seasonalClimate) : undefined;
     let meadow: MeadowAccent[] = [];
     let grove: ReturnType<typeof deriveGrovePresentation> | null = null;
     if (course.theme === "parkland" && snapshot.graphicsQuality !== "low") {
@@ -893,12 +899,13 @@ export function createNaturalPropsSceneSystem(
       const footprint = { x: obstacle.x, y: obstacle.y, w: 1, d: 1 };
       // Front corners can fall over the water from one side of the bank.
       // Give the native trunk and its shadow one fixed dry root at all turns.
-      const shoreTree = firstFairway && obstacle.type === "tree" && obstacle.origin === "natural"
-        && terrainNearWater(obstacle.x, obstacle.y, 1);
-      const anchor = shoreTree ? { x: obstacle.x + .5, y: obstacle.y + .5 } : frontCorner(footprint, snapshot.rotation);
+      const centeredRoot = obstacle.type === "tree" && course.theme === "parkland"
+        && (obstacle.origin === "player" && (obstacle.plantId === "parkland-oak" || obstacle.plantId === "parkland-white-pine")
+          || firstFairway && obstacle.origin === "natural" && terrainNearWater(obstacle.x, obstacle.y, 1));
+      const anchor = centeredRoot ? { x: obstacle.x + .5, y: obstacle.y + .5 } : frontCorner(footprint, snapshot.rotation);
       const z = snapshot.surfaceHeightAt(anchor.x, anchor.y);
       const placement = placeObject(footprint, z, snapshot.rotation);
-      if (shoreTree) placement.position = worldToIso(anchor.x, anchor.y, z, snapshot.rotation);
+      if (centeredRoot) placement.position = worldToIso(anchor.x, anchor.y, z, snapshot.rotation);
       const sprite = createSprite(texture);
       if (firstFairway) sprite.eventMode = "none";
       sprite.label = `structure-prop:natural:${key}`;
@@ -911,7 +918,8 @@ export function createNaturalPropsSceneSystem(
       const size = TILE_W * 0.72 * selected.scale * visibleScale;
       sprite.width = size * (seasonal?.scaleX ?? 1);
       sprite.height = (size * texture.height) / texture.width * (seasonal?.scaleY ?? 1);
-      sprite.tint = firstFairway
+      const authoredParkland = course.theme === "parkland" && obstacle.origin === "player";
+      sprite.tint = firstFairway || authoredParkland
         ? groveCrownTint(obstacle, selected.variant.frame, seasonal?.tint ?? 0xffffff, season)
         : seasonal?.tint ?? 0xffffff;
       sprite.alpha = seasonal?.alpha ?? 1;
@@ -947,7 +955,45 @@ export function createNaturalPropsSceneSystem(
         shadow.ellipse(0, 0, size * 0.14, Math.max(2, size * 0.05));
         shadow.fill({ color: 0x17241b, alpha: 0.34 });
       }
-      shadow.position.set(placement.position.x, placement.position.y - (firstFairway ? size / 32 : TILE_H / 2 - 1));
+      // World-relative clusters stay on rough ground even when a path
+      // cuts across the crown’s shadow, or the camera turns.
+      const groundY = placement.position.y - (firstFairway ? size / 32 : TILE_H / 2 - 1);
+      const lie = snapshot.effectiveTiles[obstacle.y * course.width + obstacle.x];
+      if (authoredParkland && season && snapshot.graphicsQuality !== "low"
+        && (lie === "rough" || lie === "deep_rough") && obstacle.type === "tree"
+        && (obstacle.plantId === "parkland-oak" || obstacle.plantId === "parkland-white-pine")) {
+        const needles = obstacle.plantId === "parkland-white-pine";
+        const fall = Math.max(season.turning * .66, seasonal?.leafFallAccent ?? 0, season.dormant * .38);
+        const count = Math.round(needles ? 3 * fall : 19 * fall);
+        const phase = (obstacle.x * 47 + obstacle.y * 23) % 73;
+        for (let k = 0; k < count; k++) {
+          const angle = phase + k * 2.4;
+          const reach = .22 + .49 * ((phase + k * 7) % 13) / 12;
+          const x = obstacle.x + .5 + reach * Math.cos(angle);
+          const y = obstacle.y + .5 + reach * Math.sin(angle);
+          if (x < 0 || x >= course.width || y < 0 || y >= course.height) continue;
+          const surface = snapshot.effectiveTiles[Math.floor(y) * course.width + Math.floor(x)];
+          if (surface !== "rough" && surface !== "deep_rough") continue;
+          const at = worldToIso(x, y, snapshot.surfaceHeightAt(x, y), snapshot.rotation);
+          shadow.ellipse(at.x - placement.position.x, at.y - groundY, needles ? 1.8 : 2.1, needles ? .4 : 1.15);
+          shadow.fill({ color: needles ? 0x916738 : k % 2 ? 0xe1a442 : 0xb75b2d, alpha: .78 - season.dormant * .28 });
+        }
+        // One feather-light cue per eligible oak, with a fixed scene cap.
+        // Vegetation animation never advances the simulation or its RNG.
+        if (!needles && season.turning > .3 && snapshot.animationsEnabled && !snapshot.reducedMotion
+          && fallingLeaves.length < (snapshot.graphicsQuality === "high" ? 16 : 8)) {
+          const leaf = createGraphics();
+          leaf.label = "oak-leaf";
+          leaf.eventMode = "none";
+          leaf.ellipse(0, 0, 2.5, 1.2);
+          leaf.fill(phase % 2 ? 0xe2a039 : 0xb96b28);
+          leaf.zIndex = sprite.zIndex + .01;
+          leaf.visible = false;
+          objects.addChild(leaf);
+          fallingLeaves.push({ leaf, parent: sprite, phase, drift: Math.min(12, (seasonalClimate?.windMph ?? 0) * .55) });
+        }
+      }
+      shadow.position.set(placement.position.x, groundY);
       terrainDecals.addChild(shadow);
 
       entries.set(key, {
@@ -1117,6 +1163,16 @@ export function createNaturalPropsSceneSystem(
           coversStroke ? .18 : entry.baseAlpha,
           blocksSelection ? entry.fadeAlpha : entry.baseAlpha,
         );
+      }
+      for (const { leaf, parent, phase, drift } of fallingLeaves) {
+        const v = ((t + phase * .63) % (8 + phase % 6)) / 3.8;
+        leaf.visible = input.animationsEnabled && input.treeSway && v < 1 && parent.alpha > .5;
+        if (!leaf.visible) continue;
+        const sway = Math.sin(phase + v * 11);
+        leaf.position.set(parent.position.x + (phase % 2 ? 1 : -1) * parent.width * .22 + sway * 6 + v * drift,
+          parent.position.y - parent.height * .71 * (1 - v));
+        leaf.rotation = sway * .85;
+        leaf.alpha = Math.min(1, 8 * v, 6 * (1 - v)) * parent.alpha;
       }
       for (const [sprite, baseAlpha] of groveAccents) {
         const coversStroke = input.coversEdit?.(sprite.position.x, sprite.position.y, sprite.width, sprite.height);

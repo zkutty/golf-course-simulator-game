@@ -10,6 +10,8 @@ export function evalShotExpectedCost(args: {
   to: Point;
   golfer: GolferProfile;
   club: ClubSpec;
+  /** Planning requires reaching the target. Play may aim past the landing point. */
+  requireReach?: boolean;
   /** Optional frozen evaluation facts for retained/replayed shots. */
   shotSlope?: ShotSlopeContext;
   /** Temporary compatibility spelling for integrations using `slopeContext`. */

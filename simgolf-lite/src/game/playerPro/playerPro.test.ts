@@ -1,3 +1,6 @@
+import { startArchitectureTestPlayerRound } from "../competition/equipmentMentor";
+import { settleRound } from "./playerProRoundLifecycle";
+import type { GameState } from "../gameState";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { Course, Terrain, World } from "../models/types";
@@ -978,5 +981,49 @@ describe("M37 growth, training, matches, and tournaments", () => {
     expect(legacy.identity).toEqual(again.identity);
     expect(legacy.identity.id).toBe("player-pro-77");
     expect(Object.values(legacy.skills).every((value) => value >= 40 && value <= 44)).toBe(true);
+  });
+});
+
+describe("One-hole practice", () => {
+  const play = (course: Course, current: World) => {
+    const result = startArchitectureTestPlayerRound({ course, world: current,
+      layoutId: "slice", holeId: "hole-2", teeSet: "member", pinRotation: "A", day: 0 });
+    if (!result.ok) throw new Error(result.reason);
+    return result;
+  };
+  it("plays a draft, restores the selected hole and never posts a practice card", () => {
+    const course = threeHoleCourse();
+    course.layouts![0].publishedHoleIds = [];
+    const result = play(course, world());
+    expect(course.layouts![0].publishedHoleIds).toEqual([]);
+    const saved = normalizePlayerPro(JSON.parse(JSON.stringify(result.career)), { seed: result.world.runSeed });
+    expect(saved.activeRound?.course.holes.map(h => h.id)).toEqual(["hole-2"]);
+    const round = autoFinishPlayerRound(saved.activeRound!, saved.skills);
+    expect(round.phase).toBe("round_complete");
+    expect(round.autoPlay).toBe(true);
+    expect(settlePlayerRound(saved, round).round).toBeNull();
+    const settled = settleRound({ course, world: { ...result.world, playerPro: { ...saved, activeRound: round } } } as GameState, round, 0)!;
+    expect(settled.playerPro?.skillXp).toEqual(saved.skillXp);
+    expect(settled.playerPro?.rounds).toEqual(saved.rounds);
+    expect(settled.cash).toBe(result.world.cash);
+    expect(settled.livingClub?.architecture.evidence[0].holeId).toBe("hole-2");
+  });
+  it("retains both visits but awards successful manual practice only once per hole each week", () => {
+    const course = threeHoleCourse();
+    let current = world();
+    const before = current.playerPro!;
+    for (let visit = 0; visit < 2; visit++) {
+      const result = play(course, current);
+      const round = { ...autoFinishPlayerRound(result.career.activeRound!, result.career.skills), autoPlay: false };
+      expect(round.shots.some(s => s.evidence.some(e => e.successful))).toBe(true);
+      const state = { course, world: { ...result.world, playerPro: { ...result.career, activeRound: round } } } as GameState;
+      const settled = settleRound(state, round, 0)!;
+      expect(settleRound({ ...state, world: settled }, round, 0)).toBeNull();
+      current = { ...settled, playerPro: { ...settled.playerPro!, activeRound: null } };
+    }
+    expect(new Set(current.livingClub?.architecture.evidence.map(e => e.roundId)).size).toBe(2);
+    expect(Object.values(current.playerPro!.skillXp).reduce((a,b) => a + b, 0)).toBe(1);
+    expect(current.playerPro!.handicapProfile).toEqual(before.handicapProfile);
+    expect(current.playerPro!.rounds).toHaveLength(0);
   });
 });

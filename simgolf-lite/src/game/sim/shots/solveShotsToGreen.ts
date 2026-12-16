@@ -1,10 +1,12 @@
 import type { Course, Point, Terrain } from "../../models/types";
+import { calculateLieEffect, isPlayableShotLie, shotClub } from "../../rules/shotEffects";
+import { LEGACY_SOLVER_CLUB_PROFILES } from "../../rules/dispersionRegistry";
 import type { GolferProfile } from "../golferProfiles";
 import { evalShotExpectedCost } from "./evalShotExpectedCost";
 import { BALANCE } from "../../balance/balanceConfig";
 import { courseWithEffectiveSurfaces } from "../../conditions/surfaceCare";
-import type { ShotSlopeContext } from "../../models/shotSlope";
-import { scoringShotFloor } from "./shotSearchDomain";
+import { elevationAtFrozenPoint, type ShotSlopeContext } from "../../models/shotSlope";
+import { scoringSlopeReads, scoringShotFloor } from "./shotSearchDomain";
 
 export interface ShotPlanStep {
   from: Point;
@@ -114,6 +116,23 @@ export function solveShotsToGreen(args: {
   }
   const strokeFloor = scoringShotFloor(course, tee, green, golfer);
 
+  // Resolve each lie once per solve. Tee markers may stand on ordinary rough
+  // before painting. Only the first stroke gets the tee's full club selection.
+  const lieClubs = new Map<Terrain, GolferProfile["clubs"]>();
+  const clubsFor = (lie: Terrain) => {
+    if (lie === "tee" || lie === "fairway") return golfer.clubs;
+    const known = lieClubs.get(lie);
+    if (known) return known;
+    if (!isPlayableShotLie(lie)) return [];
+    const effect = calculateLieEffect(lie, golfer.name === "SCRATCH" ? 100 : 0);
+    const options = golfer.clubs.flatMap(club => {
+      const profile = LEGACY_SOLVER_CLUB_PROFILES[golfer.name]?.find(entry => entry.name === club.name);
+      if (profile && !shotClub(profile.baseClubId)?.allowedLies.includes(lie)) return [];
+      return [{ ...club, carryYards: club.carryYards * effect.carryMultiplier }];
+    });
+    lieClubs.set(lie, options);
+    return options;
+  };
   const startK = key(tee);
   const goalK = key(green);
 
@@ -126,7 +145,7 @@ export function solveShotsToGreen(args: {
     evaluation: ReturnType<typeof evalShotExpectedCost>;
   } | null = null;
   for (const club of golfer.clubs) {
-    const direct = evalShotExpectedCost({ course, from: tee, to: green, golfer, club });
+    const direct = evalShotExpectedCost({ requireReach: true, course, from: tee, to: green, golfer, club });
     if (!direct.isValid || !Number.isFinite(direct.expectedShotCost)) continue;
     if (bestDirect == null || direct.expectedShotCost < bestDirect.evaluation.expectedShotCost) {
       bestDirect = { club, evaluation: direct };
@@ -151,10 +170,24 @@ export function solveShotsToGreen(args: {
 
   const dist = new Map<number, number>();
   const prev = new Map<number, { fromK: number; step: ShotPlanStep }>();
-  const pq = new MinHeap<number>();
+  const pq = new MinHeap<{ key: number; cost: number }>();
+  // On stable grids use a lower bound on the remaining strokes. Elevation
+  // differences telescope and route length cannot beat the straight line.
+  // No lie can carry farther than the golfer's longest full shot.
+  // Custom bags have no stable registry order. Keep their existing heap tie breaks.
+  const reach = golfer.clubs.every(c => LEGACY_SOLVER_CLUB_PROFILES[golfer.name]?.some(entry => entry.name === c.name))
+    ? Math.max(...golfer.clubs.map(c => c.carryYards)) * 1.05 : 0;
+  const readHeight = scoringSlopeReads(course)?.elevation;
+  const estimate = (p: Point) => {
+    if (strokeFloor !== 1 || !(reach > 0)) return 0;
+    if (p.x === green.x && p.y === green.y) return 0;
+    const yards = Math.hypot(p.x - green.x, p.y - green.y) * golfer.yardsPerTile;
+    const rise = elevationAtFrozenPoint(course, green, readHeight) - elevationAtFrozenPoint(course, p, readHeight);
+    return Math.max(1, Math.ceil((yards + rise * BALANCE.elevation.shotYardsPerStep) / reach - 1e-9));
+  };
 
   dist.set(startK, 0);
-  pq.push(0, startK);
+  pq.push(0, { key: startK, cost: 0 });
 
   // Sampled landing distances (fractions of carry) to keep branching under control.
   const fracs = [0.55, 0.75, 0.92, 1.0];
@@ -165,8 +198,8 @@ export function solveShotsToGreen(args: {
 
   while (pq.size && expansions++ < maxExpansions) {
     const cur = pq.pop()!;
-    const curK = cur.v;
-    const curD = cur.k;
+    const curK = cur.v.key;
+    const curD = cur.v.cost;
     const best = dist.get(curK);
     if (best == null || curD !== best) continue;
     if (curK === goalK) break;
@@ -179,35 +212,41 @@ export function solveShotsToGreen(args: {
     // or below that bound cannot change its score or selected predecessor.
     const minimumDistance = curD + 1;
 
-    for (const club of golfer.clubs) {
+    for (const club of curK === startK ? golfer.clubs : clubsFor(tileAt(course, from))) {
       const maxTiles = Math.max(1, Math.floor((club.carryYards / golfer.yardsPerTile) * 1.05));
-      for (const frac of fracs) {
-        const dTiles = clamp(Math.round(maxTiles * frac), 1, maxTiles);
-        for (const [ax, ay] of ANGLES_8) {
-          const to: Point = { x: from.x + ax * dTiles, y: from.y + ay * dTiles };
-          if (!inBounds(course, to)) continue;
-          if (!candidateOK(tileAt(course, to))) continue;
-          const toK = key(to);
-          const old = dist.get(toK);
-          if (strokeFloor === 1 && old !== undefined && minimumDistance >= old) continue;
-          const ev = evalShotExpectedCost({ course, from, to, golfer, club });
-          if (!ev.isValid || !Number.isFinite(ev.expectedShotCost)) continue;
-          const nd = curD + ev.expectedShotCost;
-          if (old == null || nd < old) {
-            dist.set(toK, nd);
-            prev.set(toK, {
-              fromK: curK,
-              step: {
-                from,
-                to,
-                club: club.name,
-                expectedShotCost: ev.expectedShotCost,
-                utilization: ev.utilization,
-                debug: ev.debug,
-                shotSlope: ev.shotSlope,
-              },
-            });
-            pq.push(nd, toK);
+      // Any intermediate landing needs at least one more stroke. The
+      // direct-to-green branch below still runs for this club.
+      const goalCost = dist.get(goalK);
+      if (strokeFloor !== 1 || goalCost == null || minimumDistance + 1 < goalCost) {
+        for (const frac of fracs) {
+          const dTiles = clamp(Math.round(maxTiles * frac), 1, maxTiles);
+          for (const [ax, ay] of ANGLES_8) {
+            const step = ax && ay ? Math.max(1, Math.round(dTiles * Math.SQRT1_2)) : dTiles;
+            const to: Point = { x: from.x + ax * step, y: from.y + ay * step };
+            if (!inBounds(course, to)) continue;
+            if (!candidateOK(tileAt(course, to))) continue;
+            const toK = key(to);
+            const old = dist.get(toK);
+            if (strokeFloor === 1 && old !== undefined && minimumDistance >= old) continue;
+            const ev = evalShotExpectedCost({ requireReach: true, course, from, to, golfer, club });
+            if (!ev.isValid || !Number.isFinite(ev.expectedShotCost)) continue;
+            const nd = curD + ev.expectedShotCost;
+            if (old == null || nd < old) {
+              dist.set(toK, nd);
+              prev.set(toK, {
+                fromK: curK,
+                step: {
+                  from,
+                  to,
+                  club: club.name,
+                  expectedShotCost: ev.expectedShotCost,
+                  utilization: ev.utilization,
+                  debug: ev.debug,
+                  shotSlope: ev.shotSlope,
+                },
+              });
+              pq.push(nd + estimate(to), { key: toK, cost: nd });
+            }
           }
         }
       }
@@ -215,7 +254,7 @@ export function solveShotsToGreen(args: {
       // Direct-to-green uses the same distance bound as sampled landings.
       const old = dist.get(goalK);
       if (strokeFloor === 1 && old !== undefined && minimumDistance >= old) continue;
-      const evG = evalShotExpectedCost({ course, from, to: green, golfer, club });
+      const evG = evalShotExpectedCost({ requireReach: true, course, from, to: green, golfer, club });
       if (evG.isValid && Number.isFinite(evG.expectedShotCost)) {
         const nd = curD + evG.expectedShotCost;
         if (old == null || nd < old) {
@@ -232,21 +271,16 @@ export function solveShotsToGreen(args: {
               shotSlope: evG.shotSlope,
             },
           });
-          pq.push(nd, goalK);
+          pq.push(nd, { key: goalK, cost: nd });
         }
       }
     }
 
-    // Only internally admitted stable scoring inputs prove every remaining
-    // edge costs >=1. Monotone addition bounds every suffix by minKey+1;
-    // strict relaxation also preserves every retained predecessor on equality.
-    // Unregistered/public inputs keep the original frontier bound and order.
+    // A pending key already includes its admissible suffix. Equal-cost
+    // alternatives cannot replace the first retained predecessor.
     const goalDistance = dist.get(goalK);
-    const unsettledDistance = pq.minKey;
-    if (goalDistance != null && (unsettledDistance == null
-      || (strokeFloor === 1 ? goalDistance <= unsettledDistance + 1 : goalDistance <= unsettledDistance))) break;
+    if (goalDistance != null && (pq.minKey == null || goalDistance <= pq.minKey)) break;
   }
-
   const best = dist.get(goalK);
   if (best == null || !Number.isFinite(best) || best > BALANCE.shots.water.maxExpectedShotsToGreen) {
     return { reachable: false, expectedShotsToGreen: best ?? Infinity, plan: [] };

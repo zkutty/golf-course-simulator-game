@@ -1,3 +1,4 @@
+import { refreshmentNote } from "./courseEncounterNotes";
 import { useEffect, useId, useState } from "react";
 import { GameTabs } from "./gameui/GameTabs";
 import { IconUi } from "../assets/icons/IconUi";
@@ -113,6 +114,14 @@ export function LiveOverview(props: { course?: Course; cash?: number; reservedMo
       <GameTabs id={`${id}-tabs`} panelId={`${id}-panel`} tabs={availableTabs.map(name => t(TAB_LABELS[name]))} activeTab={t(TAB_LABELS[activeTab])} onTabChange={label => { const next = availableTabs.find(name => t(TAB_LABELS[name]) === label); if (next) setTab(next); }} />
     </nav>
     <div id={`${id}-panel`} className="cc-live-overview-body" role="tabpanel" tabIndex={0} aria-labelledby={`${id}-tabs-tab-${availableTabs.indexOf(activeTab)}`}>
+    {activeTab === "golfers" && !!props.status.refreshments?.length && <details data-testid="refreshment-log" style={{ paddingBlock: 6, fontSize: ".8rem" }}>
+      <summary>{t("live.cart.log")} · {props.status.refreshments.length}</summary>
+      {props.status.refreshments.map(stop => <div key={stop.id} style={{ paddingBlock: 4 }}>
+        {refreshmentNote(stop)}
+        {golfers.some(g => g.id === stop.guestId && g.personId === stop.personId && g.courseId === stop.courseId) &&
+          <button onClick={() => props.onSelectGolfer(stop.guestId)}>{t("live.receipt.view", { guest: stop.guest })}</button>}
+      </div>)}
+    </details>}
     {activeTab === "golfers" && !!props.status.receipts?.length && <details data-testid="visit-history" style={{ padding: "4px 0 8px", fontSize: ".75rem" }}>
       <summary style={{ cursor: "pointer" }}>{t("live.receipt.history")} · {props.status.receipts.length}</summary>
       {props.status.receipts.map(receipt => {

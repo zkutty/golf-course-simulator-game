@@ -124,15 +124,19 @@ function decorationPlant(
 
 export const PLANT_REGISTRY = {
   "parkland-oak": obstaclePlant(
-    "parkland-oak", "Oak", "tree", "parkland", ["links"], "deciduous",
+    "parkland-oak", "White oak", "tree", "parkland", ["links"], "deciduous",
     "temperate-four-season", "parkland_tree_oak", 0.18, 2.4,
   ),
+  "parkland-white-pine": obstaclePlant(
+    "parkland-white-pine", "Eastern white pine", "tree", "parkland", [], "evergreen",
+    "temperate-four-season", "parkland_tree_pine", 0.18, 2.4,
+  ),
   "parkland-wild-shrub": obstaclePlant(
-    "parkland-wild-shrub", "Wild shrub", "bush", "parkland", ["links"],
+    "parkland-wild-shrub", "Mapleleaf viburnum", "bush", "parkland", ["links"],
     "deciduous", "temperate-four-season", "parkland_bush_wild_shrub", 0.08, 1.1,
   ),
   "parkland-perennial-bed": decorationPlant(
-    "parkland-perennial-bed", "Perennial bed", "flower_bed", "parkland", ["links"],
+    "parkland-perennial-bed", "Blazing star & coreopsis", "flower_bed", "parkland", ["links"],
     "flowering", "temperate-four-season", 0.22, 2.2,
   ),
   "parkland-annual-planter": decorationPlant(

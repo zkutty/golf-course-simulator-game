@@ -141,7 +141,7 @@ export function LiveControls(props: {
       <Stat label={translateCurrent(props.practicing ? "localHole.practice" : "live.onCourse")} value={props.practicing ? "2" : String(status.onCourse)} testId="live-stat-on-course" />
       <Stat label={translateCurrent("live.paidFinished")} value={`${status.paidStartsToday ?? "—"} / ${status.completedToday ?? "—"}`} testId="live-stat-starts-finished" />
       <Stat label={translateCurrent("live.feesToday")} value={money(status.greenFeesToday)} accent="#bbf7d0" />
-      <Stat label={translateCurrent("live.shopsToday")} value={money(status.concessionsToday)} accent="#fde68a" />
+      <Stat label={translateCurrent(status.refreshments?.some(stop => stop.result === "served") || status.pace.beverageRevenue ? "live.cart.sales" : "live.shopsToday")} value={money(status.concessionsToday)} accent="#fde68a" />
       <Stat label={translateCurrent("stat.cash")} value={money(cash)} accent={cash < 0 ? "#fca5a5" : "#e2e8f0"} />
       <Stat label={translateCurrent("stat.reputationShort")} value={`${Math.round(reputation)}`} />
 
@@ -164,6 +164,7 @@ function Stat(props: { label: string; value: string; accent?: string; testId?: s
     "On course": "Golfers currently playing or moving through the course.",
     [translateCurrent("live.paidFinished")]: translateCurrent("live.paidFinishedHelp"),
     "Fees today": "Green-fee revenue collected during the current in-game day.",
+    "Sales today": "Sales from shops, rentals and mobile refreshments today.",
     "Shops today": "Concession revenue collected during the current in-game day.",
     Cash: "Available operating cash after live income and expenses.",
     Rep: "Current course reputation, which supports future golfer demand.",

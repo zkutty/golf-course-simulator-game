@@ -1,4 +1,4 @@
-import type { ConcessionTransaction, ConcessionType, Course, WeekResult, World } from "../models/types";
+import type { ConcessionTransaction, ConcessionSource, Course, WeekResult, World } from "../models/types";
 import { translateCurrent } from "../../i18n/core";
 import { mulberry32, randInt } from "../../utils/rng";
 import { demandBreakdown, satisfactionBreakdown, satisfactionScore } from "./score";
@@ -211,7 +211,7 @@ function tickWeekSingle(
   // Revenue: visitors * price, but satisfaction affects repeat visits (baked into rep later)
   const greenFeeRevenue = playable ? visitors * course.baseGreenFee : visitors * BALANCE.visitors.testingRoundFee;
   const concessionRevenue = concessionTransactions.reduce((sum, tx) => sum + tx.amount, 0);
-  const byConcession = concessionTransactions.reduce<Partial<Record<ConcessionType, number>>>((totals, tx) => {
+  const byConcession = concessionTransactions.reduce<Partial<Record<ConcessionSource, number>>>((totals, tx) => {
     totals[tx.buildingType] = (totals[tx.buildingType] ?? 0) + tx.amount;
     return totals;
   }, {});

@@ -1,3 +1,5 @@
+import type { BuildingType } from "../game/models/types";
+import { clubCharacter } from "../game/presentation/clubCharacter";
 import { describe, expect, it } from "vitest";
 import { BIOME_KEYS, getBiomeDefinition } from "../game/models/biomes";
 import { translate } from "../i18n/core";
@@ -33,5 +35,28 @@ describe("registry-derived HUD course identity", () => {
     );
     expect(label).toMatch(/^⟦/);
     expect(label).toContain("Lïñks");
+  });
+});
+
+describe("amenity-based arrival identity", () => {
+  it.each(["links","desert"] as const)("preserves the existing %s identity at a full-service arrival", (theme) => {
+    const metrics = { slope: 113, averageDifficulty: 50, averageAesthetics: 50 };
+    expect(courseVibeLabel(theme, { ...metrics, character: "resort" })).toBe(courseVibeLabel(theme, metrics));
+    expect(courseVibeLabel(theme, { ...metrics, character: "club" })).toBe(courseVibeLabel(theme, metrics));
+  });
+
+  it("uses built services rather than the course name, fee or duplicate facilities", () => {
+    const venue = (price: number, ...services: BuildingType[]) => ({
+      name: "Resort", baseGreenFee: price, buildings: services.map((type,x) => ({ type,x,y:0 })),
+    });
+    const expected = (site: ReturnType<typeof venue>) => courseVibeLabel("parkland", {
+      slope: 113, averageDifficulty: 50, averageAesthetics: 50, character: clubCharacter(site),
+    }, (key, params) => translate("en", key, params));
+    for (const fee of [35,85,145]) {
+      expect(expected(venue(fee,"clubhouse"))).toBe("Everyday Parkland");
+      expect(expected(venue(fee,"clubhouse","snack_bar","snack_bar"))).toBe("Everyday Parkland");
+      expect(expected(venue(fee,"clubhouse","pro_shop","snack_bar"))).toBe("Parkland Club");
+      expect(expected(venue(fee,"clubhouse","pro_shop","snack_bar","cart_rental"))).toBe("Resort Parkland");
+    }
   });
 });

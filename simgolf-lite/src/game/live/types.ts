@@ -1,4 +1,4 @@
-import type { BiomeOperatingCostBreakdown, ConcessionTransaction, ConcessionType, CourseOperations, Difficulty, EconomicPressure, PaceCohort, PinRotation, Point, TeeSet } from "../models/types";
+import type { BiomeOperatingCostBreakdown, ConcessionTransaction, ConcessionType, ConcessionSource, CourseOperations, Difficulty, EconomicPressure, PaceCohort, PinRotation, Point, TeeSet } from "../models/types";
 import type { Personality } from "./personality";
 import type { LiveTournamentState } from "../tournaments/types";
 import type { DailyWeather, WeatherKind, WeatherModifiers } from "../seasons/types";
@@ -70,6 +70,10 @@ export type GolferArchetypeName =
   | "pro";
 
 export interface Golfer {
+  lastRefreshmentAt?: number;
+  refreshment?: import("./courseEncounters").Refreshment;
+  lastSharedShot?: import("./courseEncounters").SharedShot;
+  sharedShot?: import("./courseEncounters").SharedShot;
   id: number;
   name: string;
   personId?: string;
@@ -140,6 +144,10 @@ export interface Golfer {
 }
 
 export interface Arrival {
+  lastSharedShot?: import("./courseEncounters").SharedShot;
+  returningPersonality?: Personality;
+  firstBooking?: boolean;
+  returningSeed?: number;
   atMinute: number;
   archetype: GolferArchetypeName;
   courseId?: string;
@@ -223,6 +231,7 @@ export interface CoursePaceDayMetrics {
 
 export interface LiveState {
   localPractice?: import("../onboarding/localPractice").LocalPractice;
+  bookingWeek?: number;
   dayIndex: number; // 0-based day counter within the current week
   dayMinute: number; // current time of day (game-minutes past open)
   golfers: Golfer[]; // active + recently-finished (kept briefly for display)
@@ -233,8 +242,9 @@ export interface LiveState {
   paidStarts?: number;
   greenFeeCollected: number; // cash collected today (green fees)
   concessionCollected: number;
+  refreshments?: import("./courseEncounters").Refreshment[];
   concessionTransactions: ConcessionTransaction[];
-  concessionByType: Partial<Record<ConcessionType, number>>;
+  concessionByType: Partial<Record<ConcessionSource, number>>;
   roundsStarted: number;
   roundsFinished: number;
   satisfactionSum: number; // sum of finished golfers' mood*100
@@ -295,6 +305,8 @@ export interface RoundReactions {
 // Minimal per-golfer data the renderer needs each frame. Read from a ref so
 // the canvas never triggers React re-renders.
 export interface GolferRenderData {
+  courseRemark?: import("./courseEncounters").CourseRemark;
+  speaker?: string;
   id: number;
   personId?: string;
   x: number;
@@ -404,7 +416,7 @@ export interface DayResult {
     propertyVisitors?: number;
     paceOvertime?: number;
     paceCompensation?: number;
-    byConcession: Partial<Record<ConcessionType, number>>;
+    byConcession: Partial<Record<ConcessionSource, number>>;
     transactions: ConcessionTransaction[];
   };
   costs: number;

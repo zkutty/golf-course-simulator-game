@@ -202,6 +202,7 @@ describe("ZK-773 starting-capital certification", () => {
       expect(row.constructionShare).toBeLessThan(1);
     }
     expect(rows.find((row) => row.theme === "desert" && row.difficulty === "hard")).toMatchObject({ capital: 85_000 });
-    expect(hashCanonicalValue(rows)).toBe("3121e95f");
+    // Reach-limited route ratings change four-week receipts only.
+    expect(hashCanonicalValue(rows)).toBe("c6f0d784");
   });
 });

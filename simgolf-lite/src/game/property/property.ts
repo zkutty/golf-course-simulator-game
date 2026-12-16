@@ -1,4 +1,4 @@
-import type { ConcessionType, Course, TeeSet, World } from "../models/types";
+import type { ConcessionSource, Course, TeeSet, World } from "../models/types";
 import type {
   ClubProfessional,
   CommunityComplaint,
@@ -2483,7 +2483,7 @@ export function recordCoreCommerce(world: World, day: number, input: {
   greenFees: number;
   concessions: number;
   tournaments: number;
-  byConcession: Partial<Record<ConcessionType, number>>;
+  byConcession: Partial<Record<ConcessionSource, number>>;
 }): World {
   let enterprise = normalizePropertyEnterprise(world.enterprise);
   let sequence = enterprise.sequence;
@@ -2493,7 +2493,7 @@ export function recordCoreCommerce(world: World, day: number, input: {
     rows.push({ id: `commercial-${sequence++}`, week: world.week, day, category, description, revenue, cost: 0, visitors: 0, grossRevenue: revenue, variableCost: 0, netContribution: revenue, demand: 0, served: 0, denied: 0 });
   };
   push("green_fee", "Golf green fees", input.greenFees);
-  for (const [type, revenue] of Object.entries(input.byConcession) as Array<[ConcessionType, number]>) {
+  for (const [type, revenue] of Object.entries(input.byConcession) as Array<[ConcessionSource, number]>) {
     push(type === "cart_rental" ? "cart" : type === "pro_shop" ? "retail" : "food_beverage", `${type.replaceAll("_", " ")} transactions`, revenue);
   }
   const itemized = Object.values(input.byConcession).reduce((sum, value) => sum + (value ?? 0), 0);

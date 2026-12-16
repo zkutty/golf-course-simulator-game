@@ -1,3 +1,4 @@
+import { refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
 import { useId, useMemo, useState } from "react";
 import type { Course, StaffRole, World } from "../game/models/types";
 import type { AppProfile } from "../game/onboarding/profile";
@@ -153,7 +154,10 @@ export function LivingClubPanel(props: {
             </div>
             <h4>{t("livingClub.relationship")}</h4><progress aria-label={t("livingClub.relationship")} max={100} value={Math.max(0, selected.relationship.score + 50)} style={{ width: "100%" }}/><small>{t(`livingClub.relationship.${selected.relationship.tier}` as MessageKey)} · {formatNumber(selected.relationship.score, locale, { signDisplay: "exceptZero" })}</small>
             <h4>{t("livingClub.memories")}</h4><div style={{ display: "grid", gap: 6 }}>{selected.memories.slice().reverse().map((memory) => <div key={memory.id} style={{ borderLeft: "3px solid #b89052", paddingLeft: 8 }}><b>{t(`livingClub.memory.${memory.kind}` as MessageKey)}</b><small style={{ display: "block" }}>{memory.summary.startsWith("story.") ? t(memory.summary as MessageKey) : memory.summary}</small></div>)}</div>
-            <h4>{t("livingClub.history")}</h4><div style={{ display: "grid", gap: 4 }}>{selected.history.slice().reverse().map((visit) => <div key={visit.id} className="cc-living-club__history-row" style={{ display: "flex", justifyContent: "space-between" }}><span>{t("livingClub.weekDay", { week: formatNumber(visit.week, locale), day: formatNumber(visit.day + 1, locale) })} · {visit.courseName}</span><b>{formatNumber(visit.scoreToPar, locale, { signDisplay: "exceptZero" })}</b></div>)}</div>
+            <h4>{t("livingClub.history")}</h4><div style={{ display: "grid", gap: 4 }}>{selected.history.slice().reverse().map((visit) => <div key={visit.id} className="cc-living-club__history-row" style={{ display: "flex", justifyContent: "space-between" }}><span>{t("livingClub.weekDay", { week: formatNumber(visit.week, locale), day: formatNumber(visit.day + 1, locale) })} · {visit.courseName}
+              {visit.sharedShot && <small style={{ display: "block" }}>{sharedShotNote(visit.sharedShot)}</small>}
+              {visit.refreshment && <small style={{ display: "block" }}>{refreshmentNote(visit.refreshment)}</small>}
+            </span><b>{formatNumber(visit.scoreToPar, locale, { signDisplay: "exceptZero" })}</b></div>)}</div>
           </article>}
         </div>}
 

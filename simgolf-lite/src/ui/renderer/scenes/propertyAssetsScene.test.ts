@@ -328,3 +328,26 @@ describe("property asset scene ownership", () => {
     expect(hasOperation(created[1], "stroke", { width: 4, color: 0x9a8068, cap: "round", join: "round" })).toBe(true);
   });
 });
+
+describe("arrival character", () => {
+  it("varies the finish and entrance markers with services while preserving the real entrance route", () => {
+    const objects = container();
+    const scene = createPropertyAssetsSceneSystem(objects as unknown as PIXI.Container, { createGraphics: () => graphics() as unknown as PIXI.Graphics });
+    const parking = asset("property-parking-starter","parking","access",3,{
+      surface:"gravel", width:6, height:5, pedestrianRoute:{ id:"walk", points:[{x:5,y:1},{x:5,y:0}] },
+    });
+    const frame = snapshot(1,[parking],()=>0);
+    const before = JSON.stringify(parking);
+    const services = ["clubhouse","pro_shop","snack_bar","cart_rental"] as const;
+    for (const [size, finish] of [[1,0xe0c595],[3,0xc98865],[4,0xffe2a6]] as const) {
+      const buildings = services.slice(0,size).map((type,x)=>({ type,x,y:12 }));
+      scene.update?.({...frame, firstFairway:true, course:{...frame.course, buildings, theme:"parkland"}});
+      const g = objects.children[0] as FakeGraphics;
+      expect(hasOperation(g,"stroke",{width:14,color:finish})).toBe(true);
+      expect(g.operations).toContainEqual(["moveTo",...Object.values(worldToIso(5.5,1.5,0,0))]);
+      expect(g.operations.some(([op,color])=>op === "fill" && color === 0x226866)).toBe(size===4);
+    }
+    expect(JSON.stringify(parking)).toBe(before);
+    scene.destroy?.();
+  });
+});

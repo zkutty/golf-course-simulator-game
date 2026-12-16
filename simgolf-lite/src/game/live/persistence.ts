@@ -1,3 +1,4 @@
+import { validSharedShot, validRefreshment, validReturningPersonality } from "./courseEncounters";
 import { validVisitReceipts } from "./visitReceipts";
 import { normalizeLocalPractice } from "../onboarding/localPractice";
 import type { Point } from "../models/types";
@@ -200,6 +201,11 @@ function pinRotationsByHole(value: unknown, holeIds: unknown): boolean {
 function golfer(value: unknown): value is Golfer {
   if (!isRecord(value)) return false;
   if (!Number.isInteger(value.id) || typeof value.name !== "string" || typeof value.archetype !== "string") return false;
+  if (value.refreshment !== undefined && (!validRefreshment(value.refreshment) || value.refreshment.guestId !== value.id
+    || value.refreshment.courseId !== value.courseId || value.refreshment.personId !== value.personId)) return false;
+  if (value.sharedShot !== undefined && (!validSharedShot(value.sharedShot) || value.sharedShot.courseId !== value.courseId)) return false;
+  if (value.lastSharedShot !== undefined && !validSharedShot(value.lastSharedShot)) return false;
+  if (value.lastRefreshmentAt !== undefined && !finite(value.lastRefreshmentAt)) return false;
   if (!isRecord(value.personality) || value.personality.prefs == null || typeof value.color !== "string") return false;
   if (!Array.isArray(value.segments) || value.segments.length > MAX_SEGMENTS_PER_GOLFER || value.segments.some((s) => !segment(s))) return false;
   if (value.lastMotionSegmentIndex != null && (!Number.isInteger(value.lastMotionSegmentIndex)
@@ -271,6 +277,9 @@ function golfer(value: unknown): value is Golfer {
 function arrival(value: unknown): value is Arrival {
   if (!isRecord(value) || !finite(value.atMinute) || typeof value.archetype !== "string") return false;
   if (value.courseId != null && typeof value.courseId !== "string") return false;
+  if (value.returningPersonality !== undefined && !validReturningPersonality(value.returningPersonality)) return false;
+  if (value.returningSeed !== undefined && !finite(value.returningSeed)) return false;
+  if (value.lastSharedShot !== undefined && !validSharedShot(value.lastSharedShot)) return false;
   if (value.paceIdentityAtVisit != null && (!finite(value.paceIdentityAtVisit) || value.paceIdentityAtVisit < 0 || value.paceIdentityAtVisit > 1)) return false;
   if (value.tournament == null) return true;
   return isRecord(value.tournament) && typeof value.tournament.eventId === "string" &&
@@ -331,6 +340,9 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
   if (!Array.isArray(state.golfers) || state.golfers.length > MAX_GOLFERS || state.golfers.some((g) => !golfer(g))) return null;
   if (!Array.isArray(state.arrivals) || state.arrivals.length > MAX_ARRIVALS || state.arrivals.some((a) => !arrival(a))) return null;
   if (!tournament(state.tournament)) return null;
+  if (state.bookingWeek !== undefined && !Number.isInteger(state.bookingWeek)) return null;
+  if (state.refreshments !== undefined && (!Array.isArray(state.refreshments) || state.refreshments.length > 48
+    || !state.refreshments.every(validRefreshment) || new Set(state.refreshments.map(r => r.id)).size !== state.refreshments.length)) return null;
   if (state.receipts !== undefined && !validVisitReceipts(state.receipts)) return null;
   if (state.paidStarts !== undefined && (!finite(state.paidStarts) || !Number.isInteger(state.paidStarts)
     || state.paidStarts < 0 || !finite(state.roundsStarted) || state.paidStarts > state.roundsStarted)) return null;

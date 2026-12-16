@@ -137,6 +137,7 @@ const TERRAIN_LABEL_KEYS: Record<Terrain, MessageKey> = {
 
 const PLANT_LABEL_KEYS: Record<PlantId, MessageKey> = {
   "parkland-oak": "designDock.plant.parklandOak",
+  "parkland-white-pine": "designDock.plant.parklandWhitePine",
   "parkland-wild-shrub": "designDock.plant.parklandWildShrub",
   "parkland-perennial-bed": "designDock.plant.parklandPerennialBed",
   "parkland-annual-planter": "designDock.plant.parklandAnnualPlanter",

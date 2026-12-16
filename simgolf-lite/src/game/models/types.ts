@@ -363,11 +363,16 @@ export interface Building {
   siteGrade?: BuildingSiteGradeRecordV1;
 }
 
+/** Mobile service contributes to concessions without impersonating a building. */
+export type ConcessionSource = ConcessionType | "beverage_cart";
 export interface ConcessionTransaction {
+  courseId?: string;
+  personId?: string;
+  holeId?: string;
   id: string;
   golferId: number;
   golferName: string;
-  buildingType: ConcessionType;
+  buildingType: ConcessionSource;
   buildingX: number;
   buildingY: number;
   item: string;
@@ -692,7 +697,7 @@ export interface WeekResult {
     propertyVisitors?: number;
     paceOvertime?: number;
     paceCompensation?: number;
-    byConcession: Partial<Record<ConcessionType, number>>;
+    byConcession: Partial<Record<ConcessionSource, number>>;
     transactions: ConcessionTransaction[];
   };
   costs: number;

@@ -161,3 +161,35 @@ export function meadowEdgePixel(coverage: number): [number, number, number, numb
   return [Math.round(55 - 14 * coverage), Math.round(121 - 32 * coverage),
     Math.round(60 - 18 * coverage), Math.round(226 * a * a * (3 - 2 * a))];
 }
+
+/** A second, sparse weave of leaning stems for the unmown cut only.
+ * Groups of blades share a root and seed heads, not a tile-by-tile stamp. */
+export const DEEP_WEAVE_SIZE = 256;
+export const DEEP_WEAVE_TILES = 16;
+export function buildDeepWeave(): Uint8Array {
+  const n = DEEP_WEAVE_SIZE;
+  const pixels = new Uint8Array(n * n * 4);
+  const ink = (x: number, y: number, r: number, g: number, b: number, a: number) => {
+    const offset = (((Math.round(y) + n) % n) * n + (Math.round(x) + n) % n) * 4;
+    pixels[offset] = Math.round(r * a / 255);
+    pixels[offset + 1] = Math.round(g * a / 255);
+    pixels[offset + 2] = Math.round(b * a / 255);
+    pixels[offset + 3] = a;
+  };
+  for (let i = 0; i < 760; i++) {
+    const x = random(i, 502) * n, y = random(i, 503) * n;
+    const lean = .58 + .31 * Math.sin(x * 4 * Math.PI / n);
+    const tall = random(i, 504);
+    for (let shoot = -1; shoot <= 1; shoot++) {
+      const height = 2.2 + tall * 2.4 - .85 * Math.abs(shoot);
+      const angle = lean + .55 * shoot;
+      for (let t = 0; t < height; t++) {
+        const u = x + Math.sin(angle) * t, v = y - Math.cos(angle) * t;
+        ink(u + 1, v + 1, 22, 51, 29, 97);
+        if (t + 1 >= height && tall > .73 && shoot === 0) ink(u, v, 219, 197, 123, 138);
+        else ink(u, v, 123, 158, 66, 68 + t * 11);
+      }
+    }
+  }
+  return pixels;
+}

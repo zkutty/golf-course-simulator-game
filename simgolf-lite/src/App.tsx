@@ -1117,6 +1117,7 @@ export default function App() {
   const [playerShotAim, setPlayerShotAim] = useState<PlayerProPoint | null>(null);
   const [playerShotPreview, setPlayerShotPreview] = useState<PlayerShotPreview | null>(null);
   const [receivePlayerShotPreview] = useState(() => createPlayerShotPreviewReceiver(setPlayerShotPreview));
+  const practiceFromReview = useRef(false);
   const playerRoundResumeSpeedRef = useRef<SpeedName>("1x");
   const storyResumeSpeedRef = useRef<SpeedName>("1x");
   const majorStoryPausedRef = useRef(false);
@@ -1634,19 +1635,21 @@ export default function App() {
     return null;
   }, [enterPlayerRoundView, gameSession, live.status.dayIndex, updatePlayerPro]);
 
-  const beginArchitectureTestRound = useCallback(async (layoutId: string): Promise<string | null> => {
+  const beginArchitectureTestRound = useCallback(async (layoutId: string, requested?: string, tee?: TeeSet, pin?: PinRotation, partnerId?: string): Promise<string | null> => {
     const { startArchitectureTestPlayerRound } = await import("./game/competition/equipmentMentor");
     const current = gameSession.getState();
-    const holeId = architectureFilters.holeId === "all"
-      ? current.course.holes.find((hole) => hole.id)?.id
-      : architectureFilters.holeId;
+    const holeId = requested ?? (architectureFilters.holeId === "all"
+      ? courseForLayout(current.course, layoutId).holes.find(h => h.tee && h.green)?.id
+      : architectureFilters.holeId);
     if (!holeId) return t("architecture.review.testNeedsHole");
-    const started = startArchitectureTestPlayerRound({ course: current.course, world: current.world, layoutId, holeId, teeSet: architectureFilters.teeSet === "all" ? "member" : architectureFilters.teeSet, pinRotation: architectureFilters.pinRotation === "all" ? "A" : architectureFilters.pinRotation, day: live.status.dayIndex });
+    const started = startArchitectureTestPlayerRound({ course: current.course, world: current.world, layoutId, holeId, partnerId, teeSet: tee ?? (architectureFilters.teeSet === "all" ? "member" : architectureFilters.teeSet), pinRotation: pin ?? (architectureFilters.pinRotation === "all" ? "A" : architectureFilters.pinRotation), day: live.status.dayIndex });
     if (!started.ok) return started.reason === "setup" ? t("architecture.review.testNeedsCompleteHole") : started.reason;
+    practiceFromReview.current = !requested;
     setWorld(() => started.world);
     enterPlayerRoundView(started.career);
+    playerRoundResumeSpeedRef.current = live.speed;
     return null;
-  }, [architectureFilters, enterPlayerRoundView, gameSession, live.status.dayIndex, setWorld, t]);
+  }, [architectureFilters, enterPlayerRoundView, gameSession, live.speed, live.status.dayIndex, setWorld, t]);
 
   useEffect(() => {
     const living = normalizeLivingClub(world.livingClub);
@@ -1944,11 +1947,17 @@ export default function App() {
       cohortId: "all",
       mobilityMode: "all",
     });
-    setShowArchitectureReview(true);
+    const practice = round.kind === "exhibition" && round.course.holes.length === 1;
+    setShowArchitectureReview(!practice || practiceFromReview.current);
+    practiceFromReview.current = false;
+    if (practice) {
+      selectWorkspace("design");
+      setSelectedTeeSet(round.teeSet);
+    }
     setPlayerShotAim(null);
     setShowPlayerPro(false);
     live.setSpeed(playerRoundResumeSpeedRef.current);
-  }, [gameSession, live, setWorld]);
+  }, [gameSession, live, selectWorkspace, setWorld]);
 
   const runStaffCommand = useCallback((command: Parameters<typeof applyStaffCommand>[1]): string | null => {
     const snapshot = gameSession.getState().world;
@@ -6868,6 +6877,8 @@ export default function App() {
               day={live.status.dayIndex}
               onUpdateIdentity={(identity) => updatePlayerPro((career) => ({ ...career, identity }))}
               onStartRound={beginPlayerRound}
+              onPractice={beginArchitectureTestRound}
+              initialHoleId={course.holes[activeHoleIndex]?.id}
               onTrain={trainPlayerPro}
               onChallenge={challengePlayerPro}
               onMentorChallenge={beginMentorTechniqueChallenge}
@@ -7274,6 +7285,10 @@ export default function App() {
         activeHoleIndex={activeHoleIndex}
         setActiveHoleIndex={editorMode === "HOLE_WIZARD" ? selectWizardHole : setActiveHoleIndex}
         onEnterHoleEditMode={enterHoleEditMode}
+        onPracticeHole={!activePlayerRound && !activeTutorial ? () => {
+          void beginArchitectureTestRound(activeLayout.id, course.holes[activeHoleIndex]?.id, selectedTeeSet, course.activePinRotation ?? "A")
+            .then(reason => { if (reason) setPaintFeedback(reason); });
+        } : undefined}
         wizardStep={wizardStep}
         draftTee={draftTee}
         draftGreen={draftGreen}

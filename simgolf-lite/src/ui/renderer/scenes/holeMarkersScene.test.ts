@@ -10,6 +10,7 @@ import { entityDepth } from "../../../game/render/objectPlacement";
 import { createM23CourseSetupReferenceCourse } from "../../../game/testing/referenceCourse";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import { createHoleMarkersSceneSystem } from "./holeMarkersScene";
+import { teeWalkClearance } from "./teeDecks";
 
 interface FakeDisplay {
   parent: FakeContainer | null;
@@ -296,5 +297,64 @@ describe("hole marker scene ownership", () => {
     expect(decals.children).toHaveLength(0);
     expect(objects.children).toHaveLength(0);
     expect(created.every((display) => display.destroyed)).toBe(true);
+  });
+});
+
+describe("grounded tee groups", () => {
+  it("keeps every tee visible while following the actual set at address without a rebuild", () => {
+    const decals = container();
+    const scene = createHoleMarkersSceneSystem(decals as unknown as PIXI.Container, container() as unknown as PIXI.Container,
+      { createGraphics: () => graphics() as unknown as PIXI.Graphics });
+    scene.create?.(snapshot());
+    const opacity = () => decals.children.slice(0,3).map(g => (g as unknown as PIXI.Graphics).alpha);
+    scene.tick(100, [{x: 3, y: 3, teeSet: "championship", currentHoleId: HOLE.id}]);
+    expect(opacity()).toEqual([.73,.73,1]);
+    scene.tick(160, [{x: 1, y: 3, teeSet: "forward", currentHoleId: HOLE.id}]);
+    expect(opacity()).toEqual([1,.73,.73]);
+    scene.tick(220, [{x: 1, y: 3, teeSet: "forward", currentHoleId: "neighbor"}]);
+    expect(opacity()).toEqual([1,1,1]);
+    expect(scene.rebuildCount()).toBe(1);
+    scene.destroy?.();
+  });
+
+  it("centres all marker pairs on the real tee and faces the first waypoint at all bearings", () => {
+    for (const rotation of [0,90,180,270] as const) {
+      const decals = container();
+      const scene = createHoleMarkersSceneSystem(decals as unknown as PIXI.Container, container() as unknown as PIXI.Container,
+        { createGraphics: () => graphics() as unknown as PIXI.Graphics });
+      const hole = { ...HOLE, waypoints: [{x: 8, y: 3}] };
+      const frame = snapshot({ holes: [hole], surfaceHeightAt: () => 2, rotation, graphicsQuality: "low" });
+      const before = JSON.stringify(frame.holes);
+      scene.create?.(frame);
+      const member = decals.children[1] as unknown as ReturnType<typeof graphics>;
+      const centre = tileCenterIso(2,3,2,rotation);
+      const coords = member.poly.mock.calls[1][0] as number[];
+      expect((Math.max(...coords.filter((_, i)=>!(i%2))) + Math.min(...coords.filter((_, i)=>!(i%2)))) / 2).toBeCloseTo(centre.x);
+      expect((Math.max(...coords.filter((_, i)=>i%2)) + Math.min(...coords.filter((_, i)=>i%2))) / 2).toBeCloseTo(centre.y);
+      const [[x1,y1],[x2,y2]] = member.circle.mock.calls;
+      expect(Math.abs((x1-x2) / (y1-y2))).toBeCloseTo(2);
+      expect(JSON.stringify(frame.holes)).toBe(before);
+      scene.destroy?.();
+    }
+  });
+});
+
+describe("short mown tee walks", () => {
+  it("keeps the intervening terrain, another hole, slopes and facilities authoritative", () => {
+    const frame = snapshot(), a = { x: 3, y: 4 }, b = { x: 8, y: 4 };
+    const course = { ...frame.course, buildings: [], decorations: [], estate: undefined, property: undefined };
+    const tiles = Array<"rough"|"sand"|"water"|"tee">(course.width * course.height).fill("rough");
+    const walkway = { ...frame, course, effectiveTiles: tiles, obstacles: [], holes: [] };
+    expect(teeWalkClearance(walkway)(a,b,0)).toBe(true);
+    expect(teeWalkClearance(walkway)(a,{x: 20, y: 4},0)).toBe(false);
+    for (const t of ["sand","water"] as const) {
+      tiles[course.width * 4 + 5] = t;
+      expect(teeWalkClearance(walkway)(a,b,0)).toBe(false);
+    }
+    tiles[course.width * 4 + 5] = "tee";
+    const neighbor = { ...HOLE, teeBoxes: { member: {x:5,y:4} } };
+    expect(teeWalkClearance({ ...walkway, holes: [HOLE, neighbor] })(a,b,0)).toBe(false);
+    expect(teeWalkClearance({ ...walkway, course: { ...course, buildings: [{x: 5, y: 4, type: "clubhouse"}] } })(a,b,0)).toBe(false);
+    expect(teeWalkClearance({ ...walkway, surfaceHeightAt: x => x > 5 ? 2 : 0 })(a,b,0)).toBe(false);
   });
 });

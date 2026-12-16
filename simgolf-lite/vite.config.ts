@@ -100,6 +100,9 @@ export default defineConfig({
         // systems and visual tuning iterate. Keep Pixi isolated because its
         // renderer backends already fan out into their own lazy chunks.
         manualChunks(id) {
+          // Cache the shared English dictionary independently of simulation
+          // releases. It remains part of the measured critical transfer.
+          if (id.endsWith("/src/i18n/catalog.ts") || id.endsWith("/src/i18n/generatedCatalog.ts")) return "messages";
           // Property overlays are a stable scene system and include the
           // arrival graph renderer; keep them cacheable across game updates.
           if (id.endsWith("/src/ui/renderer/scenes/propertyAssetsScene.ts")) return "property-assets";

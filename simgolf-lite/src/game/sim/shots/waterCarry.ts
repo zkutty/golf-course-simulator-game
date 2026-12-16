@@ -57,6 +57,8 @@ export function evalShotWithWaterCarry(args: {
   to: Point;
   golfer: GolferProfile;
   club: ClubSpec;
+  /** Planning requires reaching the target. Play may aim past the landing point. */
+  requireReach?: boolean;
   /** Optional frozen evaluation facts for retained/replayed shots. */
   shotSlope?: ShotSlopeContext;
   /** Temporary compatibility spelling for integrations using `slopeContext`. */
@@ -76,6 +78,12 @@ export function evalShotWithWaterCarry(args: {
     handedness: args.handedness,
   });
 
+  // A low expected penalty cannot make an unreachable target a one-shot route.
+  // Match the search envelope using the actual slope-adjusted length, including diagonals.
+  if (args.requireReach && !(base.utilization <= 1.05)) {
+    return { ...base, isValid: false, expectedShotCost: Infinity,
+      debug: [...base.debug, "invalid: target beyond carry allowance"] };
+  }
   const waterCarryYards = longestWaterRun(course, from, to) * golfer.yardsPerTile;
 
   if (waterCarryYards > 0) {

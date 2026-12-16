@@ -198,7 +198,14 @@ function blendTint(base: number, target: number, weight: number) {
 /** Broadleaf stands turn at slightly different rates. Evergreen needles
  * keep their colour except for a cool cast in actual frost. */
 export function groveCrownTint(tree: Obstacle, frame: NaturalPropFrame, tint: number, season?: WoodlandSeason) {
-  if (tree.type !== "tree" || tree.origin === "player" || !season) return tint;
+  if (tree.type !== "tree" || !season) return tint;
+  // Never infer a planted species from another biome’s fallback art.
+  if (tree.origin === "player") {
+    if (tree.plantId === "parkland-white-pine" && frame === "parkland_tree_pine") {
+      return blendTint(tint, season.frost ? 0xd0edff : 0x9dd4c5, season.frost ? .59 : .32);
+    }
+    if (tree.plantId !== "parkland-oak" || frame !== "parkland_tree_oak") return tint;
+  }
   const rank = (Math.imul(tree.x, 73856093) ^ Math.imul(tree.y, 19349663)) >>> 0;
   if (frame === "parkland_tree_fir" || frame === "parkland_tree_pine") {
     return season.frost ? blendTint(tint, 0xc0eaff, 0.64) : tint;

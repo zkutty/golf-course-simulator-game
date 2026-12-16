@@ -1,4 +1,4 @@
-import type { ConcessionType, WeekResult } from "../models/types";
+import type { ConcessionSource, WeekResult } from "../models/types";
 import type { MobilityCourseAggregate } from "../m51/types";
 import { mergeMobilityProductSettlements } from "../m51/mobility";
 import type { DayResult } from "./types";
@@ -25,7 +25,7 @@ export function weekResultFromLedger(ledger: LiveWeekLedger): WeekResult {
   const revenue = ledger.days.reduce((sum, day) => sum + day.revenue, 0);
   const costs = ledger.days.reduce((sum, day) => sum + day.costs, 0);
   const satisfactionWeight = ledger.days.reduce((sum, day) => sum + day.avgSatisfaction * day.rounds, 0);
-  const byConcession: Partial<Record<ConcessionType, number>> = {};
+  const byConcession: Partial<Record<ConcessionSource, number>> = {};
   const perCourse = new Map<string, NonNullable<WeekResult["perCourse"]>[number] & { satisfactionWeight: number }>();
   const weatherDays = ledger.days.flatMap((day) => day.weather ? [day.weather] : []);
   const biomeDays = ledger.days.flatMap((day) => day.biomeEconomy ? [day.biomeEconomy] : []);
@@ -38,7 +38,7 @@ export function weekResultFromLedger(ledger: LiveWeekLedger): WeekResult {
   );
 
   for (const day of ledger.days) {
-    for (const [type, amount] of Object.entries(day.revenueBreakdown.byConcession) as Array<[ConcessionType, number]>) {
+    for (const [type, amount] of Object.entries(day.revenueBreakdown.byConcession) as Array<[ConcessionSource, number]>) {
       byConcession[type] = (byConcession[type] ?? 0) + amount;
     }
     for (const row of day.perCourse ?? []) {

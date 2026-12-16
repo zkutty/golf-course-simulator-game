@@ -7,6 +7,7 @@
  */
 export const PLANT_IDS = [
   "parkland-oak",
+  "parkland-white-pine",
   "parkland-wild-shrub",
   "parkland-perennial-bed",
   "parkland-annual-planter",

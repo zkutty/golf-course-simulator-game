@@ -1,4 +1,5 @@
 import { normalizeFavorite, normalizeFavoriteSample, observeClubFavorite } from "./clubFavorite";
+import { validSharedShot, validRefreshment, validReturningPersonality } from "../live/courseEncounters";
 import { requestedPinForHole } from "../live/pinSetup";
 import type {
   Course,
@@ -188,6 +189,14 @@ function normalizeMemory(raw: unknown): PersonMemory | null {
   };
 }
 
+function normalizeVisit(visit: NonNullable<RegularCandidate["firstVisit"]>) {
+  return {
+    ...visit,
+    sharedShot: validSharedShot(visit.sharedShot) && visit.sharedShot.courseId === visit.courseId ? visit.sharedShot : undefined,
+    refreshment: validRefreshment(visit.refreshment) && visit.refreshment.courseId === visit.courseId ? visit.refreshment : undefined,
+  };
+}
+
 function normalizeRegular(raw: unknown): RegularGolfer | null {
   if (!raw || typeof raw !== "object") return null;
   const regular = raw as RegularGolfer;
@@ -218,7 +227,9 @@ function normalizeRegular(raw: unknown): RegularGolfer | null {
     recentThoughts: Array.isArray(regular.recentThoughts)
       ? regular.recentThoughts.filter((item): item is string => typeof item === "string").slice(-4)
       : [],
-    history: Array.isArray(regular.history) ? regular.history.slice(-MAX_VISITS) : [],
+    guestSeed: Number.isInteger(regular.guestSeed) ? regular.guestSeed : undefined,
+    guestPersonality: validReturningPersonality(regular.guestPersonality) ? regular.guestPersonality : undefined,
+    history: Array.isArray(regular.history) ? regular.history.slice(-MAX_VISITS).filter(Boolean).map(normalizeVisit) : [],
   };
 }
 
@@ -228,6 +239,10 @@ function normalizeCandidate(raw: unknown): RegularCandidate | null {
   if (!candidate.key || !candidate.name) return null;
   return {
     ...candidate,
+    personId: typeof candidate.personId === "string" && candidate.key === "person:" + candidate.personId ? candidate.personId : undefined,
+    guestSeed: Number.isInteger(candidate.guestSeed) ? candidate.guestSeed : undefined,
+    guestPersonality: validReturningPersonality(candidate.guestPersonality) ? candidate.guestPersonality : undefined,
+    firstVisit: candidate.firstVisit && typeof candidate.firstVisit === "object" ? normalizeVisit(candidate.firstVisit) : undefined,
     visits: Math.max(1, Math.floor(finite(candidate.visits, 1))),
     firstWeek: Math.max(1, Math.floor(finite(candidate.firstWeek, 1))),
     lastWeek: Math.max(1, Math.floor(finite(candidate.lastWeek, 1))),
@@ -276,6 +291,7 @@ function normalizeEvidence(raw: unknown): ArchitectureShotEvidence | null {
   const appliedWind = cloneValidAppliedWind(evidence.appliedWind);
   return {
     ...baseEvidence,
+    holeThought: typeof evidence.holeThought === "string" ? evidence.holeThought.trim().slice(0, 144) : undefined,
     pinRotation,
     ...(validPoint(evidence.aim) ? { aim: { ...evidence.aim } } : { aim: undefined }),
     ...(validPoint(evidence.physicalRest) ? { physicalRest: { ...evidence.physicalRest } } : { physicalRest: undefined }),
@@ -505,8 +521,12 @@ function scoreSegment(archetype: string): string {
 
 export function recordLivingClubRound(world: World, course: Course, round: CompletedRound, day: number): World {
   let living = normalizeLivingClub(world.livingClub);
-  const key = candidateKey(round.golferName, round.archetype);
-  const priorRegular = living.regulars.find((item) => candidateKey(item.name, item.archetype) === key);
+  // Never join a booked person to a matching display name. The legacy
+  // aggregate path remains available only to old, unidentified records.
+  const key = round.personId ? "person:" + round.personId : candidateKey(round.golferName, round.archetype);
+  const priorRegular = living.regulars.find((item) => round.personId
+    ? item.id === round.personId
+    : !item.guestPersonality && candidateKey(item.name, item.archetype) === key);
   const priorCandidate = living.candidates.find((item) => item.key === key);
   const courseId = round.courseId ?? course.activeCourseId ?? "course-primary";
   const courseName = round.courseName ?? course.name;
@@ -525,9 +545,12 @@ export function recordLivingClubRound(world: World, course: Course, round: Compl
       }
     : {
         key,
+        personId: round.personId,
+        guestPersonality: round.guestPersonality,
+        guestSeed: round.capabilities?.seed,
         name: round.golferName,
         archetype: round.archetype,
-        visits: 1,
+        visits: (priorRegular?.visits ?? 0) + 1,
         firstWeek: world.week,
         lastWeek: world.week,
         lastDay: day,
@@ -535,9 +558,11 @@ export function recordLivingClubRound(world: World, course: Course, round: Compl
         bestToPar: round.scoreToPar,
         courseIds: [courseId],
       };
-  const customer = world.enterprise?.customers.find((item) => candidateKey(item.name, round.archetype) === key || item.name.toLocaleLowerCase() === round.golferName.toLocaleLowerCase());
+  const customer = priorRegular?.customerId
+    ? world.enterprise?.customers.find((item) => item.id === priorRegular.customerId)
+    : undefined;
   const household = customer ? world.enterprise?.residents.find((item) => item.customerIds?.includes(customer.id)) : undefined;
-  const regularId = priorRegular?.id ?? `regular-${hashText(`${world.runSeed}:${key}`).toString(36)}`;
+  const regularId = priorRegular?.id ?? round.personId ?? `regular-${hashText(`${world.runSeed}:${key}`).toString(36)}`;
   const visit = {
     id: `visit-${regularId}-${world.week}-${day}-${candidate.visits}`,
     week: world.week,
@@ -547,7 +572,11 @@ export function recordLivingClubRound(world: World, course: Course, round: Compl
     scoreToPar: round.scoreToPar,
     mood: Number(round.mood.toFixed(3)),
     favoriteHoleId: holeId,
+    roundId: "live-" + world.week + "-" + day + "-" + round.golferId,
+    sharedShot: round.sharedShot,
+    refreshment: round.refreshment,
   };
+  if (candidate.visits === 1) candidate.firstVisit = visit;
   const memory: PersonMemory = {
     id: `memory-${visit.id}`,
     week: world.week,
@@ -561,6 +590,8 @@ export function recordLivingClubRound(world: World, course: Course, round: Compl
   const shouldPromote = !!priorRegular || candidate.visits >= 2;
   const regular: RegularGolfer | null = shouldPromote ? {
     id: regularId,
+    guestPersonality: priorRegular?.guestPersonality ?? round.guestPersonality,
+    guestSeed: priorRegular?.guestSeed ?? priorCandidate?.guestSeed ?? round.capabilities?.seed,
     kind: "regular",
     name: round.golferName,
     archetype: round.archetype,
@@ -586,7 +617,7 @@ export function recordLivingClubRound(world: World, course: Course, round: Compl
       round.mood >= .8 ? `I keep thinking about ${courseName}.` : `There is still something to solve at ${courseName}.`,
       ...(priorRegular?.recentThoughts ?? []),
     ].slice(0, 4),
-    history: [...(priorRegular?.history ?? []), visit].slice(-MAX_VISITS),
+    history: [...(priorRegular?.history ?? (priorCandidate?.firstVisit ? [priorCandidate.firstVisit] : [])), visit].slice(-MAX_VISITS),
   } : null;
   if (regular) regular.relationship.tier = relationshipTier(regular.relationship.score, regular.rounds);
   living = {
@@ -631,6 +662,7 @@ export function recordLivingClubRound(world: World, course: Course, round: Compl
     waitMinutes: round.waitMinutes ?? 0,
     lieBefore: shot.lieBefore,
     lieAfter: shot.lieAfter,
+    holeThought: shot.shotNumber === 1 ? round.holeReactions?.find(r => r.holeId === shot.holeId)?.thought?.slice(0, 144) : undefined,
     shotSlope: shot.shotSlope,
     slopeExplanation: shot.slopeExplanation ?? shotSlopeExplanation(shot.shotSlope),
     appliedWind: cloneValidAppliedWind(shot.sharedOutcome?.appliedWind),

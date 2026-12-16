@@ -135,6 +135,7 @@ export interface RenderSnapshot {
   readonly showObstacles: boolean;
   readonly showMarkers?: boolean;
   readonly selectedTeeSet?: TeeSet;
+  readonly activeTeeHoleIndex?: number;
   readonly flagColor?: string;
   /** Sampled geometry stays visual-only; semantic targets come from shotPlan. */
   readonly activePath?: readonly Point[];
@@ -193,6 +194,13 @@ export interface PlayerProCollectionRevisionInput {
 }
 
 export interface HoleMarkersRevisionInput {
+  readonly course?: Pick<Course, "theme" | "buildings" | "decorations" | "property" | "estate" | "width" | "height">;
+  readonly effectiveTiles?: readonly Terrain[];
+  readonly obstacles?: readonly Obstacle[];
+  readonly activeTeeHoleIndex?: number;
+  readonly firstTarget?: Point;
+  readonly quality?: RenderSnapshot["graphicsQuality"];
+  readonly frost?: number;
   readonly openingFrom?: Point;
   readonly holes: readonly Hole[];
   readonly activePinRotation: Course["activePinRotation"];
@@ -226,7 +234,7 @@ export interface ArchitectureOverlayRevisionInput {
 
 export interface PropertyAssetsRevisionInput {
   readonly firstFairway?: boolean;
-  readonly course: Pick<Course, "property" | "theme">;
+  readonly course: Pick<Course, "property" | "theme" | "buildings">;
   readonly hasResortServicePressure: boolean;
   readonly rotation: IsoRotation;
   readonly surfaceHeightAt: RenderSnapshot["surfaceHeightAt"];
@@ -418,6 +426,8 @@ export function propertyAssetsRevisionDependencies(
   return [
     input.course.property?.assets,
     input.course.property?.units,
+    input.course.property?.arrivalVersion,
+    input.course.buildings,
     Boolean(input.firstFairway),
     input.course.theme,
     Boolean(input.hasResortServicePressure),
@@ -485,6 +495,21 @@ export function holeMarkersRevisionDependencies(
 ): readonly unknown[] {
   return [
     input.holes,
+    input.course?.theme,
+    input.course?.width,
+    input.course?.height,
+    input.course?.buildings,
+    input.course?.decorations,
+    input.course?.property?.assets,
+    input.course?.property?.easements,
+    input.course?.estate,
+    input.effectiveTiles,
+    input.obstacles,
+    input.activeTeeHoleIndex,
+    input.firstTarget?.x,
+    input.firstTarget?.y,
+    input.quality,
+    input.frost,
     input.activePinRotation ?? "A",
     input.draftTee,
     input.draftGreen,

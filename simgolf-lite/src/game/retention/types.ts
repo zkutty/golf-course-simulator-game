@@ -28,6 +28,10 @@ export interface RetentionEvent {
 }
 
 export interface CompletedRound {
+  personId?: string;
+  guestPersonality?: import("../live/personality").Personality;
+  sharedShot?: import("../live/courseEncounters").SharedShot;
+  refreshment?: import("../live/courseEncounters").Refreshment;
   golferId: number;
   golferName: string;
   archetype: GolferArchetypeName;

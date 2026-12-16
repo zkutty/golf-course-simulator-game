@@ -207,7 +207,8 @@ describe("ZK-1184 first-hole editor par authority", () => {
 
     expect(Math.round(straightDistance * course.yardsPerTile)).toBe(342);
     expect(computeAutoPar(straightDistance)).toBe(5);
-    expect(scoredPar).toBe(3);
+    // At 342 yards the registered clubs now require a second shot.
+    expect(scoredPar).toBe(4);
 
     const markup = renderParLabels(course);
     // This is the visible value produced by origin/develop's former distance
@@ -215,12 +216,12 @@ describe("ZK-1184 first-hole editor par authority", () => {
     // red against that baseline rather than merely missing a new attribute.
     expect(retiredStraightDistanceDetail(course)).toBe("• Par:5");
     expect(markup).not.toContain(retiredStraightDistanceDetail(course));
-    expect(markup).toContain("• Par:3");
+    expect(markup).toContain("• Par:4");
     expect(parLabel(markup, "active-hole-summary-par")).toBe(scoredPar);
     expect(parLabel(markup, "active-hole-distance-par")).toBe(scoredPar);
-    expect(testIdText(markup, "active-hole-summary-auto-par")).toContain("Auto Par 3");
-    expect(testIdText(markup, "active-hole-auto-par-explanation")).toContain("Auto Par 3");
-    expect(testIdText(markup, "hole-list-par-0")).toBe("3");
+    expect(testIdText(markup, "active-hole-summary-auto-par")).toContain("Auto Par 4");
+    expect(testIdText(markup, "active-hole-auto-par-explanation")).toContain("Auto Par 4");
+    expect(testIdText(markup, "hole-list-par-0")).toBe("4");
   });
 
   it.each([
@@ -247,8 +248,8 @@ describe("ZK-1184 first-hole editor par authority", () => {
     expect(parLabel(markup, "active-hole-summary-par")).toBe(5);
     expect(parLabel(markup, "active-hole-distance-par")).toBe(5);
     expect(testIdText(markup, "hole-list-par-0")).toBe("5");
-    expect(testIdText(markup, "active-hole-summary-auto-par")).toContain("Auto Par 3");
-    expect(testIdText(markup, "active-hole-auto-par-explanation")).toContain("Auto Par 3");
+    expect(testIdText(markup, "active-hole-summary-auto-par")).toContain("Auto Par 4");
+    expect(testIdText(markup, "active-hole-auto-par-explanation")).toContain("Auto Par 4");
     expect(markup).toContain("(manual)");
     expect(markup).toContain("Manual");
   });

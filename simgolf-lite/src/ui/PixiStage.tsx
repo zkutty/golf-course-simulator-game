@@ -109,6 +109,7 @@ import {
 } from "../game/render/landscapeGeometry";
 import { createWasteAreaFieldCache } from "../game/render/wasteAreaField";
 import { createBankRamp, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
+import { BANK_RAMP_SIZE, bankExposure, parklandBunkerRamp } from "../game/render/parklandBankFinish";
 import { buildHazardBankFacePlan, hazardChunkUnderlay, hazardDepthProfile, isInteriorBankFacingViewer } from "../game/render/hazardDepth";
 import { buildLandscapeBoundaryRuns } from "../game/render/landscapeEdges";
 import { buildSignedContourRibbons, shouldProjectContourRibbon } from "../game/render/contourRibbons";
@@ -1267,12 +1268,19 @@ export function PixiStage(requestedProps: PixiStageProps) {
       surfaceHeightAt,
     }),
     holeMarkers: holeMarkersRevisionDependencies({
+      course,
+      effectiveTiles,
+      obstacles,
+      activeTeeHoleIndex: activeHoleIndex,
+      firstTarget: activeRouteDestinations[0],
+      quality: props.graphicsQuality,
+      frost: props.seasonalVisualState?.renderer.frost,
       openingFrom: props.openingMarker?.shot.from,
       holes,
       activePinRotation: course.activePinRotation,
       draftTee,
       draftGreen,
-      selectedTeeSet: props.selectedTeeSet,
+      selectedTeeSet: props.playerRound?.teeSet ?? props.selectedTeeSet,
       showMarkers: props.showMarkers,
       rotation,
       surfaceHeightAt,
@@ -1332,6 +1340,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     animationsEnabled: props.animationsEnabled,
     showObstacles: Boolean(props.showObstacles),
     showMarkers: props.showMarkers !== false,
+    activeTeeHoleIndex: activeHoleIndex,
     selectedTeeSet: props.selectedTeeSet,
     flagColor: props.flagColor,
     activePath: activeShotRoute?.geometry,
@@ -1380,6 +1389,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     props.showMarkers,
     props.selectedTeeSet,
     props.flagColor,
+    activeHoleIndex,
     activeShotRoute,
     activeRouteDestinations,
     props.architectureWarnings,
@@ -3490,7 +3500,17 @@ export function PixiStage(requestedProps: PixiStageProps) {
         )
         : component.rings;
       const isPond = component.terrain === "water" || component.terrain === "wetland";
-      let bankRamp = terrainScene.landscapeMaterialTextures.get("pond-bank");
+      const sculptedSand = isSand && course.theme === "parkland";
+      let bankRamp = terrainScene.landscapeMaterialTextures.get(sculptedSand ? "sand-bank" : "pond-bank");
+      if (sculptedSand && (!bankRamp || bankRamp.destroyed)) {
+        const source = new PIXI.BufferImageSource({
+          resource: parklandBunkerRamp(), width: BANK_RAMP_SIZE, height: BANK_RAMP_SIZE,
+          format: "rgba8unorm", alphaMode: "premultiplied-alpha",
+        });
+        source.style.scaleMode = "linear";
+        bankRamp = terrainScene.ownGeneratedTexture(new PIXI.Texture({ source }));
+        terrainScene.landscapeMaterialTextures.set("sand-bank", bankRamp);
+      }
       if (isPond && (!bankRamp || bankRamp.destroyed)) {
         bankRamp = terrainScene.ownGeneratedTexture(createBankRamp());
         terrainScene.landscapeMaterialTextures.set("pond-bank", bankRamp);
@@ -3576,7 +3596,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
             const gradePlaneInset = projectDepthPoint({ ...inner, height: gradeHeight });
             const floor = projectDepthPoint({ ...inner, height: floorHeight });
             positions.push(grade.x, grade.y, floor.x, floor.y);
-            uvs.push(0.25, 0, 0.25, 1);
+            const light = sculptedSand ? bankExposure(inner.x - outer.x, inner.y - outer.y) : .25;
+            uvs.push(light, 0, light, 1);
             gradePoints.push(grade);
             gradePlaneInsetPoints.push(gradePlaneInset);
             floorPoints.push(floor);
@@ -3624,7 +3645,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
                 uvs: new Float32Array(uvs),
                 indices: new Uint32Array(indices),
               }),
-              texture: isSand ? PIXI.Texture.WHITE : bankRamp,
+              texture: isSand && !(sculptedSand && indices === nearIndices) ? PIXI.Texture.WHITE : bankRamp,
             });
             bank.eventMode = "none";
             bank.label = label;
@@ -3640,13 +3661,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
           );
           addBankFace(
             nearIndices,
-            isSand ? shade(bankLight, course.theme === "parkland" ? .91 : .72) : mixColor(bankLight, 0xcabc80, 0.5),
+            sculptedSand ? 0xffffff : isSand ? shade(bankLight, .72) : mixColor(bankLight, 0xcabc80, 0.5),
             1,
             `hazard-bank-near:${component.terrain}`,
           );
 
           lip.stroke({
-            width: isSand ? 1.6 : 1.4,
+            width: sculptedSand ? 2.1 : isSand ? 1.6 : 1.4,
             color: shade(themedColors.rough, 1.15),
             alpha: 0.85,
             cap: "round",
@@ -3656,7 +3677,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           {
             floorSeam.stroke({
               width: isSand ? 1.8 : 1.1,
-              color: isSand ? shade(bankDark, 0.55) : shade(bankDark, 0.75),
+              color: sculptedSand ? 0x654829 : isSand ? shade(bankDark, 0.55) : shade(bankDark, 0.75),
               alpha: 0.7,
               cap: "round",
               join: "round",
@@ -4213,13 +4234,14 @@ export function PixiStage(requestedProps: PixiStageProps) {
             rotation
           )
         : null;
+      const visibleGolfers = liveActive && tickerShowGolfers !== false
+        ? tickerReadLivePopulation?.().golfers ?? list : [];
       naturalPropsSceneRef.current?.tick({
         nowMs,
         animationsEnabled: tickerAnimationsEnabled,
         treeSway: tickerTreeSway,
         focus: selectedIso,
-        golfers: liveActive && tickerShowGolfers !== false
-          ? tickerReadLivePopulation?.().golfers ?? list : [],
+        golfers: visibleGolfers,
         coversEdit: strokeMask ?? hoverMask,
       });
 
@@ -4230,6 +4252,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         nowMs,
         dayMinute: dayMinuteRef.current,
         ambienceFx: tickerAmbienceFx,
+        golfers: visibleGolfers,
       });
 
       perfMark("ambient");

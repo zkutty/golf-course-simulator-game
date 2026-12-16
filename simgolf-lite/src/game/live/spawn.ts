@@ -120,7 +120,8 @@ export function planEstateDay(
   // Persistent regulars reuse their stable person identity and appearance when
   // they revisit. They replace a bounded share of the ordinary tee sheet, so
   // living-club continuity never creates extra demand or duplicate customers.
-  const regulars = normalizeLivingClub(world.livingClub).regulars
+  const club = normalizeLivingClub(world.livingClub);
+  const regulars = club.regulars
     .filter((regular) => !regular.favoriteCourseId || views.some(({ layout }) => layout.id === regular.favoriteCourseId))
     .sort((a, b) => b.loyalty - a.loyalty || a.id.localeCompare(b.id))
     .slice(0, Math.min(4, Math.floor(arrivals.length / 5)));
@@ -140,10 +141,41 @@ export function planEstateDay(
     arrivals[chosenIndex] = {
       ...arrivals[chosenIndex],
       personId: regular.id,
+      returningPersonality: regular.guestPersonality,
+      returningSeed: regular.guestSeed,
+      lastSharedShot: regular.history.slice().reverse().find(v => v.sharedShot)?.sharedShot,
       name: regular.name,
       archetype: regular.archetype,
     };
   });
+  // Bring back a small number of known first-timers in existing public
+  // spaces. A recorded playing pair can return together, but their booking
+  // says nothing about friendship, an invitation, or acceptance.
+  const available = club.candidates.filter(c => c.personId && c.visits === 1 && c.firstVisit
+    && (c.lastWeek < world.week || c.lastWeek === world.week && c.lastDay < dayIndex)
+    && !club.regulars.some(r => r.id === c.personId))
+    .sort((a, b) => b.loyalty - a.loyalty || a.key.localeCompare(b.key));
+  const used = new Set<string>();
+  const limit = Math.min(4, Math.floor(arrivals.length / 5));
+  for (const guest of available) {
+    if (used.size >= limit) break;
+    if (used.has(guest.personId!)) continue;
+    const partner = available.find(c => c.personId === guest.firstVisit?.sharedShot?.partnerId
+      && c.firstVisit?.sharedShot?.partnerId === guest.personId && !used.has(c.personId!));
+    const eligible = arrivals.flatMap((a, i) => !claimedArrivalIndices.has(i) && !a.tournament
+      && a.courseId === guest.firstVisit?.courseId ? [i] : []);
+    if (!eligible.length) continue;
+    const first = eligible[hashCode(seed + ":" + guest.personId) % eligible.length];
+    const place = (i: number, c: typeof guest) => {
+      used.add(c.personId!);
+      claimedArrivalIndices.add(i);
+      arrivals[i] = { ...arrivals[i], personId: c.personId, name: c.name, archetype: c.archetype,
+        lastSharedShot: c.firstVisit?.sharedShot, returningPersonality: c.guestPersonality, returningSeed: c.guestSeed };
+    };
+    place(first, guest);
+    const second = eligible.find(i => i !== first && arrivals[i].groupId === arrivals[first].groupId);
+    if (second !== undefined && partner && used.size < limit) place(second, partner);
+  }
   arrivals.sort((a, b) => a.atMinute - b.atMinute || (a.courseId ?? "").localeCompare(b.courseId ?? ""));
   return arrivals;
 }

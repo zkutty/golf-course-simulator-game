@@ -64,6 +64,8 @@ export function createLivePopulationPublisher() {
 export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> & { beverage?: Partial<CourseOperations["beverage"]> };
 
 export interface SelectedGolferDetail {
+  refreshment?: import("../game/live/courseEncounters").Refreshment;
+  sharedShot?: import("../game/live/courseEncounters").SharedShot;
   id: number;
   personId?: string;
   name: string;
@@ -107,6 +109,7 @@ export interface LiveStatus {
   paidStartsToday?: number;
   completedToday?: number;
   receipts?: LiveState["receipts"];
+  refreshments?: LiveState["refreshments"];
   receiptWeek?: number;
   greenFeesToday: number;
   concessionsToday: number;
@@ -203,6 +206,8 @@ function buildSelected(
     scoreToPar: g.scoreToPar,
     mood: g.mood,
     thought: g.thought,
+    refreshment: g.refreshment,
+    sharedShot: g.sharedShot,
     holePar: g.holePar,
     holeStrokes: g.holeStrokes,
     scoredHoles: g.scoredHoles,
@@ -260,6 +265,7 @@ function receiptStatus(live: LiveState, week: number) {
     paidStartsToday: live.paidStarts,
     completedToday: Object.values(live.perCourse ?? {}).reduce((sum, stats) => sum + stats.roundsFinished, 0),
     receipts: live.receipts,
+    refreshments: live.refreshments,
     receiptWeek: week,
   };
 }
@@ -461,6 +467,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       ...receiptStatus(live, worldRef.current.week),
       greenFeesToday: live.greenFeeCollected,
       concessionsToday: live.concessionCollected,
+      refreshments: live.refreshments,
       arrivalsRemaining: Math.max(0, live.arrivals.length - live.nextArrivalIdx),
       nextArrivalMinute: live.arrivals[live.nextArrivalIdx]?.atMinute ?? null,
       lastDay: status.lastDay,
@@ -591,6 +598,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       ...receiptStatus(next, preparedNext.world.week),
       greenFeesToday: 0,
       concessionsToday: 0,
+      refreshments: undefined,
       arrivalsRemaining: next.arrivals.length,
       nextArrivalMinute: next.arrivals[0]?.atMinute ?? null,
       lastDay: result,
@@ -778,6 +786,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       ...receiptStatus(restored.state, worldWeek),
       greenFeesToday: restored.state.greenFeeCollected,
       concessionsToday: restored.state.concessionCollected,
+      refreshments: restored.state.refreshments,
       arrivalsRemaining: Math.max(0, restored.state.arrivals.length - restored.state.nextArrivalIdx),
       nextArrivalMinute: restored.state.arrivals[restored.state.nextArrivalIdx]?.atMinute ?? null,
       lastDay: null,

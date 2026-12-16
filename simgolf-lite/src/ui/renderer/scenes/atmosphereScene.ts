@@ -11,6 +11,7 @@ import type { Point } from "../../../game/models/types";
 import type { RenderSnapshot } from "../../../game/render/renderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 import type { OwnedShimmer } from "../resourceSnapshot";
+import { createPondFamily } from "./pondFamily";
 import { createSeasonalTerrainSceneSystem } from "./seasonalTerrainScene";
 
 export interface AtmosphereFrameInput {
@@ -18,6 +19,7 @@ export interface AtmosphereFrameInput {
   readonly nowMs: number;
   readonly dayMinute?: number;
   readonly ambienceFx: boolean;
+  readonly golfers?: readonly Point[];
 }
 
 export interface AtmosphereSceneSystem extends RenderSceneSystem {
@@ -94,6 +96,7 @@ function removeAndDestroy(displayObject: PIXI.Container | PIXI.Sprite | PIXI.Gra
 export function createAtmosphereSceneSystem(
   layers: AtmosphereSceneLayers,
 ): AtmosphereSceneSystem {
+  const family = createPondFamily(layers.objects);
   const seasonalTerrain = createSeasonalTerrainSceneSystem(layers.seasonalTerrain);
   let snapshot: RenderSnapshot | null = null;
   let created = false;
@@ -116,6 +119,7 @@ export function createAtmosphereSceneSystem(
     if (!layers.seasonalTerrain.destroyed) {
       layers.seasonalTerrain.removeChildren().forEach(destroySceneSubtree);
     }
+    family.clear();
     removeAndDestroy(shimmer);
     removeAndDestroy(tintQuad);
     removeAndDestroy(heron.graphics);
@@ -179,6 +183,7 @@ export function createAtmosphereSceneSystem(
 
   const renderSeason = (next: RenderSnapshot) => {
     seasonalTerrain.render?.(next);
+    family.sync(next);
     snapshot = next;
   };
 
@@ -203,6 +208,7 @@ export function createAtmosphereSceneSystem(
     tick(input) {
       if (!created || !snapshot) return;
       const ambientOn = input.ambienceFx && snapshot.animationsEnabled;
+      family.update(snapshot, ambientOn, input.nowMs, input.golfers ?? []);
       const dayMinute = input.dayMinute;
 
       if (tintQuad) {
@@ -278,6 +284,7 @@ export function createAtmosphereSceneSystem(
       }
     },
     startleAt(point, nowMs) {
+      family.disturb(point, nowMs / 1_000);
       if (
         heron.state === "standing"
         && heron.spot
@@ -290,7 +297,7 @@ export function createAtmosphereSceneSystem(
       }
     },
     objectCount() {
-      return (shimmer ? 1 : 0) + (heron.graphics ? 1 : 0);
+      return family.count() + (shimmer ? 1 : 0) + (heron.graphics ? 1 : 0);
     },
     readOwnedShimmerForTest() {
       const source = originalShimmerSource?.deref();

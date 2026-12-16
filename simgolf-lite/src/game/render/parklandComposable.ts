@@ -1,3 +1,4 @@
+import { fairwayUnderSand } from "./parklandBankFinish";
 import { destroySceneSubtree } from "./destroySceneSubtree";
 import * as PIXI from "pixi.js";
 import type { ParklandOrderedMesh } from "./parklandOrderedSelection";
@@ -19,7 +20,7 @@ import {
   type ParklandPairFringeEdge,
 } from "./parklandPairFringes";
 import { PARKLAND_PAIR_FRINGE_SOURCE_HASHES } from "./parklandPairFringeHashes";
-import { meadowEdgePixel, meadowEdgeWeight, buildParklandMeadowPixels, PARKLAND_MEADOW_TEXTURE_SIZE, parklandMeadowUv } from "./parklandMeadowTurf";
+import { buildDeepWeave, DEEP_WEAVE_SIZE, DEEP_WEAVE_TILES, meadowEdgePixel, meadowEdgeWeight, buildParklandMeadowPixels, PARKLAND_MEADOW_TEXTURE_SIZE, parklandMeadowUv } from "./parklandMeadowTurf";
 import { buildFairwayCurve, type FairwaySurface } from "./parklandFairwayCurve";
 import { parklandGreenCollar, parklandGreenCollarPixel } from "./parklandGreenCollar";
 import { parklandCollarPixel, parklandFairwayCollar, parklandMowingBandsPixel, parklandMowingFrame, parklandMowingUv } from "./parklandFairwayTurf";
@@ -755,11 +756,11 @@ function fairwayFinishTexture(role: "mowing" | "collar" | "meadow" | "green-coll
 let meadowFinishTexture: PIXI.Texture | null = null;
 let meadowPreparation: Promise<void> | null = null;
 
-function createMeadowFinishTexture(resource: Uint8Array): PIXI.Texture {
+function createMeadowFinishTexture(resource: Uint8Array, size = PARKLAND_MEADOW_TEXTURE_SIZE): PIXI.Texture {
   const source = new PIXI.BufferImageSource({
     resource,
-    width: PARKLAND_MEADOW_TEXTURE_SIZE,
-    height: PARKLAND_MEADOW_TEXTURE_SIZE,
+    width: size,
+    height: size,
     format: "rgba8unorm",
     alphaMode: "premultiplied-alpha",
   });
@@ -839,12 +840,18 @@ function appendParklandFairwayFinish(
   rotation: IsoRotation,
   standardColorVision: boolean,
   curve: ReturnType<typeof buildFairwayCurve>,
+  inset: ReadonlyMap<number, number[]>,
 ) {
   const fairways = components.filter(({ terrain }) => terrain === "fairway");
   if (!fairways.length) return;
   const coordinates = fairways.flatMap((component) => {
     const frame = parklandMowingFrame(component, course.width, course.height, course.holes ?? []);
-    return component.cells.map((cell) => ({ cell, frame }));
+    const stripe = component.cells.map((cell) => ({ cell, frame }));
+    if (inset.size) for (const anchor of component.cells) {
+      const bank = inset.get(anchor);
+      if (bank) for (const cell of bank) stripe.push({ cell, frame });
+    }
+    return stripe;
   });
   const project = (x: number, y: number) => worldToIso(
     x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation,
@@ -1033,12 +1040,27 @@ export function appendParklandComposablePresentation(
   // Draw the backing before the continuous meadow finish at grade.
   // The recessed floor is narrower than the authoritative cell footprint.
   // Leaving the legacy chunk exposed there reveals square backing corners.
+  const inset = new Map<number, number[]>();
+  const sandCuts = new Set<LandscapeComponent>();
   if (semanticFields || sources.quality === "low") {
-    const backing = components.filter(c => c.terrain === "sand" || c.terrain === "water" || c.terrain === "wetland" || c.terrain === "waste_area")
-      .flatMap(c => c.cells);
-    if (backing.length) {
+    const backing: number[] = [];
+    const cut: number[] = [];
+    for (const part of components) {
+      if (part.terrain === "sand") {
+        const anchor = fairwayUnderSand(part.cells, authoritativeTiles, course.width);
+        if (anchor !== undefined) {
+          inset.set(anchor, [...(inset.get(anchor) ?? []), ...part.cells]);
+          sandCuts.add(part);
+          for (const cell of part.cells) cut.push(cell);
+          continue;
+        }
+      } else if (part.terrain !== "water" && part.terrain !== "wetland" && part.terrain !== "waste_area") continue;
+      for (const cell of part.cells) backing.push(cell);
+    }
+    for (const [role, cells] of [["rough", backing], ["fairway", cut]] as const) {
+      if (!cells.length) continue;
       const turf = createParklandComposableMesh(
-        semanticFields?.rough ?? sources.undercoat, backing, course.width, subdivisions, cell => cell,
+        semanticFields?.[role] ?? sources.undercoat, cells, course.width, subdivisions, cell => cell,
         (_, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation), false,
       );
       if (turf) {
@@ -1052,9 +1074,11 @@ export function appendParklandComposablePresentation(
     // Bridge just the deep-rough boundary. Keep this below the shared grain
     // and strictly off the fairway, hazards and playable route surfaces.
     const fringe = new Set<number>();
+    const unmown: number[] = [];
     for (const part of components) {
       if (part.terrain !== "deep_rough") continue;
       for (const i of part.cells) {
+        unmown.push(i);
         const col = i % course.width;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
           const neighbor = i + dy * course.width + dx;
@@ -1063,6 +1087,22 @@ export function appendParklandComposablePresentation(
           fringe.add(neighbor);
         }
       }
+    }
+    if (unmown.length) {
+      // One mesh below the existing feathered edge. Its coverage comes from
+      // actual lie cells, never from the meadow noise or the mowing stripes.
+      let texture = fairwayFinishTextures.get("deep-weave");
+      if (!texture || texture.destroyed) {
+        texture = createMeadowFinishTexture(buildDeepWeave(), DEEP_WEAVE_SIZE);
+        fairwayFinishTextures.set("deep-weave", texture);
+      }
+      const geometry = buildParklandComposableMeshGeometry(unmown, course.width, subdivisions, i => i,
+        (_, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation),
+        true, (_, x, y) => [x / DEEP_WEAVE_TILES, y / DEEP_WEAVE_TILES], curve?.surface);
+      const stems = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture });
+      stems.eventMode = "none";
+      stems.label = "parkland-unmown-stems";
+      presentationLayer.addChild(stems);
     }
     if (fringe.size) {
       const geometry = buildParklandComposableMeshGeometry([...fringe], course.width, subdivisions, i => i,
@@ -1073,9 +1113,9 @@ export function appendParklandComposablePresentation(
       edge.label = "parkland-rough-transition";
       presentationLayer.addChild(edge);
     }
-    appendParklandMeadowFinish(presentationLayer, components, course.width, subdivisions, heightfield, rotation, curve?.surface);
+    appendParklandMeadowFinish(presentationLayer, components.filter(c => !sandCuts.has(c)), course.width, subdivisions, heightfield, rotation, curve?.surface);
   }
-  if (curve) appendParklandFairwayFinish(presentationLayer, components, course, authoritativeTiles, subdivisions, heightfield, rotation, standardColorVision, curve);
+  if (curve) appendParklandFairwayFinish(presentationLayer, components, course, authoritativeTiles, subdivisions, heightfield, rotation, standardColorVision, curve, inset);
   const greenCollar = parklandGreenCollar(components, authoritativeTiles, course.width, course.height,
     ({ x, y }) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation));
   if (greenCollar.indices.length) {

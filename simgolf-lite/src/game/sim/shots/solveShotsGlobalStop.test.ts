@@ -252,6 +252,9 @@ describe("global scoring frontier floor: fixed finite ledger", () => {
   for (const name of cacheRows) it(`preserves full actual score/cache semantics for ${name}`, () => {
     const removed = name.startsWith("removed");
     const course = fixture(removed ? 64 : 32, removed ? 32 : 16, true);
+    // Keep the fixed grid and exercise a two-stroke frontier now that
+    // impossible direct carries are excluded from the graph.
+    if (removed) course.yardsPerTile = 5;
     if (name === "theme") course.tiles[course.holes[0].tee!.y * course.width + course.holes[0].tee!.x] = "deep_rough";
     const leanInitial = name === "immutable point" || name === "obstacles";
     const oracle = leanInitial ? undefined : originalScore(course);
@@ -304,4 +307,14 @@ describe("global scoring frontier floor: fixed finite ledger", () => {
     if (name === "config eligibility transition") counts(12, 6, 6);
     else counts(name === "removed terrain" || leanInitial ? 6 : 8, leanInitial ? 3 : 4, name === "removed terrain" || leanInitial ? 3 : 4);
   });
+});
+
+it("requires three strokes over 590 yards and keeps the designer's manual par", () => {
+  const course = { ...fixture(64, 32), yardsPerTile: 10 };
+  const plan = admittedSolve(argsFor(course));
+  expect(plan.reachable).toBe(true);
+  expect(plan.plan).toHaveLength(3);
+  const score = actualScore(course).holes[0];
+  expect(score.autoPar).toBe(5);
+  expect(score.par).toBe(4);
 });

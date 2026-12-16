@@ -51,6 +51,7 @@ import { HoleMinimap } from "./HoleMinimap";
 import { concessionMinReputation, isConcessionUnlocked, REPUTATION_TIERS, reputationTier } from "../game/progression/progression";
 import { normalizeM51CourseMobilityState } from "../game/m51/mobility";
 import { MOBILITY_BUSINESS, type MobilityCartRentalConfiguration } from "../game/m51/types";
+import { clubCharacter } from "../game/presentation/clubCharacter";
 import { courseVibeLabel } from "./courseVibe";
 import {
   biomeContextAttributes,
@@ -112,6 +113,7 @@ export function HUD(props: {
   onUpgradeCartRental: (buildingId: string, quotedTier: 2 | 3) => void;
   activeHoleIndex: number;
   setActiveHoleIndex: (n: number) => void;
+  onPracticeHole?: () => void;
   onEnterHoleEditMode?: (holeIndex: number) => void;
   wizardStep: "TEE" | "GREEN" | "CONFIRM" | "MOVE_TEE" | "MOVE_GREEN";
   draftTee: Point | null;
@@ -175,6 +177,7 @@ export function HUD(props: {
     onUpgradeCartRental,
     activeHoleIndex,
     setActiveHoleIndex,
+    onPracticeHole,
     onEnterHoleEditMode,
     wizardStep,
     draftTee,
@@ -320,9 +323,10 @@ export function HUD(props: {
         : complete.reduce((a, h) => a + h.difficultyScore, 0) / complete.length;
     const slope = rating?.slope ?? 113;
 
-    // Tone comes from difficulty/aesthetics/slope; biome identity comes only
+    // Difficulty and amenities inform the tone. Biome identity comes only
     // from the authoritative registry and remains on the localization path.
     const vibeLabel = courseVibeLabel(course.theme, {
+      character: clubCharacter(course),
       slope,
       averageDifficulty: avgDiff,
       averageAesthetics: avgAest,
@@ -342,7 +346,7 @@ export function HUD(props: {
           : "★★☆☆☆";
 
     return { vibeLabel, sentiment, stars, avgAest, avgDiff, slope };
-  }, [course.theme, holeSummary, rating?.slope]);
+  }, [course, holeSummary, rating?.slope]);
 
   const validHoles = useMemo(() => {
     return holeSummary.holes.filter((h) => h.isComplete && h.isValid).length;
@@ -886,6 +890,8 @@ export function HUD(props: {
                     <span data-testid="active-hole-distance-par"><T id="auto.ui.hud.par" />{activeHole.par}</span>{" "}
                     <span style={{ color: "#777" }}>({holeDef?.parMode === "MANUAL" ? "manual" : "auto"})</span>
                   </div>
+                  {onPracticeHole && activeHole.isValid && activeHole.isComplete &&
+                    <button type="button" data-testid="design-play-hole" style={{ marginTop: 5 }} onClick={onPracticeHole}><T id="practice.single" /></button>}
                   {activeHole.isComplete && Number.isFinite(activeHole.scratchShotsToGreen) && (
                     <div style={{ marginTop: 4, color: "#444" }}>
                       <T id="auto.ui.hud.scratch.to.green" /><b>{activeHole.scratchShotsToGreen.toFixed(2)}</b> <T id="auto.ui.hud.bogey" />{" "}
@@ -1120,7 +1126,9 @@ export function HUD(props: {
                   {activeHole && (
                     <div data-testid="active-hole-auto-par-explanation" style={{ marginTop: 8, fontSize: 12, color: "#555" }}>
                       <T id="auto.ui.holeinspector.auto.par" /> {activeHole.autoPar}
-                      {activeHole.isComplete && Number.isFinite(activeHole.scratchShotsToGreen) && (
+                      {onPracticeHole && activeHole.isValid && activeHole.isComplete &&
+                    <button type="button" data-testid="inspector-play-hole" style={{ marginTop: 5 }} onClick={onPracticeHole}><T id="practice.single" /></button>}
+                  {activeHole.isComplete && Number.isFinite(activeHole.scratchShotsToGreen) && (
                         <>
                           {" • "}<T id="auto.ui.hud.scratch.to.green" /> {activeHole.scratchShotsToGreen.toFixed(2)}
                         </>
@@ -1336,7 +1344,7 @@ export function HUD(props: {
                     </div>
                     {Object.entries(last.revenueBreakdown.byConcession).map(([type, amount]) => (
                       <div key={type} style={{ display: "flex", justifyContent: "space-between", color: "#666", paddingLeft: 8 }}>
-                        <span>{BUILDING_SPECS[type as ConcessionType].name}</span>
+                        <span>{type === "beverage_cart" ? translateCurrent("live.cart.name") : BUILDING_SPECS[type as ConcessionType].name}</span>
                         <span>{formatCurrency(amount ?? 0)}</span>
                       </div>
                     ))}

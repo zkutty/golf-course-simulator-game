@@ -29,7 +29,8 @@ function scoringFixture(kind: "Par 3" | "Par 4" | "Par 5"): Course {
     holes: [{ id: `route-${kind}`, tee, green, parMode: "AUTO" }],
     obstacles: [],
     buildings: [],
-    yardsPerTile: 10,
+    // Preserve one, two and three reachable full shots across the water.
+    yardsPerTile: kind === "Par 5" ? 6.5 : 6.25,
     name: `Semantic route ${kind}`,
     baseGreenFee: 50,
     condition: 1,

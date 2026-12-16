@@ -30,6 +30,7 @@ import {
 import { eligiblePlayerOpponents, playerProTournamentEntries, playerTechniqueCatalog, playerTrainingOptions } from "../game/playerPro/playerProPanelAuthority";
 import { PlayerTournamentEvents } from "./PlayerTournamentEvents";
 import type { ShotClearanceEvidence, ShotCollision, ShotFlightProfile, ShotRuling } from "../game/rules/contracts";
+import { getTeeBox, getPinPosition } from "../game/models/courseSetup";
 import { normalizeCourseLayouts } from "../game/models/courseLayouts";
 import type { TournamentEvent } from "../game/tournaments/types";
 import { formatCurrency } from "../i18n/format";
@@ -425,6 +426,8 @@ export function PlayerProPanel(props: {
   world: World;
   day: number;
   onUpdateIdentity: (identity: PlayerProCareer["identity"]) => void;
+  initialHoleId?: string;
+  onPractice?: (layoutId: string, holeId: string, tee: TeeSet, pin: PinRotation, partnerId?: string) => Promise<string | null>;
   onStartRound: (layoutId: string, teeSet: TeeSet, pinRotation: PinRotation) => Promise<string | null>;
   onTrain: (option: PlayerTrainingOption) => Promise<string | null>;
   onChallenge: (draft: PlayerChallengeContractDraft | null) => Promise<string | null>;
@@ -468,6 +471,16 @@ export function PlayerProPanel(props: {
     else if (item.category === "watch") next = { ...current, watchItemId: equippedItemIds.has(item.id) ? undefined : item.id };
     void props.onLoadout(next).then((message) => setNotice(message ?? `✓ ${t("playerPro.equipmentMentor.updated")}`));
   };
+  const [chosenHole, chooseHole] = useState(props.initialHoleId);
+  const [partner, setPartner] = useState("");
+  const layout = layouts.find(l => l.id === layoutId);
+  const byId = new Map(props.course.holes.map(h => [h.id, h]));
+  const routed = layout?.publishedHoleIds.map(id => byId.get(id)) ?? [];
+  const missing = routed.findIndex(h => !h?.tee || !h.green);
+  const practiceIds = [...new Set([...(layout?.publishedHoleIds ?? []), ...(layout?.draftHoleIds ?? [])])];
+  const practiceId = chosenHole && practiceIds.includes(chosenHole) ? chosenHole : practiceIds[0];
+  const selectedHole = byId.get(practiceId);
+  const canPractice = selectedHole && getTeeBox(selectedHole, teeSet) && getPinPosition(selectedHole, pinRotation);
   const roundPreview = useMemo(() => {
     const selectedLayoutPlayable = (normalizeCourseLayouts(props.course).layouts ?? [])
       .some((layout) => layout.id === layoutId && layout.state === "open" && layout.publishedHoleIds.length >= 3);
@@ -589,8 +602,25 @@ export function PlayerProPanel(props: {
               <label>{t("playerPro.play.pin")}<select value={pinRotation} onChange={(event) => setPinRotation(event.target.value as PinRotation)} style={{ display: "block", width: "100%", padding: 8 }}><option value="A">{t("playerPro.play.pinOption", { rotation: "A" })}</option><option value="B">{t("playerPro.play.pinOption", { rotation: "B" })}</option><option value="C">{t("playerPro.play.pinOption", { rotation: "C" })}</option></select></label>
             </div>
             {roundPreview && <SnapshotScorecard round={roundPreview} />}
-            <button data-testid="start-player-round" disabled={!playable.some((layout) => layout.id === layoutId)} onClick={() => { void props.onStartRound(layoutId, teeSet, pinRotation).then((message) => setNotice(message ?? `✓ ${t("playerPro.play.resume")}`)); }}>{t("playerPro.play.start")}</button>
+            <button data-testid="start-player-round" disabled={!roundPreview} onClick={() => { void props.onStartRound(layoutId, teeSet, pinRotation).then((message) => setNotice(message ?? `✓ ${t("playerPro.play.resume")}`)); }}>{t("playerPro.play.start")}</button>
             {playable.length === 0 && <div role="alert">{t("playerPro.play.blocked")}</div>}
+            {missing >= 0 && <div role="status" data-testid="practice-blocker">
+              {t("practice.route", { ready: routed.filter(h => h?.tee && h.green).length, total: routed.length })} · {t("practice.missing", { number: missing + 1, part: t(routed[missing]?.tee ? "practice.pin" : "practice.tee") })}
+            </div>}
+            {props.onPractice && practiceIds.length > 0 && <div style={{ display: "grid", gap: 7, background: "#edf1df", borderRadius: 8, padding: 10 }}>
+              <label>{t("practice.select")} <select data-testid="practice-hole" value={practiceId} onChange={event => chooseHole(event.target.value)}>
+                {practiceIds.map((id, index) => <option key={id} value={id}>{index + 1} · {byId.get(id)?.name || id}</option>)}
+              </select></label>
+              {!!props.world.livingClub?.regulars.length && <label>{t("practice.partner")} <select value={partner} onChange={e => setPartner(e.target.value)}>
+                <option value="">{t("practice.solo")}</option>
+                {props.world.livingClub.regulars.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select></label>}
+              <small>{t("practice.help")}</small>
+              {!canPractice && <small>{t("practice.pick")}</small>}
+              <button data-testid="play-this-hole" disabled={!canPractice} onClick={() => {
+                void props.onPractice?.(layoutId, practiceId, teeSet, pinRotation, partner || undefined).then(setNotice);
+              }}>{t("practice.single")}</button>
+            </div>}
           </>}
         </section>}
 
@@ -746,6 +776,7 @@ export function PlayerShotHud(props: {
   onPreview?: (preview: PlayerShotPreview) => void;
 }) {
   const { t, locale } = useI18n();
+  const isPractice = props.round.kind === "exhibition" && props.round.course.holes.length === 1;
   const readCaddie = useMemo(() => createCaddieGuidanceSelector(), []);
   const caddie = readCaddie(props.round, props.career.skills);
   const baseClubs = availablePlayerClubs(props.round.lie);
@@ -945,8 +976,9 @@ export function PlayerShotHud(props: {
         <div>{t(pendingStroke?.club === "Putter" ? "playerPro.shot.putting" : "playerPro.shot.animation")}</div>
         {props.onSkipShot && <button type="button" data-testid="skip-player-shot" onClick={props.onSkipShot} style={{ display: "block", marginTop: 8 }}>{t("playerPro.shot.skipAnimation")}</button>}
       </div>}
-      {props.round.phase === "hole_complete" && <button data-testid="next-player-hole" onClick={props.onAdvance} style={{ width: "100%", marginTop: 10 }}>{t("playerPro.shot.next")}</button>}
-      {(props.round.phase === "round_complete" || props.round.phase === "conceded") && <div style={{ marginTop: 10, display: "grid", gap: 7 }}><strong>{t("playerPro.round.complete")}</strong><small>{t("playerPro.round.settled")}</small><button data-testid="return-to-design" onClick={props.onReturnToDesign}>{t("playerPro.shot.returnDesign")}</button></div>}
+      {isPractice && props.round.opponent && <strong>{t("practice.with", { name: props.round.opponent.name, strokes: props.round.opponent.projectedStrokes })}</strong>}
+      {props.round.phase === "hole_complete" && <button data-testid="next-player-hole" onClick={props.onAdvance} style={{ width: "100%", marginTop: 10 }}>{t(isPractice ? "practice.finish" : "playerPro.shot.next")}</button>}
+      {(props.round.phase === "round_complete" || props.round.phase === "conceded") && <div style={{ marginTop: 10, display: "grid", gap: 7 }}><strong>{t("playerPro.round.complete")}</strong><small>{t(isPractice ? "practice.done" : "playerPro.round.settled")}</small><button data-testid="return-to-design" onClick={props.onReturnToDesign}>{t("playerPro.shot.returnDesign")}</button></div>}
       <SnapshotScorecard round={props.round} />
       <details style={{ marginTop: 10 }}><summary>{t("playerPro.scorecard")}</summary><ol style={{ paddingLeft: 22 }}>{props.round.scorecard.map((row) => <li key={row.holeId}>{row.name}: {row.strokes}+{row.penalties} / {row.par}{row.complete ? " ✓" : ""}</li>)}</ol><strong>{t("playerPro.scorecard.total", { strokes: props.round.strokes, penalties: props.round.penalties })}</strong></details>
       {props.round.phase !== "round_complete" && props.round.phase !== "conceded" && <div style={{ display: "flex", gap: 6, marginTop: 10 }}><button onClick={props.onAutoFinish}>{t("playerPro.shot.auto")}</button><button onClick={props.onConcede}>{t("playerPro.shot.concede")}</button></div>}

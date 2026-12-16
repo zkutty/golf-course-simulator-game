@@ -1,13 +1,14 @@
+import { projectedOpponentStrokes } from "../playerPro/playerProSettlement";
 import type { Course, PinRotation, TeeSet, World } from "../models/types";
 import type { PlayerPlayableRound, PlayerProCareer, PlayerShotTrace, PlayerTournamentRecord } from "../models/playerProTypes";
-import { normalizeLivingClub } from "../livingClub/livingClub";
+import { courseGeometryVersion, normalizeLivingClub } from "../livingClub/livingClub";
 import type { EquipmentLoadout, EquipmentModifier, InventoryItem, LearnedTechnique, MentorTechniqueChallenge } from "./types";
 import { normalizePerformanceLoadoutSnapshot } from "./equipmentRuntime";
 import { startPlayableRound, type StartPlayableRoundArgs } from "../playerPro/playerProRoundStart";
 import { activatePlayerChallenge, createPlayerChallenge, normalizePlayerPro, type PlayerOpponent } from "../playerPro/playerPro";
 import type { TournamentEvent } from "../tournaments/types";
 import { createM48DesignTestSession } from "../architecture/comparison";
-import { activeCourseLayout } from "../models/courseLayouts";
+import { activeCourseLayout, courseForLayout, layoutById } from "../models/courseLayouts";
 import { activeCampaignMatch, campaignPhaseBlockers, campaignPhaseEvidenceKind, registerCampaignMatch } from "../campaign/campaign";
 import { createTournamentEvent, scheduleTournament } from "../tournaments/tournamentScheduling";
 import { activateTournament, playerTournamentEligibility } from "../tournaments/tournamentLifecycle";
@@ -235,6 +236,7 @@ export function startPlayerProTournamentRound(args: { course: Course; world: Wor
 }
 
 export function startArchitectureTestPlayerRound(args: {
+  partnerId?: string;
   course: Course;
   world: World;
   layoutId: string;
@@ -243,11 +245,28 @@ export function startArchitectureTestPlayerRound(args: {
   pinRotation: PinRotation;
   day: number;
 }): { ok: true; world: World; career: PlayerProCareer } | { ok: false; reason: "setup" | string } {
-  const session = createM48DesignTestSession({ course: args.course, courseId: args.layoutId, holeId: args.holeId, teeSet: args.teeSet, pinRotation: args.pinRotation, week: args.world.week, seed: args.world.runSeed ^ 0x48_0001 });
+  if (args.world.playerPro?.activeRound || args.world.playerPro?.activeChallengeGroupRound) return { ok: false, reason: "Finish your current round first." };
+  const layout = layoutById(args.course, args.layoutId);
+  if (!layout || ![...layout.draftHoleIds, ...layout.publishedHoleIds].includes(args.holeId)) return { ok: false, reason: "setup" };
+  // A transient practice card never changes the saved routing, even on a draft.
+  const course: Course = { ...args.course, activeCourseId: layout.id, layouts: [{ ...layout, state: "open", legacyPartial: true,
+    publishedHoleIds: [args.holeId], draftHoleIds: [args.holeId] }] };
+  const session = createM48DesignTestSession({ course, courseId: args.layoutId, holeId: args.holeId, teeSet: args.teeSet, pinRotation: args.pinRotation, week: args.world.week, seed: args.world.runSeed ^ 0x48_0001 });
   if (!session) return { ok: false, reason: "setup" };
-  const started = startEquippedPlayableRound({ course: args.course, world: args.world, layoutId: args.layoutId, teeSet: session.teeSet, pinRotation: session.pinRotation, kind: "exhibition", day: args.day });
+  const partner = args.partnerId ? args.world.livingClub?.regulars.find(person => person.id === args.partnerId) : undefined;
+  if (args.partnerId && !partner) return { ok: false, reason: "That playing partner is unavailable." };
+  const started = startEquippedPlayableRound({ course, world: args.world, layoutId: args.layoutId,
+    teeSet: session.teeSet, pinRotation: session.pinRotation, kind: "exhibition", day: args.day, practiceHoleId: args.holeId,
+    opponent: partner && { id: partner.id, name: partner.name, skill: partner.skill, relationshipDelta: 0, wager: 0, projectedStrokes: 0 } });
   if (!started.ok) return started;
   const career = normalizePlayerPro(args.world.playerPro, { seed: args.world.runSeed, founderName: args.world.founderName });
+  // Review compares against the entire routing, even when the card has a single hole.
+  const reviewed = courseForLayout(args.course, layout.id, !layout.publishedHoleIds.length);
+  started.round.course = { ...started.round.course, geometryVersion: courseGeometryVersion(reviewed) };
+  if (partner && started.round.opponent) {
+    started.round.opponent = { ...started.round.opponent,
+      projectedStrokes: projectedOpponentStrokes(started.round, partner.skill, partner.id.length) };
+  }
   const nextCareer = { ...career, activeRound: started.round };
   const living = normalizeLivingClub(args.world.livingClub);
   return { ok: true, career: nextCareer, world: { ...args.world, livingClub: { ...living, architecture: { ...living.architecture, testSession: session, comparison: null } }, playerPro: nextCareer } };

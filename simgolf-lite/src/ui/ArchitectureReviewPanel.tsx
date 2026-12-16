@@ -1,3 +1,4 @@
+import { openingLie, openingRests } from "../game/architecture/openingRests";
 import { useMemo, useRef, useState } from "react";
 import { IconUi } from "../assets/icons/IconUi";
 import type { Course } from "../game/models/types";
@@ -35,6 +36,8 @@ export function ArchitectureReviewPanel(props: {
   const [comparisonId, setComparisonId] = useState(props.review.revisions[1]?.id ?? "");
   const selectedRevision = props.review.revisions.find((revision) => revision.id === comparisonId);
   const currentRevision = props.review.revisions.find((revision) => revision.geometryVersion === props.review.currentGeometryVersion);
+  const openings = useMemo(() => openingRests(props.review.evidence, props.review.currentGeometryVersion),
+    [props.review.evidence, props.review.currentGeometryVersion]);
   const strategicComparison = props.review.comparison;
   const signed = (value: number) => value > 0 ? `+${value}` : `${value}`;
   const holes = useMemo(() => props.review.filters.kind === "routing"
@@ -261,6 +264,24 @@ export function ArchitectureReviewPanel(props: {
     </section>
 
     {props.review.evidence.length > 0 && <section style={{ marginTop: 12 }}>
+      {openings.length > 0 && <details data-testid="opening-rests" style={{ marginBottom: 10 }}>
+        <summary>{t("architecture.review.openings")}</summary>
+        <small>{t("architecture.review.avoidance")}</small>
+        {openings.map(row => {
+          const shot = row.example;
+          return <div key={row.key} style={{ marginTop: 8 }}>
+            <b>{t(row.current ? "architecture.review.current" : "architecture.review.historical")} · {shot.holeId} · {shot.teeSet} · {shot.pinRotation ?? "?"}</b>
+            <div>{t("architecture.review.stops", { sand: row.sand, known: row.known, total: row.total, aims: row.aims, aimed: row.aimed })}</div>
+            <small>{shot.golferName} · {openingLie(shot) ?? "?"} · {t("architecture.review.sampleWeek", { week: shot.week })}</small>
+            {shot.holeThought && <div>{t("architecture.review.thought", { thought: shot.holeThought })}</div>}
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+              {shot.aim && <button onClick={() => props.onJump(shot.aim!, shot.holeId)}>{t("architecture.review.shotAim")}</button>}
+              <button onClick={() => props.onJump(shot.landing, shot.holeId)}>{t("architecture.review.contact")}</button>
+              {shot.physicalRest && <button onClick={() => props.onJump(shot.physicalRest!, shot.holeId)}>{t("architecture.review.stop")}</button>}
+            </div>
+          </div>;
+        })}
+      </details>}
       <strong>{t("architecture.review.recentEvidence")}</strong>
       <div style={{ display: "grid", gap: 5, marginTop: 5 }}>{props.review.evidence.slice(-6).reverse().map((item) => {
         const windCues = appliedWindCues(item.appliedWind, locale);

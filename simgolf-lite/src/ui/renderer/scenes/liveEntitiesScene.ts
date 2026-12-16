@@ -1,3 +1,4 @@
+import { translateCurrent } from "../../../i18n/core";
 import { crossingSurface } from "../../../game/render/crossingSurface";
 import { destroySceneSubtree } from "../../../game/render/destroySceneSubtree";
 import * as PIXI from "pixi.js";
@@ -284,6 +285,9 @@ export function createLiveEntitiesSceneSystem(
   const pool = new Map<number, GolferEntry>();
   let followLanding: { id: number; holeId: string | undefined; x: number; y: number; company: boolean } | null = null;
   const bubbles = new Map<number, PIXI.Container>();
+  // A single display caption. Score/hazard icons have priority, and the
+  // speaker always comes from a witnessed action or committed sale.
+  let caption: PIXI.Text | undefined;
   let scheduler = createEmoteScheduler();
   let simMovingAt = 0;
   let ripples: Array<{ x: number; y: number; t0: number; e?: number }> = [];
@@ -321,6 +325,11 @@ export function createLiveEntitiesSceneSystem(
       destroySceneSubtree(container);
     }
     bubbles.clear();
+    if (caption) {
+      caption.parent?.removeChild(caption);
+      caption.destroy();
+      caption = undefined;
+    }
     effectGraphics?.clear();
     scheduler = createEmoteScheduler();
     simMovingAt = 0;
@@ -435,6 +444,7 @@ export function createLiveEntitiesSceneSystem(
       followLanding = null;
     }
     const seen = new Set<number>();
+    let speaker: GolferRenderData | undefined;
     const golferById = new Map<number, GolferRenderData>();
     const cartGroups = new Map<string, GolferRenderData[]>();
     for (const golfer of golfers) if (golfer.mobilityUnitId && golfer.mobilityUnitMode === "riding_cart") {
@@ -565,6 +575,7 @@ export function createLiveEntitiesSceneSystem(
       entry.holder.position.set(center.x, center.y);
       const offscreen = center.x < cullBounds.left || center.x > cullBounds.right || center.y < cullBounds.top || center.y > cullBounds.bottom;
       entry.holder.visible = !offscreen;
+      if (!offscreen && golfer.courseRemark && !golfer.shot && (!speaker || selected)) speaker = golfer;
       if (!offscreen && entry.holder.zIndex !== grounded.depth) entry.holder.zIndex = grounded.depth;
 
       if (offscreen && entry.sprite) {
@@ -877,6 +888,37 @@ export function createLiveEntitiesSceneSystem(
         container.parent?.removeChild(container);
         destroySceneSubtree(container);
         bubbles.delete(id);
+      }
+    }
+    if (caption) caption.visible = false;
+    if (speaker?.courseRemark) {
+      const world = (g: GolferRenderData) => worldPointToScreen(g.x + .5, g.y + .5, surfaceHeightAt(g.x + .5, g.y + .5));
+      const at = world(speaker);
+      const y = at.y - Math.max(32, Math.min(80, 42 * layers.objects.parent!.scale.x + 14));
+      const crowded = scheduler.active.some(e => {
+        const actor = golferById.get(e.golferId);
+        if (!actor) return false;
+        const other = world(actor);
+        return Math.abs(other.x - at.x) < 110 && Math.abs(other.y - at.y) < 66;
+      }) || golfers.some(g => {
+        if (g.ballX == null || g.ballY == null || !g.ballMotion?.active) return false;
+        const ball = worldPointToScreen(g.ballX + .5, g.ballY + .5, surfaceHeightAt(g.ballX + .5, g.ballY + .5));
+        return Math.abs(ball.x - at.x) < 110 && ball.y >= y - 25 && ball.y <= y + 120;
+      });
+      if (!crowded) {
+        if (!caption) {
+          caption = createText({ text: "", style: {
+            fontFamily: "Arial, sans-serif", fontWeight: "bold", fontSize: 13,
+            fill: 0xfff9d9, stroke: { color: 0x18392d, width: 4, join: "round" },
+          } });
+          caption.label = "course-encounter";
+          caption.anchor.set(.5, 1);
+          layers.screenOverlay.addChild(caption);
+        }
+        const line = translateCurrent(`live.remark.${speaker.courseRemark}`, { guest: speaker.speaker ?? "" });
+        caption.text = speaker.courseRemark === "served" ? line : [speaker.speaker, line].filter(Boolean).join(" · ");
+        caption.position.set(Math.round(at.x), Math.round(y));
+        caption.visible = true;
       }
     }
     if (scheduler.active.length > 0) {
