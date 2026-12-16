@@ -52,6 +52,7 @@ test("DesignDock keeps geometry stable across inspector and card states", async 
   await dock.getByRole("button", { name: "Expand design dock" }).click();
   await dock.getByRole("tab", { name: "Decor" }).click();
 
+  await page.getByTestId("design-placement-details").click();
   const bridge = page.getByTestId("design-card-decor-bridge");
   const ornamentalFeature = page.getByTestId("design-card-decor-ornamental_feature");
   const inspector = page.getByTestId("design-inspector");
@@ -130,6 +131,7 @@ test("DesignDock keeps geometry stable across inspector and card states", async 
   }, originalCardState);
 
   await dock.getByRole("tab", { name: "Nature" }).click();
+  if (!await inspector.isVisible()) await page.getByTestId("design-placement-details").click();
   const oak = page.getByTestId("design-card-plant-parkland-oak");
   const shrub = page.getByTestId("design-card-plant-parkland-wild-shrub");
   const natureCards = [oak, shrub] as const;
@@ -153,17 +155,17 @@ test("DesignDock keeps geometry stable across inspector and card states", async 
   await expect(shrub).toBeFocused();
 
   const palette = page.getByTestId("design-palette-nature");
-  const scrollTop = await palette.evaluate((element) => {
-    element.scrollTop = 80;
-    return element.scrollTop;
+  const scrollLeft = await palette.evaluate((element) => {
+    element.scrollLeft = 80;
+    return element.scrollLeft;
   });
-  expect(scrollTop).toBeGreaterThan(0);
+  expect(scrollLeft).toBeGreaterThan(0);
   await oak.focus();
   await expect(oak).toBeFocused();
   const compactGeometry = await visibleGeometry(page, natureCards);
-  const compactScrollTop = await palette.evaluate((element) => element.scrollTop);
+  const compactScrollLeft = await palette.evaluate((element) => element.scrollLeft);
   await shrub.hover();
-  expect(await palette.evaluate((element) => element.scrollTop)).toBe(compactScrollTop);
+  expect(await palette.evaluate((element) => element.scrollLeft)).toBe(compactScrollLeft);
   expectSameGeometry(compactGeometry, await visibleGeometry(page, natureCards));
   const zoomScreenshot = await page.screenshot({
     path: testInfo.outputPath("zk1158-design-dock-200-percent-zoom.png"),

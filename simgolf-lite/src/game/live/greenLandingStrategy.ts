@@ -1,3 +1,4 @@
+import { usesClubShotModel } from "../rules/shotModelSnapshot";
 import type { Course, Hole, Point, Terrain } from "../models/types";
 import { plannerDistanceProfile } from "../rules/plannerClubProjection";
 import type { PlayerRoundCourseSnapshot } from "../models/playerProTypes";
@@ -48,6 +49,34 @@ function stableHash(value: string): number {
   return hash >>> 0;
 }
 
+// Follow the putting surface connected to this pin. A nearby hole can have
+// an easier green, but its landing zones do not belong to this approach.
+function pinNeighborhood(course: Course, pin: Point): Point[] {
+  const { width, height, tiles } = course;
+  const start = { x: Math.floor(pin.x), y: Math.floor(pin.y) };
+  if (terrainAt(tiles, width, height, start) !== "green") return [];
+  const queue = [start];
+  const visited = new Set([start.y * width + start.x]);
+  const fringe = new Map<number, Point>();
+  for (let i = 0; i < queue.length; i++) {
+    const cell = queue[i];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const x = cell.x + dx, y = cell.y + dy;
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      const index = y * width + x;
+      if (visited.has(index)) continue;
+      const tile = tiles[index];
+      if (tile === "green" && (dx === 0 || dy === 0)) {
+        visited.add(index);
+        queue.push({ x, y });
+      } else if (tile === "fairway" || tile === "rough") {
+        fringe.set(index, { x, y });
+      }
+    }
+  }
+  return [...queue, ...fringe.values()];
+}
+
 function isFringe(tiles: readonly (Terrain | string)[], width: number, height: number, x: number, y: number): boolean {
   const terrain = terrainAt(tiles, width, height, { x, y });
   if (terrain !== "fairway" && terrain !== "rough") return false;
@@ -57,21 +86,28 @@ function isFringe(tiles: readonly (Terrain | string)[], width: number, height: n
   return false;
 }
 
-function boundedZones(course: Course, hole: Hole, pin: Point): readonly Point[] {
+// Old round snapshots must reproduce the original course-wide sample order.
+function legacyZones(course: Course): Point[] {
+  const all: Point[] = [];
+  for (let y = 0; y < course.height; y++) for (let x = 0; x < course.width; x++) {
+    const terrain = terrainAt(course.tiles, course.width, course.height, { x, y });
+    if (terrain === "green" || isFringe(course.tiles, course.width, course.height, x, y)) all.push({ x, y });
+  }
+  return all;
+}
+
+function boundedZones(course: Course, hole: Hole, pin: Point, local: boolean): readonly Point[] {
   let courseCache = cache.get(course);
   if (!courseCache) {
     courseCache = new Map();
     cache.set(course, courseCache);
   }
   const key = `${hole.id ?? course.holes.indexOf(hole)}:${pin.x.toFixed(3)}:${pin.y.toFixed(3)}`;
-  const prior = courseCache.get(key);
+  const cacheKey = `${local ? "pin" : "legacy"}:${key}`;
+  const prior = courseCache.get(cacheKey);
   if (prior) return prior;
 
-  const all: Point[] = [];
-  for (let y = 0; y < course.height; y++) for (let x = 0; x < course.width; x++) {
-    const terrain = terrainAt(course.tiles, course.width, course.height, { x, y });
-    if (terrain === "green" || isFringe(course.tiles, course.width, course.height, x, y)) all.push({ x, y });
-  }
+  const all = local ? pinNeighborhood(course, pin) : legacyZones(course);
   if (!all.length) return [{ ...pin }];
   const green = all.filter((point) => terrainAt(course.tiles, course.width, course.height, point) === "green");
   const centroid = (green.length ? green : all).reduce((sum, point) => ({ x: sum.x + point.x, y: sum.y + point.y }), { x: 0, y: 0 });
@@ -106,7 +142,7 @@ function boundedZones(course: Course, hole: Hole, pin: Point): readonly Point[] 
     add(next.point);
   }
   const result = Object.freeze(selected.map((point) => Object.freeze({ ...point })));
-  courseCache.set(key, result);
+  courseCache.set(cacheKey, result);
   return result;
 }
 
@@ -168,7 +204,7 @@ export function planGreenLandingZones(args: {
   if (!pin) return [];
   const maximumCarryYards = plannerDistanceProfile(args.snapshot)?.clubCarryYards.driver
     ?? 270 * (.84 + args.capabilities.power / 480);
-  const zones = boundedZones(args.course, args.hole, pin);
+  const zones = boundedZones(args.course, args.hole, pin, usesClubShotModel(args.snapshot.shotModel));
   const greenZones = zones.filter((point) => terrainAt(args.snapshot.tiles, args.snapshot.width, args.snapshot.height, point) === "green");
   const center = (greenZones.length ? greenZones : zones).reduce((sum, point) => ({ x: sum.x + point.x, y: sum.y + point.y }), { x: 0, y: 0 });
   center.x /= Math.max(1, greenZones.length || zones.length);

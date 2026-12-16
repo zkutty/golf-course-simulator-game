@@ -108,6 +108,7 @@ interface LiveEntityAuthority {
   readonly effectiveTiles: readonly Terrain[];
   readonly rotation: IsoRotation;
   readonly surfaceHeightAt: RenderSnapshot["surfaceHeightAt"];
+  readonly reducedMotion: boolean;
 }
 
 export interface LiveEntityLayers {
@@ -289,6 +290,7 @@ export function createLiveEntitiesSceneSystem(
       effectiveTiles: snapshot.effectiveTiles,
       rotation: snapshot.rotation,
       surfaceHeightAt: snapshot.surfaceHeightAt,
+      reducedMotion: snapshot.reducedMotion,
     };
   };
 
@@ -406,7 +408,7 @@ export function createLiveEntitiesSceneSystem(
 
   function tickGolferEntities(
     input: LiveEntityTickInput,
-    { course, effectiveTiles, rotation, surfaceHeightAt }: LiveEntityAuthority,
+    { course, effectiveTiles, rotation, surfaceHeightAt, reducedMotion }: LiveEntityAuthority,
     golfers: readonly GolferRenderData[],
     trackPopulation: boolean,
   ) {
@@ -758,10 +760,11 @@ export function createLiveEntitiesSceneSystem(
         entry.ball.visible = false;
         entry.ballShadow.visible = false;
       }
-      if (followSelected && selectedGolferId === golfer.id) {
+      // Keep the finishing green in view during the compressed walk to the gate.
+      if (followSelected && selectedGolferId === golfer.id && !golfer.leavingCourse) {
         followCamera(
-          golfer.segKind === "flight" && golfer.ballX != null ? golfer.ballX : golfer.x,
-          golfer.segKind === "flight" && golfer.ballY != null ? golfer.ballY : golfer.y,
+          !reducedMotion && golfer.segKind === "flight" && golfer.ballX != null ? golfer.ballX : golfer.x,
+          !reducedMotion && golfer.segKind === "flight" && golfer.ballY != null ? golfer.ballY : golfer.y,
         );
       }
     }

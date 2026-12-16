@@ -390,12 +390,48 @@ function triangleBytes(meshes: readonly Mesh[]): string[] {
 }
 
 describe("certified opaque base fields", () => {
+  it("attaches one shared green collar mesh at every quality and rotation without changing turf ownership", () => {
+    const width = 7, height = 7;
+    const tiles: Terrain[] = Array<Terrain>(width * height).fill("fairway");
+    tiles[3 * width + 3] = "green";
+    const components = buildLandscapeComponents(tiles, width, height);
+    const before = JSON.stringify(components);
+    const heightfield = { width, height, vertices: Float32Array.from(
+      { length: (width + 1) * (height + 1) }, (_, i) => i % (width + 1) * 0.2,
+    ) };
+    let texture: Texture | undefined;
+    let uvs: Float32Array | undefined;
+    for (const quality of ["low", "medium", "high"] as const) {
+      for (const rotation of [0, 90, 180, 270] as const) {
+        const presentation = appendParklandComposablePresentation(new Container(),
+          resolveParklandComposableSources("parkland", quality, () => Texture.WHITE)!, null, components,
+          { width, height, elevations: tiles.map(() => 0), buildings: [] }, tiles, tiles,
+          quality === "high" ? 4 : quality === "medium" ? 2 : 1, heightfield, rotation, true,
+          TEST_COLORS, createParklandComposableTrace("parkland", quality));
+        const collars = presentation.children.filter(child => child.label === "parkland-green-finish:collar") as Mesh[];
+        expect(collars).toHaveLength(1);
+        const collar = collars[0];
+        expect(collar.eventMode).toBe("none");
+        expect(collar.geometry.indices.length).toBeGreaterThan(0);
+        if (texture) expect(collar.texture).toBe(texture);
+        if (uvs) expect(collar.geometry.uvs).toEqual(uvs);
+        texture = collar.texture;
+        uvs = collar.geometry.uvs;
+      }
+    }
+    expect(JSON.stringify(components)).toBe(before);
+  });
+
   it("attaches the mowing bands and one collar alongside the certified connected surface", () => {
     for (const quality of ["low", "medium", "high"] as const) {
       const active = presentationMeshes({ quality, proof: () => true });
       const finish = active.meshes.filter((mesh) => mesh.label?.startsWith("parkland-fairway-finish:"));
       expect(finish.map((mesh) => mesh.label)).toEqual(["parkland-fairway-finish:mowing", "parkland-fairway-finish:collar"]);
       expect(finish.every((mesh) => mesh.geometry.indices.length > 0 && mesh.eventMode === "none")).toBe(true);
+      const mowing = finish[0];
+      expect(mowing.texture.source.height).toBe(32);
+      expect(mowing.texture.source.style.addressModeU).toBe("repeat");
+      expect(mowing.texture.source.style.addressModeV).toBe("clamp-to-edge");
       for (const rotation of [90, 180, 270] as const) {
         const rotated = presentationMeshes({ quality, rotation, proof: () => true });
         for (const mesh of finish) {

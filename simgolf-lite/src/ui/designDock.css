@@ -404,7 +404,7 @@
     width: max-content;
   }
 
-  .cc-course-pane:has(.cc-design-dock[data-collapsed="false"]) .cc-live-controls {
+  .cc-main:has(.cc-design-dock[data-collapsed="false"]) .cc-live-controls {
     visibility: hidden;
     pointer-events: none;
   }
@@ -583,4 +583,177 @@
   min-width: 32px;
   min-height: 32px;
   padding: 3px;
+}
+
+/* Nature and decor are placed directly on the course. Keep their catalogue
+   as a shallow shelf, rather than putting a full inspector over the target.
+   Every visible panel still owns its pointer events; buttons never click
+   through to the course. Opening details is an explicit, reversible choice. */
+.cc-design-dock[data-placement-shelf="true"][data-collapsed="false"] {
+  top: 72px;
+  right: 14px;
+  bottom: auto;
+  left: 14px;
+  width: auto;
+}
+
+.cc-design-dock[data-placement-shelf="true"] .cc-design-dock__shell {
+  position: relative;
+  height: auto;
+  overflow: visible;
+}
+
+.cc-design-dock[data-placement-shelf="true"] .cc-design-toolbar {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cc-design-dock[data-placement-shelf="true"] .cc-design-toolbar > strong {
+  flex: 0 0 auto;
+}
+
+.cc-design-selection {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-design-dock[data-placement-shelf="true"] .cc-design-categories {
+  display: flex;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.cc-design-dock[data-placement-shelf="true"] .cc-design-categories button {
+  min-width: 54px;
+  min-height: 30px;
+  padding: 5px;
+}
+
+.cc-design-dock[data-placement-shelf="true"] .cc-design-toolbar__collapse,
+.cc-design-dock[data-placement-shelf="true"] .cc-design-toolbar__history {
+  order: 0;
+  margin-left: 0;
+}
+
+.cc-design-dock[data-placement-shelf="true"] .cc-design-dock__body {
+  display: block;
+  flex: 0 0 auto;
+  height: 68px;
+  min-height: 0;
+  padding: 5px;
+  overflow: visible;
+}
+
+.cc-design-dock[data-placement-shelf="true"] .cc-design-dock__body[hidden],
+.cc-design-inspector[hidden] {
+  display: none;
+}
+
+.cc-design-dock[data-placement-shelf="true"] .cc-design-palette {
+  height: 58px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-template-rows: 54px;
+  grid-auto-columns: 64px;
+  justify-content: start;
+  overflow-x: auto;
+  overflow-y: hidden;
+  touch-action: pan-x;
+}
+
+.cc-design-dock[data-placement-shelf="true"] .cc-design-inspector:not([hidden]) {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  bottom: auto;
+  width: min(320px, 100%);
+  height: min(168px, 30vh);
+  padding: 8px;
+  border: 2px solid #806538;
+  box-shadow: 0 4px 18px #0005;
+}
+
+@media (max-width: 980px) {
+  .cc-design-dock[data-placement-shelf="true"][data-collapsed="false"] {
+    top: 72px;
+    bottom: auto;
+    right: 8px;
+    left: 8px;
+  }
+}
+
+@container (max-width: 620px) {
+  .cc-design-dock[data-placement-shelf="true"] .cc-design-categories {
+    order: 2;
+    flex: 1 1 auto;
+    margin-left: 0;
+  }
+  .cc-design-dock[data-placement-shelf="true"] .cc-design-toolbar__history {
+    order: 3;
+  }
+  .cc-design-dock[data-placement-shelf="true"] .cc-design-toolbar__details {
+    margin-left: auto;
+  }
+  .cc-design-dock[data-placement-shelf="true"] .cc-design-selection {
+    flex: 1 1 60px;
+  }
+}
+
+.cc-design-dock-host:empty {
+  display: none;
+}
+
+/* A phone's course pane is too short to share with a planting catalogue.
+   Reserve real sidebar space for the open shelf, without resizing the course
+   or positioning controls over either the course or the remaining HUD. */
+@media (max-width: 768px) {
+  .cc-sidebar-frame:has(.cc-design-dock-host:not(:empty)) {
+    display: flex;
+    flex-direction: column;
+  }
+  .cc-design-dock-host:not(:empty) {
+    flex: 0 0 auto;
+    max-height: 65%;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 6px;
+    box-sizing: border-box;
+  }
+  .cc-sidebar-frame:has(.cc-design-dock-host:not(:empty)) > :not(.cc-design-dock-host) {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto !important;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .cc-design-dock-host .cc-design-dock[data-placement-shelf="true"][data-collapsed="false"] {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+  }
+  .cc-design-dock-host .cc-design-dock__shell {
+    max-height: none;
+    box-shadow: inset 0 0 0 2px rgba(255, 252, 228, .62), 0 3px 0 #35271b;
+  }
+  .cc-design-dock-host .cc-design-dock[data-details-open="true"] .cc-design-dock__body {
+    height: auto;
+  }
+  .cc-design-dock-host .cc-design-inspector:not([hidden]) {
+    position: static;
+    width: 100%;
+    height: 140px;
+    max-height: 140px;
+    margin-top: 6px;
+    box-shadow: none;
+  }
+  .cc-design-dock-host .cc-design-toolbar button,
+  .cc-design-dock-host .cc-design-categories button {
+    min-height: 36px;
+  }
 }

@@ -124,10 +124,14 @@ test("registry Design dock supports keyboard, touch, responsive layout, and exac
     selectedDesignItem: "plant:parkland-wild-shrub",
     selectedPlantId: "parkland-wild-shrub",
   });
+  await expect(page.getByTestId("design-inspector")).toBeHidden();
+  await page.getByTestId("design-placement-details").click();
+  await expect(page.getByTestId("design-inspector")).toBeVisible();
   await expect(page.getByTestId("design-inspector")).toContainText("Weekly care");
   await expect(page.getByTestId("design-inspector")).toContainText("Current-season risk");
   await expect(page.getByTestId("design-inspector")).toContainText("Water");
 
+  await page.getByTestId("design-placement-details").click();
   const imported = page.getByTestId("design-card-plant-desert-mesquite");
   await imported.dispatchEvent("pointerdown", {
     pointerId: 7,
@@ -145,7 +149,9 @@ test("registry Design dock supports keyboard, touch, responsive layout, and exac
   await expect.poll(
     () => page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor.selectedPlantId),
   ).toBe("desert-mesquite");
+  await expect(page.getByTestId("design-inspector")).toBeVisible();
   await expect(page.getByTestId("design-inspector")).toContainText("Safe art fallback");
+  await page.getByTestId("design-placement-details").click();
 
   await decorTab.click();
   const decorPalette = page.getByTestId("design-palette-decor");
@@ -161,6 +167,8 @@ test("registry Design dock supports keyboard, touch, responsive layout, and exac
     selectedDecoration: "bridge",
   });
   const inspector = page.getByTestId("design-inspector");
+  await page.getByTestId("design-placement-details").click();
+  await expect(inspector).toBeVisible();
   const quoteBefore = await bridgeCard.getAttribute("aria-label");
   const inspectorBefore = await inspector.innerText();
   await page.getByLabel("Decoration span").fill("5");
@@ -184,10 +192,14 @@ test("registry Design dock supports keyboard, touch, responsive layout, and exac
     contentType: "image/png",
   });
 
+  await page.getByTestId("design-placement-details").click();
   await page.setViewportSize({ width: 760, height: 900 });
+  await expect(page.locator(".cc-sidebar-frame").getByTestId("design-dock")).toBeVisible();
   const narrowBox = await dock.boundingBox();
   expect(narrowBox).not.toBeNull();
-  expect(narrowBox!.width).toBeLessThanOrEqual(302);
+  const narrowCourse = await page.locator(".cc-course-pane").boundingBox();
+  expect(narrowBox!.y).toBeGreaterThanOrEqual(narrowCourse!.y + narrowCourse!.height - 1);
+  expect(narrowBox!.x + narrowBox!.width).toBeLessThanOrEqual(760);
   expect(narrowBox!.x).toBeLessThan(50);
   await expect(page.getByRole("tab", { name: "Decor" })).toBeVisible();
   await test.info().attach("design-dock-narrow", {
@@ -212,6 +224,7 @@ test("tool and new-run activation keep the full design selection coherent", asyn
     selectedDecoration: "bridge",
   });
 
+  await dock.getByRole("tab", { name: "Terrain" }).click();
   await dock.getByTestId("design-tool-curve").click();
   await expect.poll(
     () => page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor),
@@ -226,6 +239,7 @@ test("tool and new-run activation keep the full design selection coherent", asyn
   await dock.getByRole("tab", { name: "Decor" }).click();
   await page.getByTestId("design-card-decor-bridge").focus();
   await page.keyboard.press("Enter");
+  await dock.getByRole("tab", { name: "Terrain" }).click();
   await page.getByTestId("design-tool-curve").click();
   await expect.poll(
     () => page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor),
@@ -249,6 +263,7 @@ test("tool and new-run activation keep the full design selection coherent", asyn
     selectedDesignItem: "plant:parkland-oak",
     selectedPlantId: "parkland-oak",
   });
+  await dock.getByRole("tab", { name: "Terrain" }).click();
   await dock.getByTestId("design-tool-curve").click();
   await expect.poll(
     () => page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor),

@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+import type { Course, Point } from "../models/types";
+import { createGreenProgram } from "../greens/greenSurface";
+import type { ShotIntent } from "./m47Types";
+import { createGolferCapabilities } from "./capabilities";
+import { liveCourseSnapshot, resolveLiveShot } from "./livePhysics";
+import { followUpIntent, generateRecoveryCandidates } from "./strategicOptions";
+
+const personality = { skill: .7, consistency: .7, patience: .5, spendPropensity: .5,
+  prefs: { difficulty: 0, scenery: 0, price: 0 } };
+function fixture(lie: "fairway" | "rough" | "deep_rough") {
+  const width = 30, height = 20, pin = { x: 16, y: 10 };
+  const course: Course = { name: "Small green run-up", width, height,
+    tiles: new Array(width * height).fill(lie), elevations: new Array(width * height).fill(0),
+    holes: [{ id: "short", tee: { x: 1, y: 10 }, green: pin, parMode: "MANUAL", parManual: 3 }],
+    obstacles: [], buildings: [], yardsPerTile: 10, baseGreenFee: 60, condition: .8 };
+  course.tiles[pin.y * width + pin.x] = "green";
+  const capabilities = createGolferCapabilities({ personality, seed: 551 });
+  const snapshot = liveCourseSnapshot({ course, teeSet: "member", pinRotation: "A", modernShotModel: true, capabilities });
+  return { course, hole: course.holes[0], capabilities, snapshot, personality, lie, shotNumber: 3 };
+}
+function fixedInsetIntent(args: ReturnType<typeof fixture>, from: Point, selected: ShotIntent): ShotIntent {
+  const center = { x: 16.5, y: 10.5 }, length = Math.hypot(center.x - from.x, center.y - from.y);
+  const allowance = Math.min(.42, 4 / args.course.yardsPerTile, length * .5);
+  const target = { x: center.x - (center.x - from.x) / length * allowance,
+    y: center.y - (center.y - from.y) / length * allowance };
+  return { ...selected, target, power: Math.max(.25, Math.min(1.08,
+    Math.hypot(target.x - from.x, target.y - from.y) * 10 / args.snapshot.distanceProfile!.clubCarryYards.chip)) };
+}
+
+describe("small-green physical landing selection", () => {
+  it.each(["fairway", "rough", "deep_rough"] as const)("improves independent-seed green arrivals from %s without changing physical outcomes", (lie) => {
+    const args = fixture(lie);
+    let arrivals = 0, priorArrivals = 0;
+    for (const from of [{ x: 14.3, y: 10 }, { x: 17.5, y: 10.2 }, { x: 16, y: 8.5 }, { x: 16.1, y: 11.6 }]) {
+      const selected = followUpIntent({ ...args, from });
+      expect(selected.club).toBe("Chip");
+      expect(selected.power).toBeGreaterThanOrEqual(.25);
+      expect(selected.power).toBeLessThanOrEqual(1.15);
+      const fixed = fixedInsetIntent(args, from, selected);
+      for (let seed = 1300; seed < 1340; seed++) {
+        const input = { ...args, from, holeId: args.hole.id!, seed };
+        const current = resolveLiveShot({ ...input, intent: selected });
+        const prior = resolveLiveShot({ ...input, intent: fixed });
+        arrivals += Number(current.lieAfter === "green" || current.holed);
+        priorArrivals += Number(prior.lieAfter === "green" || prior.holed);
+        expect(current.penaltyStrokes).toBe(0);
+      }
+      const input = { ...args, from, holeId: args.hole.id!, seed: selected.previewSeed!, intent: selected };
+      expect(resolveLiveShot(input).rest).toEqual(selected.previewRest);
+      expect(followUpIntent({ ...args, from }).target).toEqual(selected.target);
+      // Change only the stochastic identity: geometry cannot chase a lucky preview.
+      const otherIdentity = followUpIntent({ ...args, from,
+        capabilities: { ...args.capabilities, seed: args.capabilities.seed + 1 } });
+      expect(otherIdentity.target).toEqual(selected.target);
+      expect(otherIdentity.power).toBe(selected.power);
+    }
+    expect(arrivals).toBeGreaterThan(priorArrivals);
+    expect(arrivals).toBeGreaterThan(80);
+  });
+
+  it("uses a legal higher stopping shot only when the low centerline cannot hold the green", () => {
+    const args = fixture("rough");
+    args.course.yardsPerTile = 3;
+    args.course.greenProgram = createGreenProgram("championship");
+    args.course.greenProgram.targetSpeedFeet = 15;
+    args.snapshot = liveCourseSnapshot({ ...args, teeSet: "member", pinRotation: "A", modernShotModel: true });
+    const from = { x: 15.95, y: 10.2 };
+    const selected = followUpIntent({ ...args, from });
+    expect(selected.club).toBe("Chip");
+    expect(selected.style).toBe("straight_run");
+    expect(selected.flightProfile).toBe("high");
+    const outcome = resolveLiveShot({ ...args, from, holeId: args.hole.id!, seed: selected.previewSeed!, intent: selected });
+    expect(outcome.shotStyle).toBe("straight_run");
+    expect(outcome.flightProfile).toBe("high");
+    expect(outcome.sharedOutcome?.impact?.style).toBe("straight_run");
+    expect(outcome.rest).toEqual(selected.previewRest);
+    let highArrivals = 0, lowArrivals = 0;
+    for (let seed = 2900; seed < 2980; seed++) {
+      const input = { ...args, from, holeId: args.hole.id!, seed };
+      const high = resolveLiveShot({ ...input, intent: selected });
+      const low = resolveLiveShot({ ...input, intent: { ...selected, style: "chip", flightProfile: "low" } });
+      highArrivals += Number(high.lieAfter === "green");
+      lowArrivals += Number(low.lieAfter === "green");
+    }
+    expect(highArrivals).toBeGreaterThan(lowArrivals);
+    args.course.obstacles.push({ type: "tree", ...selected.target });
+    const obstructed = liveCourseSnapshot({ ...args, teeSet: "member", pinRotation: "A", modernShotModel: true });
+    const candidates = generateRecoveryCandidates({ ...args, snapshot: obstructed, from, sampleCount: 1 });
+    const cupChip = candidates.find((candidate) => candidate.id.endsWith("cup-chip"));
+    expect(cupChip).toBeDefined();
+    expect(cupChip?.style).toBe("chip");
+    expect(cupChip?.flightProfile).toBe("low");
+    const ordinary = followUpIntent({ ...fixture("rough"), from: { x: 14.3, y: 10 } });
+    expect(ordinary.style).toBe("chip");
+    expect(ordinary.flightProfile).toBe("low");
+  });
+
+  it("keeps landing selection on playable ground beside water", () => {
+    const args = fixture("fairway");
+    for (let y = 9; y <= 11; y++) args.course.tiles[y * args.course.width + 15] = "water";
+    const snapshot = liveCourseSnapshot({ ...args, teeSet: "member", pinRotation: "A", modernShotModel: true });
+    const from = { x: 14.3, y: 10 };
+    const selected = followUpIntent({ ...args, snapshot, from });
+    expect(selected.club).toBe("Chip");
+    expect(snapshot.tiles[Math.floor(selected.target.y) * snapshot.width + Math.floor(selected.target.x)]).toBe("green");
+    const committed = resolveLiveShot({ ...args, snapshot, from, holeId: args.hole.id!, seed: selected.previewSeed!, intent: selected });
+    expect(committed.sharedOutcome?.collision.kind).toBe("none");
+    expect(committed.rest).toEqual(selected.previewRest);
+  });
+
+  it("finishes on the requested green when another hole is nearer the ball", () => {
+    const args = fixture("rough");
+    const adjacentPin = { x: 14, y: 9 };
+    args.course.holes.unshift({ id: "adjacent", tee: { x: 1, y: 9 }, green: adjacentPin,
+      parMode: "MANUAL", parManual: 3 });
+    args.course.tiles[adjacentPin.y * args.course.width + adjacentPin.x] = "green";
+    const snapshot = liveCourseSnapshot({ ...args, teeSet: "member", pinRotation: "A", modernShotModel: true });
+    const from = { x: 14.3, y: 10 };
+    const selected = followUpIntent({ ...args, snapshot, from });
+    const outcome = resolveLiveShot({ ...args, snapshot, from, holeId: args.hole.id!, seed: selected.previewSeed!, intent: selected });
+    expect(outcome.holeId).toBe("short");
+    expect(outcome.lieAfter).toBe("green");
+    expect([Math.floor(outcome.rest.x), Math.floor(outcome.rest.y)]).toEqual([16, 10]);
+    expect(snapshot.holes.find((hole) => hole.id === "adjacent")?.pin).toEqual(adjacentPin);
+  });
+
+  it("retains the existing recovery option count and preview seeds", () => {
+    const args = fixture("rough");
+    args.course.obstacles.push({ type: "tree", x: 15, y: 11 });
+    const snapshot = liveCourseSnapshot({ ...args, teeSet: "member", pinRotation: "A", modernShotModel: true });
+    const candidates = generateRecoveryCandidates({ ...args, snapshot, from: { x: 14.3, y: 10 }, sampleCount: 1 });
+    expect(candidates.length).toBeGreaterThan(1);
+    expect(candidates).toHaveLength(14);
+    for (const candidate of candidates) {
+      let hash = 2166136261;
+      const input = `${args.capabilities.seed}:${candidate.id}:0`;
+      for (let index = 0; index < input.length; index++) {
+        hash ^= input.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+      }
+      expect(candidate.previewSeed).toBe(hash >>> 0);
+    }
+  });
+});

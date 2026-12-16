@@ -1,3 +1,4 @@
+import type { GreenTreeHighlight } from "./greenTreeReviewModel";
 import { indexPaintPreview } from "../game/render/parklandSightlines";
 import type { PlacementContext, PlacementReceipt } from "../game/render/placementFeedback";
 import { createPathPreviewMeasurement, pathPreviewTelemetrySnapshot } from "../game/render/pathPreviewTelemetry";
@@ -598,6 +599,7 @@ function createCompactedPathCoreTexture(
 // (screen lower-left) face sits in shadow, the SE-facing face catches more.
 
 export interface PixiStageProps {
+  reviewedTree?: GreenTreeHighlight | null;
   firstFairway?: boolean;
   placement?: PlacementContext;
   placementReceipt?: { current: PlacementReceipt | null };
@@ -691,6 +693,7 @@ export interface PixiStageProps {
   onPickGolfer?: (id: number | null) => void;
   selectedGolferId?: number | null;
   followSelected?: boolean;
+  onGolferFollowCanceled?: () => void;
   /** Live game-clock minute (0..840) driving ambient time-of-day effects. */
   dayMinute?: number;
   resortOperations?: ResortOperations;
@@ -1327,7 +1330,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       rotation,
       surfaceHeightAt,
     }),
-    liveEntities: [course, effectiveTiles, rotation, surfaceHeightAt],
+    liveEntities: [course, effectiveTiles, rotation, surfaceHeightAt, props.reducedMotion],
     naturalProps: [
       atlasRevision,
       props.firstFairway,
@@ -1594,6 +1597,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
       ? props.openingMarker.ball ?? props.openingMarker.golfer
       : null,
     onOpeningFollowCanceled: props.onOpeningFollowCanceled,
+    followGolferId: props.followSelected && !cameraState && !props.referenceCamera ? props.selectedGolferId : null,
+    onGolferFollowCanceled: props.onGolferFollowCanceled,
     onRotationCommit: setRotation,
     onCameraUpdate: props.onCameraUpdate,
     onCameraCenter,
@@ -1668,7 +1673,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     onCommitTerrainStroke, onPreviewFineGreenStroke, onPreviewSurfaceFeatureEdit,
     onPreviewTerrainStroke, onViewChange, onPickGolfer, props.animationsEnabled, props.cameraSmoothing, props.edgeScroll,
     props.edgeScrollSpeed, props.graphicsQuality, props.keybindings, props.onCameraUpdate,
-    props.onOpeningFollowCanceled, onSurfaceFeatureSelectionChange, props.openingWatch, props.openingFollow, props.openingMarker,
+    props.onOpeningFollowCanceled, props.followSelected, props.selectedGolferId, props.referenceCamera, props.onGolferFollowCanceled, onSurfaceFeatureSelectionChange, props.openingWatch, props.openingFollow, props.openingMarker,
     props.playableShotMode, props.resolutionScale, props.showGolfers, rotation,
     selectedTeeSet, selectedTerrain, showGridOverlays, surfaceHeightAt, terrainTool,
     liveActive, golfersRef, worldCash]);
@@ -1682,10 +1687,36 @@ export function PixiStage(requestedProps: PixiStageProps) {
     const element = containerRef.current;
     const Controller = viewportInputControllerModuleRef.current?.ViewportInputController;
     if (!app || !world || !element || !Controller) return;
+    let measuredInspector: Element | null = null;
+    let measuredAt = -Infinity;
+    let measuredViewport = "";
+    let inspectorBounds: { left: number; top: number; right: number; bottom: number } | null = null;
     const controller = new Controller(viewportInputConfigRef.current, {
       app, world, element,
       overlay: () => overlaysDiagnosticsSceneRef.current,
       terrain: () => terrainWaterSceneRef.current,
+      followOcclusion: () => {
+        const inspector = element.closest(".cc-course-pane")?.querySelector(".cc-golfer-inspector") ?? null;
+        if (!inspector) return null;
+        const now = performance.now();
+        const viewport = `${app.screen.width}:${app.screen.height}`;
+        // Layout reads stay out of the per-frame hot path; new/hidden panels and
+        // responsive viewport changes are remeasured during active Follow.
+        if (inspector !== measuredInspector || viewport !== measuredViewport || now - measuredAt >= 250) {
+          measuredInspector = inspector;
+          measuredViewport = viewport;
+          measuredAt = now;
+          const stage = element.getBoundingClientRect();
+          const bounds = inspector.getBoundingClientRect();
+          inspectorBounds = stage.width > 0 && stage.height > 0 && bounds.width > 0 && bounds.height > 0
+            ? { left: (bounds.left - stage.left) * app.screen.width / stage.width,
+              right: (bounds.right - stage.left) * app.screen.width / stage.width,
+              top: (bounds.top - stage.top) * app.screen.height / stage.height,
+              bottom: (bounds.bottom - stage.top) * app.screen.height / stage.height }
+            : null;
+        }
+        return inspectorBounds;
+      },
     });
     viewportInputControllerRef.current = controller;
     return () => {
@@ -4167,6 +4198,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
         hoverMask = lastHover ? indexPaintPreview([lastHover], projectEdit) : undefined;
       }
       overlaysDiagnostics?.tick({
+        viewportSize: app.screen,
+        reviewedTree: props.reviewedTree,
         firstFairway: props.firstFairway,
         placement: props.placement,
         placed: props.placementReceipt?.current,
@@ -4337,7 +4370,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     return () => {
       app.ticker?.remove(tick);
     };
-  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
+  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
 
   useEffect(() => {
     const app = appRef.current;
@@ -4565,9 +4598,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
           ))}
           {terrainStrokePreview.excluded.protected > 0 && (
             <div>
-              {t("terrainStroke.protected", {
-                count: terrainStrokePreview.excluded.protected,
-              })}
+              {terrainStrokePreview.excludedTiles.some((tile) => tile.reason === "protected" && tile.terrain === "fairway")
+                ? t("terrainStroke.protectedMarkers", { count: terrainStrokePreview.excluded.protected })
+                : t("terrainStroke.protected", { count: terrainStrokePreview.excluded.protected })}
             </div>
           )}
           <div className="cc-stroke-summary__net" style={{ fontWeight: 700 }}>

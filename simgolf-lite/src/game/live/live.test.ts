@@ -736,6 +736,21 @@ describe("M29 grouped pace operations", () => {
 
 
 describe("live retained motion adoption", () => {
+  it("distinguishes the exit walk from arrival and resets the flag on a reused render slot", () => {
+    const course = makeTestCourse();
+    const g = freshGolfer(course);
+    g.segments = [{ kind: "walk", from: { x: 20, y: 12 }, to: { x: 0, y: 12 }, dur: 2, holeIndex: -1 }];
+    g.holePar = [3];
+    g.holeStrokes = [4];
+    g.scoredHoles = 1;
+    const state = createLiveState(course, DEFAULT_WORLD, 1);
+    state.golfers = [g];
+    const out = liveRenderData(state);
+    expect(out[0].leavingCourse).toBe(true);
+    g.scoredHoles = 0;
+    expect(liveRenderData(state, out)[0].leavingCourse).toBe(false);
+  });
+
   it("samples retained ground geometry and leaves physical results unchanged across time steps", () => {
     const at = (x: number, y: number) => ({ point: { x, y }, heightYards: 7.5 });
     const motion = createRetainedShotMotion({ identity: { shotId: "retained-1", holeId: "one", shotNumber: 1, seed: 11, club: "Putter", style: "putt", modelVersion: "club_styles_v1" },

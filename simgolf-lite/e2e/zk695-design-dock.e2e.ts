@@ -65,7 +65,10 @@ test("design dock clears persistent controls and preserves state across collapse
   await page.keyboard.press("Enter");
   await expect(dock).toHaveAttribute("data-collapsed", "false");
   await expect(page.getByRole("tab", { name: "Nature" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Terrain" }).click();
   await expect(page.getByTestId("design-tool-spline")).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("tab", { name: "Nature" }).click();
+  await expect(dock).toHaveAttribute("data-placement-shelf", "true");
   await expect(natureItem).toHaveAttribute("aria-selected", "true");
 
   await page.getByTestId("workspace-operate").click();
@@ -75,7 +78,10 @@ test("design dock clears persistent controls and preserves state across collapse
   await expect(page.getByTestId("design-dock")).toHaveAttribute("data-collapsed", "true");
   await page.getByRole("button", { name: "Expand design dock" }).click();
   await expect(page.getByRole("tab", { name: "Nature" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Terrain" }).click();
   await expect(page.getByTestId("design-tool-spline")).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("tab", { name: "Nature" }).click();
+  await expect(dock).toHaveAttribute("data-placement-shelf", "true");
 
   await page.getByRole("button", { name: "Open pause menu" }).click();
   await expect(page.getByRole("dialog", { name: "Game paused" })).toBeVisible();
@@ -91,7 +97,10 @@ test("design dock clears persistent controls and preserves state across collapse
   await expect(page.getByTestId("design-dock")).toHaveAttribute("data-collapsed", "true");
   await page.getByRole("button", { name: "Expand design dock" }).click();
   await expect(page.getByRole("tab", { name: "Nature" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Terrain" }).click();
   await expect(page.getByTestId("design-tool-spline")).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("tab", { name: "Nature" }).click();
+  await expect(dock).toHaveAttribute("data-placement-shelf", "true");
   await page.screenshot({ path: path.join(evidenceDir, "desktop-expanded.png") });
 });
 
@@ -101,6 +110,9 @@ test("narrow dock remains a bounded scrollable drawer with touch and keyboard af
   await expect(page.getByTestId("design-dock")).toHaveAttribute("data-collapsed", "true");
   await expectDockClear(page);
 
+  // New Cozy Parkland saves can start with the overview collapsed.
+  const overview = page.locator(".cc-minimap-toggle");
+  if (await overview.isVisible()) await overview.tap();
   await page.getByRole("button", { name: "Expand design dock" }).tap({ timeout: 15_000 });
   await expect(page.locator(".cc-live-controls")).toBeHidden();
   const openMap = page.getByRole("button", { name: "Open course minimap", exact: true });
@@ -126,3 +138,32 @@ test("narrow dock remains a bounded scrollable drawer with touch and keyboard af
   await expectDockClear(page);
   await page.screenshot({ path: path.join(evidenceDir, "narrow-expanded.png") });
 });
+
+for (const [width, height] of [[1280, 720], [768, 850], [390, 844]]) {
+  test(`open planting tray leaves the center and lower approach clickable at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await startCourse(page);
+    const dock = page.getByTestId("design-dock");
+    await dock.getByRole("button", { name: "Expand design dock" }).tap();
+    await dock.getByRole("tab", { name: "Nature" }).tap();
+    const plant = dock.locator('[role="option"][aria-disabled="false"]').first();
+    await plant.tap();
+    await expect(plant).toHaveAttribute("aria-selected", "true");
+    await expect(dock).toHaveAttribute("data-collapsed", "false");
+    await expectDockClear(page);
+    const canvas = page.locator(".cc-pixi-stage canvas").first();
+    await expect.poll(() => canvas.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return [[.5, .5], [.43, .64], [.32, .69], [.19, .64]].map(([x, y]) =>
+        document.elementFromPoint(rect.left + x * rect.width, rect.top + y * rect.height) === element
+      );
+    })).toEqual([true, true, true, true]);
+    await dock.getByTestId("design-placement-details").tap();
+    await expect(dock.getByTestId("design-inspector")).toBeVisible();
+    await dock.getByTestId("design-placement-details").tap();
+    await expect(plant).toHaveAttribute("aria-selected", "true");
+    await dock.getByRole("button", { name: "Collapse design dock" }).tap();
+    await expect(dock).toHaveAttribute("data-collapsed", "true");
+    await expect(page.locator(".cc-live-controls")).toBeVisible();
+  });
+}

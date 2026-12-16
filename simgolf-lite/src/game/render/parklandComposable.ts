@@ -20,6 +20,7 @@ import {
 import { PARKLAND_PAIR_FRINGE_SOURCE_HASHES } from "./parklandPairFringeHashes";
 import { meadowEdgePixel, meadowEdgeWeight, buildParklandMeadowPixels, PARKLAND_MEADOW_TEXTURE_SIZE, parklandMeadowUv } from "./parklandMeadowTurf";
 import { buildFairwayCurve, type FairwaySurface } from "./parklandFairwayCurve";
+import { parklandGreenCollar, parklandGreenCollarPixel } from "./parklandGreenCollar";
 import { parklandCollarPixel, parklandFairwayCollar, parklandMowingBandsPixel, parklandMowingFrame, parklandMowingUv } from "./parklandFairwayTurf";
 import {
   pointInLandscapeRing,
@@ -722,23 +723,29 @@ export function parklandCueTint(
 // terrain invalidations and atlas changes, just like the static asset sources.
 const fairwayFinishTextures = new Map<string, PIXI.Texture>();
 
-function fairwayFinishTexture(role: "mowing" | "collar" | "meadow", standardColorVision: boolean): PIXI.Texture {
+function fairwayFinishTexture(role: "mowing" | "collar" | "meadow" | "green-collar", standardColorVision: boolean): PIXI.Texture {
   const key = `${role}:${standardColorVision}`;
   const cached = fairwayFinishTextures.get(key);
   if (cached && !cached.destroyed) return cached;
   const width = 64;
-  const height = role === "mowing" ? 1 : 32;
+  const height = 32;
   const resource = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const [red, green, blue, alpha] = role === "mowing"
-      ? parklandMowingBandsPixel((x + 0.5) / width, standardColorVision)
+      ? parklandMowingBandsPixel((x + 0.5) / width, standardColorVision, y / (height - 1))
+      : role === "green-collar" ? parklandGreenCollarPixel(x / (width - 1), standardColorVision)
       : role === "meadow" ? meadowEdgePixel(x / (width - 1))
         : parklandCollarPixel(x / (width - 1), y / (height - 1), standardColorVision);
     resource.set([Math.round(red * alpha / 255), Math.round(green * alpha / 255), Math.round(blue * alpha / 255), alpha], (y * width + x) * 4);
   }
   const source = new PIXI.BufferImageSource({ resource, width, height, format: "rgba8unorm", alphaMode: "premultiplied-alpha" });
   source.style.scaleMode = "linear";
-  if (role === "mowing") source.style.addressMode = "repeat";
+  if (role === "mowing") {
+    source.style.addressModeU = "repeat";
+    // Width selects the vertical profile; it must never wrap to broad-cut
+    // contrast when a one-cell approach samples the final texture row.
+    source.style.addressModeV = "clamp-to-edge";
+  }
   const texture = new PIXI.Texture({ source });
   fairwayFinishTextures.set(key, texture);
   return texture;
@@ -1067,6 +1074,14 @@ export function appendParklandComposablePresentation(
     appendParklandMeadowFinish(presentationLayer, components, course.width, subdivisions, heightfield, rotation, curve?.surface);
   }
   if (curve) appendParklandFairwayFinish(presentationLayer, components, course, authoritativeTiles, subdivisions, heightfield, rotation, standardColorVision, curve);
+  const greenCollar = parklandGreenCollar(components, authoritativeTiles, course.width, course.height,
+    ({ x, y }) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation));
+  if (greenCollar.indices.length) {
+    const finish = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(greenCollar), texture: fairwayFinishTexture("green-collar", standardColorVision) });
+    finish.eventMode = "none";
+    finish.label = "parkland-green-finish:collar";
+    presentationLayer.addChild(finish);
+  }
   if (orderedCues?.length === PARKLAND_COMPOSABLE_SEMANTICS.length) {
     const meshes: ParklandOrderedMesh[] = [];
     for (const [index, semantic] of PARKLAND_COMPOSABLE_SEMANTICS.entries()) {

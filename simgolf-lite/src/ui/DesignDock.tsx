@@ -1,6 +1,7 @@
 import {
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -8,6 +9,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { PATH_WIDTH_PRESETS } from "../game/paths/continuousPathPlan";
 import type { Texture } from "pixi.js";
 import type { ResolvedGraphicsQuality } from "../game/render/graphicsQuality";
@@ -326,6 +328,21 @@ export function DesignDock(props: DesignDockProps) {
   ) ?? "terrain";
   const [category, setCategory] = useState<DesignCategory>(selectedCategory);
   const [collapsed, setCollapsed] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [compactHost, setCompactHost] = useState<HTMLElement | null>(null);
+  const categoryFocusRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 768px)");
+    const updateHost = () => setCompactHost(media.matches
+      ? document.querySelector<HTMLElement>("[data-design-dock-host]")
+      : null);
+    updateHost();
+    media.addEventListener("change", updateHost);
+    return () => media.removeEventListener("change", updateHost);
+  }, []);
+  // Planting keeps a working palette open, without the terrain authoring panel.
+  const placementShelf = category !== "terrain";
   const previousCollapseSignal = useRef(props.collapseSignal);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
   const [focusedItemIds, setFocusedItemIds] = useState<
@@ -375,6 +392,7 @@ export function DesignDock(props: DesignDockProps) {
     if (event.pointerType === "mouse") return;
     longPressRef.current = window.setTimeout(() => {
       setInspectedId(item.id);
+      setDetailsOpen(true);
       props.onSelect(item);
       longPressRef.current = null;
     }, 520);
@@ -390,6 +408,8 @@ export function DesignDock(props: DesignDockProps) {
     document.getElementById(`design-card-${item.id}`)?.focus();
   };
   const activateCategory = (nextCategory: DesignCategory) => {
+    categoryFocusRef.current = `design-tab-${nextCategory}`;
+    setDetailsOpen(false);
     setCategory(nextCategory);
     setInspectedId(null);
     setFocusedItemIds((current) => {
@@ -461,12 +481,41 @@ export function DesignDock(props: DesignDockProps) {
     }
   };
 
-  return (
+  useLayoutEffect(() => {
+    if (!categoryFocusRef.current) return;
+    document.getElementById(categoryFocusRef.current)?.focus({ preventScroll: true });
+    categoryFocusRef.current = null;
+  }, [category, compactHost, collapsed]);
+
+  const categories = (
+    <div className="cc-design-categories" role="tablist" aria-label={t("designDock.categoriesAria")}>
+      {DESIGN_CATEGORIES.map((nextCategory) => (
+        <button
+          key={nextCategory}
+          id={`design-tab-${nextCategory}`}
+          type="button"
+          role="tab"
+          aria-selected={category === nextCategory}
+          aria-controls={`design-panel-${nextCategory}`}
+          tabIndex={category === nextCategory ? 0 : -1}
+          data-tutorial-target={nextCategory === "terrain" ? "terrain-category" : undefined}
+          onClick={() => activateCategory(nextCategory)}
+          onKeyDown={(event) => onCategoryKeyDown(event, nextCategory)}
+        >
+          {t(CATEGORY_LABEL_KEYS[nextCategory])}
+        </button>
+      ))}
+    </div>
+  );
+
+  const dock = (
     <section
       className="cc-design-dock"
       aria-label={t("designDock.aria")}
       data-testid="design-dock"
       data-category={category}
+      data-placement-shelf={placementShelf}
+      data-details-open={detailsOpen}
       data-collapsed={collapsed}
       data-tutorial-target="terrain-palette"
       {...(props.biomeContext
@@ -476,7 +525,18 @@ export function DesignDock(props: DesignDockProps) {
       <div className="cc-design-dock__shell">
         <div className="cc-design-toolbar" aria-label={t("designDock.toolbarAria")}>
           <strong>{t("workspace.design")}</strong>
-          {!collapsed && (
+          {!collapsed && placementShelf && <>
+            <span className="cc-design-selection" data-testid="design-placement-selection" aria-live="polite">
+              <b>{selected.shortLabel}</b> · {formatCurrency(selected.buildPrice)}
+            </span>
+            {categories}
+            <button type="button" className="cc-design-toolbar__details"
+              data-testid="design-placement-details" aria-expanded={detailsOpen}
+              aria-controls="design-placement-inspector" onClick={() => setDetailsOpen((value) => !value)}>
+              {t(detailsOpen ? "common.close" : "inspector.openDetails")}
+            </button>
+          </>}
+          {!collapsed && !placementShelf && (
             <>
               <div className="cc-design-toolbar__tools" role="group" aria-label={t("designDock.toolsAria")}>
                 {(["curve", "spline", "area", "edit"] as const).map((tool) => (
@@ -533,7 +593,7 @@ export function DesignDock(props: DesignDockProps) {
             aria-label={t(collapsed ? "designDock.expand" : "designDock.collapse")}
             aria-expanded={!collapsed}
             aria-controls="design-dock-content"
-            onClick={() => setCollapsed((value) => !value)}
+            onClick={() => { setDetailsOpen(false); setCollapsed((value) => !value); }}
             data-tutorial-target="design-dock"
           >
             <span aria-hidden="true">{collapsed ? "+" : "−"}</span>
@@ -542,24 +602,7 @@ export function DesignDock(props: DesignDockProps) {
 
         <div id="design-dock-content" className="cc-design-dock__body" hidden={collapsed}>
           {(!collapsed || props.tutorialActive) && <>
-          <div className="cc-design-categories" role="tablist" aria-label={t("designDock.categoriesAria")}>
-            {DESIGN_CATEGORIES.map((nextCategory) => (
-              <button
-                key={nextCategory}
-                id={`design-tab-${nextCategory}`}
-                type="button"
-                role="tab"
-                aria-selected={category === nextCategory}
-                aria-controls={`design-panel-${nextCategory}`}
-                tabIndex={category === nextCategory ? 0 : -1}
-                data-tutorial-target={nextCategory === "terrain" ? "terrain-category" : undefined}
-                onClick={() => activateCategory(nextCategory)}
-                onKeyDown={(event) => onCategoryKeyDown(event, nextCategory)}
-              >
-                {t(CATEGORY_LABEL_KEYS[nextCategory])}
-              </button>
-            ))}
-          </div>
+          {!placementShelf && categories}
           {DESIGN_CATEGORIES.map((panelCategory) => (
             <div
               key={panelCategory}
@@ -640,6 +683,8 @@ export function DesignDock(props: DesignDockProps) {
 
           <aside
             className="cc-design-inspector"
+            id="design-placement-inspector"
+            hidden={placementShelf && !detailsOpen}
             aria-label={t("designDock.inspectorAria")}
             data-testid="design-inspector"
             data-risk={inspected.seasonalRisk.level}
@@ -744,4 +789,7 @@ export function DesignDock(props: DesignDockProps) {
       </div>
     </section>
   );
+  return compactHost && placementShelf && !collapsed
+    ? createPortal(dock, compactHost)
+    : dock;
 }
