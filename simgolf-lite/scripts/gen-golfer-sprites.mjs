@@ -145,11 +145,14 @@ function drawPreShotGolfer(v, pose, row, col = 0) {
   // lowers. A missed putt releases the shoulders and lowers the gaze; feet
   // and the putter head remain planted throughout both one-shot gestures.
   const slump = missing ? [0, .65, 1, .45][col] : 0;
+  // A small nod follows the hand to the brim. The palm then clears the
+  // outline of even the bucket hat when drawn at normal course zoom.
+  const nod = acknowledging ? [0, 1.8, .6, 0][col] : 0;
   const hip = [reading ? 24 - turn * 4 : leaning ? 22 : 24, reading ? 60 : 52];
-  const chest = [hip[0] + turn * (reading ? 6 : leaning ? -2 : 1) + turn * slump * 1.5,
-    reading ? 49 : 39 + slump * 3];
-  const head = move(chest, turn * (reading ? 4 : 1.5) + turn * slump * 2,
-    reading ? -9 : -11 + slump * 2.5);
+  const chest = [hip[0] + turn * (reading ? 6 : leaning ? -2 : 1) + turn * (slump * 3 + nod * .35),
+    reading ? 49 : 39 + slump * 4 + nod * .35];
+  const head = move(chest, turn * (reading ? 4 : 1.5) + turn * (slump * 3.5 + nod * .55),
+    reading ? -9 : -11 + slump * 3.2 + nod);
   const order = recede < 0 ? [1, -1] : [-1, 1];
   for (const s of order) {
     const foot = [24 + s * (reading ? 7 : leaning ? 5.5 : 4.5) * side
@@ -201,15 +204,16 @@ function drawPreShotGolfer(v, pose, row, col = 0) {
     const shoulder = move(chest, screenSide * (4 + Math.abs(side) * 2), s * recede * 2);
     const hand = clubArm ? grip
       : reading ? [24 - clubSide * side * 8 + turn * 4, 55]
-      : leaning || missing ? move(hip, -clubSide * 7 + turn * slump * 1.5, -1 + slump * 2)
+      : missing ? move(hip, -clubSide * (7 + slump * 2) + turn * slump * 2, -1 + slump * 7)
+      : leaning ? move(hip, -clubSide * 7, -1)
       : acknowledging ? [
         move(hip, -clubSide * 8, -3),
         move(head, turn * 5 - clubSide * 6, -4),
-        move(head, -clubSide * 13, -6),
+        move(head, -clubSide * 17, -7),
         move(chest, -clubSide * 11, -1),
       ][col]
       : move(head, turn * 7 - clubSide * (Math.abs(turn) > .5 ? 3 : 7), -4);
-    const elbow = move(mix(shoulder, hand, .54), screenSide * (reading ? 3 : leaning ? 2 : 7),
+    const elbow = move(mix(shoulder, hand, .54), screenSide * (reading ? 3 : leaning ? 2 : missing && !clubArm ? 7 - 5 * slump : 7),
       !reading && !leaning && !missing && !clubArm ? 3 : 0);
     stroke(elbow, hand, 1.8, v.shade);
     line(elbow, hand, 1.35, v.skin);
@@ -219,15 +223,16 @@ function drawPreShotGolfer(v, pose, row, col = 0) {
     oval(hand, 2, 2, clubArm ? white : v.skin);
     if (acknowledging && !clubArm && col === 2) {
       // A small open palm, never a fist pump or a raised victory arm.
-      stroke(move(hand, 0, -1), move(hand, 0, -3), 1.2, v.skin);
-      dot(move(hand, -clubSide * 2, -.3), 1, 1.2, v.skin);
+      stroke(move(hand, 0, -1), move(hand, -clubSide * .5, -3.5), 1.75, v.skin);
+      dot(move(hand, clubSide * 2, -.8), 1.3, 1.5, v.skin);
+      dot(move(hand, 0, -2.5), 1.3, 1.4, cream);
     }
   };
   arm(order[0]);
   torso();
   arm(order[1]);
   // Face and cap stay readable at the shipped 26 px display width.
-  face(paint, v, head, turn, depth < -.2, missing ? "sigh" : "", reading || slump > .2);
+  face(paint, v, head, turn, depth < -.2, missing ? "sigh" : "", reading || slump > .2 || nod > 1);
   if (acknowledging && (col === 1 || col === 2)) arm(-clubSide);
   if (pose === "sight") {
     // The free elbow and hand sit in front of the cap in every view. A back

@@ -144,7 +144,7 @@ export interface GolferPoseInput {
   preShotPose?: "lean" | "read" | "sight";
   /** Brief directional partner acknowledgement or rueful missed-putt response. */
   socialPose?: "ack" | "miss";
-  /** Elapsed fraction of the social gesture, clamped to its four keys. */
+  /** Elapsed fraction of the social gesture, with a held expressive key. */
   socialProgress?: number;
   /** Elapsed fraction of a newly witnessed score cue. */
   reactionProgress?: number;
@@ -171,7 +171,10 @@ export function golferPose(input: GolferPoseInput): GolferPose {
 
   if (input.socialPose && !shot && segKind !== "walk") {
     const progress = input.socialProgress ?? 0;
-    const col = Math.min(3, Math.floor(Math.max(0, Number.isFinite(progress) ? progress : 0) * 4));
+    const t = Math.max(0, Number.isFinite(progress) ? progress : 0);
+    // Ease into the brim lift / slump, hold its clearest silhouette for most
+    // of the available pause, then lower naturally before play resumes.
+    const col = t < .12 ? 0 : t < .28 ? 1 : t < .84 ? 2 : 3;
     return { anim: input.socialPose, col, ...octantRow(facingOct) };
   }
 

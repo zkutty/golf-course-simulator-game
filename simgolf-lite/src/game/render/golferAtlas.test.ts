@@ -100,8 +100,13 @@ it("keeps social gestures planted while the greeting opens and the missed-putt s
           expect(frame.pixels.slice(62 * GOLFER_FRAME_W)).toEqual(clip[0].pixels.slice(62 * GOLFER_FRAME_W));
         }
       }
+      // Leave clear space between the raised hand and the crown at 1×.
+      const greeting = frames("ack", row)[2];
+      const palm = greeting.pixels.some((pixel, i) => pixel && Math.floor(i / GOLFER_FRAME_W) < 24
+        && Math.abs(i % GOLFER_FRAME_W - GOLFER_FRAME_W / 2) >= 17);
+      expect(palm).toBe(true);
       const miss = frames("miss", row);
-      expect(miss[2].top - miss[0].top).toBeGreaterThanOrEqual(4);
+      expect(miss[2].top - miss[0].top).toBeGreaterThanOrEqual(6);
       expect(miss[3].top).toBeLessThan(miss[2].top);
     }
   }

@@ -961,11 +961,16 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
     const shortWalk = seg?.kind === "walk" && ((mobility?.mode ?? g.mobilityMode) === "pushcart"
       || motion?.identity.club === "Putter" && motionSegment?.holeIndex === seg.holeIndex
       || Math.hypot(seg.to.x - seg.from.x, seg.to.y - seg.from.y) <= 1.5);
+    // A tick ending exactly at a walk boundary advances the segment cursor
+    // before position interpolation. Draw the arrival at the new pause so
+    // a large catch-up tick cannot flash the golfer back to the old green.
+    const standing = seg?.kind === "pause" && g.segElapsed === 0
+      && g.segments[g.segIndex - 1]?.kind === "walk" ? seg.from : g.pos;
     const next: GolferRenderData = {
       id: g.id,
       personId: g.personId,
-      x: g.pos.x,
-      y: g.pos.y,
+      x: standing.x,
+      y: standing.y,
       ballX: g.ball?.x ?? address?.x ?? stationary?.x ?? null,
       ballY: g.ball?.y ?? address?.y ?? stationary?.y ?? null,
       // The render slot is reused. Always overwrite prior shot and walk flags.

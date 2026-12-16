@@ -25,8 +25,11 @@ const smooth = (value: number) => { const t = Math.max(0, Math.min(1, value)); r
 function pointOnWalk(segment: Segment, t: number): Point {
   return { x: segment.from.x + (segment.to.x - segment.from.x) * t, y: segment.from.y + (segment.to.y - segment.from.y) * t };
 }
+// A walker joining the next tee needs room to turn into a waiting spot.
+// Sample the same extended arc when validating obstacles and when drawing.
+const joinLength = (segment: Segment, arrival: boolean) => arrival && segment.holeIndex > 0 ? 4.25 : 1.5;
 function walkBlend(segment: Segment, t: number, arrival: boolean): number {
-  const fraction = Math.min(1, 1.5 / Math.max(.001, Math.hypot(segment.to.x - segment.from.x, segment.to.y - segment.from.y)));
+  const fraction = Math.min(1, joinLength(segment, arrival) / Math.max(.001, Math.hypot(segment.to.x - segment.from.x, segment.to.y - segment.from.y)));
   return arrival ? smooth((t - 1 + fraction) / fraction) : 1 - smooth(t / fraction);
 }
 function blendedWalkPoint(segment: Segment, slot: Point, t: number, arrival: boolean): Point {
@@ -39,8 +42,8 @@ function blendedWalkPoint(segment: Segment, slot: Point, t: number, arrival: boo
 function safeWalkJoin(course: Course, segment: Segment | undefined, slot: Point, arrival: boolean): boolean {
   if (!segment || segment.kind !== "walk") return true;
   const length = Math.hypot(segment.to.x - segment.from.x, segment.to.y - segment.from.y);
-  const span = Math.min(1, 1.5 / Math.max(.001, length));
-  const steps = Math.max(1, Math.ceil((Math.min(length, 1.5) + Math.hypot(slot.x - (arrival ? segment.to.x : segment.from.x), slot.y - (arrival ? segment.to.y : segment.from.y))) * 10));
+  const span = Math.min(1, joinLength(segment, arrival) / Math.max(.001, length));
+  const steps = Math.max(1, Math.ceil((Math.min(length, joinLength(segment, arrival)) + Math.hypot(slot.x - (arrival ? segment.to.x : segment.from.x), slot.y - (arrival ? segment.to.y : segment.from.y))) * 10));
   let previous = blendedWalkPoint(segment, slot, arrival ? 1 - span : 0, arrival);
   if (!companyGround(course, previous)) return false;
   for (let i = 1; i <= steps; i++) {

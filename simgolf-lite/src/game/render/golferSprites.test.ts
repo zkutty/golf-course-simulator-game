@@ -276,13 +276,19 @@ describe("authored relaxed and pre-shot poses", () => {
 describe("directional social gestures", () => {
   it.each(["ack", "miss"] as const)("plays %s once toward company in every camera-facing octant", socialPose => {
     for (let facingOct = 0; facingOct < 8; facingOct++) {
-      for (const [socialProgress, col] of [[-.1, 0], [0, 0], [.3, 1], [.6, 2], [.9, 3], [1, 3], [2, 3]] as const) {
+      for (const [socialProgress, col] of [[-.1, 0], [0, 0], [.12, 1], [.27, 1], [.28, 2], [.6, 2], [.83, 2], [.84, 3], [.9, 3], [1, 3], [2, 3]] as const) {
         expect(golferPose({ ...base, facingOct, socialPose, socialProgress, reaction: "cheer", preShotPose: "lean" }))
           .toEqual({ anim: socialPose, col, ...octantRow(facingOct) });
       }
     }
     expect(golferPose({ ...base, socialPose, socialProgress: Number.NaN }).col).toBe(0);
     expect(golferPose({ ...base, socialPose, timeSec: 900 }).col).toBe(0);
+  });
+
+  it.each(["ack", "miss"] as const)("holds the clearest %s silhouette for most of the available pause", socialPose => {
+    const cols = Array.from({ length: 100 }, (_, index) => golferPose({ ...base, socialPose, socialProgress: index / 100 }).col);
+    expect(cols.filter(col => col === 2).length).toBe(56);
+    expect(cols).toEqual([...cols].sort((a, b) => a - b));
   });
 
   it("preserves real strokes and locomotion during partner gestures", () => {

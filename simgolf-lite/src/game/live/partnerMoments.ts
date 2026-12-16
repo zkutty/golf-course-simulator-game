@@ -102,7 +102,9 @@ function missedPutt(g: Golfer, r: GolferRenderData, golfers: readonly Golfer[], 
     return best ? [{ g: other, ...best }] : [];
   }).sort((a, b) => b.score - a.score || a.g.id - b.g.id);
   if (!ranked.slice(0, cohort.length >= 4 ? 2 : 1).some(value => value.g.id === g.id && value.index === g.segIndex)) return;
-  const start = .035, duration = Math.min(.88, wait.dur - start - .08);
+  // Use the real wait, leaving a quiet beat before the separate address.
+  // A long wait can carry a readable sigh; a short one still yields to play.
+  const start = .035, duration = Math.min(1.8, wait.dur - start - .08);
   if (duration < .62 || g.segElapsed < start || g.segElapsed >= start + duration) return;
   r.preShotPose = undefined; r.groupAttention = undefined;
   const facing = distance(r, candidate.cup);
@@ -144,9 +146,17 @@ export function applyPartnerMoments(state: LiveState, display: GolferRenderData[
       // actor is unavailable, skip this exchange instead of swapping peers.
       teePartner = turns.filter(turn => turn.id !== g.id).sort((a, b) => b.minute - a.minute || a.id - b.id)[0]?.id;
     }
+    const greenPartner = green ? r.greenExit?.partnerId ?? cohort.find(other => other.id !== g.id)?.id : undefined;
     const elapsed = green ? r.greenExit?.waitElapsed : g.segElapsed;
     const total = green ? (r.greenExit?.waitElapsed ?? NaN) + (r.greenExit?.waitRemaining ?? NaN) : wait.dur;
-    const start = green ? .02 : .45, duration = green ? Math.min(.8, total - .04) : .8;
+    const start = green ? .02 : .45;
+    // Anchor the partner's available time to the start of this exchange, not
+    // the current frame. Both cursors advance together, keeping progress and
+    // the endpoint stable as the gesture unfolds.
+    const peer = teePartner === undefined ? undefined : state.golfers.find(other => other.id === teePartner);
+    const peerWait = peer?.segments[peer.segIndex];
+    const peerBudget = peer && peerWait ? peerWait.dur - peer.segElapsed + (elapsed ?? 0) - start - .4 : Infinity;
+    const duration = Math.min(2.2, total - start - (green ? .02 : .08), peerBudget);
     if (elapsed === undefined || !Number.isFinite(elapsed + total) || duration < .62
       || elapsed < start || elapsed >= start + duration || total < start + duration + .02) continue;
     const remaining = start + duration - elapsed;
@@ -154,13 +164,12 @@ export function applyPartnerMoments(state: LiveState, display: GolferRenderData[
       const peer = rows.get(other.id)!;
       if (paired.has(other.id) || !sameParty(g, other) || !quiet(other, peer, green)
         || distance(r, peer) < .6 || distance(r, peer) > 4) return false;
-      if (green) return peer.greenExit?.phase === "waiting"
+      if (green) return other.id === greenPartner && peer.greenExit?.phase === "waiting"
         && (r.greenExit?.partnerId === undefined || r.greenExit.partnerId === other.id)
         && (peer.greenExit.partnerId === undefined || peer.greenExit.partnerId === g.id)
         && (peer.greenExit.waitRemaining ?? 0) >= remaining - .001;
-      return other.id === teePartner && peer.teeCompany?.role === "waiting" && other.segments[other.segIndex].dur - other.segElapsed >= remaining + .4;
-    }).sort((a, b) => (!green ? (b.segments[b.segIndex].dur - b.segElapsed) - (a.segments[a.segIndex].dur - a.segElapsed) : 0)
-      || distance(r, rows.get(a.id)!) - distance(r, rows.get(b.id)!) || a.id - b.id);
+      return other.id === teePartner && peer.teeCompany?.role === "waiting" && other.segments[other.segIndex].dur - other.segElapsed >= remaining + .4 - .001;
+    }).sort((a, b) => a.id - b.id);
     const partner = partners[0];
     if (!partner || !face(r, rows.get(partner.id)!)) continue;
     r.socialPose = "ack"; r.socialProgress = (elapsed - start) / duration;

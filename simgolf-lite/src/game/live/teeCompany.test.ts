@@ -38,9 +38,10 @@ function golfer(id: number, origin = tee, groupId = "a"): Golfer {
     holePar: [4], holeStrokes: [4], scoredHoles: 0, currentHole: 0, currentHoleId: "one", strokes: 0, scoreToPar: 0,
     mood: .7, thought: null, thoughtUntil: 0, finished: false, spent: 0, wallet: 0, purchasedSegmentIndexes: [] };
 }
-function fixture(origins: Point[] = [tee, tee, tee, tee]) {
+function fixture(origins: Point[] = [tee, tee, tee, tee], holeIndex = 0) {
   const ground = course();
   const players = origins.map((p, i) => golfer(i + 1, p));
+  for (const g of players) for (const segment of g.segments) segment.holeIndex = holeIndex;
   stageGroupTurns(players);
   const initial = structuredClone(players);
   const state = createLiveState(ground, DEFAULT_WORLD, 0);
@@ -179,6 +180,22 @@ describe("render-only tee company", () => {
       const rows = f.sample(minute), next = rows[1];
       expect(distance(next, other)).toBeGreaterThanOrEqual(.8);
       if (minute < 2.5) expect(distance(next, rows[0])).toBeGreaterThan(.65);
+    }
+  });
+
+  it("starts turning into later tee slots early and finishes without rushing the final step", () => {
+    const first = fixture(), next = fixture(undefined, 1);
+    const mid = next.sample(.5);
+    expect(mid.some(r => r.teeCompany?.role === "approaching")).toBe(true);
+    expect(first.sample(.5).some(r => r.teeCompany?.role === "approaching")).toBe(false);
+    let prior = mid;
+    for (let tick = 51; tick <= 100; tick++) {
+      const rows = next.sample(tick / 100);
+      rows.forEach((r, i) => {
+        expect(distance(r, prior[i]), `tick ${tick} player ${i}`).toBeLessThan(.08);
+        expect(companyPath(next.ground, prior[i], r)).toBe(true);
+      });
+      prior = rows;
     }
   });
 

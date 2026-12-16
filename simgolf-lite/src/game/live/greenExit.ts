@@ -1,6 +1,7 @@
 import type { Course, Point } from "../models/types";
 import type { Golfer, GolferRenderData, LiveState, Segment } from "./types";
 import { companyGround, companyPath } from "./companyGround";
+import { clubhouseProgress } from "./clubhouseProgress";
 
 const ease = (t: number) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -36,6 +37,11 @@ function route(g: Golfer): Route {
 }
 
 type Member = { g: Golfer; r: GolferRenderData; leg: Leg; start: number; end: number };
+function straight(a: Segment, b: Segment): boolean {
+  const ax = a.to.x - a.from.x, ay = a.to.y - a.from.y;
+  const bx = b.to.x - b.from.x, by = b.to.y - b.from.y;
+  return distance(a.to, b.from) < .001 && Math.abs(ax * by - ay * bx) < .001 && ax * bx + ay * by > 0;
+}
 function sample(member: Member, progress: number, lane: number): Point {
   const { g, leg } = member;
   let elapsed = Math.max(0, Math.min(1, progress)) * leg.duration;
@@ -44,8 +50,11 @@ function sample(member: Member, progress: number, lane: number): Point {
     if (elapsed > s.dur && i < leg.end) { elapsed -= s.dur; continue; }
     const t = Math.max(0, Math.min(1, elapsed / Math.max(.000001, s.dur)));
     const dx = s.to.x - s.from.x, dy = s.to.y - s.from.y, length = Math.hypot(dx, dy) || 1;
-    // Close each lane before corners and endpoints, preserving the real path.
-    const offset = lane * ease(length * Math.min(t, 1 - t) / .65);
+    // Keep a lane through collinear itinerary splits; close it at real turns.
+    const before = i > leg.start && straight(g.segments[i - 1], s);
+    const after = i < leg.end && straight(s, g.segments[i + 1]);
+    const close = i === leg.end && s.holeIndex < 0 ? 1.4 : .65;
+    const offset = lane * ease(Math.min(before ? 1 : length * t / .65, after ? 1 : length * (1 - t) / close));
     return { x: s.from.x + dx * t - dy / length * offset, y: s.from.y + dy * t + dx / length * offset };
   }
   return g.segments[leg.end].to;
@@ -176,9 +185,21 @@ export function applyGreenExit(state: LiveState, display: GolferRenderData[], co
       const golfer = golfers.get(member.id), row = renders.get(member.id), leg = member.leg;
       if (!golfer || !row || golfer.finished || golfer.segIndex < leg.start || golfer.segIndex > leg.end) continue;
       const elapsed = state.dayMinute - member.start;
-      const clearing = elapsed < batch.clear, waiting = !clearing && state.dayMinute < batch.release;
-      const individual = Math.max(0, state.dayMinute - batch.release) / Math.max(.001, member.end - batch.release);
-      const progress = clearing ? batch.stop * ease(elapsed / batch.clear) : waiting ? batch.stop : batch.stop + (1 - batch.stop) * individual;
+      const final = golfer.segments[leg.end].holeIndex < 0;
+      const flowing = !final && leg.duration < 3;
+      const clearing = elapsed < batch.clear, waiting = !flowing && !clearing && state.dayMinute < batch.release;
+      const walking = Math.max(0, state.dayMinute - batch.release);
+      const individual = flowing ? Math.max(0, Math.min(1, elapsed / leg.duration))
+        : final ? clubhouseProgress(walking, member.end - batch.release,
+          batch.members.map(m => m.end - batch.release), leg.length, batch.stop)
+          : walking / Math.max(.001, member.end - batch.release);
+      // Transfers have little time for a stop. Trade a little pace gradually:
+      // the leader eases back as the later partner joins, then both regain
+      // their itinerary stride at the next tee without a last-second sprint.
+      const shift = Math.max(-.25, Math.min(.25,
+        (member.start - (batch.members[0].start + batch.members.at(-1)!.start) / 2) / leg.duration));
+      const progress = flowing ? individual + shift * Math.sin(Math.PI * individual) ** 2
+        : clearing ? batch.stop * ease(elapsed / batch.clear) : waiting ? batch.stop : batch.stop + (1 - batch.stop) * individual;
       const current = { g: golfer, r: row, leg, start: member.start, end: member.end };
       const point = sample(current, progress, member.lane);
       const ahead = sample(current, Math.min(1, progress + .001), member.lane);

@@ -52,7 +52,8 @@ describe("partner moments use itinerary pauses", () => {
       if (r.socialPose === "miss") { hold += .002; expect(r.socialProgress).toBeGreaterThanOrEqual(0); expect(r.socialProgress).toBeLessThan(1); }
       expect([r.x, r.y]).toEqual([11.94, 10]); expect(r.shot).toBeNull(); expect(r.segT).toBe(.3);
     }
-    expect(hold / LIVE.speed["1x"]).toBeGreaterThanOrEqual(.22);
+    expect(hold / LIVE.speed["1x"]).toBeGreaterThanOrEqual(.42);
+    expect(hold).toBeCloseTo(1.3 - .035 - .08, 2);
     g.segElapsed = initial.segElapsed;
     expect(g).toEqual(initial);
     g.segIndex = 3; g.segElapsed = .1; r.shot = "putt";
@@ -95,7 +96,54 @@ describe("partner moments use itinerary pauses", () => {
     expect(display[1].preShotPose).toBeUndefined(); expect(display[2].socialPartnerId).toBeUndefined();
     expect(display.map(r => [r.x, r.y])).toEqual(positions); expect(golfers).toEqual(before);
     const once = structuredClone(display); applyPartnerMoments(state(golfers), display); expect(display).toEqual(once);
-    golfers[0].segElapsed = 1.4; applyPartnerMoments(state(golfers), display);
+    golfers[0].segElapsed = 1.95; applyPartnerMoments(state(golfers), display);
+    expect(display.every(r => !r.socialPose && !r.socialPartnerId)).toBe(true);
+  });
+
+  it("uses the settled tee pause for one continuous readable cap tip with the same recipient", () => {
+    const { golfers, display } = tee();
+    const before = structuredClone(golfers);
+    const progress: number[] = [];
+    for (let t = 0; t < 2; t += .002) {
+      for (const g of golfers) g.segElapsed = t;
+      applyPartnerMoments(state(golfers), display);
+      if (t >= .45 && t < 1.92) {
+        expect(display[0].socialPose).toBe("ack");
+        expect(display[0].socialPartnerId).toBe(2);
+        expect(display[1].socialPartnerId).toBe(1);
+        expect(display[2].socialPartnerId).toBeUndefined();
+        progress.push(display[0].socialProgress!);
+      } else expect(display.every(r => !r.socialPose && !r.socialPartnerId)).toBe(true);
+    }
+    expect(progress.length * .002 / LIVE.speed["1x"]).toBeGreaterThan(.52);
+    expect(progress.every((value, index) => index === 0 || value > progress[index - 1])).toBe(true);
+    for (const [index, g] of golfers.entries()) g.segElapsed = before[index].segElapsed;
+    expect(golfers).toEqual(before);
+  });
+
+  it("fits the cap tip to its fixed recipient's remaining wait without restarting or changing partners", () => {
+    const { golfers, display } = tee();
+    for (let t = .45; t < 1.5; t += .002) {
+      golfers[0].segElapsed = t;
+      golfers[1].segElapsed = t + 2.2;
+      golfers[2].segElapsed = t;
+      applyPartnerMoments(state(golfers), display);
+      if (t < 1.4 - .001) {
+        expect(display[0].socialPose).toBe("ack");
+        expect(display[0].socialPartnerId).toBe(2);
+        expect(display[0].socialProgress).toBeCloseTo((t - .45) / .95);
+      } else expect(display.every(r => !r.socialPose && !r.socialPartnerId)).toBe(true);
+    }
+  });
+
+  it("never substitutes another green recipient when the selected partner becomes unavailable", () => {
+    const golfers = [1, 2, 3].map(id => player(id, [pause(cup, 3)], 0));
+    const display = golfers.map(g => row(g, { x: 10 + g.id, y: 10,
+      greenExit: { phase: "waiting", waitElapsed: .2, waitRemaining: 2 } }));
+    applyPartnerMoments(state(golfers), display);
+    expect(display[0].socialPartnerId).toBe(2);
+    display[1].steppingAside = true;
+    applyPartnerMoments(state(golfers), display);
     expect(display.every(r => !r.socialPose && !r.socialPartnerId)).toBe(true);
   });
 

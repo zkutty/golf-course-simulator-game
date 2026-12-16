@@ -68,6 +68,7 @@ describe("party company after the green", () => {
   });
   it("walks a longer transfer as a full four, then rejoins each real next action continuously", () => {
     const f = fixture(5, false);
+    expect(f.sample(2.8).every(r => r.greenExit?.phase === "waiting")).toBe(true);
     const rows = f.sample(3.6);
     expect(rows.every(r => r.greenExit?.phase === "leaving")).toBe(true);
     expect(new Set(rows.map(r => r.x)).size).toBe(4);
@@ -77,6 +78,33 @@ describe("party company after the green", () => {
     expect(distance(end, address)).toBeLessThan(.02);
     expect(address.greenExit).toBeUndefined();
     expect(address).toMatchObject(f.to);
+  });
+  it("lets short transfers trade pace gradually while partners walk together", () => {
+    // The real two-hole fixture has an 11-tile, 1.782-minute transfer
+    // with partners holing out about .62 minutes apart.
+    const f = fixture(1.782, false), step = .005, speed = 11 / 1.782;
+    let previous = f.sample(.5);
+    for (let minute = .5 + step; minute < 4.2; minute += step) {
+      const rows = f.sample(minute);
+      for (const [i, row] of rows.entries()) {
+        if (previous[i].segKind === "walk" && (row.greenExit || previous[i].greenExit)) {
+          expect(distance(row, previous[i]), `minute ${minute}, id ${row.id}`).toBeLessThan(speed * step * 1.8);
+          expect(row.greenExit?.phase).not.toBe("waiting");
+        }
+      }
+      previous = rows;
+    }
+    const together = f.sample(1.7);
+    expect(together.slice(0, 2).every(r => r.greenExit?.phase === "leaving")).toBe(true);
+    expect(distance(together[0], together[1])).toBeLessThan(1.6);
+    for (const at of [.5, .5 + 1.782]) {
+      const a = f.sample(at + (at === .5 ? .001 : -.002))[0];
+      const b = f.sample(at + (at === .5 ? .002 : -.001))[0];
+      expect(distance(a, b) / .001).toBeCloseTo(speed, 0);
+    }
+    const near = f.sample(2.281)[0], arrived = f.sample(2.283)[0];
+    expect(distance(near, arrived)).toBeLessThan(.02);
+    expect(arrived.greenExit).toBeUndefined();
   });
   it("is deterministic across reversed display order and a paused clock", () => {
     const f = fixture(), rows = f.sample(2.3), expected = structuredClone(rows);
