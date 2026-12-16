@@ -60,13 +60,16 @@ export function ClubFavoriteEntry(props: {
   const current = favoriteLocation(props.course, favorite);
   const original = t("livingClub.signature.location", { course: favorite.courseName, hole: favorite.holeNumber });
   const location = current && t("livingClub.signature.location", { course: current.courseName, hole: current.holeNumber });
+  const name = current?.holeName?.trim();
+  const visitLabel = current && name && name !== t("live.hole", { hole: current.holeNumber })
+    ? `${location} · ${name}` : location;
   return <article className="cc-living-club__visit" data-testid="club-favorite">
     <small>{t("livingClub.weekDay", { week: formatNumber(favorite.week, locale), day: formatNumber(favorite.day + 1, locale) })} · {original}</small>
     <h3>{[t("livingClub.signature.title"), favorite.nickname || favorite.holeName].filter(Boolean).join(" · ")}</h3>
     <p>{t("livingClub.signature.reason", { count: favorite.pleased, total: CLUB_FAVORITE_SAMPLE_SIZE })}</p>
     {current && props.onInspect
       ? <button type="button" onClick={() => props.onInspect?.(current.courseId, current.holeId)}>
-          {t("livingClub.signature.inspect", { location: [location, current.holeName].filter(Boolean).join(" · ") })}
+          {t("livingClub.signature.inspect", { location: visitLabel ?? "" })}
         </button>
       : !current && <small>{t("livingClub.signature.retired")}</small>}
     {!favorite.acknowledged && props.onAcknowledge && <>

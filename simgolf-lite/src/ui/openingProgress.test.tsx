@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { applyAction } from "../core/reducer";
 import { DEFAULT_STATE } from "../game/gameState";
 import { createNewGame } from "../game/gen/newGame";
+import { createPlayerProReferenceCourse } from "../game/testing/referenceCourse";
 import { currentObjectiveFigures } from "../game/objectives/liveProgress";
 import { I18nContext } from "../i18n/context";
 import { translate } from "../i18n/core";
@@ -51,6 +52,18 @@ describe("opening decisions", () => {
     const loaded = normalizeLoadedSave({ ...purchased, schemaVersion: CURRENT_SAVE_SCHEMA_VERSION, savedAt: 100 });
     expect(loaded?.course.estate?.ownedParcelIds).toContain(parcel.id);
     expect(loaded?.world.cash).toBe(purchased.world.cash);
+  });
+
+  it("shows the favorite’s route number once and keeps a custom hole name", () => {
+    const course = createPlayerProReferenceCourse();
+    const hole = course.holes[1];
+    const render = (name: string) => markup(<ClubFavoriteEntry onInspect={noOp}
+      course={{ ...course, holes: course.holes.map(h => h === hole ? { ...h, name } : h) }}
+      favorite={{ holeId: hole.id!, courseId: course.activeCourseId!, courseName: course.name,
+        holeNumber: 2, week: 1, day: 0, nickname: "The Clearing", pleased: 9, acknowledged: true }} />);
+    expect(render("Hole 2")).toContain(" · Hole 2</button>");
+    expect(render("Hole 2")).not.toContain("Hole 2 · Hole 2");
+    expect(render("Old Orchard")).toContain(" · Hole 2 · Old Orchard</button>");
   });
 
   it("keeps the historical journal readable after the hole is removed", () => {
