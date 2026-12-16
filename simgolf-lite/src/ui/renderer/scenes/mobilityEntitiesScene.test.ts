@@ -311,6 +311,33 @@ describe("M51 mobility entities scene ownership", () => {
     expect(holder.zIndex).toBe(Math.round((entityDepth(6.2, 8.7, 4, 180) - 0.05) * 10) / 10);
   });
 
+  it("shows boarding and braking only while animated, with a stable parked pose", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot());
+    const rider = golfer(1, { x: 4, y: 4, segKind: "pause", mobilityUnitId: "cart", mobilityUnitMode: "riding_cart",
+      mobilityTravelMode: "walk", mobilityUnitX: 4, mobilityUnitY: 4, mobilityParkedDirection: { x: 1, y: 0 },
+      mobilityAssignmentId: "paid", color: "#42b", cartTransfer: { seat: 0, side: -1, seated: 1 } });
+    const tick = (g: GolferRenderData, animationsEnabled = true) =>
+      scene.system.tick({ golfers: [g], animationsEnabled, cullBounds: unbounded });
+    try {
+      tick(rider);
+      const cart = scene.graphics[0];
+      expect(cart.stroke).toHaveBeenCalledWith({ color: "#42b", width: 6.2 });
+      tick(rider);
+      expect(cart.clear).toHaveBeenCalledTimes(1);
+      cart.stroke.mockClear();
+      tick(rider, false);
+      expect(cart.stroke).not.toHaveBeenCalledWith({ color: "#42b", width: 6.2 });
+      const driving = { ...rider, cartTransfer: undefined, segKind: "walk" as const,
+        mobilityTravelMode: "riding_cart" as const, cartBrake: .6 };
+      tick(driving);
+      expect(cart.fill).toHaveBeenCalledWith({ color: 0xff5032 });
+      cart.fill.mockClear();
+      tick({ ...driving, bridgeWaiting: true });
+      expect(cart.fill).not.toHaveBeenCalledWith({ color: 0xff5032 });
+    } finally { scene.system.destroy!(); }
+  });
+
   it("redraws seated shirts and heading, then leaves the parked cart facing the road", () => {
     const scene = fixture();
     scene.system.create!(snapshot());

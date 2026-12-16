@@ -169,7 +169,7 @@ import {
 } from "./game/models/plantRegistry";
 import type { PlantId } from "./game/models/plantTypes";
 import { TooltipSurface } from "./ui/help/TooltipSurface";
-import { AdvisorCard } from "./ui/onboarding/AdvisorCard";
+const AdvisorCard = lazy(() => import("./ui/onboarding/AdvisorCard").then(({ AdvisorCard }) => ({ default: AdvisorCard })));
 const CourseMilestoneNotice = lazy(() => import("./ui/onboarding/CourseMilestoneNotice").then(({ CourseMilestoneNotice }) => ({ default: CourseMilestoneNotice })));
 import { courseNotice, pendingCourseMilestone } from "./game/onboarding/courseNotice";
 import { recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview, type WeekCloseHoleReview } from "./game/m49/weekCloseReview";
@@ -6522,7 +6522,7 @@ export default function App() {
         />
       )}
       {primaryNotice === "advisor" && advisorMessage && (
-        <AdvisorCard
+        <Suspense fallback={null}><AdvisorCard
           message={advisorMessage}
           biomeContext={contextualUiTheme}
           onDismiss={dismissAdvisor}
@@ -6556,7 +6556,7 @@ export default function App() {
             }
             dismissAdvisor();
           } : undefined}
-        />
+        /></Suspense>
       )}
       <div className="cc-main">
         {showDefeat && outcomeRating && (

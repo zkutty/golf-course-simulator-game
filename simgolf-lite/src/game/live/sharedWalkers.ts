@@ -53,7 +53,7 @@ function separateNearbyWalker(golfers: readonly Golfer[], display: GolferRenderD
   if (s?.kind !== "walk" || s.holeIndex < 0 || !companyGround(course, g.pos, true)) return;
   const length = Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y);
   if (length < 2) return;
-  const ease = (d: number) => { const t = Math.max(0, Math.min(1, d / 1.35)); return t * t * (3 - 2 * t); };
+  const ease = (d: number, width = 1.35) => { const t = Math.max(0, Math.min(1, d / width)); return t * t * (3 - 2 * t); };
   let proximity = 0;
   for (const j of members) {
     const peer = golfers[j], other = display[j];
@@ -69,8 +69,11 @@ function separateNearbyWalker(golfers: readonly Golfer[], display: GolferRenderD
       const length = Math.hypot(incoming.to.x - incoming.from.x, incoming.to.y - incoming.from.y) || 1;
       dx = (incoming.to.x - incoming.from.x) / length; dy = (incoming.to.y - incoming.from.y) / length;
     }
-    if (r.dirX * dx + r.dirY * dy < .83) continue;
-    proximity = Math.max(proximity, ease(2.2 - Math.hypot(peer.pos.x - g.pos.x, peer.pos.y - g.pos.y)));
+    // Partners taking a diagonal fork are still beside us. Fade their
+    // influence across the turn instead of dropping the whole lane at once.
+    const follow = ease(r.dirX * dx + r.dirY * dy - .4, .4);
+    if (!follow) continue;
+    proximity = Math.max(proximity, follow * ease(2.2 - Math.hypot(peer.pos.x - g.pos.x, peer.pos.y - g.pos.y)));
   }
   const edge = g.segIndex === 0 ? 1 - r.segT : Math.min(r.segT, 1 - r.segT);
   const scale = proximity * ease(length * edge);
@@ -79,7 +82,17 @@ function separateNearbyWalker(golfers: readonly Golfer[], display: GolferRenderD
   const lateral = (rank - (members.length - 1) / 2) * .92, stagger = rank % 2 === 0 ? -.12 : .12;
   const dx = (r.dirX * stagger - r.dirY * lateral) * scale;
   const dy = (r.dirY * stagger + r.dirX * lateral) * scale;
-  for (const span of [1, .6, .3]) {
+  // A full outside lane can open or close in one tick beside a hazard.
+  // Check a stride in both directions before fanning out near the cup.
+  const green = course.holes[s.holeIndex]?.green;
+  let room = 1;
+  if (Math.abs(lateral) > 1 && green && Math.hypot(g.pos.x - green.x, g.pos.y - green.y) < 3.5) {
+    for (const step of [-.34, .34]) {
+      const p = { x: g.pos.x + r.dirX * step, y: g.pos.y + r.dirY * step };
+      if (!companyPath(course, p, { x: p.x + dx, y: p.y + dy }, true)) room = .7;
+    }
+  }
+  for (const span of [room, .6, .3]) {
     const point = { x: g.pos.x + dx * span, y: g.pos.y + dy * span };
     if (companyPath(course, g.pos, point, true)) { r.x = point.x; r.y = point.y; break; }
   }
@@ -102,12 +115,14 @@ export function spacePuttingPartners(
     if (!point) continue;
     const approach = g.segments[index - 1];
     const arrived = approach?.kind === "walk";
-    const spill = arrived ? Math.max(0, .24 - approach.dur) : 0;
-    // A tap-in walk may be only a few milliseconds. Continue the walk to
-    // the fringe into the staged wait rather than snapping to the slot.
+    // Give a longer detour more of the staged wait while reserving enough
+    // time to return for address. Only take a direct walk over clear turf.
+    const carry = arrived ? Math.min(wait.dur + approach.dur - .21,
+      Math.max(.24, Math.hypot(point.x - approach.from.x, point.y - approach.from.y) * .1)) : 0;
+    const spill = arrived && carry > approach.dur && companyPath(course, approach.from, point, true)
+      ? carry - approach.dur : 0;
     if (spill && (incoming || g.segElapsed < spill)) {
-      if (!companyPath(course, approach.from, point, true)) continue;
-      const t = (g.segElapsed + (incoming ? 0 : approach.dur)) / .24;
+      const t = (g.segElapsed + (incoming ? 0 : approach.dur)) / carry;
       r.dirX = point.x - approach.from.x; r.dirY = point.y - approach.from.y;
       r.x = approach.from.x + r.dirX * t * t * (3 - 2 * t);
       r.y = approach.from.y + r.dirY * t * t * (3 - 2 * t);
@@ -146,7 +161,7 @@ export function spacePuttingPartners(
     const step = arrived ? Math.min(wait.dur - spill, Math.max(.17, Math.hypot(point.x - g.pos.x, point.y - g.pos.y) * .13))
       : Math.min(.24, wait.dur / 2);
     const t = Math.max(0, Math.min(1, arrived ? 1 : g.segElapsed / step, remaining / step));
-    const amount = arrived ? t * t * (6 + t * (3 * t - 8)) : t * t * (3 - 2 * t), dir = remaining < step ? -1 : 1;
+    const amount = arrived ? t * (2 - t - 2 * (1 - t) ** 6) : t * t * (3 - 2 * t), dir = remaining < step ? -1 : 1;
     r.x += (point.x - g.pos.x) * amount;
     r.y += (point.y - g.pos.y) * amount;
     r.steppingAside = t > 0 && t < 1;

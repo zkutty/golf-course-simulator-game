@@ -43,6 +43,7 @@ export function cartPassengers(riders: readonly GolferRenderData[]): GolferRende
 /** A real paid pickup pause can host a short queue beside its itinerary point.
  * Return to that point before boarding; inventory, clocks and bookings stay put. */
 export function applyRentalCompany(state: LiveState, out: GolferRenderData[], course?: Course): void {
+  for (const row of out) { row.cartTransfer = undefined; row.cartBrake = undefined; }
   if (!course) return;
   for (let i = 0; i < out.length; i++) {
     if (isCartTravel(out[i])) easeCartTravel(state.golfers[i], out[i], course);
@@ -55,8 +56,23 @@ export function applyRentalCompany(state: LiveState, out: GolferRenderData[], co
     for (let rank = 0; rank < party.length; rank++) {
       const g = party[rank], segment = g.segments[0];
       const render = out.find(row => row.id === g.id);
-      if (!render || g.segIndex !== 0 || segment?.kind !== "pause" || segment.holeIndex !== -1
-        || segment.dur !== assignment.serviceDelayMinutes || render.shot) continue;
+      if (!render || render.shot) continue;
+      const seat = assignment.riders.find(r => r.golferId === g.id)?.seat ?? rank % 2;
+      // A split ride can leave a partner on foot while the cart drives on.
+      // Only step out beside an actual stop, never at a through waypoint.
+      if (render.mobilityUnitMode === "riding_cart" && render.mobilityUnitId && render.segKind === "walk"
+        && render.mobilityTravelMode === "walk" && g.segments[g.segIndex - 1]?.mobility?.resolvedMode === "riding_cart"
+        && !render.steppingAside && !render.teeCompany && !render.heldForGroup) {
+        const leg = g.segments[g.segIndex], duration = Math.min(.115, leg.dur * .24);
+        if (duration >= .07 && g.segElapsed < duration && render.mobilityUnitX === leg.from.x && render.mobilityUnitY === leg.from.y
+          && out.every(other => other.mobilityUnitId !== render.mobilityUnitId
+            || (other.mobilityUnitX === leg.from.x && other.mobilityUnitY === leg.from.y))) {
+          const t = smooth(g.segElapsed / duration);
+          render.cartTransfer = { seat, seated: 1 - t, side: seat ? 1 : -1, exiting: true };
+        }
+      }
+      if (g.segIndex !== 0 || segment?.kind !== "pause" || segment.holeIndex !== -1
+        || segment.dur !== assignment.serviceDelayMinutes) continue;
 
       const walk = g.segments.find(leg => leg.kind === "walk");
       if (!walk) continue;
@@ -68,13 +84,25 @@ export function applyRentalCompany(state: LiveState, out: GolferRenderData[], co
         const slot = { x: origin.x - dy / distance * across, y: origin.y + dx / distance * across };
         if (reserved.some(p => Math.hypot(p.x - slot.x, p.y - slot.y) < .8) || !companyPath(course, origin, slot)) continue;
         reserved.push(slot);
-        const t = Math.max(0, Math.min(1, g.segElapsed / .22, (segment.dur - g.segElapsed) / .22));
-        const blend = t * t * (3 - 2 * t);
+        const boards = render.mobilityUnitId && walk.mobility?.resolvedMode === "riding_cart" && g.segments[1] === walk
+          && render.mobilityUnitX === origin.x && render.mobilityUnitY === origin.y && segment.dur >= .8;
+        const remaining = segment.dur - g.segElapsed;
+        const step = boards ? Math.min(1, segment.dur / 1.6) : 0;
+        // Driver first. Keep the walking sprite until the footboard and
+        // lower the rider onto their reserved seat during the paid wait.
+        const arrive = step * (seat ? .4 : .68);
+        const t = boards ? Math.min(1, .43 / Math.abs(across) + Math.max(0, remaining - arrive) / (.44 * step))
+          : Math.max(0, Math.min(1, g.segElapsed / .22, remaining / .22));
+        if (boards && remaining < arrive) {
+          const seated = smooth((arrive - remaining) / (.36 * step));
+          if (seated > .14) render.cartTransfer = { seat, seated, side: Math.sign(across) };
+        }
+        const blend = smooth(t) * (1 - (render.cartTransfer?.seated ?? 0));
         render.x = origin.x + (slot.x - origin.x) * blend;
         render.y = origin.y + (slot.y - origin.y) * blend;
         render.steppingAside = t > 0 && t < 1;
-        if (render.steppingAside) {
-          const direction = g.segElapsed < .22 ? 1 : -1;
+        if (boards || render.steppingAside) {
+          const direction = !boards && g.segElapsed < .22 ? 1 : -1;
           render.dirX = (slot.x - origin.x) / Math.abs(across) * direction;
           render.dirY = (slot.y - origin.y) / Math.abs(across) * direction;
         }
@@ -163,6 +191,7 @@ export function easeCartTravel(g: Pick<Golfer, "segments" | "segIndex">, row: Go
   const ramp = Math.min(run.length / 2, 8);
   const soften = (d: number) => d < ramp ? d * (1 - d / ramp) ** 5 : 0;
   const distance = alongRun(g, row, run);
+  row.cartBrake = smooth((distance - run.length + ramp) / ramp);
   const at = distance - soften(distance) + soften(run.length - distance);
   const { point, direction } = course ? sampleCartDrive(course, run, at)
     : { point: companyRoutePoint(run, at), direction: companyRouteDirection(run, at) };

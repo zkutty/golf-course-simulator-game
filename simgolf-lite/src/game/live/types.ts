@@ -381,6 +381,9 @@ export interface GolferRenderData {
   mobilityUnitX?: number;
   mobilityUnitY?: number;
   mobilityParkedDirection?: { x: number; y: number };
+  /** Appearance at the parked unit only. Neither alters the actual rider list. */
+  cartTransfer?: { seat: number; seated: number; side: number; exiting?: boolean };
+  cartBrake?: number;
 }
 
 // Result of committing a finished day into the economy/reputation model.

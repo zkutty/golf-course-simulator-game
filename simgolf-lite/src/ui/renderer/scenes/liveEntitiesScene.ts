@@ -442,6 +442,9 @@ export function createLiveEntitiesSceneSystem(
       riders.push(golfer); cartGroups.set(golfer.mobilityUnitId, riders);
     }
     const seated = new Set([...cartGroups.values()].flatMap(riders => cartPassengers(riders).map(rider => rider.id)));
+    if (animationsEnabled && !reducedMotion) {
+      for (const g of golfers) if (g.cartTransfer) seated.add(g.id);
+    }
     for (const golfer of golfers) {
       seen.add(golfer.id);
       let entry = pool.get(golfer.id);

@@ -129,7 +129,7 @@ import {
   pathMaterialLayerMesh,
   pathUnderlayForRenderer,
 } from "./renderer/scenes/pathMaterialScene";
-import { drawPathVerge } from "./renderer/scenes/pathVerge";
+import { drawPathVerge, drawVergeClump, pathPlanting } from "./renderer/scenes/pathVerge";
 import { createPathLayerOwnership } from "./renderer/scenes/pathLayerOwnership";
 import {
   pickNaturalProp,
@@ -3856,6 +3856,21 @@ export function PixiStage(requestedProps: PixiStageProps) {
       verge.eventMode = "none";
       drawPathVerge(verge, course, continuousPathPlan, project);
       bandLayer.addChild(verge);
+      for (const plant of pathPlanting(course, continuousPathPlan, props.worldSeed, props.seasonalVisualState?.climate.calendar.season)) {
+        const pos = project(plant);
+        if (plant.kind !== "shore_stones" && plant.kind !== "leaf_litter") {
+          drawVergeClump(verge, plant, pos);
+          continue;
+        }
+        const texture = getTerrainDetailFrame(course.theme, quality, `parkland_${plant.kind}_${plant.seed & 256 ? 1 : 0}`);
+        if (!texture || texture.destroyed) continue;
+        const detail = new PIXI.Sprite(terrainScene.borrowTexture(texture));
+        detail.eventMode = "none";
+        detail.anchor.set(.5, .88);
+        detail.position.set(pos.x, pos.y);
+        detail.scale.set(plant.scale);
+        bandLayer.addChild(detail);
+      }
     }
     layer.addChild(pathMaterialLayer);
     if (composableActive) {
@@ -3918,6 +3933,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     landscapeComponents,
     pathScenePlan,
     continuousPathPlan,
+    props.worldSeed,
     presentationTiles,
     props.colorVision,
     props.graphicsQuality,
@@ -4268,6 +4284,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         },
         startleAtmosphere: (point, atMs) => atmosphereSceneRef.current?.startleAt(point, atMs),
         tickMobilityEntities: () => mobilityEntitiesSceneRef.current?.tick({
+          animationsEnabled: tickerAnimationsEnabled && !tickerReducedMotion,
           golfers: list,
           cullBounds: { left: cullL, right: cullR, top: cullT, bottom: cullB },
         }),

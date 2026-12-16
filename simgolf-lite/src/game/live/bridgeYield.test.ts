@@ -109,6 +109,67 @@ describe("narrow crossing right of way", () => {
     }
   });
 
+  it.each([
+    { side: 0, delay: .45 }, { side: 1, delay: .4 }, { side: 0, delay: 0 }, { side: 1, delay: 0 },
+    { side: 0, delay: .65 }, { side: 1, delay: .65 },
+  ])("keeps three bookings clear when the third follows side $side at +$delay", ({ side, delay }) => {
+    const f = fixture();
+    for (const g of structuredClone(f.golfers.slice(2 * side, 2 * side + 2))) {
+      g.id = f.golfers.length + 1;
+      g.groupId = "third";
+      g.groupStartedAt = delay;
+      f.golfers.push(g);
+    }
+    let previous = f.sample(0);
+    const crossed = new Set<number>();
+    for (let i = 1; i <= Math.ceil((3.6 + delay) * 100); i++) {
+      const rows = f.sample(i / 100);
+      const onDeck = rows.filter(row => row.x >= 13 && row.x <= 19);
+      for (const a of onDeck) {
+        crossed.add(a.id);
+        expect(Math.abs(a.y - 24)).toBeLessThan(.3);
+        for (const b of onDeck) if (a.id !== b.id) {
+          expect(a.dirX * b.dirX).toBeGreaterThan(0);
+          expect(distance(a, b)).toBeGreaterThan(.75);
+        }
+      }
+      for (const [j, row] of rows.entries()) {
+        expect(distance(row, previous[j])).toBeLessThan(.2);
+        for (const other of rows.slice(0, j)) {
+          if (row.dirX * other.dirX < 0) expect(distance(row, other)).toBeGreaterThan(.85);
+        }
+      }
+      previous = rows;
+    }
+    expect(crossed.size).toBe(6);
+    expect(previous.map(r => r.x)).toEqual([29, 29, 5, 5, side ? 5 : 29, side ? 5 : 29]);
+  });
+
+  it("makes room on a three-tile approach without teleporting to the shoulder", () => {
+    const f = fixture();
+    for (const g of f.golfers) {
+      const from = { x: g.id < 3 ? 10 : 22, y: 24 }, to = { x: g.id < 3 ? 26 : 6, y: 24 };
+      g.segments = [{ kind: "walk", from, to, dur: 2.4, holeIndex: 0 },
+        { kind: "pause", from: to, to, dur: 1, holeIndex: 0 }];
+    }
+    let previous = f.sample(0), waiting = 0;
+    for (let i = 1; i <= 240; i++) {
+      const rows = f.sample(i / 100);
+      for (const [j, row] of rows.entries()) {
+        if (row.bridgeWaiting) waiting++;
+        expect(distance(row, previous[j])).toBeLessThan(.2);
+        if (row.x >= 13 && row.x <= 19) expect(Math.abs(row.y - 24)).toBeLessThan(.3);
+      }
+      for (const a of rows.slice(0, 2)) for (const b of rows.slice(2)) {
+        expect(distance(a, b)).toBeGreaterThan(.9);
+        expect([a, b].every(row => row.x >= 13 && row.x <= 19)).toBe(false);
+      }
+      previous = rows;
+    }
+    expect(waiting).toBeGreaterThan(0);
+    expect(previous.map(r => r.x)).toEqual([26, 26, 6, 6]);
+  });
+
   it("uses both dry approaches on one long walk meeting two separate parties", () => {
     const f = fixture(0, "bridge", false, 2, true);
     const start = { x: 5, y: 24 }, finish = { x: 53, y: 24 };

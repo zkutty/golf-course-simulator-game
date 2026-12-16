@@ -147,6 +147,27 @@ describe("continuous cup traffic", () => {
     expect(address).toMatchObject({ ...origin, shot: "putt", steppingAside: false });
   });
 
+  it("uses a little more of the wait when three earlier arrivals leave a longer detour", () => {
+    const f = fixture(), g = f.players[3], origin = g.pos;
+    const from = { x: 8.8, y: 10.47 };
+    g.segments.unshift({ kind: "walk", from, to: origin, dur: .24, holeIndex: 0 });
+    let previous = from;
+    for (let i = 0; i <= 7; i++) {
+      const minute = i * .05, t = Math.min(1, minute / .24);
+      g.segIndex = minute < .24 ? 0 : 1;
+      g.segElapsed = minute < .24 ? minute : minute - .24;
+      g.pos = { x: from.x + (origin.x - from.x) * t, y: from.y + (origin.y - from.y) * t };
+      const row = f.sample()[3];
+      expect(distance(row, previous)).toBeLessThan(.8);
+      expect([row.ballX, row.ballY]).toEqual([origin.x, origin.y]);
+      if (i === 5) expect(row.steppingAside).toBe(true);
+      previous = row;
+    }
+    expect(distance(previous, from)).toBeGreaterThan(2.5);
+    g.segIndex = 2; g.segElapsed = 0;
+    expect(f.sample()[3]).toMatchObject({ ...origin, shot: "putt", steppingAside: false });
+  });
+
   it("approaches on the near side and leaves a short wait clear for a partner's putt", () => {
     const f = fixture(), g = f.players[0], origin = g.pos;
     const walk: Segment = { kind: "walk", from: { x: 3, y: 10 }, to: origin, dur: 1, holeIndex: 0 };

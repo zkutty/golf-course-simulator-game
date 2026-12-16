@@ -111,44 +111,70 @@ function makePlans(course: Course, tracks: Track[]): Plan[] {
     bounds.set(p, [start, track.run.length]);
     last.set(track.party, p);
   }
-  for (let i = 0; i < passages.length; i++) {
-    const first = passages[i];
-    for (let j = i + 1; j < passages.length; j++) {
-      const next = passages[j];
-      if (first.bridge !== next.bridge || first.clear <= next.arrival
-        || first.direction.x * next.direction.x + first.direction.y * next.direction.y > -.6
-        || planned.has(first) || planned.has(next)) continue;
-      // A short, feasible lead gives the opposite party enough remaining path
-      // to catch up gently. Both original endpoints keep their booked time.
-      const [leadIn] = bounds.get(first)!;
-      const clear = Math.max(...first.tracks.map(track => {
-        const lead = track.cart && !next.tracks[0].cart ? 1 : track.size > 2 ? 1.33 : 1.25;
-        const distance = leadIn + (first.exit + radius(track) + 1.4 - leadIn) / lead;
-        return track.departure + distance * track.duration / track.run.length;
-      }));
-      const candidates: Plan[] = [];
-      for (const [passage, yields] of [[first, false], [next, true]] as const) for (const track of passage.tracks) {
-        const [start, end] = bounds.get(passage)!;
+  const dot = (a: Passage, b: Passage) => a.direction.x * b.direction.x + a.direction.y * b.direction.y;
+  for (const first of passages) {
+    if (planned.has(first)) continue;
+    // Include followers within five walking tiles of a busy bank. A lone
+    // party or a span with only one direction keeps the normal walk.
+    const meeting = passages.filter(p => !planned.has(p) && first.bridge === p.bridge
+      && p.clear > first.arrival && p.arrival < first.clear + .75 && Math.abs(dot(first, p)) > .6);
+    if (!meeting.some(p => dot(first, p) < 0 && p.arrival < first.clear)) continue;
+    // Bookings separated by less than a few strides form one file. Use
+    // copies so those ranks cannot leak into the next crossing on the walk.
+    const groups = new Map<Passage, Track[]>();
+    for (const p of meeting) {
+      const lead = p.tracks[0];
+      const prior = !lead.cart && [...groups.keys()].find(q => q.tracks[0].run.key === lead.run.key
+        && Math.abs(q.arrival - p.arrival) < .42);
+      if (prior) {
+        const joined = [...groups.get(prior)!, ...p.tracks];
+        groups.set(prior, joined.map((t, rank) => ({ ...t, rank, size: joined.length })));
+      } else groups.set(p, p.tracks);
+    }
+    const parties = [...groups.keys()];
+    const incoming = parties.filter(p => dot(first, p) < 0);
+    const crossing = parties.filter(p => dot(first, p) > 0);
+    const crowded = meeting.length > 2;
+    // If the first direction cannot clear in time, the loop also tries
+    // giving the other bank priority. Never book only part of a meeting.
+    const clearAt = (p: Passage, track: Track) => {
+      const [start, end] = bounds.get(p)!;
+      const lead = track.cart && !incoming[0].tracks[0].cart ? 1
+        : end - start < 19 || (crowded && track.size > 2) ? 1.47
+        : crowded ? 1.37 : track.size > 2 ? 1.33 : 1.25;
+      const distance = start + (p.exit + radius(track) + 1.4 - start) / lead;
+      return track.departure + distance * track.duration / track.run.length;
+    };
+    const clear = Math.max(...crossing.flatMap(p => groups.get(p)!.map(t => clearAt(p, t))));
+    const candidates: Plan[] = [];
+    let line = 0;
+    for (const p of [...crossing, ...incoming]) {
+      const yields = incoming.includes(p);
+      const [start, end] = bounds.get(p)!;
+      const members = groups.get(p)!;
+      for (const track of members) {
         const rate = track.duration / track.run.length;
-        const at = yields ? passage.entry - radius(track) - 2.05 : passage.exit + radius(track) + 1.4;
-        const time = clear - track.departure;
+        const at = yields ? Math.max(start + (p.entry - start) * .43, p.entry - radius(track) - 2.05) - line
+          : p.exit + radius(track) + 1.4;
+        // A later party need not rush to a waiting spot that will be
+        // empty by the time it arrives.
+        const time = yields ? Math.max(at * rate, clear - track.departure) : clearAt(p, track) - track.departure;
         if (at <= start + 1 || at >= end - 1 || time <= start * rate || time >= end * rate) continue;
         const knots: Knot[] = [{ time: start * rate, at: start }];
-        if (yields && at * rate < time) knots.push({ time: at * rate, at });
+        if (yields && at * rate < time) knots.push({ time: Math.max(at * rate, time * .46), at });
         knots.push({ time, at });
         if (yields) knots.push({ time: time + (end * rate - time) * .22, at: at + (end - at) * .17 });
         knots.push({ time: end * rate, at: end });
-        // Avoid manufacturing an impossible sprint on a tiny approach. These
-        // runs do not offer enough presentation slack to promise a safe yield.
+        // Never manufacture an impossible sprint to meet the actual booking.
         if (yields && (end - at) / (end * rate - time) > 1.65 / rate) continue;
-        candidates.push({ track, knots, hold: yields ? at : undefined, entry: passage.entry });
+        candidates.push({ track, knots, hold: yields ? at : undefined, entry: p.entry });
       }
-      if (candidates.length !== first.tracks.length + next.tracks.length) continue;
-      planned.add(first); planned.add(next);
-      // An unimpeded cart already has safe acceleration, steering and
-      // parking. Only the opposing walkers need a different clock here.
-      plans.push(...candidates.filter(plan => !plan.track.cart || plan.hold != null || next.tracks[0].cart));
+      if (yields) line += 2 * radius(members[0]) + 1.3;
     }
+    if (candidates.length !== meeting.reduce((n, p) => n + p.tracks.length, 0)) continue;
+    for (const p of meeting) planned.add(p);
+    // An unimpeded cart already has safe acceleration, steering and parking.
+    plans.push(...candidates.filter(plan => !plan.track.cart || plan.hold != null || incoming[0].tracks[0].cart));
   }
   return plans;
 }
@@ -204,7 +230,7 @@ export function applyBridgeYield(state: Pick<LiveState, "golfers" | "dayMinute">
     const start = plan.knots[0], end = plan.knots.at(-1)!;
     if (time < start.time || time > end.time) continue;
     const at = sample(plan.knots, time, track.run.length / track.duration);
-    const queue = smooth((at - start.at) / 5.5) * smooth((end.at - at) / 7);
+    const queue = smooth((at - start.at) / Math.min(5.5, (plan.hold ?? end.at) - start.at)) * smooth((end.at - at) / 7);
     const inset = rankInset * (track.rank - (track.size - 1) / 2) * queue ** 4;
     const pose = track.cart ? sampleCartDrive(course, track.run, at)
       : sampleCompanyWalker(course, g, track.rank, track.size, at + inset, queue);
@@ -217,8 +243,9 @@ export function applyBridgeYield(state: Pick<LiveState, "golfers" | "dayMinute">
       // deck centerline before the first plank; never divert across water.
       const center = companyRoutePoint(track.run, at);
       const memberAt = at + (pose.point.x - center.x) * pose.direction.x + (pose.point.y - center.y) * pose.direction.y;
-      const amount = smooth((at - plan.hold + 3) / 3) * (1 - smooth((memberAt - plan.entry + 2.05) / 1.5));
-      const across = 1.1 * amount;
+      const approach = smooth(1 + (at - plan.hold) / Math.min(3, plan.hold - start.at));
+      const fold = Math.min(1.55, plan.entry - plan.hold - .86);
+      const across = 1.1 * approach * (1 - smooth(1 + (memberAt - plan.entry + .5) / fold));
       const shoulder = { x: row.x - row.dirY * across, y: row.y + row.dirX * across };
       if (memberAt < plan.entry - .5 && companyPath(course, row, shoulder, true)) { row.x = shoulder.x; row.y = shoulder.y; }
     }

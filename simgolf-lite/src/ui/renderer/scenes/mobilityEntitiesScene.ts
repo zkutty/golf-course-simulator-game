@@ -4,7 +4,7 @@ import * as PIXI from "pixi.js";
 import type { GolferRenderData } from "../../../game/live/types";
 import { mobilityRenderUnits, type MobilityRenderUnit } from "../../../game/m51/mobilityRender";
 import { tileCenterIso } from "../../../game/render/iso";
-import { cartHeading, drawRidingCart } from "./ridingCart";
+import { cartHeading, cartPose, drawRidingCart, type CartPose } from "./ridingCart";
 import { entityDepth } from "../../../game/render/objectPlacement";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
@@ -30,6 +30,7 @@ export interface MobilityCullBounds {
 
 export interface MobilityEntitiesTickInput {
   readonly golfers: readonly GolferRenderData[];
+  readonly animationsEnabled?: boolean;
   readonly cullBounds: MobilityCullBounds;
 }
 
@@ -44,7 +45,7 @@ export interface MobilityEntitiesSceneSystem extends RenderSceneSystem {
   unitCount(): number;
 }
 
-function drawMobilityUnit(graphic: PIXI.Graphics, unit: MobilityRenderUnit, heading: number): void {
+function drawMobilityUnit(graphic: PIXI.Graphics, unit: MobilityRenderUnit, heading: number, pose?: CartPose): void {
   graphic.clear();
   if (unit.state === "walking_connection") {
     graphic.circle(0, -4, 7);
@@ -53,7 +54,7 @@ function drawMobilityUnit(graphic: PIXI.Graphics, unit: MobilityRenderUnit, head
     graphic.lineTo(5, -4);
     graphic.stroke({ width: 1.5, color: 0x385d45, alpha: 0.9 });
   } else if (unit.mode === "riding_cart" && unit.assignmentId) {
-    drawRidingCart(graphic, unit, heading);
+    drawRidingCart(graphic, unit, heading, pose);
   } else if (unit.mode === "riding_cart") {
     graphic.roundRect(-10, -9, 20, 10, 3);
     graphic.fill({ color: 0xe7dfba, alpha: unit.state === "parked" ? 0.62 : 0.95 });
@@ -105,7 +106,7 @@ export function createMobilityEntitiesSceneSystem(
     authority = null;
   };
 
-  const tick = ({ golfers, cullBounds }: MobilityEntitiesTickInput) => {
+  const tick = ({ golfers, cullBounds, animationsEnabled = false }: MobilityEntitiesTickInput) => {
     if (!authority) return;
     const { course, rotation, surfaceHeightAt } = authority;
     const seen = new Set<string>();
@@ -137,10 +138,11 @@ export function createMobilityEntitiesSceneSystem(
       if (entry.holder.zIndex !== depth) entry.holder.zIndex = depth;
 
       const heading = unit.mode === "riding_cart" ? cartHeading(unit, rotation) : 0;
-      const signature = `${unit.state}:${unit.mode}:${heading}:${unit.riderColors?.join(",") ?? ""}:${!!unit.assignmentId}`;
+      const pose = unit.mode === "riding_cart" && unit.assignmentId ? cartPose(unit, golfers, animationsEnabled) : undefined;
+      const signature = `${unit.state}:${unit.mode}:${heading}:${pose ? JSON.stringify(pose) : ""}`;
       if (entry.signature !== signature) {
         entry.signature = signature;
-        drawMobilityUnit(entry.graphic, unit, heading);
+        drawMobilityUnit(entry.graphic, unit, heading, pose);
       }
     }
 

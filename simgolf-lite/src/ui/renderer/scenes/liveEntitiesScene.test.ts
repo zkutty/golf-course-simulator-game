@@ -811,6 +811,23 @@ describe("live golfer pose authority", () => {
     } finally { scene.system.destroy!(); }
   });
 
+  it("hands the golfer sprite to the boarding pose and keeps a static fallback under reduced motion", () => {
+    const scene = fixture({ atlasReady: true });
+    scene.system.create!(snapshot());
+    const rider = golfer(1, { segKind: "pause", mobilityUnitId: "cart", mobilityUnitMode: "riding_cart",
+      mobilityTravelMode: "walk", cartTransfer: { seat: 0, seated: .5, side: -1 } });
+    try {
+      tick(scene, [rider]);
+      const holder = scene.objects.children.find(node => (node as FakeContainer).children?.length === 4) as FakeContainer;
+      expect(holder.children[2].visible).toBe(false);
+      tick(scene, [{ ...rider, cartTransfer: undefined }]);
+      expect(holder.children[2].visible).toBe(true);
+      scene.system.update!(snapshot(2, { reducedMotion: true }));
+      tick(scene, [rider]);
+      expect(holder.children[2].visible).toBe(true);
+    } finally { scene.system.destroy!(); }
+  });
+
   it("keeps selection quiet through a putt and restores it off the green", () => {
     const scene = fixture({ atlasReady: true });
     scene.system.create!(snapshot());
