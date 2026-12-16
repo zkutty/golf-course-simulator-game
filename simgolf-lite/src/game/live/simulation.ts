@@ -41,6 +41,8 @@ import { emptyM51LiveMobilityState } from "../m51/mobility";
 import { applyGolferMobilityReaction, reapplyGroupMobility, releaseFinishedMobilityGroups, reserveGroupMobility } from "../m51/operations";
 import { isCoursePlayable } from "../sim/isCoursePlayable";
 import { shotEnvironmentFromWeather } from "../rules/shotEnvironment";
+import { applyGreenExit } from "./greenExit";
+import { applyPartnerMoments } from "./partnerMoments";
 import { applyPreShotPoses } from "./preShotPose";
 import { applyGroupAttention } from "./groupAttention";
 import { applyTeeCompany } from "./teeCompany";
@@ -1020,6 +1022,8 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
   spacePuttingPartners(state.golfers, out, course);
   applyGroupAttention(state.golfers, out, state.dayMinute);
   applyPreShotPoses(state.golfers, out, course);
+  applyGreenExit(state, out, course);
+  applyPartnerMoments(state, out, course);
   return out;
 }
 

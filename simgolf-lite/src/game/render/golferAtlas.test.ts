@@ -72,3 +72,37 @@ it("authors a lower reading silhouette with planted soles in every outfit and fa
     }
   }
 });
+
+
+it("keeps social gestures planted while the greeting opens and the missed-putt silhouette sinks", () => {
+  const source = new URL("../../assets/sprites/golfers/", import.meta.url);
+  for (let variant = 0; variant < GOLFER_VARIANTS; variant++) {
+    const frames = (anim: "ack" | "miss", row: number) => {
+      const sheets = ["", "_t"].map(tint => PNG.sync.read(readFileSync(
+        new URL(`golfer${variant}_${anim}${tint}.grid4x5.png`, source))));
+      return Array.from({ length: 4 }, (_, col) => {
+        const pixels: number[] = [];
+        let top = GOLFER_FRAME_H;
+        for (let y = 0; y < GOLFER_FRAME_H; y++) for (let x = 0; x < GOLFER_FRAME_W; x++) {
+          const i = 4 * ((row * GOLFER_FRAME_H + y) * sheets[0].width + col * GOLFER_FRAME_W + x);
+          const layer = sheets.find(sheet => sheet.data[i + 3]);
+          pixels.push(layer ? layer.data.readUInt32BE(i) : 0);
+          if (layer) top = Math.min(top, y);
+        }
+        return { pixels, top };
+      });
+    };
+    for (let row = 0; row < 5; row++) {
+      for (const anim of ["ack", "miss"] as const) {
+        const clip = frames(anim, row);
+        for (const frame of clip.slice(1)) {
+          expect(frame.pixels).not.toEqual(clip[0].pixels);
+          expect(frame.pixels.slice(62 * GOLFER_FRAME_W)).toEqual(clip[0].pixels.slice(62 * GOLFER_FRAME_W));
+        }
+      }
+      const miss = frames("miss", row);
+      expect(miss[2].top - miss[0].top).toBeGreaterThanOrEqual(4);
+      expect(miss[3].top).toBeLessThan(miss[2].top);
+    }
+  }
+});

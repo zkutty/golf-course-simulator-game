@@ -25,7 +25,7 @@ export const GOLFER_DISPLAY_W = 26;
 
 export const GOLFER_VARIANTS = 3;
 
-export type GolferAnim = "walk" | "step" | "idle" | "swing" | "putt" | "cheer" | "mad" | "lean" | "read" | "sight";
+export type GolferAnim = "walk" | "step" | "idle" | "swing" | "putt" | "cheer" | "mad" | "lean" | "read" | "sight" | "ack" | "miss";
 
 export const GOLFER_ANIM_COLS: Record<GolferAnim, number> = {
   walk: 6,
@@ -38,6 +38,8 @@ export const GOLFER_ANIM_COLS: Record<GolferAnim, number> = {
   lean: 1,
   read: 1,
   sight: 1,
+  ack: 4,
+  miss: 4,
 };
 
 /** Swing frame indices: 0..CONTACT windup (pause-driven), then follow/finish. */
@@ -140,6 +142,10 @@ export interface GolferPoseInput {
   watchingPartner?: boolean;
   /** Authored stationary pose; never interrupts a real stroke or walk. */
   preShotPose?: "lean" | "read" | "sight";
+  /** Brief directional partner acknowledgement or rueful missed-putt response. */
+  socialPose?: "ack" | "miss";
+  /** Elapsed fraction of the social gesture, clamped to its four keys. */
+  socialProgress?: number;
   /** Elapsed fraction of a newly witnessed score cue. */
   reactionProgress?: number;
   /** Screen octant the golfer faces (walk dir / shot target, pre-resolved). */
@@ -162,6 +168,12 @@ export interface GolferPose {
 /** Map live-entity state to a concrete atlas frame. One place, unit-tested. */
 export function golferPose(input: GolferPoseInput): GolferPose {
   const { segKind, segT, shot, facingOct, walkPhase, timeSec, reaction } = input;
+
+  if (input.socialPose && !shot && segKind !== "walk") {
+    const progress = input.socialProgress ?? 0;
+    const col = Math.min(3, Math.floor(Math.max(0, Number.isFinite(progress) ? progress : 0) * 4));
+    return { anim: input.socialPose, col, ...octantRow(facingOct) };
+  }
 
   if (reaction && !shot) {
     // A single, grounded fist lift or sigh. Never loop on the idle clock.

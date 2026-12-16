@@ -311,6 +311,17 @@ export interface GolferRenderData {
   shortWalk?: boolean;
   /** A pace hold has halted this walk while another party clears. */
   heldForGroup?: boolean;
+  /** A partner's display position on the shared walk away from a completed hole. */
+  greenExit?: {
+    phase: "clearing" | "waiting" | "leaving";
+    partnerId?: number;
+    waitElapsed?: number;
+    waitRemaining?: number;
+  };
+  /** One-off gestures run on the simulation clock and never enter a saved itinerary. */
+  socialPose?: "ack" | "miss";
+  socialProgress?: number;
+  socialPartnerId?: number;
   /** A staged wait follows this tee shot even if the next player is already moving. */
   waitingAfterDrive?: boolean;
   /** Transient display movement around an actual staged tee turn. */

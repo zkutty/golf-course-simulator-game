@@ -1,0 +1,199 @@
+import type { Course, Point } from "../models/types";
+import type { Golfer, GolferRenderData, LiveState, Segment } from "./types";
+import { companyGround, companyPath } from "./companyGround";
+
+const ease = (t: number) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+type Leg = { start: number; end: number; minute: number; duration: number; length: number; hole: number; key: string };
+type Route = { prefix: number[]; legs: Leg[] };
+const routes = new WeakMap<Segment[], Route>();
+
+function route(g: Golfer): Route {
+  const cached = routes.get(g.segments);
+  if (cached) return cached;
+  const prefix = [0], legs: Leg[] = [];
+  for (const s of g.segments) prefix.push(prefix.at(-1)! + s.dur);
+  for (let i = 0; i < g.segments.length; i++) {
+    const s = g.segments[i];
+    if (s.kind !== "walk" || i === 0) continue;
+    let previous = i - 1;
+    while (previous >= 0 && g.segments[previous].kind === "walk") previous--;
+    const stroke = g.segments[previous];
+    if (stroke?.kind !== "flight" || stroke.holeIndex < 0 || stroke.holeIndex === s.holeIndex) continue;
+    // This must be a completed hole, not a walk between two of its shots.
+    if (g.segments.slice(i).some(next => next.kind === "flight" && next.holeIndex === stroke.holeIndex)) continue;
+    let end = i;
+    while (g.segments[end + 1]?.kind === "walk") end++;
+    const segments = g.segments.slice(i, end + 1);
+    legs.push({ start: i, end, minute: prefix[i], duration: prefix[end + 1] - prefix[i],
+      length: segments.reduce((sum, leg) => sum + distance(leg.from, leg.to), 0), hole: stroke.holeIndex,
+      key: JSON.stringify([stroke.holeIndex, segments.map(leg => [leg.from.x, leg.from.y, leg.to.x, leg.to.y, leg.holeIndex])]) });
+    i = end;
+  }
+  const value = { prefix, legs };
+  routes.set(g.segments, value);
+  return value;
+}
+
+type Member = { g: Golfer; r: GolferRenderData; leg: Leg; start: number; end: number };
+function sample(member: Member, progress: number, lane: number): Point {
+  const { g, leg } = member;
+  let elapsed = Math.max(0, Math.min(1, progress)) * leg.duration;
+  for (let i = leg.start; i <= leg.end; i++) {
+    const s = g.segments[i];
+    if (elapsed > s.dur && i < leg.end) { elapsed -= s.dur; continue; }
+    const t = Math.max(0, Math.min(1, elapsed / Math.max(.000001, s.dur)));
+    const dx = s.to.x - s.from.x, dy = s.to.y - s.from.y, length = Math.hypot(dx, dy) || 1;
+    // Close each lane before corners and endpoints, preserving the real path.
+    const offset = lane * ease(length * Math.min(t, 1 - t) / .65);
+    return { x: s.from.x + dx * t - dy / length * offset, y: s.from.y + dy * t + dx / length * offset };
+  }
+  return g.segments[leg.end].to;
+}
+
+function awayFromPutts(p: Point, members: Member[]): boolean {
+  return members.every(({ g, leg }) => g.segments.every(s => {
+    if (s.kind !== "flight" || s.holeIndex !== leg.hole || s.shot !== "putt" && s.motion?.identity.club !== "Putter") return true;
+    const dx = s.to.x - s.from.x, dy = s.to.y - s.from.y, length = dx * dx + dy * dy;
+    const t = length ? Math.max(0, Math.min(1, ((p.x - s.from.x) * dx + (p.y - s.from.y) * dy) / length)) : 0;
+    return distance(p, { x: s.from.x + dx * t, y: s.from.y + dy * t }) >= .65;
+  }));
+}
+
+const lanes = new WeakMap<Segment, { course: Course; tiles: Course["tiles"]; key: string; values: number[] | null }>();
+function safeLanes(course: Course, members: Member[], stop: number): number[] | null {
+  const first = members[0], segment = first.g.segments[first.leg.start], key = members.map(m => m.g.id).join(",") + ":" + stop;
+  const cached = lanes.get(segment);
+  if (cached?.course === course && cached.tiles === course.tiles && cached.key === key) return cached.values;
+  let values: number[] | null = null;
+  for (const scale of [1, 1.4, 2, .75]) {
+    const offsets = members.map((_, rank) => (rank - (members.length - 1) / 2) * 1.05 * scale);
+    const spots = offsets.map(offset => sample(first, stop, offset));
+    if (spots.some((p, i) => !companyGround(course, p, true) || !awayFromPutts(p, members)
+      || spots.some((other, j) => i !== j && distance(p, other) < .64))) continue;
+    if (offsets.every(offset => {
+      let previous = sample(first, 0, offset);
+      for (let i = 1, count = Math.max(16, Math.ceil(first.leg.length * 4)); i <= count; i++) {
+        const point = sample(first, i / count, offset);
+        if (!companyPath(course, previous, point, true)) return false;
+        previous = point;
+      }
+      return true;
+    })) { values = offsets; break; }
+  }
+  lanes.set(segment, { course, tiles: course.tiles, key, values });
+  return values;
+}
+
+/** Display-only company on a real party's shared route after holing out.
+ * Its clock is derived from itinerary progress, so pausing and save restoration
+ * work without timers, persistent state, score changes, or delayed despawns. */
+type PlannedMember = { id: number; identity: number; leg: Leg; start: number; end: number; lane: number };
+type Batch = { members: PlannedMember[]; clear: number; waitStart: number; release: number; stop: number };
+type Episode = { batches: Batch[]; until: number };
+const episodes = new WeakMap<LiveState, Map<string, Episode>>();
+const identities = new WeakMap<Golfer, number>();
+let nextIdentity = 0;
+function identity(g: Golfer) {
+  let value = identities.get(g);
+  if (value === undefined) identities.set(g, value = ++nextIdentity);
+  return value;
+}
+
+export function applyGreenExit(state: LiveState, display: GolferRenderData[], course?: Course): void {
+  const renders = new Map(display.map(r => { r.greenExit = undefined; return [r.id, r]; }));
+  if (!course) return;
+  const golfers = new Map(state.golfers.map(g => [g.id, g]));
+  const handled = new Set<string>();
+  let retained = episodes.get(state);
+  if (!retained) episodes.set(state, retained = new Map());
+  for (const [key, episode] of retained) if (episode.until < state.dayMinute
+    || episode.batches.some(batch => batch.members.some(member => {
+      const golfer = golfers.get(member.id);
+      if (!golfer || identity(golfer) === member.identity) return false;
+      const itinerary = route(golfer), leg = itinerary.legs.find(next => next.key === member.leg.key);
+      const start = leg ? state.dayMinute + leg.minute - itinerary.prefix[golfer.segIndex] - golfer.segElapsed : NaN;
+      if (!leg || leg.duration !== member.leg.duration || golfer.segIndex <= leg.end && Math.abs(start - member.start) > .1) return true;
+      member.identity = identity(golfer);
+      return false;
+    }))) retained.delete(key);
+  for (const g of state.golfers) {
+    const r = renders.get(g.id);
+    if (!r || !g.groupId || g.finished || r.mobilityUnitMode === "riding_cart" || r.heldForGroup) continue;
+    const ownRoute = route(g), active = ownRoute.legs.find(leg => g.segIndex >= leg.start && g.segIndex <= leg.end);
+    if (!active) continue;
+    const key = JSON.stringify([g.groupId, g.courseId, active.key]);
+    if (handled.has(key)) continue;
+    handled.add(key);
+    let episode = retained.get(key);
+    if (!episode) {
+      const members: Member[] = [];
+      for (const peer of state.golfers) {
+        const row = renders.get(peer.id);
+        if (!row || peer.finished || peer.groupId !== g.groupId || peer.courseId !== g.courseId
+          || row.mobilityUnitMode === "riding_cart" || row.heldForGroup) continue;
+        const itinerary = route(peer), leg = itinerary.legs.find(next => next.key === active.key);
+        if (!leg || peer.segIndex > leg.end) continue;
+        const start = state.dayMinute + leg.minute - itinerary.prefix[peer.segIndex] - peer.segElapsed;
+        members.push({ g: peer, r: row, leg, start, end: start + leg.duration });
+      }
+      members.sort((a, b) => a.start - b.start || a.g.id - b.g.id);
+      const batches = members.length > 2 && Math.min(...members.map(m => m.end)) - members.at(-1)!.start < 1 + (active.length - 1.4) * .085
+        ? [members.slice(0, 2), members.slice(2)] : [members];
+      episode = { batches: [], until: Math.max(...members.map(m => m.end)) };
+      const reserved: Point[] = [];
+      for (const batch of batches) {
+        if (batch.length < 2) continue;
+        const clear = Math.min(.3, Math.min(...batch.map(m => m.leg.duration)) * .12);
+        const cleared = Math.max(...batch.map(m => m.start)) + clear;
+        const overlap = Math.min(...batch.map(m => m.end)) - cleared;
+        const wait = Math.min(.7, overlap - Math.max(.45, (batch[0].leg.length - 1.4) * .085));
+        if (wait < .08) continue;
+        // Prefer a safe fringe; keep a short route's clearing walk bounded.
+        const distances = batch[0].leg.duration >= 3 ? [2.2, 1.4, .6] : [1.4, .6, 2.2];
+        let slots: { stop: number; offsets: number[] } | undefined;
+        for (const green of [false, true]) {
+          for (const step of distances) {
+            const stop = Math.min(.25, step / batch[0].leg.length);
+            const offsets = safeLanes(course, batch, stop);
+            if (!offsets) continue;
+            const spots = offsets.map(offset => sample(batch[0], stop, offset));
+            if (spots.some(p => !companyGround(course, p, green) || reserved.some(other => distance(p, other) < .8))) continue;
+            slots = { stop, offsets };
+            reserved.push(...spots);
+            break;
+          }
+          if (slots) break;
+        }
+        if (!slots) continue;
+        episode.batches.push({ clear, waitStart: cleared, release: cleared + wait, stop: slots.stop,
+          members: batch.map((member, rank) => ({ id: member.g.id, identity: identity(member.g),
+            leg: member.leg, start: member.start, end: member.end, lane: slots!.offsets[rank] })) });
+      }
+      retained.set(key, episode);
+    }
+    for (const batch of episode.batches) for (const [rank, member] of batch.members.entries()) {
+      const golfer = golfers.get(member.id), row = renders.get(member.id), leg = member.leg;
+      if (!golfer || !row || golfer.finished || golfer.segIndex < leg.start || golfer.segIndex > leg.end) continue;
+      const elapsed = state.dayMinute - member.start;
+      const clearing = elapsed < batch.clear, waiting = !clearing && state.dayMinute < batch.release;
+      const individual = Math.max(0, state.dayMinute - batch.release) / Math.max(.001, member.end - batch.release);
+      const progress = clearing ? batch.stop * ease(elapsed / batch.clear) : waiting ? batch.stop : batch.stop + (1 - batch.stop) * individual;
+      const current = { g: golfer, r: row, leg, start: member.start, end: member.end };
+      const point = sample(current, progress, member.lane);
+      const ahead = sample(current, Math.min(1, progress + .001), member.lane);
+      // Keep the next tee's existing safe approach continuous at the handoff.
+      const terminal = waiting || clearing ? 0 : ease((individual - .3) / .7);
+      const target = { x: point.x + (row.x - golfer.pos.x) * terminal, y: point.y + (row.y - golfer.pos.y) * terminal };
+      if (!companyPath(course, point, target, true)) continue;
+      row.x = target.x; row.y = target.y;
+      const facing = distance(point, ahead) || 1;
+      row.dirX = (ahead.x - point.x) / facing; row.dirY = (ahead.y - point.y) / facing;
+      row.steppingAside = false; row.preShotPose = undefined;
+      row.greenExit = { phase: clearing ? "clearing" : waiting ? "waiting" : "leaving",
+        partnerId: batch.members[rank ^ 1]?.id,
+        ...(waiting ? { waitElapsed: state.dayMinute - batch.waitStart,
+          waitRemaining: batch.release - state.dayMinute } : {}) };
+    }
+  }
+}

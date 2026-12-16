@@ -523,7 +523,11 @@ export function createLiveEntitiesSceneSystem(
       }
       if (golfer.scoredHoles > emote.lastScored) {
         emote.lastScored = golfer.scoredHoles;
-        showEmote(holeOutEmote(golfer.lastHoleDelta));
+        // A train of identical par bubbles can cover the waiting pair.
+        // Retain the selected player's result and all non-par scores.
+        if (!golfer.greenExit || selected || golfer.lastHoleDelta !== 0) {
+          showEmote(holeOutEmote(golfer.lastHoleDelta));
+        }
       }
       showEmote(moodEmote(emote.prevMood, golfer.mood));
       emote.prevMood = golfer.mood;
@@ -534,6 +538,7 @@ export function createLiveEntitiesSceneSystem(
       }
       if (
         golfer.segKind !== "flight"
+        && !golfer.greenExit && !golfer.socialPose && !golfer.groupAttention
         && !golfer.shot
         && nowMs - emote.stillSinceMs > EMOTE_STALL_MS
         && nowMs - simMovingAt < 400
@@ -569,7 +574,8 @@ export function createLiveEntitiesSceneSystem(
         const riding = golfer.mobilityUnitMode === "riding_cart" && golfer.segKind === "walk";
         const teeTransition = golfer.teeCompany?.role === "approaching" || golfer.teeCompany?.role === "clearing";
         const displayWalking = golfer.steppingAside || (teeTransition && golfer.teeCompany?.moving);
-        const poseSegment = golfer.heldForGroup ? "pause" : displayWalking ? "walk" : golfer.segKind;
+        const waiting = golfer.heldForGroup || golfer.greenExit?.phase === "waiting";
+        const poseSegment = waiting ? "pause" : displayWalking ? "walk" : golfer.segKind;
         const previousPhase = sprite.walkPhase;
         sprite.walkPhase = advanceGroundedWalkPhase(
           sprite.walkPhase,
@@ -586,7 +592,10 @@ export function createLiveEntitiesSceneSystem(
         sprite.lastPos = { x: golfer.x, y: golfer.y };
         const preShotPose = animationsEnabled && !displayWalking && !golfer.shot && poseSegment === "pause"
           ? golfer.preShotPose : undefined;
-        const sighting = preShotPose === "read" || preShotPose === "sight";
+        const socialPose = animationsEnabled && !reducedMotion && !golfer.shot && !riding
+          && poseSegment === "pause" && !displayWalking ? golfer.socialPose : undefined;
+        const sighting = preShotPose === "read" || preShotPose === "sight" || socialPose
+          || golfer.socialPartnerId != null;
         const attention = animationsEnabled && !sighting && !displayWalking && !golfer.shot ? golfer.groupAttention : undefined;
         const dirX = attention ? attention.targetX - golfer.x : golfer.dirX;
         const dirY = attention ? attention.targetY - golfer.y : golfer.dirY;
@@ -608,9 +617,11 @@ export function createLiveEntitiesSceneSystem(
           timeSec: animationsEnabled && !riding
             ? (golfer.presentationMinute ?? nowMs / 1000) + (golfer.id % 17) * .17 : 0,
           compactSwing: golfer.compactSwing,
-          shortWalk: displayWalking || golfer.shortWalk,
+          shortWalk: displayWalking || golfer.greenExit?.phase === "clearing" || golfer.shortWalk,
           watchingPartner: attention != null,
           preShotPose,
+          socialPose,
+          socialProgress: golfer.socialProgress,
           reaction: sprite.reaction,
           reactionProgress: 1 - (sprite.reactionUntil - nowMs) / (REACTION_SEC * 1000),
         });

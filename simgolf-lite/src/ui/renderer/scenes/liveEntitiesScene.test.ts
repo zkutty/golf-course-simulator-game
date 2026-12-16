@@ -899,6 +899,63 @@ describe("quiet tee company rendering", () => {
     } finally { scene.system.destroy!(); }
   });
 
+  it.each([[0, false, 0], [0, true, 1], [-1, false, 1]] as const)(
+    "keeps a shared exit clear for delta %i and selection %s", (lastHoleDelta, selected, expected) => {
+      const scene = fixture({ atlasReady: true });
+      scene.system.create!(snapshot());
+      const g = golfer(3, { scoredHoles: 0, lastHoleDelta, segKind: "walk", greenExit: { phase: "waiting", partnerId: 4 } });
+      const draw = (nowMs: number) => scene.system.tickEntities({ nowMs, animationsEnabled: true, golfers: [g],
+        selectedGolferId: selected ? g.id : null, cullBounds: unbounded, worldPointToScreen: (x, y) => ({ x, y }),
+        followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() });
+      try {
+        draw(100);
+        g.scoredHoles = 1;
+        draw(200);
+        expect(scene.system.diagnostics().bubbles).toBe(expected);
+      } finally { scene.system.destroy!(); }
+    },
+  );
+
+  it.each(["ack", "miss"] as const)("plays %s once from the simulation cursor and yields to movement and shots", socialPose => {
+    const scene = fixture({ atlasReady: true });
+    scene.system.create!(snapshot());
+    const g = golfer(3, { segKind: "pause", socialPose, socialProgress: .55, dirX: 1, dirY: 0 });
+    const draw = (nowMs: number, animationsEnabled = true) => {
+      scene.system.tickEntities({ nowMs, animationsEnabled, golfers: [g], cullBounds: unbounded,
+        worldPointToScreen: (x, y) => ({ x, y }), followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() });
+      return scene.system.golferGrounding(g.id, [g])!.sprite!.frame;
+    };
+    try {
+      const key = draw(100);
+      expect(key).toContain(`_${socialPose}_`);
+      expect(key).toMatch(/_2$/);
+      expect(draw(4900)).toBe(key);
+      expect(draw(5000, false)).toContain("_idle_");
+      g.steppingAside = true;
+      expect(draw(5100)).toContain("_step_");
+      g.steppingAside = false;
+      g.shot = "putt"; g.addressingPutt = true;
+      expect(draw(5200)).toContain("_putt_");
+      g.shot = null; g.addressingPutt = false;
+      g.segKind = "walk"; g.leavingCourse = true;
+      g.greenExit = { phase: "waiting", partnerId: 4 };
+      expect(draw(5400)).toBe(key);
+      g.greenExit.phase = "leaving";
+      expect(draw(5500)).toContain("_walk_");
+    } finally { scene.system.destroy!(); }
+  });
+
+  it("keeps still feet when the party pauses with reduced motion", () => {
+    const scene = fixture({ atlasReady: true });
+    scene.system.create!(snapshot(1, { reducedMotion: true }));
+    const g = golfer(2, { segKind: "walk", greenExit: { phase: "waiting" }, socialPose: "ack", socialProgress: .6 });
+    try {
+      scene.system.tickEntities({ nowMs: 1000, animationsEnabled: true, golfers: [g], cullBounds: unbounded,
+        worldPointToScreen: (x, y) => ({ x, y }), followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() });
+      expect(scene.system.golferGrounding(g.id, [g])!.sprite!.frame).toContain("_idle_");
+    } finally { scene.system.destroy!(); }
+  });
+
   it("takes short grounded steps into address and keeps contact on the real launch", () => {
     const scene = fixture({ atlasReady: true });
     scene.system.create!(snapshot());
