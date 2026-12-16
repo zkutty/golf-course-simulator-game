@@ -114,8 +114,6 @@ import {
 import { DEBUG_PERF, logReducerDispatch } from "./utils/performance";
 import { useLiveSimulation } from "./hooks/useLiveSimulation";
 import { LiveControls } from "./ui/LiveControls";
-import { DefeatModal } from "./ui/DefeatModal";
-import { VictoryModal } from "./ui/VictoryModal";
 import { createObjectiveState, type GoalDefinition, type RunOutcome } from "./game/models/objectives";
 import { createM20TerrainReferenceCourse, createM21BiomeReferenceCourse, createM22VisualReferenceCourse, createM23CourseSetupReferenceCourse, createM26MultiCourseReferenceCourse, createM27ReleaseReferenceCourse, createParklandVisualReferenceCourse, createPlayerProReferenceCourse, createReferenceCourse, createRenderPerfCourse, createTournamentStandardsCourse } from "./game/testing/referenceCourse";
 import { createMacroLandformFixture } from "./game/testing/macroLandformFixture";
@@ -440,6 +438,8 @@ const TournamentPanel = lazy(() => import("./ui/TournamentPanel").then(({ Tourna
 // These management surfaces are never needed for the frame loop. Defer their
 // UI code until the player explicitly opens the corresponding workspace.
 const ContextualInspectorPanel = lazy(() => import("./ui/ContextualInspectorPanel").then(({ ContextualInspectorPanel }) => ({ default: ContextualInspectorPanel })));
+const VictoryModal = lazy(() => import("./ui/VictoryModal").then(({ VictoryModal }) => ({ default: VictoryModal })));
+const DefeatModal = lazy(() => import("./ui/DefeatModal").then(({ DefeatModal }) => ({ default: DefeatModal })));
 const WeekCloseReport = lazy(() => import("./ui/WeekCloseReport").then(({ WeekCloseReport }) => ({ default: WeekCloseReport })));
 const LiveOverview = lazy(() => import("./ui/LiveOverview").then(({ LiveOverview }) => ({ default: LiveOverview })));
 const PropertyManagementPanel = lazy(() => import("./ui/PropertyManagementPanel").then(({ PropertyManagementPanel }) => ({ default: PropertyManagementPanel })));
@@ -6496,51 +6496,55 @@ export default function App() {
       )}
       <div className="cc-main">
         {showDefeat && outcomeRating && (
-        <DefeatModal
-          reason={world.isBankrupt ? "BANKRUPT" : world.objectives?.lostReason ?? "DEADLINE"}
-          objectives={world.objectives}
-          weeksSurvived={weeksSurvived}
-          peakCash={peakCash}
-          peakRep={peakRep}
-          courseRating={outcomeRating.courseRating}
-          slope={outcomeRating.slope}
-          seed={world.runSeed}
-          onRetrySeed={(seed) => {
-            const scenario = getScenario(world.scenarioId);
-            if (scenario) startScenario(scenario);
-            else restartRun(currentRunSetup(seed), world.objectives?.goals ?? null);
-          }}
-          onNewGame={() => {
-            setPendingLoadingContext(null);
-            flowDispatch({ type: "BACK_TO_TITLE" });
-          }}
-          onLoad={() => { setSaveModalCanSave(false); flowDispatch({ type: "OPEN_MODAL", modal: "save-load" }); }}
-        />
-      )}
+          <DeferredSurface label={t(world.isBankrupt ? "outcome.defeat.bankruptTitle" : "outcome.defeat.deadlineTitle")}>
+            <DefeatModal
+              reason={world.isBankrupt ? "BANKRUPT" : world.objectives?.lostReason ?? "DEADLINE"}
+              objectives={world.objectives}
+              weeksSurvived={weeksSurvived}
+              peakCash={peakCash}
+              peakRep={peakRep}
+              courseRating={outcomeRating.courseRating}
+              slope={outcomeRating.slope}
+              seed={world.runSeed}
+              onRetrySeed={(seed) => {
+                const scenario = getScenario(world.scenarioId);
+                if (scenario) startScenario(scenario);
+                else restartRun(currentRunSetup(seed), world.objectives?.goals ?? null);
+              }}
+              onNewGame={() => {
+                setPendingLoadingContext(null);
+                flowDispatch({ type: "BACK_TO_TITLE" });
+              }}
+              onLoad={() => { setSaveModalCanSave(false); flowDispatch({ type: "OPEN_MODAL", modal: "save-load" }); }}
+            />
+          </DeferredSurface>
+        )}
         {showVictory && world.objectives && !world.isBankrupt && outcomeRating && (
-        <VictoryModal
-          objectives={world.objectives}
-          courseName={course.name}
-          week={world.week}
-          cash={world.cash}
-          reputation={world.reputation}
-          courseRating={outcomeRating.courseRating}
-          careerNote={
-            world.mode === "career" && world.scenarioId
-              ? world.campaign?.medal
-                ? t("campaign.victory.note", {
-                    medal: t(world.campaign.medal === "gold"
-                      ? "campaign.medal.gold"
-                      : world.campaign.medal === "silver"
-                        ? "campaign.medal.silver"
-                        : "campaign.medal.bronze"),
-                  })
-                : t("campaign.victory.legacyNote")
-              : undefined
-          }
-          onContinue={() => setShowVictory(false)}
-        />
-      )}
+          <DeferredSurface label={t("auto.ui.victorymodal.objectives.complete")}>
+            <VictoryModal
+              objectives={world.objectives}
+              courseName={course.name}
+              week={world.week}
+              cash={world.cash}
+              reputation={world.reputation}
+              courseRating={outcomeRating.courseRating}
+              careerNote={
+                world.mode === "career" && world.scenarioId
+                  ? world.campaign?.medal
+                    ? t("campaign.victory.note", {
+                        medal: t(world.campaign.medal === "gold"
+                          ? "campaign.medal.gold"
+                          : world.campaign.medal === "silver"
+                            ? "campaign.medal.silver"
+                            : "campaign.medal.bronze"),
+                      })
+                    : t("campaign.victory.legacyNote")
+                  : undefined
+              }
+              onContinue={() => setShowVictory(false)}
+            />
+          </DeferredSurface>
+        )}
         {showBridgePrompt && (
         <BridgeLoanPrompt
           onAccept={takeBridgeLoan}
