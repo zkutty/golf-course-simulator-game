@@ -1,6 +1,6 @@
 import type { Course, Point, Terrain } from '../models/types';
 import { buildPathChains, pathGraph, type PathChain } from './continuousPathTopology';
-import { buildPathRibbon } from './continuousPathRibbon';
+import { buildPathRibbon, createPreviewPathRibbonBuilder } from './continuousPathRibbon';
 
 export const PATH_RIBBON_WIDTH_FACTOR = .6;
 export const DEFAULT_TILE_PATH_WIDTH = .6;
@@ -130,13 +130,23 @@ function legacyTerminalRibbonChains(
 
 /** Pure derived presentation/topology; never writes terrain or persisted intent. */
 export function buildContinuousPathPlan(course: ContinuousPathInput): ContinuousPathPlan {
+  return buildPathPlan(course, buildPathRibbon);
+}
+
+/** The editor owns the short-lived sweep cache for active path previews. */
+export function createContinuousPathPreviewBuilder() {
+  const ribbon = createPreviewPathRibbonBuilder();
+  return (course: ContinuousPathInput) => buildPathPlan(course, ribbon);
+}
+
+function buildPathPlan(course: ContinuousPathInput, buildRibbon: typeof buildPathRibbon): ContinuousPathPlan {
   const coverage = course.tiles.flatMap((terrain, cell) => terrain === 'path' && cell < course.width * course.height ? [cell] : []);
   const { chains, clippedBreakCount } = buildPathChains(course, coverage, PATH_RIBBON_WIDTH_FACTOR, DEFAULT_TILE_PATH_WIDTH);
   const graph = pathGraph(chains);
   const ribbonChains = legacyTerminalRibbonChains(course, chains, graph);
   return {
     version: 1, key: continuousPathPlanKey(course), coverage, underlayTiles: pathUnderlay(course, coverage), ...graph,
-    layers: buildPathRibbon(ribbonChains, coverage, course.width, course.height),
+    layers: buildRibbon(ribbonChains, coverage, course.width, course.height),
     diagnostics: { intentEdgeCount: graph.edges.filter((edge) => edge.source === 'intent').length, tileEdgeCount: graph.edges.filter((edge) => edge.source === 'tiles').length, junctionCount: graph.nodes.filter((node) => node.kind === 'junction').length, loopCount: graph.edges.filter((edge) => edge.closed).length, clippedBreakCount },
   };
 }

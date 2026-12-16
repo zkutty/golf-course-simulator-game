@@ -51,44 +51,47 @@ export function surfacePathPreviewPolygons(
     }
     return result;
   };
-  for (const { indices, positions } of plan.layers) for (let index = 0; index < indices.length; index += 3) {
-    const a = indices[index] * 2;
-    const b = indices[index + 1] * 2;
-    const c = indices[index + 2] * 2;
-    const ax = positions[a], ay = positions[a + 1];
-    const bx = positions[b], by = positions[b + 1];
-    const cx = positions[c], cy = positions[c + 1];
-    const left = Math.min(ax, bx, cx);
-    const right = Math.max(ax, bx, cx);
-    const top = Math.min(ay, by, cy);
-    const bottom = Math.max(ay, by, cy);
-    const minX = Math.max(0, Math.floor(left));
-    const minY = Math.max(0, Math.floor(top));
-    const maxX = Math.min(width - 1, Math.ceil(right) - 1);
-    const maxY = Math.min(height - 1, Math.ceil(bottom) - 1);
-    // Most triangles are already in one accepted tile. Apply the same signed
-    // area test before allocating points, with the original operation order.
-    if (minX === maxX && minY === maxY && left >= minX && right <= minX + 1 && top >= minY && bottom <= minY + 1) {
-      if (active.has(minY * width + minX)
-        && Math.abs((0 + (ax * by - bx * ay) + (bx * cy - cx * by) + (cx * ay - ax * cy)) / 2) > 1e-12) {
-        polygons.push([{ x: ax, y: ay }, { x: bx, y: by }, { x: cx, y: cy }]);
+  for (const { indices, positions } of plan.layers) {
+    let lastA = -1;
+    let lastC = -1;
+    let pointA: Point | undefined;
+    let pointC: Point | undefined;
+    for (let index = 0; index < indices.length; index += 3) {
+      const a = indices[index] * 2;
+      const b = indices[index + 1] * 2;
+      const c = indices[index + 2] * 2;
+      const ax = positions[a], ay = positions[a + 1];
+      const bx = positions[b], by = positions[b + 1];
+      const cx = positions[c], cy = positions[c + 1];
+      const left = Math.min(ax, bx, cx);
+      const right = Math.max(ax, bx, cx);
+      const top = Math.min(ay, by, cy);
+      const bottom = Math.max(ay, by, cy);
+      const minX = Math.max(0, Math.floor(left));
+      const minY = Math.max(0, Math.floor(top));
+      const maxX = Math.min(width - 1, Math.ceil(right) - 1);
+      const maxY = Math.min(height - 1, Math.ceil(bottom) - 1);
+      // Most triangles are already in one accepted tile. Apply the same signed
+      // area test before allocating points, and reuse a quad's shared diagonal.
+      if (minX === maxX && minY === maxY && left >= minX && right <= minX + 1 && top >= minY && bottom <= minY + 1) {
+        if (active.has(minY * width + minX)
+          && Math.abs((0 + (ax * by - bx * ay) + (bx * cy - cx * by) + (cx * ay - ax * cy)) / 2) > 1e-12) {
+          const sharedB = b === lastC ? pointC : undefined;
+          if (a !== lastA || !pointA) pointA = { x: ax, y: ay };
+          if (c !== lastC || !pointC) pointC = { x: cx, y: cy };
+          polygons.push([pointA, sharedB ?? { x: bx, y: by }, pointC]);
+          lastA = a;
+          lastC = c;
+        }
+        continue;
       }
-      continue;
-    }
-    let triangle: Point[] | undefined;
-    for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
-      if (!active.has(y * width + x)) continue;
-      triangle ??= [
-        { x: ax, y: ay },
-        { x: bx, y: by },
-        { x: cx, y: cy },
-      ];
-      // Ribbon triangles usually already fit their accepted tile. Only triangles
-      // crossing a tile edge need the four exact clipping passes.
-      const polygon = left >= x && right <= x + 1 && top >= y && bottom <= y + 1
-        ? triangle
-        : clip(clip(clip(clip(triangle, "x", x, 1), "x", x + 1, -1), "y", y, 1), "y", y + 1, -1);
-      if (polygon.length >= 3 && Math.abs(ringSignedArea(polygon)) > 1e-12) polygons.push(polygon);
+      let triangle: Point[] | undefined;
+      for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+        if (!active.has(y * width + x)) continue;
+        triangle ??= [{ x: ax, y: ay }, { x: bx, y: by }, { x: cx, y: cy }];
+        const polygon = clip(clip(clip(clip(triangle, "x", x, 1), "x", x + 1, -1), "y", y, 1), "y", y + 1, -1);
+        if (polygon.length >= 3 && Math.abs(ringSignedArea(polygon)) > 1e-12) polygons.push(polygon);
+      }
     }
   }
   return polygons;

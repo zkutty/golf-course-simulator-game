@@ -1,5 +1,5 @@
 import type { PathPreviewComputeReceipt, PathPreviewResolution } from "./pathPreviewTelemetry";
-import { buildContinuousPathPlan, continuousPathPlanKey, type ContinuousPathInput, type ContinuousPathPlan } from "../paths/continuousPathPlan";
+import { continuousPathPlanKey, createContinuousPathPreviewBuilder, type ContinuousPathInput, type ContinuousPathPlan } from "../paths/continuousPathPlan";
 import { terrainStrokeHasChanges, type TerrainStrokePreview } from "../models/terrainStroke";
 import type { GameState } from "../gameState";
 import type { ColorVisionMode } from "../onboarding/profile";
@@ -328,13 +328,14 @@ export function terrainQuoteInstructionKey(preview: SurfaceEditorTerrainPreview)
 
 /** Cache only geometry inputs; camera, ticker and affordability never rebuild G. */
 export function createSurfacePathPreviewResolver(
-  build = buildContinuousPathPlan,
+  build?: (source: ContinuousPathInput) => ContinuousPathPlan,
   observe?: (resolution: PathPreviewResolution) => void,
   now: () => number = () => performance.now(),
 ) {
   let previous: ContinuousPathPlan | null = null;
+  let previewBuild: typeof build;
   return (source: ContinuousPathInput | undefined): ContinuousPathPlan | null => {
-    if (!source) { previous = null; return null; }
+    if (!source) { previous = null; previewBuild = undefined; return null; }
     const keyStartedAt = observe ? now() : 0;
     const key = continuousPathPlanKey(source);
     const keyMs = observe ? now() - keyStartedAt : 0;
@@ -345,7 +346,7 @@ export function createSurfacePathPreviewResolver(
     const buildStartedAt = observe ? now() : 0;
     let succeeded = false;
     try {
-      previous = build(source);
+      previous = (build ?? (previewBuild ??= createContinuousPathPreviewBuilder()))(source);
       succeeded = true;
       return previous;
     } finally {

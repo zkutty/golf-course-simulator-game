@@ -1,6 +1,6 @@
 import { completePathPreviewCompute, createPathPreviewMeasurement, pathPreviewTelemetrySnapshot, resetPathPreviewTelemetry } from "./pathPreviewTelemetry";
 import { buildContinuousPathPlan } from "../paths/continuousPathPlan";
-import { continuousPathFixture } from "../testing/continuousPathFixtures";
+import { authoredPathFixture, continuousPathFixture } from "../testing/continuousPathFixtures";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_STATE, type GameState } from "../gameState";
 import type { PlayerProWorldDisplayPresentation } from "../playerPro/socialPresentation";
@@ -529,6 +529,19 @@ describe("RenderSnapshot invalidation contract", () => {
 
 
 describe("surface path preview geometry cache", () => {
+  it("preserves exact fresh-plan output through width reversals and intersecting edits", () => {
+    const narrow = authoredPathFixture(undefined, 1.5);
+    const wide = authoredPathFixture(undefined, 2.5);
+    const crossing = structuredClone(narrow);
+    for (let y = 1; y < 12; y++) crossing.tiles[y * crossing.width + 6] = "path";
+    const sources = [narrow, wide, narrow, crossing, wide, crossing, undefined, narrow, continuousPathFixture("corner")];
+    const resolve = createSurfacePathPreviewResolver();
+    for (const source of sources) {
+      const fresh = source ? buildContinuousPathPlan(source) : null;
+      expect(resolve(source)).toStrictEqual(fresh);
+    }
+  });
+
   it("reuses identical inputs across frame, camera, quality and quote-only renders", () => {
     const source = continuousPathFixture("straight");
     const build = vi.fn(buildContinuousPathPlan);

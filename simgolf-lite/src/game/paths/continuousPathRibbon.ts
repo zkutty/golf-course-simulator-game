@@ -350,6 +350,16 @@ export function createDeferredPathLayer(role: PathRibbonRole, positions: readonl
 }
 
 interface RibbonBuffer { positions: number[]; indices: number[]; }
+type RibbonBuffers = Record<PathRibbonRole, RibbonBuffer>;
+const RIBBON_ROLES = ['shoulder', 'edge', 'core'] as const;
+
+function emptyRibbonBuffers(): RibbonBuffers {
+  return {
+    core: { positions: [], indices: [] },
+    edge: { positions: [], indices: [] },
+    shoulder: { positions: [], indices: [] },
+  };
+}
 
 function appendTrapezoid(buffer: RibbonBuffer, low: Line, high: Line, left: number, right: number): void {
   const ay = yAt(low, left);
@@ -370,12 +380,33 @@ function appendTrapezoid(buffer: RibbonBuffer, low: Line, high: Line, left: numb
   }
 }
 
+function tessellateCell(cell: CellShapes, x: number, y: number, buffers: RibbonBuffers): void {
+  const { cuts, levels: [core, edge, shoulder] } = prepareSweep(cell.levels, x, y);
+  for (let i = 1; i < cuts.length; i++) {
+    const x0 = cuts[i - 1]; const x1 = cuts[i]; if (x1 - x0 < EPS) continue; const middle = (x0 + x1) / 2;
+    const coreUnion = intervalsAt(core, middle);
+    const edgeUnion = intervalsAt(edge, middle);
+    const shoulderUnion = intervalsAt(shoulder, middle);
+    for (const interval of coreUnion) appendTrapezoid(buffers.core, interval.low, interval.high, x0, x1);
+    appendDifference(buffers.edge, edgeUnion, coreUnion, x0, x1);
+    appendDifference(buffers.shoulder, shoulderUnion, edgeUnion, x0, x1);
+  }
+}
+
+type PreviewRibbonCell = (index: number, cell: CellShapes, x: number, y: number, buffers: RibbonBuffers) => void;
+
 /**
  * Exact vector interval unions, decomposed at primitive intersections. Tiles
  * are clipping bins only: there is no tile inset, tile cap or texture reset.
  * The nested unions make every junction one uninterrupted core.
  */
 export function buildPathRibbon(chains: readonly PathChain[], coverage: readonly number[], width: number, height: number): ContinuousPathLayer[] {
+  return buildRibbon(chains, coverage, width, height, (_index, cell, x, y, buffers) => tessellateCell(cell, x, y, buffers));
+}
+
+function buildRibbon(
+  chains: readonly PathChain[], coverage: readonly number[], width: number, height: number, buildCell: PreviewRibbonCell,
+): ContinuousPathLayer[] {
   const active = new Set(coverage); const cells = new Map<number, CellShapes>();
   for (const chain of chains) {
     const allowed = new Set(chain.coverage); const radii = [.36, .44, .5];
@@ -397,22 +428,86 @@ export function buildPathRibbon(chains: readonly PathChain[], coverage: readonly
       }
     }
   }
-  const buffers: Record<PathRibbonRole, RibbonBuffer> = {
-    core: { positions: [], indices: [] },
-    edge: { positions: [], indices: [] },
-    shoulder: { positions: [], indices: [] },
-  };
+  const buffers = emptyRibbonBuffers();
   for (const [index, cell] of [...cells].sort(([a], [b]) => a - b)) {
-    const { cuts, levels: [core, edge, shoulder] } = prepareSweep(cell.levels, index % width, Math.floor(index / width));
-    for (let i = 1; i < cuts.length; i++) {
-      const x0 = cuts[i - 1]; const x1 = cuts[i]; if (x1 - x0 < EPS) continue; const middle = (x0 + x1) / 2;
-      const coreUnion = intervalsAt(core, middle);
-      const edgeUnion = intervalsAt(edge, middle);
-      const shoulderUnion = intervalsAt(shoulder, middle);
-      for (const interval of coreUnion) appendTrapezoid(buffers.core, interval.low, interval.high, x0, x1);
-      appendDifference(buffers.edge, edgeUnion, coreUnion, x0, x1);
-      appendDifference(buffers.shoulder, shoulderUnion, edgeUnion, x0, x1);
-    }
+    buildCell(index, cell, index % width, Math.floor(index / width), buffers);
   }
-  return (['shoulder', 'edge', 'core'] as const).map((role) => createDeferredPathLayer(role, buffers[role].positions, buffers[role].indices));
+  return RIBBON_ROLES.map((role) => createDeferredPathLayer(role, buffers[role].positions, buffers[role].indices));
+}
+
+interface CachedRibbonCell {
+  source: CellShapes;
+  layers: { role: PathRibbonRole; positions: number[]; indices: number[]; firstVertex: number }[];
+  size: number;
+}
+
+const MAX_PREVIEW_RIBBON_VALUES = 96_000;
+
+function equalCellShapes(a: CellShapes, b: CellShapes): boolean {
+  return a.levels.every((level, index) => {
+    const other = b.levels[index];
+    return level.length === other.length && level.every((polygon, i) => {
+      const previous = other[i];
+      return polygon.length === previous.length && polygon.every((point, j) =>
+        Object.is(point.x, previous[j].x) && Object.is(point.y, previous[j].y));
+    });
+  });
+}
+
+/** Each tile is an independent sweep once its ordered, clipped primitives
+ * are known. Reuse only exactly matching work between nearby edit previews. */
+export function createPreviewPathRibbonBuilder() {
+  let latest = new Map<number, CachedRibbonCell>();
+  let previous = new Map<number, CachedRibbonCell>();
+  let dimensions = '';
+  const build: typeof buildPathRibbon = (chains, coverage, width, height) => {
+    const sizeKey = `${width}:${height}`;
+    if (dimensions !== sizeKey) { latest.clear(); previous.clear(); dimensions = sizeKey; }
+    let remaining = MAX_PREVIEW_RIBBON_VALUES;
+    const next = new Map<number, CachedRibbonCell>();
+    const layers = buildRibbon(chains, coverage, width, height, (index, cell, x, y, buffers) => {
+      if (remaining <= 0) { tessellateCell(cell, x, y, buffers); return; }
+      let entry = latest.get(index);
+      if (!entry || !equalCellShapes(cell, entry.source)) {
+        entry = previous.get(index);
+        if (entry && !equalCellShapes(cell, entry.source)) entry = undefined;
+      }
+      if (!entry) {
+        const starts = RIBBON_ROLES.map(role => ({
+          role, positions: buffers[role].positions.length, indices: buffers[role].indices.length,
+        }));
+        tessellateCell(cell, x, y, buffers);
+        let size = 0;
+        for (const level of cell.levels) for (const polygon of level) size += polygon.length * 2;
+        for (const start of starts) {
+          const { positions, indices } = buffers[start.role];
+          size += positions.length - start.positions + indices.length - start.indices;
+        }
+        // A miss appends directly to the new plan. Only copy the finished
+        // range when it fits the preview cache.
+        if (size <= remaining) {
+          const layers = starts.map((start) => ({
+            role: start.role,
+            positions: buffers[start.role].positions.slice(start.positions),
+            indices: buffers[start.role].indices.slice(start.indices),
+            firstVertex: start.positions / 2,
+          }));
+          next.set(index, { source: cell, layers, size });
+          remaining -= size;
+        }
+        return;
+      }
+      if (entry.size <= remaining) { next.set(index, entry); remaining -= entry.size; }
+      for (const source of entry.layers) {
+        const target = buffers[source.role];
+        const vertexOffset = target.positions.length / 2 - source.firstVertex;
+        for (const value of source.positions) target.positions.push(value);
+        for (const index of source.indices) target.indices.push(vertexOffset + index);
+      }
+    });
+    previous = latest;
+    latest = next;
+    return layers;
+  };
+  return build;
 }
