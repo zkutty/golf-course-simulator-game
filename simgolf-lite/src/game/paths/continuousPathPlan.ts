@@ -1,3 +1,4 @@
+import { smoothPathStaircases } from './smoothPathStaircase';
 import type { Course, Point, Terrain } from '../models/types';
 import { buildPathChains, pathGraph, type PathChain } from './continuousPathTopology';
 import { buildPathRibbon, createPreviewPathRibbonBuilder } from './continuousPathRibbon';
@@ -141,7 +142,9 @@ export function createContinuousPathPreviewBuilder() {
 
 function buildPathPlan(course: ContinuousPathInput, buildRibbon: typeof buildPathRibbon): ContinuousPathPlan {
   const coverage = course.tiles.flatMap((terrain, cell) => terrain === 'path' && cell < course.width * course.height ? [cell] : []);
-  const { chains, clippedBreakCount } = buildPathChains(course, coverage, PATH_RIBBON_WIDTH_FACTOR, DEFAULT_TILE_PATH_WIDTH);
+  const built = buildPathChains(course, coverage, PATH_RIBBON_WIDTH_FACTOR, DEFAULT_TILE_PATH_WIDTH);
+  const chains = smoothPathStaircases(built.chains, course.width, course.height);
+  const clippedBreakCount = built.clippedBreakCount;
   const graph = pathGraph(chains);
   const ribbonChains = legacyTerminalRibbonChains(course, chains, graph);
   return {

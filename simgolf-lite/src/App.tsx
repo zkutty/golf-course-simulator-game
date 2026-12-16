@@ -170,7 +170,7 @@ import {
 import type { PlantId } from "./game/models/plantTypes";
 import { TooltipSurface } from "./ui/help/TooltipSurface";
 import { AdvisorCard } from "./ui/onboarding/AdvisorCard";
-import { CourseMilestoneNotice } from "./ui/onboarding/CourseMilestoneNotice";
+const CourseMilestoneNotice = lazy(() => import("./ui/onboarding/CourseMilestoneNotice").then(({ CourseMilestoneNotice }) => ({ default: CourseMilestoneNotice })));
 import { courseNotice, pendingCourseMilestone } from "./game/onboarding/courseNotice";
 import { recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview, type WeekCloseHoleReview } from "./game/m49/weekCloseReview";
 const TutorialOverlay = lazy(() => import("./ui/onboarding/TutorialOverlay").then((module) => ({ default: module.TutorialOverlay })));
@@ -215,10 +215,9 @@ import { emptyCourseRecords, recordCompletedRound, recordWeek } from "./game/ret
 import type { CompletedRound, CourseRecords, RetentionEvent } from "./game/retention/types";
 import { publishRetentionEvent, subscribeRetentionEvents } from "./game/retention/eventBus";
 import { evaluateAchievements, type AchievementContext, type AchievementDefinition } from "./game/retention/achievements";
-import { AchievementToasts } from "./ui/retention/AchievementToasts";
-import { NewsTicker } from "./ui/retention/NewsTicker";
+const AchievementToasts = lazy(() => import("./ui/retention/AchievementToasts").then(({ AchievementToasts }) => ({ default: AchievementToasts })));
+const NewsTicker = lazy(() => import("./ui/retention/NewsTicker").then(({ NewsTicker }) => ({ default: NewsTicker })));
 import { PhotoModeOverlay } from "./ui/retention/PhotoModeOverlay";
-import { captureCourseCanvas, createCourseCard, downloadBlob, shareBlob } from "./utils/photoCapture";
 import { platformServices } from "./platform";
 import { usePwa } from "./hooks/usePwa";
 const LandOfficePanel = lazy(() => import("./ui/LandOfficePanel").then((module) => ({ default: module.LandOfficePanel })));
@@ -392,7 +391,8 @@ import {
 } from "./game/campaign/campaign";
 import { CAMPAIGN_CHAPTER_BY_ID } from "./game/campaign/content";
 const CampaignSceneModal = lazy(() => import("./ui/CampaignSceneModal").then((module) => ({ default: module.CampaignSceneModal })));
-import { WorkspaceNav, type WorkspaceActionId, type WorkspaceId } from "./ui/WorkspaceNav";
+import type { WorkspaceActionId, WorkspaceId } from "./ui/WorkspaceNav";
+const WorkspaceNav = lazy(() => import("./ui/WorkspaceNav").then(({ WorkspaceNav }) => ({ default: WorkspaceNav })));
 import { DeferredSurface, DeferredSurfaceLoading } from "./app/DeferredSurface";
 import { DeferredHudSurface } from "./app/DeferredHudSurface";
 import { applyManualOperationsCommand } from "./game/operations/commands";
@@ -5157,7 +5157,7 @@ export default function App() {
     const acceptedFeature: SurfaceFeature = { ...feature, coverage: clipped.tiles.map((point) => point.y * course.width + point.x), renderRings: clipped.rings };
     const tiles = [...course.tiles]; for (const point of preview.acceptedTiles) tiles[point.y * course.width + point.x] = point.terrain;
     const pathSource = { width: course.width, height: course.height, tiles, surfaceIntent: appendSurfaceFeature({ ...course, tiles }, acceptedFeature) };
-    return { ...preview, surfaceFeature: acceptedFeature, surfaceCommitAllowed: accepted.size > 0, pathAffectedCoverage: acceptedFeature.coverage,
+    return { ...preview, surfaceFeature: acceptedFeature, surfaceCommitAllowed: accepted.size > 0, pathAffectedCoverage: [...accepted],
       pathSource, pathQuoteMs: performance.now() - startedAt };
   }, [
     buildTerrainSurfaceFeature,
@@ -6041,6 +6041,7 @@ export default function App() {
   async function capturePhoto() {
     const canvas = photoCanvas();
     if (!canvas) return;
+    const { captureCourseCanvas, downloadBlob } = await import("./utils/photoCapture");
     const blob = await captureCourseCanvas(canvas, 2);
     const name = `${course.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-course.png`;
     downloadBlob(blob, name);
@@ -6064,6 +6065,7 @@ export default function App() {
     const canvas = photoCanvas();
     if (!canvas) return null;
     const rating = computeCourseRatingAndSlope(course);
+    const { createCourseCard, downloadBlob } = await import("./utils/photoCapture");
     const blob = await createCourseCard(canvas, course, world, recordsRef.current, rating.courseRating);
     lastCourseCardRef.current = blob;
     if (download) downloadBlob(blob, `${course.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-card.png`);
@@ -6074,6 +6076,7 @@ export default function App() {
   async function shareCard() {
     const blob = lastCourseCardRef.current ?? await captureCard(false);
     if (!blob) return;
+    const { shareBlob } = await import("./utils/photoCapture");
     await shareBlob(blob, "coursecraft-course-card.png", course.name);
     setA11yMessage(t("photo.shared"));
   }
@@ -6410,15 +6413,15 @@ export default function App() {
         <GameBackground />
         {saveLoadModal}
       {showRetention && <DeferredSurface label={t("deferredSurface.achievements")}><RetentionHub records={records} profile={appProfile} context={achievementContext(records)} onClose={() => setShowRetention(false)} /></DeferredSurface>}
-      {primaryNotice === "achievement" && <AchievementToasts queue={normalAchievements} biomeContext={contextualUiTheme} onDismiss={() => setAchievementQueue((queue) => queue.filter((award) => award.id !== visibleAchievementId))} />}
+      {primaryNotice === "achievement" && <Suspense fallback={null}><AchievementToasts queue={normalAchievements} biomeContext={contextualUiTheme} onDismiss={() => setAchievementQueue((queue) => queue.filter((award) => award.id !== visibleAchievementId))} /></Suspense>}
       {primaryNotice === "milestone" && upcomingMilestone && (
-        <CourseMilestoneNotice key={upcomingMilestone} holes={upcomingMilestone} onDismiss={() => acknowledgeCourseMilestone(upcomingMilestone)}
+        <Suspense fallback={null}><CourseMilestoneNotice key={upcomingMilestone} holes={upcomingMilestone} onDismiss={() => acknowledgeCourseMilestone(upcomingMilestone)}
           onWatch={upcomingMilestone === 9 && live.status.golfers.length > 0 ? () => {
             acknowledgeCourseMilestone(upcomingMilestone);
             selectWorkspace("operate");
             setWatchGroupWeek(world.week);
             document.querySelector<HTMLElement>('[data-testid="workspace-operate"]')?.focus();
-          } : undefined} />
+          } : undefined} /></Suspense>
       )}
       {photoMode && <PhotoModeOverlay showGolfers={photoGolfers} showMarkers={photoMarkers} onToggleGolfers={() => setPhotoGolfers((value) => !value)} onToggleMarkers={() => setPhotoMarkers((value) => !value)} onCapture={() => void capturePhoto()} onCard={() => void captureCard()} onShare={() => void shareCard()} onExit={exitPhotoMode} />}
       {pwa.updateAvailable && <PwaUpdateToast onReload={() => { void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress }).finally(pwa.applyUpdate); }} />}
@@ -6729,7 +6732,7 @@ export default function App() {
             />
             </Suspense>
             {!activeTutorial && (
-              <WorkspaceNav
+              <Suspense fallback={null}><WorkspaceNav
                 workspace={workspace}
                 onWorkspace={selectWorkspace}
                 onInspect={() => setShowContextualInspector((open) => !open)}
@@ -6760,7 +6763,7 @@ export default function App() {
                   campaign: (world.campaign?.pendingSceneIds.length ?? 0) > 0,
                 }}
                 disabled={{ courses: playerRoundLocksEditing, land: playerRoundLocksEditing }}
-              />
+              /></Suspense>
             )}
             {designDockVisible && (
               <DeferredSurface label={t("designDock.aria")}>
@@ -7301,7 +7304,7 @@ export default function App() {
           )}
         </div>
         </div>
-        <NewsTicker visible={!activeTutorial && !photoMode && appProfile.gameplay.tickerVisible} onJump={jumpToEvent} onHide={() => handleProfileChange({ ...appProfile, gameplay: { ...appProfile.gameplay, tickerVisible: false } })} />
+        <Suspense fallback={null}><NewsTicker visible={!activeTutorial && !photoMode && appProfile.gameplay.tickerVisible} onJump={jumpToEvent} onHide={() => handleProfileChange({ ...appProfile, gameplay: { ...appProfile.gameplay, tickerVisible: false } })} /></Suspense>
         {pendingWeekReport && <DeferredSurface label={t("weekClose.title")}><WeekCloseReport week={pendingWeekReport.week} result={pendingWeekReport.result} course={course} world={world} biomeContext={contextualUiTheme} resumeSpeed={pendingWeekReport.resumeSpeed}
           showFollowup={!activeTutorial || activeTutorial.stage === "weekly-results"}
           holeReview={weekCloseHole && pendingWeekReport.holeReview ? { ...weekCloseHole, ...pendingWeekReport.holeReview } : undefined}

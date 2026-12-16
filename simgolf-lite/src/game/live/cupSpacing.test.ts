@@ -4,6 +4,7 @@ import type { Course, Point } from "../models/types";
 import { createRetainedShotMotion } from "../rules/shotMotion";
 import { ISO_ROTATIONS, worldToIso } from "../render/iso";
 import { companyPath } from "./companyGround";
+import { spacePuttingPartners } from "./sharedWalkers";
 import { createLiveState, liveRenderData } from "./simulation";
 import type { Golfer, Segment } from "./types";
 
@@ -117,5 +118,65 @@ describe("cup companions", () => {
     const reused = f.sample();
     f.players.forEach(g => { g.groupId = undefined; });
     liveRenderData(f.state, reused, f.course).forEach((r, i) => expect(r).toMatchObject({ ...f.players[i].pos, steppingAside: false }));
+  });
+});
+
+
+describe("continuous cup traffic", () => {
+  it("arrives directly in its waiting slot and keeps the actual address and contact", () => {
+    const f = fixture(), g = f.players[1], origin = g.pos;
+    const walk: Segment = { kind: "walk", from: { x: 4, y: 10 }, to: origin, dur: 2, holeIndex: 0 };
+    g.segments.unshift(walk);
+    let prior: Point | undefined;
+    for (let tick = 0; tick <= 200; tick++) {
+      const t = tick / 200;
+      g.pos = { x: walk.from.x + (origin.x - walk.from.x) * t, y: walk.from.y + (origin.y - walk.from.y) * t };
+      g.segElapsed = t * 2;
+      const row = f.sample()[1];
+      if (prior) expect(distance(row, prior)).toBeLessThan(.09);
+      expect(companyPath(f.course, g.pos, row, true)).toBe(true);
+      prior = row;
+    }
+    g.segIndex = 1; g.segElapsed = 0; g.pos = origin;
+    expect(distance(f.sample()[1], prior!)).toBeLessThan(.0001);
+    g.segElapsed = 1;
+    expect(distance(f.sample()[1], prior!)).toBeLessThan(.0001);
+    g.segIndex = 2; g.segElapsed = 0;
+    expect(f.sample()[1]).toMatchObject({ ...origin, shot: "putt" });
+    g.segIndex = 3;
+    expect(f.sample()[1]).toMatchObject({ ...origin, shot: "putt" });
+  });
+
+  it("keeps a waiting first putter clear even when its retained ball is beyond tap-in range", () => {
+    const f = fixture(), g = f.players[0];
+    const origin = { x: 12, y: 10 };
+    g.pos = origin;
+    g.segments = g.segments.map(s => ({ ...s, from: origin, ...(s.kind === "pause" ? { to: origin } : {}) }));
+    const row = f.sample()[0];
+    expect(distance(row, origin)).toBeGreaterThan(.5);
+    for (const other of f.players.slice(1)) readable(row, other.pos);
+  });
+
+  it("keeps the original heading before merging and faces along the lane-to-slot curve", () => {
+    const f = fixture(), g = f.players[0], origin = g.pos;
+    const walk: Segment = { kind: "walk", from: { x: 2, y: 10 }, to: origin, dur: 3, holeIndex: 0 };
+    g.segments.unshift(walk);
+    for (const t of [.2, .5, .75, .85, .95]) {
+      const sample = (progress: number) => {
+        g.segElapsed = progress * 3;
+        g.pos = { x: walk.from.x + (origin.x - walk.from.x) * progress, y: walk.from.y + (origin.y - walk.from.y) * progress };
+        const rows = liveRenderData(f.state, []);
+        const length = distance(walk.from, walk.to);
+        rows[0].x += .1; rows[0].y += .7;
+        rows[0].dirX = (walk.to.x - walk.from.x) / length;
+        rows[0].dirY = (walk.to.y - walk.from.y) / length;
+        spacePuttingPartners(f.players, rows, f.course);
+        return rows[0];
+      };
+      const row = sample(t), ahead = sample(t + .00001);
+      const moved = distance(row, ahead);
+      expect((row.dirX * (ahead.x - row.x) + row.dirY * (ahead.y - row.y)) / moved).toBeGreaterThan(.995);
+      if (t < .5) expect(row.dirX).toBeGreaterThan(.99);
+    }
   });
 });

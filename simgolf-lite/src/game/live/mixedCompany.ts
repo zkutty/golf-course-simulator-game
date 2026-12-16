@@ -43,6 +43,9 @@ export function cartPassengers(riders: readonly GolferRenderData[]): GolferRende
  * Return to that point before boarding; inventory, clocks and bookings stay put. */
 export function applyRentalCompany(state: LiveState, out: GolferRenderData[], course?: Course): void {
   if (!course) return;
+  for (let i = 0; i < out.length; i++) {
+    if (isCartTravel(out[i])) easeCartTravel(state.golfers[i], out[i]);
+  }
   giveCartRoom(course, out);
   for (const assignment of state.m51?.assignments ?? []) {
     if (assignment.status !== "active" || assignment.mode === "walk" || assignment.serviceDelayMinutes <= 0) continue;
@@ -105,4 +108,22 @@ export function giveCartRoom(course: Course, rows: GolferRenderData[]): void {
     const next = { x: row.x - row.dirY * offset, y: row.y + row.dirX * offset };
     if (companyPath(course, row, next)) { row.x = next.x; row.y = next.y; }
   }
+}
+
+/** Ease only the ends of a continuous drive. A waypoint is not a stop.
+ * The correction fades to zero on the same segment, so neither a turn
+ * nor an address can be cut short. Keep the booking and ball clock intact. */
+export function easeCartTravel(g: Pick<Golfer, "segments" | "segIndex">, row: GolferRenderData): void {
+  const s = g.segments[g.segIndex];
+  if (s?.kind !== "walk" || s.mobility?.resolvedMode !== "riding_cart" || s.dur <= 0) return;
+  const ramp = Math.min(.5, .34 / s.dur);
+  const soften = (t: number) => t < ramp ? t * (1 - t / ramp) ** 2 : 0;
+  const riding = (index: number) => g.segments[index]?.kind === "walk"
+    && g.segments[index].mobility?.resolvedMode === "riding_cart";
+  const t = row.segT;
+  const offset = (riding(g.segIndex + 1) ? 0 : soften(1 - t))
+    - (riding(g.segIndex - 1) ? 0 : soften(t));
+  if (!offset) return;
+  row.x += (s.to.x - s.from.x) * offset;
+  row.y += (s.to.y - s.from.y) * offset;
 }

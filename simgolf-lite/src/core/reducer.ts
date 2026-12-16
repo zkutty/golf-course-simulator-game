@@ -248,6 +248,7 @@ export function applyAction(state: GameState, action: Action): GameState {
       const preview = computeTerrainBatch({
         course: state.course,
         tiles: action.tiles,
+        connectPathDiagonals: action.connectPathDiagonals,
         cash: state.world.cash,
         costMult,
         reputation: state.world.reputation,

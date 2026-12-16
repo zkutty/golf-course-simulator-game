@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GolferRenderData, Segment } from "./types";
 import { DEFAULT_COURSE } from "../models/defaults";
-import { giveCartRoom, cartPassengers, mobilityPresentation } from "./mixedCompany";
+import { easeCartTravel, giveCartRoom, cartPassengers, mobilityPresentation } from "./mixedCompany";
 
 function leg(kind: Segment["kind"], x: number, to: number, resolvedMode?: "walk" | "riding_cart"): Segment {
   return { kind, from: { x, y: 4 }, to: { x: to, y: 4 }, dur: 1, holeIndex: 0,
@@ -9,6 +9,25 @@ function leg(kind: Segment["kind"], x: number, to: number, resolvedMode?: "walk"
 }
 
 describe("real mobility presentation", () => {
+  it("accelerates from pickup and brakes for parking without stopping at every waypoint", () => {
+    const segments = [leg("walk", 0, 10, "riding_cart"), leg("walk", 10, 20, "riding_cart"), leg("walk", 20, 30, "walk")];
+    const before = JSON.stringify(segments);
+    const sample = (segIndex: number, segT: number) => {
+      const row = { x: (segIndex + segT) * 10, y: 4, segT } as GolferRenderData;
+      easeCartTravel({ segments, segIndex }, row);
+      return row.x;
+    };
+    expect(sample(0, 0)).toBe(0);
+    expect(sample(0, .05)).toBeLessThan(.2);
+    expect(sample(0, .98)).toBeCloseTo(9.8);
+    expect(sample(1, .02)).toBeCloseTo(10.2);
+    expect(sample(1, .95)).toBeGreaterThan(19.8);
+    expect(sample(1, 1)).toBe(20);
+    expect(sample(2, .1)).toBeCloseTo(21);
+    for (let i = 1; i <= 100; i++) expect(sample(0, i / 100)).toBeGreaterThan(sample(0, (i - 1) / 100));
+    expect(JSON.stringify(segments)).toBe(before);
+  });
+
   it("parks a rental through walking connections and shots and resumes only proven riding", () => {
     const segments = [leg("walk", 2, 3, "walk"), leg("walk", 3, 12, "riding_cart"),
       leg("walk", 12, 15, "walk"), leg("pause", 15, 15), leg("flight", 15, 18), leg("walk", 15, 18, "riding_cart")];

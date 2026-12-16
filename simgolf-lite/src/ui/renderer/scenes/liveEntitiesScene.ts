@@ -585,7 +585,7 @@ export function createLiveEntitiesSceneSystem(
         const riding = isCartTravel(golfer);
         const teeTransition = golfer.teeCompany?.role === "approaching" || golfer.teeCompany?.role === "clearing";
         const displayWalking = golfer.steppingAside || (teeTransition && golfer.teeCompany?.moving);
-        const waiting = golfer.heldForGroup || golfer.greenExit?.phase === "waiting";
+        const waiting = golfer.bridgeWaiting || golfer.heldForGroup || golfer.greenExit?.phase === "waiting";
         const poseSegment = waiting ? "pause" : displayWalking ? "walk" : golfer.segKind;
         const previousPhase = sprite.walkPhase;
         sprite.walkPhase = advanceGroundedWalkPhase(
@@ -602,7 +602,7 @@ export function createLiveEntitiesSceneSystem(
           || !animationsEnabled || poseSegment !== "walk") sprite.lastStrideMs = nowMs;
         sprite.lastPos = { x: golfer.x, y: golfer.y };
         const preShotPose = animationsEnabled && !displayWalking && !golfer.shot && poseSegment === "pause"
-          ? golfer.preShotPose : undefined;
+          ? (golfer.bridgeWaiting ? "lean" : golfer.preShotPose) : undefined;
         const socialPose = animationsEnabled && !reducedMotion && !golfer.shot && !riding
           && poseSegment === "pause" && !displayWalking ? golfer.socialPose : undefined;
         const sighting = preShotPose === "read" || preShotPose === "sight" || socialPose

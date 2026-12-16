@@ -188,7 +188,15 @@ describe('accepted G boundary extraction exact equivalence', () => {
     assertBoundaryFinite(acceptedOutput); assertIndependentRingPoints(acceptedOutput);
     expect(JSON.stringify(sample.input)).toBe(originalInput);
     expect(JSON.stringify(acceptedSample.input)).toBe(originalInput);
-    assertExactBoundaryOutput(output, acceptedOutput);
+    // New legacy staircase smoothing intentionally revises this one fixture.
+    // Keep every other accepted output and all immutable source receipts exact.
+    if (sample.name === 'tile-diagonal' && !Array.isArray(output) && !Array.isArray(acceptedOutput)) {
+      const withoutGeometry = (plan: ContinuousPathPlan) => ({ ...plan, layers: [], edges: plan.edges.map(({ points: _points, ...edge }) => edge) });
+      expect(withoutGeometry(output)).toEqual(withoutGeometry(acceptedOutput));
+      const length = (plan: ContinuousPathPlan) => plan.edges.reduce((sum, edge) => sum + edge.points.reduce((distance, point, index) => distance + (index ? Math.hypot(point.x - edge.points[index - 1].x, point.y - edge.points[index - 1].y) : 0), 0), 0);
+      expect(length(output)).toBeLessThan(length(acceptedOutput));
+      expect(output.edges.map(edge => [edge.points[0], edge.points.at(-1)])).toEqual(acceptedOutput.edges.map(edge => [edge.points[0], edge.points.at(-1)]));
+    } else assertExactBoundaryOutput(output, acceptedOutput);
     if (sample.kind === 'plan' && !Array.isArray(output)) expect(output.underlayTiles).not.toBe(sample.input.tiles);
   });
 

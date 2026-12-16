@@ -12,7 +12,7 @@ export type HoleTemplateMutationAction = {
 
 // Actions that mutate terrain (increment terrainVersion)
 export type TerrainMutationAction =
-  | { type: "PAINT_TILES"; tiles: Array<{ x: number; y: number; terrain: Terrain }>; surfaceFeature?: SurfaceFeature }
+  | { type: "PAINT_TILES"; connectPathDiagonals?: boolean; tiles: Array<{ x: number; y: number; terrain: Terrain }>; surfaceFeature?: SurfaceFeature }
   | { type: "EDIT_SURFACE_FEATURE"; feature: SurfaceFeature }
   | { type: "SCULPT_TILES"; deltas: Array<{ x: number; y: number; delta: number }> }
   | { type: "SCULPT_GREEN"; surface: GreenSurfaceV1 }
@@ -64,7 +64,7 @@ export type MarkerMutationAction =
 
 // Actions that mutate economy (increment economyVersion)
 export type EconomyMutationAction =
-  | { type: "PAINT_TILES"; tiles: Array<{ x: number; y: number; terrain: Terrain }>; surfaceFeature?: SurfaceFeature }
+  | { type: "PAINT_TILES"; connectPathDiagonals?: boolean; tiles: Array<{ x: number; y: number; terrain: Terrain }>; surfaceFeature?: SurfaceFeature }
   | { type: "EDIT_SURFACE_FEATURE"; feature: SurfaceFeature }
   | { type: "SCULPT_TILES"; deltas: Array<{ x: number; y: number; delta: number }> }
   | { type: "SCULPT_GREEN"; surface: GreenSurfaceV1 }

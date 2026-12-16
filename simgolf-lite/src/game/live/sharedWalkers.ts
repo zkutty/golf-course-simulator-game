@@ -2,7 +2,7 @@ import type { Course } from "../models/types";
 import type { Golfer, GolferRenderData } from "./types";
 import { companyGround, companyPath } from "./companyGround";
 import { companyWalkRun, sampleCompanyWalker, sharesCompanyWalk, companyWalkDeparture, needsCompanyQueue } from "./pathCompany";
-import { cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
+import { cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 
 /** Keep a party's booked order across the whole walk, including real turns.
  * Positions here are presentation only; shots and the itinerary keep their clock. */
@@ -85,24 +85,51 @@ function separateNearbyWalker(golfers: readonly Golfer[], display: GolferRenderD
   }
 }
 
-// Step aside only during the staged tap-in wait, returning to the real ball
-// before address. The planned cup fan survives partners finishing or retiring.
+// Join the reserved waiting slot on the incoming walk. The real address and
+// retained contact point remain authoritative after the staged wait.
 export function spacePuttingPartners(
   golfers: readonly Golfer[], display: GolferRenderData[], course?: Course,
 ): void {
   for (let i = 0; i < golfers.length; i++) {
     const g = golfers[i], r = display[i];
     r.steppingAside = false;
-    if (!course || !g.groupId || g.finished || r.segKind !== "pause" || r.shot || r.teeCompany) continue;
-    const wait = g.segments[g.segIndex], putt = stagedCupPutt(g, g.segIndex);
-    if (!putt || Math.hypot(putt.from.x - g.pos.x, putt.from.y - g.pos.y) > .01) continue;
-    const point = cupWaitingSlot(golfers, g, course);
-    if (!point || !companyPath(course, g.pos, point, true)) continue;
-    const step = Math.min(.24, wait.dur / 2);
-    const remaining = wait.dur - g.segElapsed;
-    const t = Math.max(0, Math.min(1, g.segElapsed / step, remaining / step));
-    const amount = t * t * (3 - 2 * t);
-    const dir = remaining < step ? -1 : 1;
+    if (!course || !g.groupId || g.finished || r.shot || r.teeCompany
+      || (r.mobilityTravelMode ?? r.mobilityUnitMode) === "riding_cart") continue;
+    const incoming = r.segKind === "walk";
+    const index = g.segIndex + Number(incoming), wait = g.segments[index], putt = stagedCupPutt(g, index);
+    if (!putt || !incoming && r.segKind !== "pause") continue;
+    const point = cupWaitingSlot(golfers, g, course, index);
+    if (!point) continue;
+    if (incoming) {
+      const segment = g.segments[g.segIndex];
+      const target = cupApproach(segment, point, r.segT);
+      const blend = cupApproachBlend(segment, r.segT);
+      target.x += (r.x - g.pos.x) * (1 - blend);
+      target.y += (r.y - g.pos.y) * (1 - blend);
+      if (!companyPath(course, g.pos, target, true)) continue;
+      if (blend > 0) {
+        const nextT = Math.min(1, r.segT + .001), dt = nextT - r.segT;
+        const dx = segment.to.x - segment.from.x, dy = segment.to.y - segment.from.y;
+        const along = Math.hypot(dx, dy), retain = 1 - cupApproachBlend(segment, nextT);
+        const ahead = cupApproach(segment, point, nextT);
+        // Carry the existing lane and its forward heading into the same blend.
+        // Comparing the offset body with a centerline sample points sideways.
+        ahead.x += (r.x - g.pos.x + (r.dirX * along - dx) * dt) * retain;
+        ahead.y += (r.y - g.pos.y + (r.dirY * along - dy) * dt) * retain;
+        const vx = dt ? ahead.x - target.x : dx, vy = dt ? ahead.y - target.y : dy;
+        const length = Math.hypot(vx, vy) || 1;
+        r.dirX = vx / length; r.dirY = vy / length;
+      }
+      r.x = target.x; r.y = target.y;
+      r.steppingAside = true;
+      continue;
+    }
+    if (Math.hypot(putt.from.x - g.pos.x, putt.from.y - g.pos.y) > .01
+      || !companyPath(course, g.pos, point, true)) continue;
+    const step = Math.min(.24, wait.dur / 2), remaining = wait.dur - g.segElapsed;
+    const arrived = g.segments[g.segIndex - 1]?.kind === "walk";
+    const t = Math.max(0, Math.min(1, arrived ? 1 : g.segElapsed / step, remaining / step));
+    const amount = t * t * (3 - 2 * t), dir = remaining < step ? -1 : 1;
     r.x += (point.x - g.pos.x) * amount;
     r.y += (point.y - g.pos.y) * amount;
     r.steppingAside = t > 0 && t < 1;

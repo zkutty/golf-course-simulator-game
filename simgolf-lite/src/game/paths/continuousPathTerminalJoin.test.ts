@@ -8,6 +8,7 @@ import {
   type ContinuousPathInput, type ContinuousPathLayer,
 } from './continuousPathPlan';
 import { buildPathRibbon } from './continuousPathRibbon';
+import { smoothPathStaircases } from './smoothPathStaircase';
 import * as topology from './continuousPathTopology';
 
 const originalBuildChains = topology.buildPathChains;
@@ -70,7 +71,7 @@ function faceLength(layer: ContinuousPathLayer, point: Point, direction: Point):
   for (const [lo, hi] of intervals) { length += Math.max(0, hi - Math.max(end, lo)); end = Math.max(end, hi); }
   return length;
 }
-function expectRawParity(course: ContinuousPathInput, chains = raw(course).chains, graph = originalGraph(chains)) {
+function expectRawParity(course: ContinuousPathInput, chains = smoothPathStaircases(raw(course).chains, course.width, course.height), graph = originalGraph(chains)) {
   const before = JSON.stringify(course), chainBefore = JSON.stringify(chains);
   const plan = buildContinuousPathPlan(course);
   const layers = buildPathRibbon(chains, plan.coverage, course.width, course.height);
@@ -201,7 +202,7 @@ describe('cardinal legacy-terminal render joins', () => {
     expect(sample(7.01, 4.5)).toBeNull(); triangles(plan.layers, course);
   });
 
-  it('keeps untouched legacy fixtures exact with no protected target', () => {
+  it('keeps legacy terminal joins on their owned smoothed geometry with no protected target', () => {
     for (const kind of ['straight', 'diagonal', 'T', 'cross', 'loop', 'corner'] as const) expectRawParity(continuousPathFixture(kind));
   });
 });

@@ -28,6 +28,16 @@ function request(courseValue: Course, mode: "walk" | "pushcart" | "riding_cart",
 }
 
 describe("M51 deterministic weighted travel router", () => {
+  it("cruises on a paved straight between twice and three times walking pace", () => {
+    const fixture = course();
+    for (let x = 1; x <= 10; x++) fixture.tiles[3 * fixture.width + x] = "path";
+    const cart = planTimedMobilityLeg(request(fixture, "riding_cart"))!;
+    const walk = planTimedMobilityLeg(request(fixture, "walk"))!;
+    expect(cart.resolvedMode).toBe("riding_cart");
+    expect(walk.minutes / cart.minutes).toBeGreaterThan(2);
+    expect(walk.minutes / cart.minutes).toBeLessThan(3);
+  });
+
   it("preserves walking route parity while retaining unsimplified timed evidence", () => {
     const fixture = course();
     fixture.tiles[3 * fixture.width + 5] = "water";

@@ -194,7 +194,15 @@ function weightedCartLeg(request: MobilityRouteRequest, cacheKey: string): Timed
   if (!Number.isFinite(costs[goal])) return null;
   const cells: Point[] = []; for (let cell = goal; cell >= 0; cell = previous[cell]) { cells.push({ x: cell % request.course.width, y: Math.floor(cell / request.course.width) }); if (cell === start) break; }
   cells.reverse();
-  return { requestedMode: request.mode, resolvedMode: request.mode, cacheKey, cells, waypoints: simplify(cells), cost: costs[goal], minutes: costs[goal], expansions, fallback: null };
+  // Keep the path preference in the search cost. It steers drivers off
+  // turf, but shouldn't let a cart cruise at five times walking speed.
+  let minutes = costs[goal];
+  if (request.mode === "riding_cart") {
+    const distance = cells.slice(1).reduce((total, p, i) =>
+      total + Math.hypot(p.x - cells[i].x, p.y - cells[i].y), 0);
+    minutes = Math.max(minutes, distance * .06);
+  }
+  return { requestedMode: request.mode, resolvedMode: request.mode, cacheKey, cells, waypoints: simplify(cells), cost: costs[goal], minutes, expansions, fallback: null };
 }
 
 /** Fresh call-owned presentation authority, identical to the routing adapter's

@@ -41,6 +41,7 @@ import { emptyM51LiveMobilityState } from "../m51/mobility";
 import { applyGolferMobilityReaction, reapplyGroupMobility, releaseFinishedMobilityGroups, reserveGroupMobility } from "../m51/operations";
 import { isCoursePlayable } from "../sim/isCoursePlayable";
 import { shotEnvironmentFromWeather } from "../rules/shotEnvironment";
+import { applyBridgeYield } from "./bridgeYield";
 import { applyRentalCompany, mobilityPresentation } from "./mixedCompany";
 import { applyGreenExit } from "./greenExit";
 import { applyPartnerMoments } from "./partnerMoments";
@@ -1031,6 +1032,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
   applyGroupAttention(state.golfers, out, state.dayMinute);
   applyPreShotPoses(state.golfers, out, course);
   applyGreenExit(state, out, course);
+  applyBridgeYield(state, out, course);
   applyPartnerMoments(state, out, course);
   return out;
 }

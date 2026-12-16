@@ -311,6 +311,8 @@ export interface GolferRenderData {
   shortWalk?: boolean;
   /** A pace hold has halted this walk while another party clears. */
   heldForGroup?: boolean;
+  /** Stationary on the bank while another party clears a narrow crossing. */
+  bridgeWaiting?: boolean;
   /** A partner's display position on the shared walk away from a completed hole. */
   greenExit?: {
     phase: "clearing" | "waiting" | "leaving";
