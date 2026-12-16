@@ -1,5 +1,6 @@
 import type { Course, Point } from "../models/types";
 import type { Golfer, GolferRenderData, LiveState } from "./types";
+import { sampleCartDrive } from "./mixedCompany";
 import { companyPath } from "./companyGround";
 import { companyRouteDirection, companyRoutePoint, companyWalkRun, sampleCompanyWalker } from "./pathCompany";
 import { walkPathAuthority } from "./walkPath";
@@ -10,6 +11,10 @@ type Knot = { time: number; at: number };
 type Plan = { track: Track; knots: Knot[]; hold?: number; entry: number };
 type Passage = { tracks: Track[]; bridge: number; entry: number; exit: number; direction: Point; arrival: number; clear: number };
 
+// A compact single-file queue on a contested span avoids accelerating the
+// rear walkers as much when they fan back out on the far side.
+const rankInset = .25;
+const radius = (track: Track) => track.cart ? .6 : (track.size - 1) * (1.2 - rankInset) / 2;
 const smooth = (value: number) => { const t = Math.max(0, Math.min(1, value)); return t * t * (3 - 2 * t); };
 const elapsed = (g: Golfer) => g.segments.slice(0, g.segIndex).reduce((sum, segment) => sum + segment.dur, g.segElapsed);
 
@@ -85,49 +90,64 @@ function passagesFor(course: Course, tracks: Track[]): Passage[] {
   for (const passage of parties.values()) {
     for (const track of passage.tracks) {
       const rate = track.duration / track.run.length;
-      const radius = track.cart ? .6 : Math.max(0, (track.size - 1) * .6);
-      passage.arrival = Math.min(passage.arrival, track.departure + (passage.entry - radius) * rate);
-      passage.clear = Math.max(passage.clear, track.departure + (passage.exit + radius) * rate);
+      passage.arrival = Math.min(passage.arrival, track.departure + (passage.entry - radius(track)) * rate);
+      passage.clear = Math.max(passage.clear, track.departure + (passage.exit + radius(track)) * rate);
     }
   }
   return [...parties.values()].sort((a, b) => a.arrival - b.arrival || a.tracks[0].golfer.id - b.tracks[0].golfer.id);
 }
 
 function makePlans(course: Course, tracks: Track[]): Plan[] {
-  const plans: Plan[] = [], planned = new Set<Track>();
+  const plans: Plan[] = [], planned = new Set<Passage>();
   const passages = passagesFor(course, tracks);
+  // Separate encounters on a long walk have independent time budgets. At
+  // the midpoint of the connecting bank, resume the original route clock.
+  const bounds = new Map<Passage, [number, number]>();
+  const last = new Map<string, Passage>();
+  for (const p of passages) {
+    const track = p.tracks[0], prior = last.get(track.party);
+    const start = prior ? (prior.exit + p.entry) / 2 : 0;
+    if (prior) bounds.get(prior)![1] = start;
+    bounds.set(p, [start, track.run.length]);
+    last.set(track.party, p);
+  }
   for (let i = 0; i < passages.length; i++) {
     const first = passages[i];
     for (let j = i + 1; j < passages.length; j++) {
       const next = passages[j];
       if (first.bridge !== next.bridge || first.clear <= next.arrival
         || first.direction.x * next.direction.x + first.direction.y * next.direction.y > -.6
-        || [...first.tracks, ...next.tracks].some(track => planned.has(track))) continue;
+        || planned.has(first) || planned.has(next)) continue;
       // A short, feasible lead gives the opposite party enough remaining path
       // to catch up gently. Both original endpoints keep their booked time.
+      const [leadIn] = bounds.get(first)!;
       const clear = Math.max(...first.tracks.map(track => {
-        const radius = track.cart ? .6 : Math.max(0, (track.size - 1) * .6);
-        return track.departure + (first.exit + radius + 1.25) / track.run.length * track.duration / 1.25;
+        const lead = track.cart && !next.tracks[0].cart ? 1 : track.size > 2 ? 1.33 : 1.25;
+        const distance = leadIn + (first.exit + radius(track) + 1.4 - leadIn) / lead;
+        return track.departure + distance * track.duration / track.run.length;
       }));
       const candidates: Plan[] = [];
       for (const [passage, yields] of [[first, false], [next, true]] as const) for (const track of passage.tracks) {
-        const radius = track.cart ? .6 : Math.max(0, (track.size - 1) * .6);
+        const [start, end] = bounds.get(passage)!;
         const rate = track.duration / track.run.length;
-        const at = yields ? passage.entry - radius - 2.05 : passage.exit + radius + 1.25;
+        const at = yields ? passage.entry - radius(track) - 2.05 : passage.exit + radius(track) + 1.4;
         const time = clear - track.departure;
-        if (at <= 1 || at >= track.run.length - 1 || time <= 0 || time >= track.duration) continue;
-        const knots: Knot[] = [{ time: 0, at: 0 }];
-        if (yields) knots.push({ time: Math.min(at * rate, time), at });
+        if (at <= start + 1 || at >= end - 1 || time <= start * rate || time >= end * rate) continue;
+        const knots: Knot[] = [{ time: start * rate, at: start }];
+        if (yields && at * rate < time) knots.push({ time: at * rate, at });
         knots.push({ time, at });
-        if (yields) knots.push({ time: time + (track.duration - time) * .3, at: at + (track.run.length - at) * .2 });
-        knots.push({ time: track.duration, at: track.run.length });
+        if (yields) knots.push({ time: time + (end * rate - time) * .22, at: at + (end - at) * .17 });
+        knots.push({ time: end * rate, at: end });
         // Avoid manufacturing an impossible sprint on a tiny approach. These
         // runs do not offer enough presentation slack to promise a safe yield.
-        if (yields && (track.run.length - at) / (track.duration - time) > 1.65 / rate) continue;
+        if (yields && (end - at) / (end * rate - time) > 1.65 / rate) continue;
         candidates.push({ track, knots, hold: yields ? at : undefined, entry: passage.entry });
       }
       if (candidates.length !== first.tracks.length + next.tracks.length) continue;
-      for (const plan of candidates) { plans.push(plan); planned.add(plan.track); }
+      planned.add(first); planned.add(next);
+      // An unimpeded cart already has safe acceleration, steering and
+      // parking. Only the opposing walkers need a different clock here.
+      plans.push(...candidates.filter(plan => !plan.track.cart || plan.hold != null || next.tracks[0].cart));
     }
   }
   return plans;
@@ -136,7 +156,7 @@ function makePlans(course: Course, tracks: Track[]): Plan[] {
 /** Monotone cubic time sampling: no backwards steps, teleports, or abrupt
  * stop/restart at the bank. Horizontal knots are the actual yielding pause. */
 function sample(knots: Knot[], time: number, speed: number): number {
-  if (time <= 0) return 0;
+  if (time <= knots[0].time) return knots[0].at;
   if (time >= knots.at(-1)!.time) return knots.at(-1)!.at;
   const slopes = knots.slice(1).map((knot, i) => (knot.at - knots[i].at) / Math.max(.000001, knot.time - knots[i].time));
   const tangent = (i: number) => {
@@ -181,9 +201,13 @@ export function applyBridgeYield(state: Pick<LiveState, "golfers" | "dayMinute">
     if (!g || !row || row.segKind !== "walk" || row.shot || row.heldForGroup || row.teeCompany || row.greenExit
       || g.segIndex < track.run.start || g.segIndex > track.run.end) continue;
     const time = g.segments.slice(track.run.start, g.segIndex).reduce((sum, segment) => sum + segment.dur, g.segElapsed);
+    const start = plan.knots[0], end = plan.knots.at(-1)!;
+    if (time < start.time || time > end.time) continue;
     const at = sample(plan.knots, time, track.run.length / track.duration);
-    const pose = track.cart ? { point: companyRoutePoint(track.run, at), direction: companyRouteDirection(track.run, at) }
-      : sampleCompanyWalker(course, g, track.rank, track.size, at, smooth(at / 5) * smooth((track.run.length - at) / 7));
+    const queue = smooth((at - start.at) / 5.5) * smooth((end.at - at) / 7);
+    const inset = rankInset * (track.rank - (track.size - 1) / 2) * queue ** 4;
+    const pose = track.cart ? sampleCartDrive(course, track.run, at)
+      : sampleCompanyWalker(course, g, track.rank, track.size, at + inset, queue);
     if (!pose) continue;
     row.x = pose.point.x; row.y = pose.point.y; row.dirX = pose.direction.x; row.dirY = pose.direction.y;
     if (plan.knots.some((knot, i) => i > 0 && knot.at === plan.knots[i - 1].at

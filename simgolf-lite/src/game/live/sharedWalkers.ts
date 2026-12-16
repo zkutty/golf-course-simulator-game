@@ -100,6 +100,20 @@ export function spacePuttingPartners(
     if (!putt || !incoming && r.segKind !== "pause") continue;
     const point = cupWaitingSlot(golfers, g, course, index);
     if (!point) continue;
+    const approach = g.segments[index - 1];
+    const arrived = approach?.kind === "walk";
+    const spill = arrived ? Math.max(0, .24 - approach.dur) : 0;
+    // A tap-in walk may be only a few milliseconds. Continue the walk to
+    // the fringe into the staged wait rather than snapping to the slot.
+    if (spill && (incoming || g.segElapsed < spill)) {
+      if (!companyPath(course, approach.from, point, true)) continue;
+      const t = (g.segElapsed + (incoming ? 0 : approach.dur)) / .24;
+      r.dirX = point.x - approach.from.x; r.dirY = point.y - approach.from.y;
+      r.x = approach.from.x + r.dirX * t * t * (3 - 2 * t);
+      r.y = approach.from.y + r.dirY * t * t * (3 - 2 * t);
+      r.steppingAside = true;
+      continue;
+    }
     if (incoming) {
       const segment = g.segments[g.segIndex];
       const target = cupApproach(segment, point, r.segT);
@@ -126,10 +140,13 @@ export function spacePuttingPartners(
     }
     if (Math.hypot(putt.from.x - g.pos.x, putt.from.y - g.pos.y) > .01
       || !companyPath(course, g.pos, point, true)) continue;
-    const step = Math.min(.24, wait.dur / 2), remaining = wait.dur - g.segElapsed;
-    const arrived = g.segments[g.segIndex - 1]?.kind === "walk";
+    // Shorter returns need less lead time. Leave the slot gently while the
+    // last ball rolls and settle at the retained address with zero speed.
+    const remaining = wait.dur - g.segElapsed;
+    const step = arrived ? Math.min(wait.dur - spill, Math.max(.17, Math.hypot(point.x - g.pos.x, point.y - g.pos.y) * .13))
+      : Math.min(.24, wait.dur / 2);
     const t = Math.max(0, Math.min(1, arrived ? 1 : g.segElapsed / step, remaining / step));
-    const amount = t * t * (3 - 2 * t), dir = remaining < step ? -1 : 1;
+    const amount = arrived ? t * t * (6 + t * (3 * t - 8)) : t * t * (3 - 2 * t), dir = remaining < step ? -1 : 1;
     r.x += (point.x - g.pos.x) * amount;
     r.y += (point.y - g.pos.y) * amount;
     r.steppingAside = t > 0 && t < 1;

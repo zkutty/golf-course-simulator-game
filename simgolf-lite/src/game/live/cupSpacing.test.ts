@@ -123,6 +123,46 @@ describe("cup companions", () => {
 
 
 describe("continuous cup traffic", () => {
+  it("carries a tiny retrieval into the wait without a jump or a late address", () => {
+    const f = fixture(), g = f.players[0], origin = g.pos;
+    const from = { x: origin.x - .16, y: origin.y };
+    g.segments[0].dur = .45;
+    g.segments.unshift({ kind: "walk", from, to: origin, dur: .025, holeIndex: 0 });
+    let previous: Point = from;
+    for (let tick = 0; tick <= 95; tick++) {
+      const time = tick * .005;
+      g.segIndex = tick < 5 ? 0 : 1;
+      g.segElapsed = tick < 5 ? time : time - .025;
+      g.pos = tick < 5 ? { x: from.x + .16 * tick / 5, y: from.y } : origin;
+      const row = f.sample()[0];
+      expect(distance(row, previous)).toBeLessThan(.11);
+      if (tick === 5) expect(row.steppingAside).toBe(true);
+      if (tick === 48) readable(row, cup);
+      expect([row.ballX, row.ballY]).toEqual([origin.x, origin.y]);
+      previous = row;
+    }
+    g.segIndex = 2; g.segElapsed = 0;
+    const address = f.sample()[0];
+    expect(distance(address, previous)).toBeLessThan(.001);
+    expect(address).toMatchObject({ ...origin, shot: "putt", steppingAside: false });
+  });
+
+  it("approaches on the near side and leaves a short wait clear for a partner's putt", () => {
+    const f = fixture(), g = f.players[0], origin = g.pos;
+    const walk: Segment = { kind: "walk", from: { x: 3, y: 10 }, to: origin, dur: 1, holeIndex: 0 };
+    g.segments[0].dur = .32;
+    g.segments.unshift(walk);
+    g.segIndex = 1; g.segElapsed = .01;
+    const partner = f.players[1];
+    partner.segIndex = 2; partner.segElapsed = .01;
+    const rows = f.sample();
+    expect(rows[1]).toMatchObject({ ...partner.pos, shot: "putt" });
+    expect(rows[0].x).toBeLessThan(cup.x - 1);
+    readable(rows[0], rows[1]);
+    g.segElapsed = .32;
+    expect(f.sample()[0]).toMatchObject({ ...origin, steppingAside: false });
+  });
+
   it("arrives directly in its waiting slot and keeps the actual address and contact", () => {
     const f = fixture(), g = f.players[1], origin = g.pos;
     const walk: Segment = { kind: "walk", from: { x: 4, y: 10 }, to: origin, dur: 2, holeIndex: 0 };

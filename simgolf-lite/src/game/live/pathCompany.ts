@@ -5,25 +5,35 @@ import { walkPathAuthority } from "./walkPath";
 
 const smooth = (t: number) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-type WalkRun = { start: number; end: number; points: Point[]; distances: number[]; length: number; key: string };
+export type WalkRun = { start: number; end: number; points: Point[]; distances: number[]; length: number; key: string };
 const runs = new WeakMap<Segment[], Map<number, WalkRun>>();
 
 /** One continuous walk, including real corners and itinerary-only splits. */
-export function companyWalkRun(g: Golfer, index = g.segIndex): WalkRun | undefined {
+export function companyWalkRun(g: Pick<Golfer, "segments" | "segIndex">, index = g.segIndex): WalkRun | undefined {
   if (g.segments[index]?.kind !== "walk") return;
   let indexed = runs.get(g.segments);
   if (!indexed) runs.set(g.segments, indexed = new Map());
   const cached = indexed.get(index);
   if (cached) return cached;
+  // A paid ride and its walking connection have different speeds and
+  // clearance rules, even when the itinerary shares a parking waypoint.
+  const driving = (i: number) => g.segments[i].mobility?.resolvedMode === "riding_cart";
+  const cart = driving(index);
   let start = index, end = start;
-  while (start > 0 && g.segments[start - 1].kind === "walk"
+  while (start > 0 && g.segments[start - 1].kind === "walk" && driving(start - 1) === cart
     && distance(g.segments[start - 1].to, g.segments[start].from) < .001) start--;
-  while (g.segments[end + 1]?.kind === "walk"
+  while (g.segments[end + 1]?.kind === "walk" && driving(end + 1) === cart
     && distance(g.segments[end].to, g.segments[end + 1].from) < .001) end++;
   const points = [g.segments[start].from, ...g.segments.slice(start, end + 1).map(s => s.to)];
   const distances = [0];
   for (let i = 1; i < points.length; i++) distances.push(distances[i - 1] + distance(points[i - 1], points[i]));
-  const run = { start, end, points, distances, length: distances.at(-1)!, key: JSON.stringify(points) };
+  // Two cart legs can touch the shared tile centre and immediately double
+  // back to the same point on the curve. Ignore this tiny steering spur,
+  // retaining its distance and time in the itinerary.
+  if (cart) for (let i = 1; i + 1 < points.length; i++) {
+    if (distance(points[i - 1], points[i + 1]) < .001 && distance(points[i - 1], points[i]) < .25) points[i] = points[i - 1];
+  }
+  const run = { start, end, points, distances, length: distances.at(-1)!, key: (cart ? "cart:" : "") + JSON.stringify(points) };
   for (let i = start; i <= end; i++) indexed.set(i, run);
   return run;
 }
@@ -38,8 +48,8 @@ export function companyRoutePoint(run: WalkRun, at: number): Point {
   }
   return run.points.at(-1)!;
 }
-export function companyRouteDirection(run: WalkRun, at: number): Point {
-  const a = companyRoutePoint(run, at - .65), b = companyRoutePoint(run, at + .65);
+export function companyRouteDirection(run: WalkRun, at: number, reach = .65): Point {
+  const a = companyRoutePoint(run, at - reach), b = companyRoutePoint(run, at + reach);
   const length = distance(a, b) || 1;
   return { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
 }

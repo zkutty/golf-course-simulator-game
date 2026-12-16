@@ -204,7 +204,7 @@ import { hashCanonicalValue } from "./utils/canonical";
 import { loadAppProfile, saveAppProfile, updateAppProfile, type AppProfile } from "./game/onboarding/profile";
 import { advisorMessages, allowsMessage, type AdvisorMessage } from "./game/advisor/advisor";
 import { INITIAL_SCREEN_FLOW, reduceScreenFlow } from "./app/screenFlow";
-import { PauseOverlay } from "./ui/appShell/PauseOverlay";
+const PauseOverlay = lazy(() => import("./ui/appShell/PauseOverlay").then(({ PauseOverlay }) => ({ default: PauseOverlay })));
 import { LoadingCard } from "./ui/appShell/LoadingCard";
 import { LIVE, type SpeedName } from "./game/live/liveConfig";
 import { courseForCourseSetup, dailyPinFallbacks, getParSetting, getPinPosition, getTeeBox, TEE_SETS, validateHoleCourseSetup, withNormalizedHoleSetup } from "./game/models/courseSetup";
@@ -217,7 +217,7 @@ import { publishRetentionEvent, subscribeRetentionEvents } from "./game/retentio
 import { evaluateAchievements, type AchievementContext, type AchievementDefinition } from "./game/retention/achievements";
 const AchievementToasts = lazy(() => import("./ui/retention/AchievementToasts").then(({ AchievementToasts }) => ({ default: AchievementToasts })));
 const NewsTicker = lazy(() => import("./ui/retention/NewsTicker").then(({ NewsTicker }) => ({ default: NewsTicker })));
-import { PhotoModeOverlay } from "./ui/retention/PhotoModeOverlay";
+const PhotoModeOverlay = lazy(() => import("./ui/retention/PhotoModeOverlay").then(({ PhotoModeOverlay }) => ({ default: PhotoModeOverlay })));
 import { platformServices } from "./platform";
 import { usePwa } from "./hooks/usePwa";
 const LandOfficePanel = lazy(() => import("./ui/LandOfficePanel").then((module) => ({ default: module.LandOfficePanel })));
@@ -6423,7 +6423,7 @@ export default function App() {
             document.querySelector<HTMLElement>('[data-testid="workspace-operate"]')?.focus();
           } : undefined} /></Suspense>
       )}
-      {photoMode && <PhotoModeOverlay showGolfers={photoGolfers} showMarkers={photoMarkers} onToggleGolfers={() => setPhotoGolfers((value) => !value)} onToggleMarkers={() => setPhotoMarkers((value) => !value)} onCapture={() => void capturePhoto()} onCard={() => void captureCard()} onShare={() => void shareCard()} onExit={exitPhotoMode} />}
+      {photoMode && <DeferredSurface label={t("photo.capture")}><PhotoModeOverlay showGolfers={photoGolfers} showMarkers={photoMarkers} onToggleGolfers={() => setPhotoGolfers((value) => !value)} onToggleMarkers={() => setPhotoMarkers((value) => !value)} onCapture={() => void capturePhoto()} onCard={() => void captureCard()} onShare={() => void shareCard()} onExit={exitPhotoMode} /></DeferredSurface>}
       {pwa.updateAvailable && <PwaUpdateToast onReload={() => { void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress }).finally(pwa.applyUpdate); }} />}
       {flow.modal === "save-load" && pwa.storagePersistent === false && <div role="status" className="cc-storage-warning">{t("pwa.storageWarning")}</div>}
       {flow.modal === "golfopedia" && (
@@ -7337,7 +7337,7 @@ export default function App() {
             });
           }} /></DeferredSurface>}
         {flow.paused && (
-          <PauseOverlay
+          <DeferredSurface label={t("pause.title")}><PauseOverlay
             career={world.mode === "career"}
             dirty={dirty}
             onResume={resumeFromPause}
@@ -7346,7 +7346,7 @@ export default function App() {
             onOptions={() => flowDispatch({ type: "OPEN_MODAL", modal: "options" })}
             onRestart={restartCurrentScenario}
             onQuit={quitToTitle}
-          />
+          /></DeferredSurface>
         )}
         {flow.modal === "options" && <DeferredSurface label={t("deferredSurface.settings")}><SettingsModal
           open={flow.modal === "options"}

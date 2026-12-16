@@ -2,16 +2,16 @@ import type { Graphics } from "pixi.js";
 import type { MobilityRenderUnit } from "../../../game/m51/mobilityRender";
 import { worldToIso, type IsoRotation } from "../../../game/render/iso";
 
-/** Snap compass headings, so a curved route doesn't rebuild graphics every tick. */
+/** Fine steering on bends, stable signatures on straight roads and while parked. */
 export function cartHeading(unit: MobilityRenderUnit, rotation: IsoRotation): number {
   const angle = Math.atan2(unit.dirY ?? 0, unit.dirX ?? 1);
-  return (Math.round(angle * 4 / Math.PI) - rotation / 45 + 16) % 8;
+  return (Math.round(angle * 32 / Math.PI) - rotation / 90 * 16 + 128) % 64;
 }
 
 /** Draw in cart-local coordinates, back to front. The seat and roof follow
  * the road while caps and wheels keep their round silhouettes in projection. */
 export function drawRidingCart(g: Graphics, unit: MobilityRenderUnit, heading: number) {
-  const angle = heading * Math.PI / 4;
+  const angle = heading * Math.PI / 32;
   const dx = Math.cos(angle), dy = Math.sin(angle);
   const at = (x: number, y: number, z = 0) => {
     const p = worldToIso((dx * x - dy * y) / 32, (dy * x + dx * y) / 32);

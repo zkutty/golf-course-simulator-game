@@ -5,7 +5,9 @@ import { companyPath } from "./companyGround";
 // Only an extra staged wait, never a real address or a concession.
 export function stagedCupPutt(g: Golfer, index: number): Segment | undefined {
   const wait = g.segments[index], address = g.segments[index + 1], putt = g.segments[index + 2];
-  if (wait?.kind !== "pause" || wait.concession || wait.dur < .45 || address?.kind !== "pause"
+  const approach = g.segments[index - 1];
+  const minimum = approach?.kind === "walk" && approach.dur >= .24 ? .24 : .45;
+  if (wait?.kind !== "pause" || wait.concession || wait.dur < minimum || address?.kind !== "pause"
     || address.concession || putt?.kind !== "flight" || putt.motion?.identity.club !== "Putter"
     || putt.holeIndex !== wait.holeIndex || Math.hypot(putt.from.x - wait.from.x, putt.from.y - wait.from.y) > .01
     || Math.hypot(putt.to.x - wait.from.x, putt.to.y - wait.from.y) > 2.5) return;
@@ -32,19 +34,24 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
   const origins = members.flatMap(g => g.segments.filter(s => s.kind === "flight"
     && s.holeIndex === putt.holeIndex && s.motion?.identity.club === "Putter"
     && Math.hypot(s.to.x - putt.to.x, s.to.y - putt.to.y) < 3));
-  const reserved: { id: number; point: Point }[] = [];
+  const reserved: { id: number; point: Point; start: number; end: number }[] = [];
   for (const g of members) for (let i = 0; i < g.segments.length; i++) {
     const stroke = stagedCupPutt(g, i);
     if (!stroke || stroke.holeIndex !== putt.holeIndex || Math.hypot(stroke.to.x - putt.to.x, stroke.to.y - putt.to.y) > 1.7) continue;
     const segment = g.segments[i], known = slots.get(segment);
+    // A later group can reuse a fringe slot after the previous party leaves.
+    const end = (g.groupStartedAt ?? 0) + g.segments.slice(0, i + 1).reduce((t, s) => t + s.dur, 0);
+    const start = end - segment.dur - .45;
     let point = known?.course === course ? known.point : undefined;
     if (known?.course !== course) {
-      for (const radius of [1.85, 2.4]) {
+      const incoming = g.segments[i - 1]?.from ?? segment.from;
+      let best = Infinity;
+      for (const radius of [1.55, 1.95, 2.4]) {
         for (let lane = 0; lane < 16; lane++) {
           const angle = (lane / 8 + g.id / 2) * Math.PI + .12;
           const candidate = { x: stroke.to.x + Math.cos(angle) * radius, y: stroke.to.y + Math.sin(angle) * radius };
-          if (!clear(candidate, stroke.to) || reserved.some(r => r.id !== g.id && !clear(candidate, r.point))
-            || !companyPath(course, segment.from, candidate, true) || !safeCupApproach(course, g.segments[i - 1], candidate)) continue;
+          if (!clear(candidate, stroke.to) || reserved.some(r => r.id !== g.id && r.start <= end
+            && start <= r.end && !clear(candidate, r.point))) continue;
           // A spectator must leave the real putt's approach and ball corridor
           // clear, including an earlier partner whose ball is farther away.
           if (origins.some(s => {
@@ -52,14 +59,19 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
             const t = length ? Math.max(0, Math.min(1, ((candidate.x - s.from.x) * dx + (candidate.y - s.from.y) * dy) / length)) : 0;
             return !clear(candidate, s.from) || Math.hypot(candidate.x - s.from.x - dx * t, candidate.y - s.from.y - dy * t) < .7;
           })) continue;
-          point = candidate;
-          break;
+          // Prefer the same side as the incoming walk and the real ball,
+          // so the golfer can step up without crossing a partner at the cup.
+          const cost = Math.hypot(candidate.x - segment.from.x, candidate.y - segment.from.y)
+            + Math.hypot(candidate.x - incoming.x, candidate.y - incoming.y);
+          if (cost >= best || !companyPath(course, segment.from, candidate, true)
+            || !safeCupApproach(course, g.segments[i - 1], candidate)) continue;
+          best = cost; point = candidate;
         }
         if (point) break;
       }
       slots.set(segment, { course, point });
     }
-    if (point) reserved.push({ id: g.id, point });
+    if (point) reserved.push({ id: g.id, point, start, end });
   }
   return slots.get(wait)?.point;
 }
@@ -75,6 +87,7 @@ export function cupApproach(segment: Segment, point: Point, t: number): Point {
 }
 function safeCupApproach(course: Course, segment: Segment | undefined, point: Point): boolean {
   if (segment?.kind !== "walk") return true;
+  if (segment.dur < .24) return companyPath(course, segment.from, point, true);
   let previous = segment.from;
   for (let i = 1; i <= 24; i++) {
     const p = cupApproach(segment, point, i / 24);

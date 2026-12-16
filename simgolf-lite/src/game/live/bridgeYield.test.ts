@@ -6,11 +6,15 @@ import { separateSharedWalkers } from "./sharedWalkers";
 import { applyBridgeYield } from "./bridgeYield";
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-function fixture(departure = 0, kind: "bridge" | "boardwalk" = "bridge", cart = false, partySize = 2) {
-  const course: Course = { name: "Crossing", width: 36, height: 32, tiles: Array(1152).fill("fairway"),
-    elevations: Array(1152).fill(0), obstacles: [], buildings: [], yardsPerTile: 10, baseGreenFee: 20, condition: 1, holes: [] };
-  for (let y = 0; y < 32; y++) for (let x = 14; x <= 18; x++) course.tiles[y * 36 + x] = kind === "bridge" ? "water" : "wetland";
-  course.decorations = [{ kind, x: 13, y: 24, rotation: 0, span: 5 }];
+function fixture(departure = 0, kind: "bridge" | "boardwalk" = "bridge", cart = false, partySize = 2, double = false) {
+  const width = double ? 60 : 36;
+  const course: Course = { name: "Crossing", width, height: 32, tiles: Array(width * 32).fill("fairway"),
+    elevations: Array(width * 32).fill(0), obstacles: [], buildings: [], yardsPerTile: 10, baseGreenFee: 20, condition: 1, holes: [] };
+  const banks = double ? [13, 37] : [13];
+  for (let y = 0; y < 32; y++) for (const x of banks) {
+    course.tiles.fill(kind === "bridge" ? "water" : "wetland", y * width + x + 1, y * width + x + 6);
+  }
+  course.decorations = banks.map(x => ({ kind, x, y: 24, rotation: 0, span: 5 }));
   const golfers: Golfer[] = [];
   for (let group = 0; group < 2; group++) for (let rank = 0; rank < partySize; rank++) {
     const from = { x: group ? 29 : 5, y: 24 }, to = { x: group ? 5 : 29, y: 24 };
@@ -99,10 +103,66 @@ describe("narrow crossing right of way", () => {
     let previous = f.sample(0);
     for (let at = .005; at < 3.61; at += .005) {
       const rows = f.sample(at);
-      for (const [i, row] of rows.entries()) expect(distance(row, previous[i]), JSON.stringify({ at, i, row, previous: previous[i] })).toBeLessThan(.12);
+      for (const [i, row] of rows.entries()) expect(distance(row, previous[i]), JSON.stringify({ at, i, row, previous: previous[i] })).toBeLessThan(.079);
       for (const a of rows.slice(0, 4)) for (const b of rows.slice(4)) expect(distance(a, b), JSON.stringify({ at, a, b })).toBeGreaterThan(.9);
       previous = rows;
     }
+  });
+
+  it("uses both dry approaches on one long walk meeting two separate parties", () => {
+    const f = fixture(0, "bridge", false, 2, true);
+    const start = { x: 5, y: 24 }, finish = { x: 53, y: 24 };
+    for (const g of f.golfers.slice(0, 2)) {
+      g.groupStartedAt = .5;
+      g.segments = [{ kind: "walk", from: start, to: finish, dur: 7.2, holeIndex: 0 },
+        { kind: "pause", from: finish, to: finish, dur: 1, holeIndex: 0 }];
+    }
+    for (const g of structuredClone(f.golfers.slice(2))) {
+      g.id += 2; g.groupId = "third"; g.groupStartedAt = 3.6;
+      g.segments = g.segments.map(s => ({ ...s, from: { ...s.from, x: s.from.x + 24 }, to: { ...s.to, x: s.to.x + 24 } }));
+      f.golfers.push(g);
+    }
+    const waits = new Set<number>();
+    let previous = f.sample(0);
+    for (let i = 1; i <= 775; i++) {
+      const rows = f.sample(i / 100);
+      for (const x of [13, 37]) {
+        const onDeck = (row: Point) => row.x >= x && row.x <= x + 6;
+        expect(rows.slice(0, 2).some(onDeck) && rows.slice(2).some(onDeck)).toBe(false);
+      }
+      for (const [j, row] of rows.slice(0, 2).entries()) {
+        if (row.bridgeWaiting) waits.add(row.x < 28 ? 1 : 2);
+        expect(distance(row, previous[j])).toBeLessThan(.18);
+      }
+      previous = rows;
+    }
+    expect([...waits]).toEqual([1, 2]);
+    expect(previous[0].x).toBe(53);
+  });
+
+  it("keeps the cart party together across a crossing before different walking connections", () => {
+    const f = fixture();
+    for (const g of f.golfers.slice(0, 2)) {
+      g.mobilityMode = "riding_cart"; g.groupStartedAt = .8;
+      const from = { x: 4, y: 24 }, park = { x: 29, y: 24 }, to = { x: 33, y: g.id === 1 ? 23 : 25 };
+      g.segments = [
+        { kind: "walk", from, to: park, dur: 1.5, holeIndex: 0,
+          mobility: { requestedMode: "riding_cart", resolvedMode: "riding_cart", minutesSaved: 1, offPathTiles: 0 } },
+        { kind: "walk", from: park, to, dur: .62, holeIndex: 0,
+          mobility: { requestedMode: "riding_cart", resolvedMode: "walk", minutesSaved: 0, offPathTiles: 0 } },
+        { kind: "pause", from: to, to, dur: 1, holeIndex: 0 },
+      ];
+    }
+    let held = 0;
+    for (let i = 80; i <= 230; i++) {
+      const [driver, rider, ...walkers] = f.sample(i / 100);
+      expect(distance(driver, rider)).toBeLessThan(.001);
+      for (const w of walkers) {
+        if (w.bridgeWaiting) held++;
+        expect(distance(driver, w)).toBeGreaterThan(1);
+      }
+    }
+    expect(held).toBeGreaterThan(0);
   });
 
   it("marks only the stationary bank wait and clears reused rows without a crossing", () => {

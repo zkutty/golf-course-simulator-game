@@ -129,6 +129,7 @@ import {
   pathMaterialLayerMesh,
   pathUnderlayForRenderer,
 } from "./renderer/scenes/pathMaterialScene";
+import { drawPathVerge } from "./renderer/scenes/pathVerge";
 import { createPathLayerOwnership } from "./renderer/scenes/pathLayerOwnership";
 import {
   pickNaturalProp,
@@ -3850,6 +3851,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
     layer.addChild(pondLayer);
     layer.addChild(recessedLayer);
     layer.addChild(bandLayer);
+    if (pathCoreData && props.colorVision === "standard" && !props.terrainPatterns && (course.theme ?? "parkland") === "parkland") {
+      const verge = new PIXI.Graphics();
+      verge.eventMode = "none";
+      drawPathVerge(verge, course, continuousPathPlan, project);
+      bandLayer.addChild(verge);
+    }
     layer.addChild(pathMaterialLayer);
     if (composableActive) {
       parklandComposableDiagnosticsRef.current = composableTrace.diagnostics(0);
@@ -3910,6 +3917,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     course.theme,
     landscapeComponents,
     pathScenePlan,
+    continuousPathPlan,
     presentationTiles,
     props.colorVision,
     props.graphicsQuality,
