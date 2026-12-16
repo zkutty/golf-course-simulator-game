@@ -55,6 +55,8 @@ function candidateRoute(surface: Surface, boundaryMargin = 0, length = 10) {
       }
       if (!hasOwnedMargin) continue;
       if (!flatMarkerSite(start) || !flatMarkerSite(end)) continue;
+      // Mowing does not clear a tree. Pick clear marker sites without filtering the shot corridor.
+      if ([start, end].some(p => surface.obstacles.some(o => p.x === o.x && p.y === o.y))) continue;
       if ([start, end].some((point) => occupied.some((known) => known && Math.hypot(known.x - point.x, known.y - point.y) < 3))) continue;
       return [start, end] as const;
     }
@@ -350,6 +352,12 @@ async function prepareAdditionalHole(page: Page) {
   await page.locator('[data-tutorial-target="editor-tools"]').getByRole("button", { name: "Design", exact: true }).click();
   await dragRoute(page, await canvas(page), start, end);
   await page.getByRole("button", { name: "Hole Wizard" }).click();
+  const slot = surface.holes.findIndex(hole => !hole.tee && !hole.green);
+  expect(slot).toBeGreaterThanOrEqual(0);
+  const picker = page.getByLabel("Choose hole", { exact: true });
+  await picker.selectOption(String(slot));
+  await expect(picker).toHaveValue(String(slot));
+  await expect(page.getByText("Click to place tee", { exact: true })).toBeVisible();
   return [start, end] as const;
 }
 
@@ -774,7 +782,10 @@ test.describe("ZK-1106 private operator opening", () => {
         else counts.worsened++;
       };
       compare(row.strokesBefore, row.strokesAfter, "lower");
-      compare(row.satisfactionBefore, row.satisfactionAfter, "higher");
+      // Details retain hundredths. The verdict ignores changes below a tenth of a point.
+      const before = Math.round(row.satisfactionBefore * 100);
+      const after = Math.round(row.satisfactionAfter * 100);
+      if (Math.abs(after - before) >= 10) compare(before, after, "higher");
       compare(row.penaltiesBefore, row.penaltiesAfter, "lower");
       compare(row.riskBefore, row.riskAfter, "lower");
       compare(row.riskyLeavesBefore, row.riskyLeavesAfter, "lower");
@@ -786,8 +797,10 @@ test.describe("ZK-1106 private operator opening", () => {
     await expect(comparisonRows).toHaveCount(comparisonMeasures.length);
     for (const [index, measure] of comparisonMeasures.entries()) {
       const row = comparisonRows.nth(index);
-      await expect(row).toContainText(`${measure.strokesBefore} strokes · ${Math.round(measure.satisfactionBefore)}% satisfaction`);
-      await expect(row).toContainText(`${measure.strokesAfter} strokes · ${Math.round(measure.satisfactionAfter)}% satisfaction`);
+      const cells = row.getByRole("cell");
+      const percentage = new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      await expect(cells.nth(0)).toContainText(`${measure.strokesBefore} strokes · ${percentage.format(measure.satisfactionBefore)}% satisfaction`);
+      await expect(cells.nth(1)).toContainText(`${measure.strokesAfter} strokes · ${percentage.format(measure.satisfactionAfter)}% satisfaction`);
       await expect(row).toContainText(`Recorded penalties: ${measure.penaltiesBefore}.`);
       await expect(row).toContainText(`Recorded penalties: ${measure.penaltiesAfter}.`);
       await expect(row).toContainText(`Risk ${measure.riskBefore} · risky leaves ${measure.riskyLeavesBefore}.`);
@@ -1342,7 +1355,7 @@ test("Classic completes three-hole public operations through weekly results and 
   await page.screenshot({ path: path.join(evidenceDir, "03-classic-nine-hole-management-cycle.png"), fullPage: true });
 });
 
-test("an optional tee offer waits for the next hole's draft to finish or reset", async ({ page }) => {
+test("an optional tee offer waits for the player to leave the wizard, including after Redo", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Quick Start", exact: true }).click();
   await page.getByRole("dialog", { name: "First-launch tutorial" }).getByRole("button", { name: "Skip tutorial", exact: true }).click();
@@ -1350,6 +1363,9 @@ test("an optional tee offer waits for the next hole's draft to finish or reset",
   await buildAdditionalHole(page, true);
   await dismissAchievementToasts(page);
   const offer = page.getByTestId("tee-setup-offer");
+  const finishPlacement = page.getByRole("button", { name: "Keep building", exact: true });
+  await expect(offer).toBeHidden();
+  await finishPlacement.click();
   await expect(offer).toBeVisible();
 
   const [tee, green] = await prepareAdditionalHole(page);
@@ -1360,12 +1376,15 @@ test("an optional tee offer waits for the next hole's draft to finish or reset",
   };
   await placeTee();
   await page.getByRole("button", { name: "Redo", exact: true }).click();
-  await expect(offer).toBeVisible();
+  await expect(page.getByText("Click to place tee", { exact: true })).toBeVisible();
+  await expect(offer).toBeHidden();
 
   await placeTee();
   await clickTile(page, await canvas(page), green);
   await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState().holes.filter(hole => hole.valid).length)).toBe(2);
   await dismissAchievementToasts(page);
+  await expect(offer).toBeHidden();
+  await finishPlacement.click();
   await expect(offer).toBeVisible();
   await offer.getByTestId("offer-forward-tee").click();
   await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor)).toMatchObject({
