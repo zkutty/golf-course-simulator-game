@@ -78,14 +78,22 @@ test("offers optional point-and-click tee construction after leaving the hole ed
   const offer = page.getByTestId("tee-setup-offer");
   const finishPlacement = page.getByRole("button", { name: "Keep building", exact: true });
   await expect(finishPlacement).toBeVisible();
+  await page.locator(".cc-pixi-stage canvas").first().waitFor({ state: "visible" });
+  await page.getByTestId("course-renderer-loading").waitFor({ state: "hidden" });
   await expect(offer).toBeHidden();
   await finishPlacement.click();
   const award = page.getByTestId("achievement-toast").first();
   // The fixture can earn achievements before the optional offer gets its turn.
   await expect.poll(async () => {
-    if (await award.isVisible()) await award.click();
+    // An expiring award can disappear between checking it and clicking.
+    // Only dismiss the current toast when its center is actually reachable.
+    await award.evaluateAll(([toast]) => {
+      if (!(toast instanceof HTMLElement)) return;
+      const { x, y, width, height } = toast.getBoundingClientRect();
+      if (toast.contains(document.elementFromPoint(x + width / 2, y + height / 2))) toast.click();
+    });
     return offer.isVisible();
-  }).toBe(true);
+  }, { intervals: [100] }).toBe(true);
   await expect(page.getByTestId("offer-forward-tee")).toContainText("from $");
   await page.getByTestId("offer-forward-tee").click();
   await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").editor?.selectedTeeSet)).toBe("forward");

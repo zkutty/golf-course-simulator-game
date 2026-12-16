@@ -941,11 +941,21 @@ for (const pathName of ["Watch", "Reduced motion", "Skip to reactions"] as const
     await guide.getByRole("button", { name: "Place tee and flag" }).click();
     await expectStep(page, "place-hole");
     const stage = await canvas(page);
-    // The tutorial mask updates after the wizard mounts. Wait for the
-    // actual tee tile to receive pointer input before sending the click.
+    // The Pixi canvas mounts before the first playable terrain frame.
+    await page.getByTestId("course-renderer-loading").waitFor({ state: "hidden" });
+    // Read the projection, bounds and tutorial mask in one frame. Separate
+    // round trips can span several slow software-rendered frames on Linux.
     const tee = { x: 105, y: 101 };
-    await expect.poll(async () => stage.evaluate((element, point) =>
-      document.elementFromPoint(point.x, point.y) === element, await pagePoint(page, stage, tee))).toBe(true);
+    await expect.poll(() => stage.evaluate((element, tile) => {
+      const renderer = window.__coursecraftPixiTest!;
+      const viewport = renderer.viewport();
+      const point = renderer.tileToScreen(tile.x, tile.y);
+      if (!point || !viewport) throw new Error("Course projection unavailable");
+      const box = element.getBoundingClientRect();
+      const x = box.x + point.x * box.width / viewport.width;
+      const y = box.y + point.y * box.height / viewport.height;
+      return document.elementFromPoint(x, y) === element;
+    }, tee)).toBe(true);
     await clickTile(page, stage, tee);
     await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
     await clickTile(page, stage, { x: 105, y: 75 });
@@ -970,7 +980,9 @@ for (const pathName of ["Watch", "Reduced motion", "Skip to reactions"] as const
         await page.getByTestId("opening-step").click();
       } else {
         await expect.poll(() => state().then(s => s.onboarding.openingPlayback?.running)).toBe(true);
-        await expect.poll(() => state().then(s => s.onboarding.opening.cursor), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
+        // Observe the actual second shot without serializing the entire game
+        // each frame. The paused cursor and saved visit are checked below.
+        await expect(guide.getByText(/^Shot 2 of \d+$/)).toBeVisible({ timeout: 20_000 });
         await page.getByTestId("opening-play-pause").click();
       }
       const paused = await state();
