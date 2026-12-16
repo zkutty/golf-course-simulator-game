@@ -4,6 +4,7 @@ import { LivingClubPanel } from "../../src/ui/LivingClubPanel";
 import { DEFAULT_COURSE, DEFAULT_WORLD } from "../../src/game/models/defaults";
 import { DEFAULT_APP_PROFILE } from "../../src/game/onboarding/profile";
 import { normalizeLivingClub } from "../../src/game/livingClub/livingClub";
+import { saveOpeningKeepsake } from "../../src/game/livingClub/openingKeepsake";
 import { SYSTEMIC_EVENT_DEFINITIONS } from "../../src/game/livingClub/content";
 import { I18nProvider } from "../../src/i18n/I18nProvider";
 import type { RegularGolfer } from "../../src/game/livingClub/types";
@@ -11,6 +12,25 @@ import "../../src/index.css";
 const variant = new URLSearchParams(location.search).get("state") ?? "normal";
 const course = structuredClone(DEFAULT_COURSE);
 const world = structuredClone(DEFAULT_WORLD);
+const previewEvidenceId = "preview-fixture";
+if (variant === "stories") {
+  const tee = { x: 12, y: 12 };
+  const green = { x: 22, y: 12 };
+  const firstHole = course.holes[0];
+  course.holes[0] = {
+    ...firstHole, tee, green,
+    teeBoxes: { ...firstHole.teeBoxes, member: tee },
+    pinPositions: { ...firstHole.pinPositions, A: green },
+  };
+  saveOpeningKeepsake({
+    version: 1, runSeed: world.runSeed, courseId: course.activeCourseId!, courseName: course.name,
+    holeId: firstHole.id!, holeNumber: 1, golferId: "visiting-golfer", golferName: "Casey Fairway",
+    baselinePreviewId: previewEvidenceId, retestPreviewId: "retest-fixture",
+    savedAt: Date.UTC(2026, 11, 15), strokesBefore: 5, strokesAfter: 4, outcome: "better",
+    finishBefore: { shotNumber: 1, lie: "rough", penaltyStrokes: 0 },
+    finishAfter: { shotNumber: 1, lie: "fairway", penaltyStrokes: 0 },
+  });
+}
 const regular: RegularGolfer = {
   id: "person-fixture", kind: "regular", name: "Morgan " + "Longname".repeat(8), archetype: "lowHandicap",
   appearance: { portrait: "cap", palette: 1, accent: 2 }, skill: .8, preferences: { pace: "balanced", challenge: "competitive", hospitality: "club" },
@@ -34,7 +54,7 @@ export function Fixture() {
   return <><button data-testid="opener" onClick={() => setOpen(true)}>Open Living Club</button><button data-testid="outside">Outside control</button>
     <output hidden data-testid="log">{JSON.stringify(log)}</output><output hidden data-testid="profile">{JSON.stringify(profile)}</output>
     <output hidden data-testid="initial-profile">{JSON.stringify({ ...structuredClone(DEFAULT_APP_PROFILE), favoritePersonIds: variant === "bound" ? Array.from({ length: 100 }, (_, i) => `existing-${i}`) : [] })}</output><output hidden data-testid="course-id">{course.activeCourseId}</output><output hidden data-testid="immutable">{String(inputs === JSON.stringify({ world, course }))}</output>
-    {open && <LivingClubPanel course={course} world={world} profile={profile} activeGolferPersonIds={variant === "off-course" ? [] : [{ id: 42, personId: regular.id }]} onProfile={next => { record({ type: "profile", profile: next }); setProfile(next); }} onFollow={id => record({ type: "follow", id })} onStaffCommand={command => { record(command); return command.type === "dismiss" ? "cash" : null; }} onChooseStory={(instanceId, choiceId) => record({ type: "choice", instanceId, choiceId })} onDeferStory={instanceId => record({ type: "defer", instanceId })} onClose={() => { record({ type: "close" }); setOpen(false); }} />}
+    {open && <LivingClubPanel course={course} world={world} profile={profile} activeGolferPersonIds={variant === "off-course" ? [] : [{ id: 42, personId: regular.id }]} onProfile={next => { record({ type: "profile", profile: next }); setProfile(next); }} onFollow={id => record({ type: "follow", id })} onStaffCommand={command => { record(command); return command.type === "dismiss" ? "cash" : null; }} previewEvidenceId={previewEvidenceId} onRevisitOpeningHole={(courseId, holeId) => record({ type: "revisit", courseId, holeId })} onChooseStory={(instanceId, choiceId) => record({ type: "choice", instanceId, choiceId })} onDeferStory={instanceId => record({ type: "defer", instanceId })} onClose={() => { record({ type: "close" }); setOpen(false); }} />}
   </>;
 }
 createRoot(document.getElementById("root")!).render(<I18nProvider><Fixture /></I18nProvider>);
