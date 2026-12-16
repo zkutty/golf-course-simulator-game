@@ -110,9 +110,6 @@ test("narrow dock remains a bounded scrollable drawer with touch and keyboard af
   await expect(page.getByTestId("design-dock")).toHaveAttribute("data-collapsed", "true");
   await expectDockClear(page);
 
-  // New Cozy Parkland saves can start with the overview collapsed.
-  const overview = page.locator(".cc-minimap-toggle");
-  if (await overview.isVisible()) await overview.tap();
   await page.getByRole("button", { name: "Expand design dock" }).tap({ timeout: 15_000 });
   await expect(page.locator(".cc-live-controls")).toBeHidden();
   const openMap = page.getByRole("button", { name: "Open course minimap", exact: true });
