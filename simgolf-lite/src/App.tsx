@@ -14,10 +14,8 @@ import { isValidRetainedShotMotionV1 } from "./game/rules/shotMotion";
 import type { SfxName } from "./audio/AudioManager";
 
 import { createObstacleEditingAction } from "./ui/obstacleEditingAction";
-import {
-  buildDesignCatalog,
-  type DesignCatalogItem,
-} from "./ui/designCatalog";
+import type { DesignCatalogInput, DesignCatalogItem } from "./ui/designCatalog";
+import { designEditingMode } from "./ui/designEditingMode";
 import { DEFAULT_STATE, type GameState } from "./game/gameState";
 import { GameSession, useGameSessionSelector } from "./game/session";
 import type { BuildingTier, ConcessionType, Course, DecorationKind, DecorationRotation, ParSetting, PinRotation, Point, SurfaceFeature, TeeSet, Terrain, TerrainAuthoringTool, WeekResult, World } from "./game/models/types";
@@ -43,7 +41,7 @@ import {
   resolveGraphicsQuality,
   type ResolvedGraphicsQuality,
 } from "./game/render/graphicsQuality";
-import { activeBiomeBundle } from "./render/atlas";
+import { activeBiomeBundle } from "./render/activeBiomeBundle";
 import {
   m35TelemetrySnapshot,
   recordM35Metric,
@@ -78,7 +76,7 @@ import { audioManager } from "./audio/AudioManager";
 import { resolveGreenTreeHighlight } from "./ui/greenTreeReviewModel";
 
 const HoleInspector = lazy(() => import("./ui/HoleInspector").then((module) => ({ default: module.HoleInspector })));
-const DesignDock = lazy(() => import("./ui/DesignDock").then((module) => ({ default: module.DesignDock })));
+const DesignDock = lazy(() => import("./ui/DesignDock").then((module) => ({ default: module.CourseDesignDock })));
 const LandOfficePanel = lazy(() => import("./ui/LandOfficePanel").then((module) => ({ default: module.LandOfficePanel })));
 const LiveControls = lazy(() => import("./ui/LiveControls").then((module) => ({ default: module.LiveControls })));
 const CampaignSceneModal = lazy(() => import("./ui/CampaignSceneModal").then((module) => ({ default: module.CampaignSceneModal })));
@@ -6289,7 +6287,7 @@ export default function App() {
       reducedMotion: appProfile.accessibility.reducedMotion,
     },
   );
-  const designCatalog = buildDesignCatalog({
+  const designCatalogInput: DesignCatalogInput = {
     theme: course.theme,
     season: seasonalPresentation.climate.calendar.season,
     weatherKind: seasonalPresentation.weather.kind,
@@ -6300,7 +6298,7 @@ export default function App() {
     seasonalVisualState: seasonalPresentation,
     decorationSpan,
     t,
-  });
+  };
 
   function selectDesignItem(item: DesignCatalogItem) {
     if (item.terrain) {
@@ -6325,14 +6323,7 @@ export default function App() {
   }
 
   function resumeDesignEditing() {
-    const selectedItem = [
-      ...designCatalog.terrain,
-      ...designCatalog.nature,
-      ...designCatalog.decor,
-    ].find((item) => item.id === selectedDesignItemId);
-    if (selectedItem?.obstacleType) setEditorMode("OBSTACLE");
-    else if (selectedItem?.decorationKind) setEditorMode("DECOR");
-    else setEditorMode("PAINT");
+    setEditorMode(designEditingMode(selectedDesignItemId));
     setPaintFeedback(null);
   }
 
@@ -6778,13 +6769,13 @@ export default function App() {
               />
             )}
             {designDockVisible && (
-              <DeferredSurface label={t("workspace.design")}>
+              <DeferredSurface label={t("designDock.aria")}>
                 <DesignDock
                   fullPaintQuote={fullPaintQuote}
                   onFullPaintQuote={setFullPaintQuote}
                   theme={course.theme ?? BIOME_KEYS[0]}
                   quality={resolvedGraphicsQuality}
-                  catalog={designCatalog}
+                  catalogInput={designCatalogInput}
                   selectedItemId={selectedDesignItemId}
                   cash={world.cash}
                   reputation={world.reputation}
@@ -6972,13 +6963,13 @@ export default function App() {
               onAcknowledgeLegacyRecovery={acknowledgeCampaignLegacyRecovery}
               onClose={() => setShowCampaign(false)}
             /></DeferredSurface>}
-            {activeCampaignScene && world.campaign && !activeTutorial && <Suspense fallback={null}><CampaignSceneModal
+            {activeCampaignScene && world.campaign && !activeTutorial && <DeferredSurface label={t("campaign.panel.title")}><CampaignSceneModal
               campaign={world.campaign}
               scene={activeCampaignScene}
               course={course}
               world={world}
               onChoose={chooseCampaign}
-            /></Suspense>}
+            /></DeferredSurface>}
             {showPropertyManagement && !activeTutorial && <DeferredSurface label={t("property.aria")}><PropertyManagementPanel course={course} world={world} operationsFocus={operationsFocus && ["memberships", "property", "resort", "community"].includes(operationsFocus.system) ? operationsFocus as { system: "memberships" | "property" | "resort" | "community"; nonce: number } : undefined} onCommand={runPropertyCommand} onClose={() => { setShowPropertyManagement(false); setOperationsFocus(undefined); }} /></DeferredSurface>}
             {showLiveOverview && !activeTutorial && <DeferredSurface label={t("live.overview")}><LiveOverview key={`live-overview-${liveOverviewInstanceRef.current}`} course={course} cash={world.cash} reservedMobilityFleetUnitIds={reservedMobilityFleetUnitIds(live.getSnapshot()?.state.m51)} operationsFocus={operationsFocus && ["staffing", "pace", "mobility"].includes(operationsFocus.system) ? operationsFocus as { system: "staffing" | "pace" | "mobility"; nonce: number } : undefined} status={live.status} reputation={world.reputation} staffLevel={world.staffLevel} staffRoster={normalizedStaff(world, course)} courses={normalizeCourseLayouts(course).layouts!.map((layout) => ({ id: layout.id, name: layout.name }))} paceVisibility={systemControlPolicy.systems.find((system) => system.id === "pace")?.visibility ?? "hidden"} mobilityVisibility={systemControlPolicy.systems.find((system) => system.id === "mobility")?.visibility ?? "hidden"} staffingVisibility={systemControlPolicy.systems.find((system) => system.id === "staffing")?.visibility ?? "hidden"} onOperationsFocusHandled={consumeOperationsFocus} onAssignStaff={(staffId, courseId) => { runStaffCommand({ type: "reassign", staffId, courseId }); }} onScheduleStaff={(staffId, shiftStart, shiftEnd) => { runStaffCommand({ type: "schedule", staffId, shiftStart, shiftEnd }); }} onConfigureMobility={(buildingId, mode, policy) => dispatch({ type: "CONFIGURE_MOBILITY_PRODUCT", buildingId, mode, ...policy })} onPurchaseMobility={(buildingId, mode, quantity) => dispatch({ type: "PURCHASE_MOBILITY_FLEET", buildingId, mode, quantity })} onSalvageMobility={(buildingId, mode, quantity) => dispatch({ type: "SALVAGE_MOBILITY_FLEET", buildingId, mode, quantity, reservedFleetUnitIds: reservedMobilityFleetUnitIds(live.getSnapshot()?.state.m51) })} onSetPacePreset={live.setPacePreset} onUpdatePaceOperations={live.updatePaceOperations} onFocusHole={(holeId) => { const index = course.holes.findIndex((hole) => hole.id === holeId); const point = course.holes[index]?.green ?? course.holes[index]?.tee; if (index >= 0) setActiveHoleIndex(index); if (point) setMinimapJump((current) => ({ center: point, nonce: (current?.nonce ?? 0) + 1 })); setShowLiveOverview(false); setOperationsFocus(undefined); }} onSelectGolfer={(id) => { live.selectGolfer(id); setFollowSelected(true); setShowLiveOverview(false); setOperationsFocus(undefined); }} onClose={() => { setShowLiveOverview(false); setOperationsFocus(undefined); }} /></DeferredSurface>}
             {primaryNotice === "tee" && teeSetupPrompt && (

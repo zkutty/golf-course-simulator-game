@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_WORLD } from "../models/defaults";
+import type { Course } from "../models/types";
+import { createRetainedShotMotion } from "../rules/shotMotion";
+import { createLiveState, liveRenderData } from "./simulation";
+import { companyGround } from "./companyGround";
+import type { Golfer, Segment } from "./types";
+
+const origin = { x: 10, y: 10 };
+const walk: Segment = { kind: "walk", holeIndex: 0, from: { x: 4, y: 10 }, to: { x: 16, y: 10 }, dur: 2 };
+function party() {
+  const course: Course = { name: "Park", width: 24, height: 24, tiles: Array(576).fill("fairway"),
+    elevations: Array(576).fill(0), obstacles: [], buildings: [], baseGreenFee: 25, condition: 1, yardsPerTile: 10,
+    holes: [{ tee: walk.from, green: origin, parMode: "MANUAL", parManual: 3 }] };
+  const state = createLiveState(course, DEFAULT_WORLD, 0);
+  state.golfers = [1, 2, 3, 4].map((id): Golfer => ({
+    id, name: "Walker", groupId: "booked", courseId: "club", archetype: "casual", color: "#445511",
+    personality: { skill: .5, consistency: .5, patience: .5, spendPropensity: .5, prefs: { difficulty: 0, scenery: 0, price: 0 } },
+    segments: [walk], segIndex: 0, segElapsed: 1, pos: { ...origin }, ball: null,
+    holePar: [3], holeStrokes: [3], scoredHoles: 0, currentHole: 0, strokes: 0, scoreToPar: 0,
+    mood: .7, thought: null, thoughtUntil: 0, finished: false, spent: 0, wallet: 40, purchasedSegmentIndexes: [],
+  }));
+  return { state, course, players: state.golfers };
+}
+
+function shortPutt(id: number): Segment[] {
+  const at = (x: number) => ({ point: { x, y: 10 }, heightYards: 0 });
+  const from = at(10), to = at(10.1);
+  const motion = createRetainedShotMotion({
+    identity: { shotId: String(id), holeId: "one", shotNumber: 3, seed: id, club: "Putter", style: "stock", modelVersion: "test" },
+    yardsPerTile: 10, from, landing: from, physicalRest: to, flight: null, rollPath: [from, to], holed: true,
+  })!;
+  const wait: Segment = { kind: "pause", from: origin, to: origin, dur: 2, holeIndex: 0 };
+  return [wait, { ...wait, dur: .3 }, { kind: "flight", from: origin, to: to.point, motion, shot: "putt", dur: .3, holeIndex: 0 }];
+}
+
+describe("room for playing partners", () => {
+  it("keeps a stable order along a shared leg without moving the route or the balls", () => {
+    const { state, course, players } = party();
+    players[0].mobilityMode = "pushcart";
+    const before = structuredClone(players);
+    const rows = liveRenderData(state, [], course);
+    expect(new Set(rows.map(r => r.y)).size).toBe(4);
+    expect(rows.every(r => r.ballX == null && r.ballY == null && companyGround(course, r))).toBe(true);
+    expect(players).toEqual(before);
+    players.reverse();
+    expect(liveRenderData(state, [], course).reverse()).toEqual(rows);
+    for (const g of players) { g.segElapsed = walk.dur; g.pos = walk.to; }
+    for (const r of liveRenderData(state, rows, course)) expect(r).toMatchObject(walk.to);
+  });
+  it("gives a blocked arrival room to wait without a jump when play resumes", () => {
+    const { state, course, players } = party();
+    state.groups = [{ id: "booked", courseId: "club", bookedAt: 0, startedAt: 0, golferIds: [1, 2, 3, 4],
+      waitMinutes: 1, blocked: true, interventions: 0, pickups: 0, finishedAt: null }];
+    for (const g of players) { g.segElapsed = .05; g.pos = { x: 4.3, y: 10 }; }
+    const rows = liveRenderData(state, [], course);
+    const positions = rows.map(r => r.y);
+    expect(new Set(positions).size).toBe(4);
+    expect(rows.every(r => r.heldForGroup)).toBe(true);
+    state.groups[0].blocked = false;
+    expect(liveRenderData(state, rows, course).map(r => r.y)).toEqual(positions);
+    expect(rows.every(r => !r.heldForGroup)).toBe(true);
+  });
+  it("never fans out across water, under trees, into another party or alongside a riding cart", () => {
+    const { state, course, players } = party();
+    course.tiles.fill("water");
+    for (const r of liveRenderData(state, [], course)) expect(r).toMatchObject(origin);
+    course.tiles.fill("rough");
+    course.obstacles.push({ ...origin, type: "tree" });
+    for (const r of liveRenderData(state, [], course)) expect(r).toMatchObject(origin);
+    course.obstacles = [];
+    players[0].mobilityMode = "riding_cart";
+    players[0].segments = [{ ...walk, mobility: { requestedMode: "riding_cart", resolvedMode: "riding_cart", minutesSaved: 1, offPathTiles: 0 } }];
+    players[1].groupId = "other";
+    players[2].segments = [{ ...walk, from: walk.to, to: walk.from }];
+    for (const r of liveRenderData(state, [], course)) expect(r).toMatchObject(origin);
+    players[0].segments = [{ ...walk, mobility: { requestedMode: "riding_cart", resolvedMode: "walk", minutesSaved: 0, offPathTiles: 0 } }];
+    const fallback = liveRenderData(state, [], course);
+    expect(fallback[0].mobilityTravelMode).toBe("walk");
+    expect(fallback[0].y).not.toBe(origin.y);
+  });
+  it("steps back only during staged tap-in waits, and returns before the player's address", () => {
+    const { state, course, players } = party();
+    course.tiles.fill("green");
+    for (const g of players) g.segments = shortPutt(g.id);
+    const rows = liveRenderData(state, [], course);
+    expect(new Set(rows.map(r => r.y)).size).toBe(4);
+    expect(rows.every(r => Math.hypot(r.x - 10, r.y - 10) > 1 && !r.steppingAside)).toBe(true);
+    for (const g of players) g.segElapsed = 1.9;
+    expect(liveRenderData(state, rows, course).every(r => r.steppingAside)).toBe(true);
+    for (const g of players) { g.segIndex = 1; g.segElapsed = .1; }
+    for (const r of liveRenderData(state, rows, course)) expect(r).toMatchObject({
+      ...origin, ballX: 10, ballY: 10, shot: "putt", steppingAside: false,
+    });
+  });
+  it("does not stage concessions, a one-tick delay or a long putt", () => {
+    const { state, course, players } = party();
+    for (const g of players) g.segments = shortPutt(g.id);
+    players[0].segments[0].dur = .05;
+    players[0].segElapsed = .025;
+    players[3].segments[0].concession = { buildingType: "snack_bar", buildingX: 10, buildingY: 9, item: "Drink", amount: 2 };
+    players[1].segments[2].to = { x: 13, y: 10 };
+    players[2].groupId = undefined;
+
+    for (const r of liveRenderData(state, [], course)) expect(r).toMatchObject(origin);
+  });
+});

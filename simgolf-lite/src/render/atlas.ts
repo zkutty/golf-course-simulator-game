@@ -1,3 +1,4 @@
+import { activeBundleKey, setActiveBundleKey } from "./activeBiomeBundle";
 import { Assets, Spritesheet, Texture } from "pixi.js";
 import type { TerrainAtlasFrame } from "../game/render/terrainMaterials";
 import type { TerrainDetailFrame } from "../game/render/terrainDetails";
@@ -45,7 +46,7 @@ export type AtlasFrame = PropFrame | BuildingFrame | DecorationFrame;
  * clothing layer that gets the palette-swap tint at runtime. Row/column
  * semantics live in src/game/render/golferSprites.ts.
  */
-export type GolferAnimName = "walk" | "idle" | "swing" | "putt" | "cheer" | "mad";
+export type GolferAnimName = import("../game/render/golferSprites").GolferAnim;
 export type GolferFrame = `golfer${number}_${GolferAnimName}${"" | "_t"}_${number}_${number}`;
 
 const terrainSheets = new Map<string, Spritesheet>();
@@ -71,7 +72,7 @@ const bundlePromises = new Map<string, Promise<void>>();
 const overlayPromises = new Map<string, Promise<void>>();
 const loadedBiomeBundles = new Set<string>();
 const loadedSeasonalOverlays = new Set<string>();
-let activeBundleKey: string | null = null;
+
 let activeOverlayKey: string | null = null;
 let activeLoadRequest = 0;
 let activeActivationRequest = 0;
@@ -425,7 +426,7 @@ export async function loadAtlases(
       if (missing.length > 0) console.warn(`[atlas] ${key} natural-props atlas is missing ${missing.length} registry frames`, missing);
     }
     if (requestId !== activeLoadRequest) return superseded();
-    activeBundleKey = key;
+    setActiveBundleKey(key);
     activeOverlayKey = nextOverlayKey;
     activeActivationRequest = requestId;
     completePending();
@@ -454,7 +455,7 @@ export async function loadAtlases(
     if (requestId !== activeLoadRequest) return superseded();
     // Publish one explicit procedural/legacy generation rather than leaving
     // a prior biome bundle selected behind a newly requested course context.
-    activeBundleKey = null;
+    setActiveBundleKey(null);
     activeOverlayKey = null;
     activeActivationRequest = requestId;
     completePending();
@@ -573,9 +574,7 @@ export function loadedBiomeBundle(theme: LandTheme, quality: AtlasQuality): bool
  * distinct from residency: several biome/quality bundles may be cached, but
  * exactly one may supply frames to the live scene.
  */
-export function activeBiomeBundle(): string | null {
-  return activeBundleKey;
-}
+export { activeBiomeBundle } from "./activeBiomeBundle";
 
 /** True only when that optional overlay exists and finished loading. */
 export function loadedSeasonalOverlay(
@@ -738,7 +737,7 @@ export function __resetAtlasForTests(): void {
   overlayPromises.clear();
   loadedBiomeBundles.clear();
   loadedSeasonalOverlays.clear();
-  activeBundleKey = null;
+  setActiveBundleKey(null);
   activeOverlayKey = null;
   activeLoadRequest = 0;
   activeActivationRequest = 0;

@@ -1,6 +1,7 @@
 import type { GolferRenderData } from "../live/types";
 import type { Course } from "../models/types";
 import { normalizeM51CourseMobilityState } from "./mobility";
+import { cartPassengers } from "../live/mixedCompany";
 
 export type MobilityUnitVisualState = "riding_cart" | "pushcart" | "parked" | "walking_connection";
 export interface MobilityRenderUnit {
@@ -10,6 +11,9 @@ export interface MobilityRenderUnit {
   x: number;
   y: number;
   riderIds: number[];
+  dirX?: number;
+  dirY?: number;
+  riderColors?: string[];
   assignmentId?: string;
 }
 
@@ -35,14 +39,25 @@ export function mobilityRenderUnits(course: Course, golfers: readonly GolferRend
   }
   const units: MobilityRenderUnit[] = [];
   for (const [id, riders] of [...active.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const first = [...riders].sort((a, b) => a.id - b.id)[0];
-    units.push({ id, mode: first.mobilityUnitMode!, state: first.mobilityUnitMode === "riding_cart" ? "riding_cart" : "pushcart", x: first.x, y: first.y, riderIds: riders.map((row) => row.id).sort((a, b) => a - b), assignmentId: first.mobilityAssignmentId });
+    const ordered = [...riders].sort((a, b) => a.id - b.id);
+    const passengers = cartPassengers(ordered);
+    const first = passengers[0] ?? ordered.find(rider => rider.mobilityTravelMode === "pushcart") ?? ordered[0];
+    const travelling = first.mobilityTravelMode === undefined || first.mobilityTravelMode === first.mobilityUnitMode;
+    // A legacy on-foot rental with no resolved unit location cannot prove a
+    // cart at the person's feet. Let the fleet supply its rental bay below.
+    if (!travelling && (first.mobilityUnitX == null || first.mobilityUnitY == null)) continue;
+    units.push({ id, mode: first.mobilityUnitMode!, state: travelling ? first.mobilityUnitMode === "riding_cart" ? "riding_cart" : "pushcart" : "parked",
+      x: travelling ? first.x : first.mobilityUnitX!, y: travelling ? first.y : first.mobilityUnitY!,
+      riderIds: first.mobilityUnitMode === "riding_cart" ? passengers.map(rider => rider.id) : travelling ? [first.id] : [],
+      dirX: travelling ? first.dirX : first.mobilityParkedDirection?.x,
+      dirY: travelling ? first.dirY : first.mobilityParkedDirection?.y,
+      riderColors: passengers.map(rider => rider.color), assignmentId: first.mobilityAssignmentId });
   }
   for (const [assignmentId, riders] of [...walking.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const first = [...riders].sort((a, b) => a.id - b.id)[0];
     units.push({ id: `walk:${assignmentId}`, mode: "walk", state: "walking_connection", x: first.x, y: first.y, riderIds: riders.map((row) => row.id).sort((a, b) => a - b), assignmentId });
   }
-  const used = new Set(active.keys());
+  const used = new Set(units.map(unit => unit.id));
   const state = normalizeM51CourseMobilityState(course.m51, course);
   const parkedByBuilding = new Map<string, number>();
   for (const unit of Object.values(state.fleet).filter((unit) => unit.state === "available" && !used.has(unit.id)).sort((a, b) => a.id.localeCompare(b.id))) {

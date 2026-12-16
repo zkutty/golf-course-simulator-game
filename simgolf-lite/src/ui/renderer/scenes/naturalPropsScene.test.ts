@@ -774,6 +774,69 @@ describe("natural props scene ownership", () => {
     expect(sprite.alpha).toBe(1);
   });
 
+  it("reveals only foreground trees for live golfers and restores seasonal alpha without rebuilding", () => {
+    for (const rotation of ISO_ROTATIONS) {
+      const objects = new FakeContainer();
+      const scene = createNaturalPropsSceneSystem(
+        objects as unknown as PIXI.Container, new FakeContainer() as unknown as PIXI.Container, undefined,
+        { getAtlasTexture: () => ({ width: 64, height: 128 } as PIXI.Texture), createSprite: fakeSprite, createGraphics: fakeGraphics },
+      );
+      scene.create!(snapshot({ rotation, seasonalVisualState: seasonalVisualState({ course: snapshot().course, world: { ...DEFAULT_STATE.world, week: 48 }, day: 0 }) }));
+      const sprite = objects.children[0] as PIXI.Sprite;
+      const baseAlpha = sprite.alpha;
+      expect(baseAlpha).toBeLessThan(1);
+      const point = isoToWorld(sprite.position.x, sprite.position.y - sprite.height * .6, rotation);
+      const golfers = [{ x: point.x - .5, y: point.y - .5 }];
+      const tick = { nowMs: 0, animationsEnabled: false, treeSway: false, focus: null, golfers };
+      const rebuilds = scene.rebuildCount();
+      scene.tick(tick);
+      expect(sprite.alpha).toBeLessThan(baseAlpha);
+      expect(sprite.alpha).toBeLessThanOrEqual(.3);
+      scene.tick({ ...tick, coversEdit: () => true });
+      expect(sprite.alpha).toBeLessThanOrEqual(.18);
+      scene.tick({ ...tick, golfers: [] });
+      expect(sprite.alpha).toBe(baseAlpha);
+      expect(scene.rebuildCount()).toBe(rebuilds);
+      scene.destroy!();
+    }
+  });
+
+  it("reveals stacked crowns immediately and eases restoration while retaining edit and motion preferences", () => {
+    for (const reducedMotion of [false, true]) {
+      const objects = new FakeContainer();
+      const scene = createNaturalPropsSceneSystem(
+        objects as unknown as PIXI.Container, new FakeContainer() as unknown as PIXI.Container, undefined,
+        { getAtlasTexture: () => ({ width: 64, height: 128 } as PIXI.Texture), createSprite: fakeSprite, createGraphics: fakeGraphics },
+      );
+      const course = { ...snapshot().course, obstacles: [
+        { x: 8, y: 9, type: "tree" as const }, { x: 8, y: 10, type: "tree" as const },
+      ] };
+      scene.create!(snapshot({ course, obstacles: course.obstacles, reducedMotion }));
+      const trees = (objects.children as PIXI.Sprite[]).filter(sprite => sprite.label.startsWith("structure-prop:natural:"));
+      const source = trees[0];
+      // Share one canopy contact, retaining distinct depth ownership.
+      trees[1].position.set(source.position.x, source.position.y);
+      trees[1].width = source.width; trees[1].height = source.height;
+      trees[1].zIndex = source.zIndex + 1;
+      const point = isoToWorld(source.position.x, source.position.y - source.height * .6);
+      const golfers = [{ x: point.x - .5, y: point.y - .5 }];
+      const tick = { nowMs: 1000, animationsEnabled: true, treeSway: false, focus: null, golfers };
+      scene.tick(tick);
+      expect(trees.map(tree => tree.alpha)).toEqual([.24, .24]);
+      scene.tick({ ...tick, nowMs: 1080, golfers: [] });
+      if (reducedMotion) expect(trees.map(tree => tree.alpha)).toEqual([1, 1]);
+      else for (const tree of trees) expect(tree.alpha).toBeCloseTo(.81);
+      scene.tick({ ...tick, nowMs: 1090, golfers: [], coversEdit: () => true });
+      expect(trees.map(tree => tree.alpha)).toEqual([.18, .18]);
+      scene.tick({ ...tick, nowMs: 1160, golfers: [] });
+      expect(trees.map(tree => tree.alpha)).toEqual([1, 1]);
+      scene.tick({ ...tick, nowMs: 1200 });
+      scene.tick({ ...tick, nowMs: 1210, animationsEnabled: false, golfers: [] });
+      expect(trees.map(tree => tree.alpha)).toEqual([1, 1]);
+      scene.destroy!();
+    }
+  });
+
   it("creates no display objects when natural obstacles are hidden", () => {
     const objects = new FakeContainer();
     const decals = new FakeContainer();

@@ -212,7 +212,10 @@ buildAtlas(TERRAIN_SRC, "terrain", () => true, "2");
 buildAtlas(TERRAIN_DETAILS_SRC, "terrain-details", () => true, "2");
 buildAtlas(NATURAL_SRC, "natural-props");
 buildAtlas(BUILDING_SRC, "buildings-decor", (name) => new RegExp(`^(clubhouse|pro_shop|snack_bar|cart_rental|(?:${themePattern})_(?:clubhouse|pro_shop|snack_bar|cart_rental)_t[123]|(?:${themePattern})_(?:fence|bench|tee_sign|lamp|bin|parked_cart|flower_bed|planter|ornamental_feature|bridge|boardwalk|bridge_approach))\\.png$`).test(name));
-buildAtlas(path.join(SRC, "golfers"), "golfers");
+// Wider shelves keep the eight independently drawn stroke rows below
+// the 4096px texture limit on both the legacy and hashed delivery paths.
+const golferPacking = { maxWidth: 2048 };
+buildAtlas(path.join(SRC, "golfers"), "golfers", undefined, "1", golferPacking);
 
 // M35 delivery contract: one immutable, content-hashed bundle per biome and
 // quality tier. The stable manifest is the only discovery URL; the service
@@ -265,7 +268,7 @@ manifest.core.golfers = buildAtlas(
   "core-golfers",
   () => true,
   "1",
-  { hashed: true, outDir: BIOME_OUT_DIR },
+  { ...golferPacking, hashed: true, outDir: BIOME_OUT_DIR },
 );
 
 function copyFieldAsset(theme, quality, terrain) {

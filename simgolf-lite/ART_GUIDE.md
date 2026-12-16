@@ -75,20 +75,28 @@ Supporting colors: trunk brown `#5d4330`, canopy greens `#3f8a3f`→`#77c46a`
   `{base}_{row}_{col}` inside `public/atlases/golfers.png/json`.
 - **Two layers per frame**: the base sheet carries skin/pants/shoes/club in
   real colors; the `_t` twin (`golfer{v}_{anim}_t.grid….png`) carries shirt
-  + hat in **grayscale** (~2 value steps around #d2d2d2) and is tinted at
+  + hat accents in **grayscale** (~2 value steps around #d2d2d2) and is tinted at
   runtime with the golfer's color — author clothing light enough to tint.
-- **Direction rows** (5 authored, 3 mirrored at runtime):
-  rows 0..4 = screen octants `[s, sw, w, nw, n]`; se/e/ne are mirrored from
-  sw/w/nw. walk/idle rows are the octant the character FACES; swing/putt
-  rows are the octant the ball TRAVELS (stance is authored 90° off-target,
-  right-handed; mirrored rows read as left-handers).
-- **Animations**: walk 6f, idle 2f, swing 8f (0–5 windup→contact, 6–7
-  follow-through/finish; contact must be frame 5), putt 4f (0–2
-  stroke→contact, 3 hold), cheer 4f + mad 4f (single row, facing s).
-  Frame timing lives in `src/game/render/golferSprites.ts` — replacement
-  art must keep frame counts and the contact-frame positions.
-- Regenerate placeholders: `npm run gen:sprites` (golfer generator is
-  `scripts/gen-golfer-sprites.mjs`), then `npm run build:atlas`.
+- **Direction rows**. Walk, step and idle show five facing rows
+  `[s, sw, w, nw, n]` with mirrors for the eastern views. Swing and putt
+  show eight independent target rows `[s, sw, w, nw, n, ne, e, se]`.
+  Every player is right-handed. Their left shoulder leads, their left
+  glove sits above the bare trail hand, and the right heel lifts through
+  the finish. Never reflect a stroke frame. Keep the same grip in the
+  opening group's continuous rig.
+- **Animations**. Carry walk uses six frames and the short, bag-free step
+  uses four. Idle uses two. Full swings play columns 0–5 through contact,
+  then 6, 8, 9 and 7 for the release, extension, wrap and balanced finish.
+  Keep the hands and chest together on the takeaway. Start the downswing
+  with the hips while the club stays back, then lift the trailing heel.
+  A chip uses the lower keys of that clip. Putts use four frames with
+  contact at frame 2. The four-frame fist lift and sigh stay grounded.
+  Frame selection lives in `src/game/render/golferSprites.ts`.
+- Regenerate the character grids with `node scripts/gen-golfer-sprites.mjs`
+  and repack with `npm run build:atlas`. Both delivery paths use the same
+  pixels. Validate them with `npx vitest run src/game/render/golferAtlas.test.ts`.
+  The October concept packet below documents the former five-row baseline.
+  Its historical assets and accepted review are frozen.
 
 ## Asset pipeline
 

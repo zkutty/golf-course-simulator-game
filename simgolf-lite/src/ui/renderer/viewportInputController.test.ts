@@ -283,6 +283,193 @@ describe("ViewportInputController", () => {
     controller.destroy();
   });
 
+  it.each([0, 90, 180, 270] as const)("keeps a fast elevated ball visible during eased Follow at rotation %s", (rotation) => {
+    const panel = { left: 14, top: 58, right: 318, bottom: 590 };
+    const { config, controller, advance } = harness({ rotation, cameraSmoothing: true }, () => panel);
+    controller.initializeDefault();
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 8, y: 7 });
+    advance(2000);
+    for (const [x, y, elevation] of [[10, 7, 4], [18, 9, 12], [29, 13, 16], [35, 20, 2]] as const) {
+      controller.followTarget({ x, y }, { elevation, movingBall: true });
+      advance(16);
+      const ball = controller.worldPointToScreen(x, y, elevation);
+      expect(ball.x).toBeGreaterThanOrEqual(318 + (800 - 318) * .12 - .001);
+      expect(ball.x).toBeLessThanOrEqual(800 - (800 - 318) * .12 + .001);
+      expect(ball.y).toBeGreaterThanOrEqual(600 * .12 - .001);
+      expect(ball.y).toBeLessThanOrEqual(600 * .88 + .001);
+      expect(controller.cameraSnapshot().zoom).toBeCloseTo(2, 4);
+    }
+    controller.destroy();
+  });
+
+  it("eases walking without moving the view for small stationary target noise", () => {
+    const { config, controller, advance } = harness({ cameraSmoothing: true });
+    controller.initializeDefault();
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 8, y: 7 });
+    advance(2000);
+    const quiet = controller.cameraSnapshot();
+    for (let frame = 0; frame < 60; frame++) {
+      controller.followTarget({ x: 8 + Math.sin(frame) * .06, y: 7 });
+      advance(16);
+    }
+    expect(controller.cameraSnapshot().tcx).toBe(quiet.tcx);
+    expect(controller.cameraSnapshot().tcy).toBe(quiet.tcy);
+    let previous = controller.cameraSnapshot().cx;
+    for (let frame = 0; frame < 40; frame++) {
+      controller.followTarget({ x: 8 + frame * .12, y: 7 });
+      advance(16);
+      const current = controller.cameraSnapshot().cx;
+      expect(current).toBeGreaterThanOrEqual(previous - .0001);
+      expect(current - previous).toBeLessThan(.15);
+      previous = current;
+    }
+    controller.destroy();
+  });
+
+  it("lets manual takeover clear the fast-ball visibility correction immediately", () => {
+    const { config, controller, element, advance } = harness({ cameraSmoothing: true });
+    controller.initializeDefault();
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 32, y: 20 }, { elevation: 12, movingBall: true });
+    advance(16);
+    element.dispatchEvent(pointerEvent("pointerdown", { button: 2 }));
+    element.dispatchEvent(pointerEvent("pointermove", { clientX: 460 }));
+    element.dispatchEvent(pointerEvent("pointerup", { button: 2 }));
+    const manual = controller.cameraSnapshot();
+    controller.followTarget({ x: 2, y: 2 }, { elevation: 20, movingBall: true });
+    advance(1000);
+    expect(controller.cameraSnapshot()).toEqual(manual);
+    controller.destroy();
+  });
+
+  it.each([0, 90, 180, 270] as const)("frames tee company and landing together, then restores Follow zoom at rotation %s", (rotation) => {
+    const { config, controller, advance } = harness({ rotation, cameraSmoothing: true },
+      () => ({ left: 14, top: 58, right: 318, bottom: 590 }));
+    controller.initializeDefault();
+    controller.setZoomForTest(2.5);
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 8, y: 7 });
+    advance(2000);
+    controller.followTarget({ x: 32, y: 12 }, { context: [{ x: 8, y: 7 }] });
+    advance(2000);
+    const wideZoom = controller.cameraSnapshot().zoom;
+    expect(wideZoom).toBeLessThan(2.5);
+    for (const [x, y] of [[8, 7], [32, 12]]) {
+      const visible = controller.worldPointToScreen(x, y);
+      expect(visible.x).toBeGreaterThan(318 + 24);
+      expect(visible.x).toBeLessThan(800 - 24);
+      expect(visible.y).toBeGreaterThan(24);
+      expect(visible.y).toBeLessThan(600 - 24);
+    }
+    controller.followTarget({ x: 32, y: 12 }, { context: [{ x: 20, y: 10 }] });
+    advance(2000);
+    expect(controller.cameraSnapshot().zoom).toBeGreaterThan(wideZoom);
+    controller.followTarget({ x: 32, y: 12 });
+    advance(2000);
+    expect(controller.cameraSnapshot().zoom).toBeCloseTo(2.5, 4);
+    controller.destroy();
+  });
+
+  it("retains a player's wheel zoom after manual takeover of a wide tee-company frame", () => {
+    const { config, controller, element, advance } = harness({ cameraSmoothing: true });
+    controller.initializeDefault();
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 32, y: 12 }, { context: [{ x: 8, y: 7 }] });
+    advance(500);
+    element.dispatchEvent(Object.assign(new Event("wheel", { cancelable: true }),
+      { deltaY: -120, deltaMode: 0, clientX: 400, clientY: 300 }));
+    const zoom = controller.cameraSnapshot().tzoom;
+    controller.followTarget({ x: 32, y: 12 });
+    advance(2000);
+    expect(controller.cameraSnapshot().tzoom).toBe(zoom);
+    expect(controller.cameraSnapshot().zoom).toBeCloseTo(zoom, 4);
+    controller.destroy();
+  });
+
+  it.each([1, -1])("leads a long solo drive gradually at its chosen zoom and centers the finish (direction %s)", (direction) => {
+    const startX = direction > 0 ? 8 : 32;
+    const destination = { x: direction > 0 ? 32 : 8, y: 10, elevation: 0 };
+    const { config, controller, advance } = harness({ cameraSmoothing: true });
+    controller.initializeDefault();
+    controller.setZoomForTest(2.5);
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: startX, y: 10 });
+    advance(2000);
+    const initial = controller.cameraSnapshot();
+    controller.followTarget({ x: startX, y: 10 }, { movingBall: true,
+      lead: { destination, progress: 0 } });
+    advance(16);
+    expect(controller.cameraSnapshot().cx).toBeCloseTo(initial.cx, 4);
+    expect(controller.cameraSnapshot().cy).toBeCloseTo(initial.cy, 4);
+    let last = controller.cameraSnapshot();
+    for (let frame = 1; frame <= 24; frame++) {
+      const progress = frame / 24;
+      const x = startX + (destination.x - startX) * progress;
+      const elevation = Math.sin(progress * Math.PI) * 6;
+      controller.followTarget({ x, y: 10 }, { movingBall: true, elevation,
+        lead: { destination, progress } });
+      advance(16);
+      const current = controller.cameraSnapshot();
+      expect((current.cx - last.cx) * direction).toBeGreaterThanOrEqual(-.001);
+      expect(current.zoom).toBe(2.5);
+      const ball = controller.worldPointToScreen(x, 10, elevation);
+      expect(ball.x).toBeGreaterThanOrEqual(800 * .12 - .001);
+      expect(ball.x).toBeLessThanOrEqual(800 * .88 + .001);
+      last = current;
+    }
+    advance(2000);
+    expect(controller.worldPointToScreen(destination.x, destination.y)).toMatchObject({ x: expect.closeTo(400, 2), y: expect.closeTo(300, 2) });
+    controller.destroy();
+  });
+
+  it("keeps anticipatory lead off when camera smoothing is disabled", () => {
+    const { config, controller, advance } = harness();
+    controller.initializeDefault();
+    controller.update({ ...config, followGolferId: 3 });
+    controller.followTarget({ x: 8, y: 7 });
+    const initial = controller.cameraSnapshot();
+    controller.followTarget({ x: 8, y: 7 }, { movingBall: true,
+      lead: { destination: { x: 32, y: 12 }, progress: .1 } });
+    advance(16);
+    expect(controller.cameraSnapshot()).toEqual(initial);
+    controller.destroy();
+  });
+
+  it.each([1, -1])("reduces the largest camera step on a compressed long drive (direction %s)", (direction) => {
+    const peakStep = (withLead: boolean) => {
+      const { config, controller, advance, resize } = harness({ cameraSmoothing: true });
+      controller.initializeDefault();
+      resize(640, 468);
+      const origin = { x: direction > 0 ? 9 : 31, y: 10 };
+      const destination = { x: direction > 0 ? 30 : 10, y: 10 };
+      controller.update({ ...config, followGolferId: 3 });
+      controller.followTarget(origin);
+      advance(2000);
+      let previous = worldToIso(controller.cameraSnapshot().cx, controller.cameraSnapshot().cy);
+      let peak = 0;
+      // A short flight with one repeated fixed-step sample followed by a
+      // slower rollout, like the live accelerated shot handoff.
+      for (const progress of [.043, .105, .166, .227, .227, .289, .35, .412, .473, .535, .596, .657, .719, .78, .842, .903, .965, 1]) {
+        const ground = progress < .72 ? progress / .72 * .9
+          : .9 + .1 * (1 - ((1 - progress) / .28) ** 2);
+        const point = { x: origin.x + (destination.x - origin.x) * ground, y: 10 };
+        const elevation = progress < .72 ? Math.sin(progress / .72 * Math.PI) * 12 : 0;
+        controller.followTarget(point, { elevation, movingBall: true,
+          ...(withLead ? { lead: { destination, progress } } : {}) });
+        advance(16.67);
+        const camera = controller.cameraSnapshot();
+        const current = worldToIso(camera.cx, camera.cy);
+        peak = Math.max(peak, Math.hypot(current.x - previous.x, current.y - previous.y) * camera.zoom);
+        previous = current;
+      }
+      controller.destroy();
+      return peak;
+    };
+    expect(peakStep(true)).toBeLessThan(peakStep(false));
+  });
+
   it("stops an unfinished Follow transition at the current view when manual navigation takes over", () => {
     const { config, controller, element, advance } = harness({ cameraSmoothing: true });
     controller.initializeDefault();

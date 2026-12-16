@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type * as PIXI from "pixi.js";
 import { DEFAULT_STATE } from "../../../game/gameState";
 import { getPinPosition } from "../../../game/models/courseSetup";
-import type { Hole } from "../../../game/models/types";
+import type { Hole, Point } from "../../../game/models/types";
 import { deriveCourseSceneCamera } from "../../../game/render/courseSceneCamera";
 import { deriveCourseSceneComposition } from "../../../game/render/courseSceneComposition";
 import { tileCenterIso } from "../../../game/render/iso";
@@ -54,7 +54,7 @@ function graphics() {
     visible: true,
     label: "",
     zIndex: 0,
-    position: { set: vi.fn() },
+    position: { x: 0, y: 0, set: vi.fn(function (this: Point, x: number, y: number) { this.x = x; this.y = y; }) },
     clear: vi.fn(),
     ellipse: vi.fn(),
     fill: vi.fn(),
@@ -204,6 +204,28 @@ describe("hole marker scene ownership", () => {
     scene.tick(40, []);
     expect(flag.poly).toHaveBeenCalled();
     expect(scene.rebuildCount()).toBe(1);
+    scene.destroy?.();
+  });
+
+  it("tends only an overlapping foreground pennant beyond the usual cup radius", () => {
+    const decals = container(), objects = container();
+    const scene = createHoleMarkersSceneSystem(decals as unknown as PIXI.Container, objects as unknown as PIXI.Container,
+      { createGraphics: () => graphics() as unknown as PIXI.Graphics });
+    const behind = { x: 10.03, y: 10.24, currentHoleId: HOLE.id };
+    scene.create?.(snapshot({ rotation: 180 }));
+    const flag = objects.children[0] as ReturnType<typeof graphics>;
+    flag.poly.mockClear();
+    scene.tick(10, [behind]);
+    expect(flag.poly).not.toHaveBeenCalled();
+    expect(flag.circle).toHaveBeenCalledTimes(2);
+    scene.tick(20, [{ ...behind, currentHoleId: "other" }]);
+    expect(flag.poly).toHaveBeenCalled();
+    flag.poly.mockClear();
+    scene.tick(30, [{ ...behind, x: 11.5 }]);
+    expect(flag.poly).toHaveBeenCalled();
+    flag.poly.mockClear();
+    scene.tick(40, [{ ...behind, x: 8, y: 8 }]);
+    expect(flag.poly).toHaveBeenCalled();
     scene.destroy?.();
   });
 

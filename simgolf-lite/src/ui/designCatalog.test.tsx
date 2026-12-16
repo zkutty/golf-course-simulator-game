@@ -22,6 +22,7 @@ import { TERRAIN_KINDS } from "../game/render/terrainMaterials";
 import { seasonalVisualState } from "../game/presentation/seasonalVisualState";
 import type { Decoration } from "../game/models/types";
 import { translate } from "../i18n/core";
+import { designEditingMode } from "./designEditingMode";
 import { DesignDock, PathWidthControl } from "./DesignDock";
 import {
   buildDesignCatalog,
@@ -29,6 +30,17 @@ import {
 } from "./designCatalog";
 
 describe("registry-driven Design dock catalog", () => {
+  it("resumes every tool exactly as the full catalog would, even with the dock closed", () => {
+    for (const theme of BIOME_KEYS) {
+      const catalog = buildDesignCatalog({ theme, season: "summer", weatherKind: "clear" });
+      for (const item of Object.values(catalog).flat()) {
+        expect(designEditingMode(item.id), item.id).toBe(item.obstacleType ? "OBSTACLE" : item.decorationKind ? "DECOR" : "PAINT");
+      }
+    }
+    expect(designEditingMode("plant:missing")).toBe("PAINT");
+    expect(designEditingMode("decor:missing")).toBe("PAINT");
+  });
+
   it("covers every registered terrain, plant, and decor in every biome and season", () => {
     for (const theme of BIOME_KEYS) {
       for (const season of ["spring", "summer", "autumn", "winter"] as const) {

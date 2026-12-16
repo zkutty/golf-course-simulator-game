@@ -85,6 +85,16 @@ export interface ViewportScreenRect {
   bottom: number;
 }
 
+/** Presentation facts for the live ball; never changes the simulation. */
+export interface ViewportFollowFocus {
+  elevation?: number;
+  movingBall?: boolean;
+  /** Other subjects to retain during a tee-company shot and walk handoff. */
+  context?: readonly (Point & { elevation?: number })[];
+  /** A long solo shot can begin moving the view before it reaches an edge. */
+  lead?: { destination: Point & { elevation?: number }; progress: number };
+}
+
 export interface ViewportEditorPresentation {
   terrainPreview: TerrainStrokePreview | null;
   fineGreenPreview: FineGreenSculptPreview | null;
@@ -357,6 +367,9 @@ export class ViewportInputController {
   private openingSaved: { cx: number; cy: number; zoom: number } | null = null;
   private followedGolferId: number | null = null;
   private golferFollowCanceled = false;
+  private liveFollowFocus: { point: Point; elevation: number; movingBall: boolean; leading: boolean } | null = null;
+  private followPreferredZoom: number | null = null;
+  private followContextActive = false;
   private keys = new Set<BindingAction>();
   private edgePointer: Point | null = null;
   private pan: PanState | null = null;
@@ -409,6 +422,9 @@ export class ViewportInputController {
     const previousToolRotation = this.config.rotation;
     if (config.followGolferId !== this.config.followGolferId) {
       this.followedGolferId = null;
+      this.liveFollowFocus = null;
+      this.followPreferredZoom = null;
+      this.followContextActive = false;
       this.golferFollowCanceled = false;
       if (config.followGolferId != null) {
         this.edgePointer = null;
@@ -560,9 +576,12 @@ export class ViewportInputController {
     this.config.onFlyoverEnd?.();
   }
 
-  followTarget(point: Point): void {
+  followTarget(point: Point, options: ViewportFollowFocus = {}): void {
     const id = this.config.followGolferId;
     if (id == null || this.golferFollowCanceled || this.flyover || this.config.openingWatch || this.config.cameraState) return;
+    const elevation = options.elevation ?? 0;
+    if (![point.x, point.y, elevation].every(Number.isFinite)) return;
+    this.liveFollowFocus = { point: { ...point }, elevation, movingBall: options.movingBall === true, leading: !!options.lead };
     if (this.followedGolferId !== id) {
       this.followedGolferId = id;
       // A whole-course fit leaves golfers too small to watch. Raise the zoom
@@ -570,19 +589,70 @@ export class ViewportInputController {
       const { width, height } = this.viewport();
       const playZoom = Math.min(2, Math.max(1.2, Math.min(width, height) / 300));
       const zoom = Math.max(this.camera.tzoom, playZoom);
+      this.followPreferredZoom = zoom;
       const quiet = this.followQuietBounds();
-      const focus = worldToIso(point.x, point.y, 0, this.rotation);
+      const focus = worldToIso(point.x, point.y, elevation, this.rotation);
       const center = isoToWorld(
         focus.x - ((quiet.left + quiet.right) / 2 - width / 2) / zoom,
         focus.y - ((quiet.top + quiet.bottom) / 2 - height / 2) / zoom,
         this.rotation,
       );
       this.setFrame({ center, zoom }, !this.config.cameraSmoothing, true);
+      if (!options.context?.length) return;
+    }
+    if (options.context?.length) {
+      const projected = [worldToIso(point.x, point.y, elevation, this.rotation),
+        ...options.context.map((subject) => worldToIso(subject.x, subject.y, subject.elevation ?? 0, this.rotation))];
+      const left = Math.min(...projected.map((subject) => subject.x));
+      const right = Math.max(...projected.map((subject) => subject.x));
+      const top = Math.min(...projected.map((subject) => subject.y));
+      const bottom = Math.max(...projected.map((subject) => subject.y));
+      const safe = this.followQuietBounds(.14);
+      const zoom = Math.max(this.minimumZoom(), Math.min(this.followPreferredZoom ?? this.camera.tzoom,
+        (safe.right - safe.left) / (right - left + 64), (safe.bottom - safe.top) / (bottom - top + 64)));
+      const { width, height } = this.viewport();
+      const center = isoToWorld((left + right) / 2 - ((safe.left + safe.right) / 2 - width / 2) / zoom,
+        (top + bottom) / 2 - ((safe.top + safe.bottom) / 2 - height / 2) / zoom, this.rotation);
+      const next = this.clampCenter(center.x, center.y, zoom);
+      this.camera.tcx = next.x;
+      this.camera.tcy = next.y;
+      this.camera.tzoom = zoom;
+      this.followContextActive = true;
+      return;
+    }
+    if (this.followContextActive) {
+      this.camera.tzoom = this.followPreferredZoom ?? this.camera.tzoom;
+      this.followContextActive = false;
+    }
+    if (options.lead && this.config.cameraSmoothing) {
+      const focus = worldToIso(point.x, point.y, elevation, this.rotation);
+      const destination = options.lead.destination;
+      const landing = worldToIso(destination.x, destination.y, destination.elevation ?? 0, this.rotation);
+      const dx = landing.x - focus.x;
+      const dy = landing.y - focus.y;
+      const remaining = Math.hypot(dx, dy);
+      const { width, height } = this.viewport();
+      const quiet = this.followQuietBounds();
+      const ramp = Math.max(0, Math.min(1, options.lead.progress / .12));
+      const ease = ramp * (2 - ramp);
+      // Ramp from zero rather than jumping toward the distant green on the
+      // contact frame. Remaining distance naturally brings the lead to zero
+      // at rest, leaving the landing centered without an arrival correction.
+      const lead = Math.min(remaining * .44, Math.min(width, height) * .36 / this.camera.tzoom) * ease;
+      const fraction = remaining > 0 ? lead / remaining : 0;
+      const center = isoToWorld(
+        focus.x + dx * fraction - ((quiet.left + quiet.right) / 2 - width / 2) / this.camera.tzoom,
+        focus.y + dy * fraction - ((quiet.top + quiet.bottom) / 2 - height / 2) / this.camera.tzoom,
+        this.rotation,
+      );
+      const next = this.clampCenter(center.x, center.y);
+      this.camera.tcx = next.x;
+      this.camera.tcy = next.y;
       return;
     }
     // Keep a quiet central area instead of moving the course for each step or
     // ball update. Measure against the target so smoothing cannot add drift.
-    const focus = worldToIso(point.x, point.y, 0, this.rotation);
+    const focus = worldToIso(point.x, point.y, elevation, this.rotation);
     const center = worldToIso(this.camera.tcx, this.camera.tcy, 0, this.rotation);
     const { width, height } = this.viewport();
     const quiet = this.followQuietBounds();
@@ -827,7 +897,14 @@ export class ViewportInputController {
       const dy = this.edgePointer.y < margin ? -1 : this.edgePointer.y > this.ports.element.clientHeight - margin ? 1 : 0;
       moved = this.panByScreenDelta(dx, dy, dtMs, this.config.edgeScrollSpeed) || moved;
     }
-    const smoothing = this.config.cameraSmoothing ? 1 - Math.exp(-dtMs / 90) : 1;
+    const followingGolfer = this.liveFollowFocus && !this.golferFollowCanceled
+      && this.config.followGolferId != null && !this.flyover && !this.config.cameraState && !this.config.openingWatch;
+    // A slower follow settles footsteps and direction changes without making
+    // manual navigation feel heavy. The ball guard below bounds shot lag.
+    // A drive crosses the viewport much faster than a walking golfer. Start
+    // following early enough to avoid a last-frame jump at the viewport edge.
+    const responseMs = followingGolfer ? (this.liveFollowFocus?.leading ? 84 : 150) : 90;
+    const smoothing = this.config.cameraSmoothing ? 1 - Math.exp(-dtMs / responseMs) : 1;
     const snap = (from: number, to: number) => Math.abs(from - to) < 1e-4 ? to : from + (to - from) * smoothing;
     const nextX = snap(camera.cx, camera.tcx);
     const nextY = snap(camera.cy, camera.tcy);
@@ -837,6 +914,30 @@ export class ViewportInputController {
       camera.cy = nextY;
       camera.zoom = nextZoom;
       moved = true;
+    }
+    if (followingGolfer && this.liveFollowFocus?.movingBall) {
+      const { point, elevation } = this.liveFollowFocus;
+      const focus = worldToIso(point.x, point.y, elevation, this.rotation);
+      const center = worldToIso(camera.cx, camera.cy, 0, this.rotation);
+      const { width, height } = this.viewport();
+      const safe = this.followQuietBounds(0.12);
+      const screenX = width / 2 + (focus.x - center.x) * camera.zoom;
+      const screenY = height / 2 + (focus.y - center.y) * camera.zoom;
+      const visibleX = Math.max(safe.left, Math.min(safe.right, screenX));
+      const visibleY = Math.max(safe.top, Math.min(safe.bottom, screenY));
+      if (screenX !== visibleX || screenY !== visibleY) {
+        // Fast time scales may move a shot farther than the easing can catch
+        // in one frame. Correct only enough to retain the visible ball.
+        const visibleCenter = isoToWorld(
+          focus.x - (visibleX - width / 2) / camera.zoom,
+          focus.y - (visibleY - height / 2) / camera.zoom,
+          this.rotation,
+        );
+        const next = this.clampCenter(visibleCenter.x, visibleCenter.y, camera.zoom);
+        camera.cx = next.x;
+        camera.cy = next.y;
+        moved = true;
+      }
     }
     if (this.rotationTween) {
       const progress = Math.min(1, (at - this.rotationTween.start) / ROTATE_TWEEN_MS);
@@ -1117,13 +1218,16 @@ export class ViewportInputController {
     // cancellation, and must not pull a manual pan back to the golfer.
     this.golferFollowCanceled = true;
     this.followedGolferId = null;
+    this.liveFollowFocus = null;
+    this.followPreferredZoom = null;
+    this.followContextActive = false;
     this.camera.tcx = this.camera.cx;
     this.camera.tcy = this.camera.cy;
     this.camera.tzoom = this.camera.zoom;
     this.config.onGolferFollowCanceled?.();
   }
 
-  private followQuietBounds(): ViewportScreenRect {
+  private followQuietBounds(inset = 0.34): ViewportScreenRect {
     const { width, height } = this.viewport();
     let area = { left: 0, top: 0, right: width, bottom: height };
     const occlusion = this.ports.followOcclusion?.();
@@ -1142,8 +1246,8 @@ export class ViewportInputController {
     }
     // The central 32% leaves room for the full sprite/ring and avoids following
     // every footstep. Its asymmetric position keeps the subject off the panel.
-    const insetX = (area.right - area.left) * 0.34;
-    const insetY = (area.bottom - area.top) * 0.34;
+    const insetX = (area.right - area.left) * inset;
+    const insetY = (area.bottom - area.top) * inset;
     return { left: area.left + insetX, right: area.right - insetX,
       top: area.top + insetY, bottom: area.bottom - insetY };
   }

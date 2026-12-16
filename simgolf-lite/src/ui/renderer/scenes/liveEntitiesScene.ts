@@ -1,6 +1,8 @@
+import { crossingSurface } from "../../../game/render/crossingSurface";
 import { destroySceneSubtree } from "../../../game/render/destroySceneSubtree";
 import * as PIXI from "pixi.js";
 import type { GolferRenderData, LiveBallMotionV1 } from "../../../game/live/types";
+import { cartPassengers, isCartTravel } from "../../../game/live/mixedCompany";
 import type { Terrain } from "../../../game/models/types";
 import { ELEVATION_STEP_YARDS } from "../../../game/rules/obstacleCollision";
 import type { ShotMotionEventKind } from "../../../game/rules/shotMotion";
@@ -40,7 +42,7 @@ import {
   type GolferReaction,
 } from "../../../game/render/golferSprites";
 import { entityDepth } from "../../../game/render/objectPlacement";
-import { tileCenterIso, type IsoRotation } from "../../../game/render/iso";
+import { ELEVATION_STEP_PX, tileCenterIso, type IsoRotation } from "../../../game/render/iso";
 import {
   MAX_ACTIVE_IMPACTS,
   MAX_ACTIVE_RIPPLES,
@@ -52,6 +54,7 @@ import {
 } from "../../../render/atlas";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
+import type { ViewportFollowFocus } from "../viewportInputController";
 
 function retainedImpactTerrain(motion: LiveBallMotionV1, kind: ShotMotionEventKind): string | null {
   if (kind === "collision") return motion.collisionTerrain;
@@ -89,6 +92,7 @@ interface GolferEntry {
     tint: number;
     lastFrame: string;
     walkPhase: number;
+    lastStrideMs: number;
     lastPos: { x: number; y: number } | null;
     dirX: number;
     dirY: number;
@@ -107,6 +111,7 @@ interface LiveEntityAuthority {
   readonly course: RenderSnapshot["course"];
   readonly effectiveTiles: readonly Terrain[];
   readonly rotation: IsoRotation;
+  readonly deckHeightAt: RenderSnapshot["surfaceHeightAt"];
   readonly surfaceHeightAt: RenderSnapshot["surfaceHeightAt"];
   readonly reducedMotion: boolean;
 }
@@ -140,7 +145,7 @@ export interface LiveEntityTickInput {
   readonly followSelected?: boolean;
   readonly cullBounds: LiveEntityCullBounds;
   readonly worldPointToScreen: (x: number, y: number, elevation?: number) => { x: number; y: number };
-  readonly followCamera: (x: number, y: number) => void;
+  readonly followCamera: (x: number, y: number, focus?: ViewportFollowFocus) => void;
   readonly startleAtmosphere: (point: { x: number; y: number }, nowMs: number) => void;
   /** Preserves the legacy ordering: golfer retirement -> M51 mobility -> emotes. */
   readonly tickMobilityEntities: () => void;
@@ -277,6 +282,7 @@ export function createLiveEntitiesSceneSystem(
 
   let authority: LiveEntityAuthority | null = null;
   const pool = new Map<number, GolferEntry>();
+  let followLanding: { id: number; holeId: string | undefined; x: number; y: number; company: boolean } | null = null;
   const bubbles = new Map<number, PIXI.Container>();
   let scheduler = createEmoteScheduler();
   let simMovingAt = 0;
@@ -289,6 +295,7 @@ export function createLiveEntitiesSceneSystem(
       course: snapshot.course,
       effectiveTiles: snapshot.effectiveTiles,
       rotation: snapshot.rotation,
+      deckHeightAt: crossingSurface(snapshot.course, snapshot.surfaceHeightAt),
       surfaceHeightAt: snapshot.surfaceHeightAt,
       reducedMotion: snapshot.reducedMotion,
     };
@@ -319,6 +326,7 @@ export function createLiveEntitiesSceneSystem(
     simMovingAt = 0;
     ripples = [];
     impacts = [];
+    followLanding = null;
   };
 
   const clear = () => {
@@ -408,7 +416,7 @@ export function createLiveEntitiesSceneSystem(
 
   function tickGolferEntities(
     input: LiveEntityTickInput,
-    { course, effectiveTiles, rotation, surfaceHeightAt, reducedMotion }: LiveEntityAuthority,
+    { course, effectiveTiles, rotation, surfaceHeightAt, deckHeightAt, reducedMotion }: LiveEntityAuthority,
     golfers: readonly GolferRenderData[],
     trackPopulation: boolean,
   ) {
@@ -423,8 +431,17 @@ export function createLiveEntitiesSceneSystem(
       startleAtmosphere,
       tickMobilityEntities,
     } = input;
+    if (!followSelected || reducedMotion || !golfers.some((golfer) => golfer.id === selectedGolferId && !golfer.leavingCourse)) {
+      followLanding = null;
+    }
     const seen = new Set<number>();
     const golferById = new Map<number, GolferRenderData>();
+    const cartGroups = new Map<string, GolferRenderData[]>();
+    for (const golfer of golfers) if (golfer.mobilityUnitId && golfer.mobilityUnitMode === "riding_cart") {
+      const riders = cartGroups.get(golfer.mobilityUnitId) ?? [];
+      riders.push(golfer); cartGroups.set(golfer.mobilityUnitId, riders);
+    }
+    const seated = new Set([...cartGroups.values()].flatMap(riders => cartPassengers(riders).map(rider => rider.id)));
     for (const golfer of golfers) {
       seen.add(golfer.id);
       let entry = pool.get(golfer.id);
@@ -485,6 +502,7 @@ export function createLiveEntitiesSceneSystem(
             tint: tintLayer.tint,
             lastFrame: "",
             walkPhase: 0,
+            lastStrideMs: nowMs,
             lastPos: null,
             dirX: golfer.dirX,
             dirY: golfer.dirY,
@@ -515,7 +533,11 @@ export function createLiveEntitiesSceneSystem(
       }
       if (golfer.scoredHoles > emote.lastScored) {
         emote.lastScored = golfer.scoredHoles;
-        showEmote(holeOutEmote(golfer.lastHoleDelta));
+        // A train of identical par bubbles can cover the waiting pair.
+        // Retain the selected player's result and all non-par scores.
+        if (!golfer.greenExit || selected || golfer.lastHoleDelta !== 0) {
+          showEmote(holeOutEmote(golfer.lastHoleDelta));
+        }
       }
       showEmote(moodEmote(emote.prevMood, golfer.mood));
       emote.prevMood = golfer.mood;
@@ -526,6 +548,7 @@ export function createLiveEntitiesSceneSystem(
       }
       if (
         golfer.segKind !== "flight"
+        && !golfer.greenExit && !golfer.socialPose && !golfer.groupAttention
         && !golfer.shot
         && nowMs - emote.stillSinceMs > EMOTE_STALL_MS
         && nowMs - simMovingAt < 400
@@ -534,7 +557,7 @@ export function createLiveEntitiesSceneSystem(
         showEmote("zzz");
       }
 
-      const grounded = groundedGolferFrame(golfer.x, golfer.y, rotation, surfaceHeightAt);
+      const grounded = groundedGolferFrame(golfer.x, golfer.y, rotation, deckHeightAt);
       const center = grounded.screen;
       entry.holder.position.set(center.x, center.y);
       const offscreen = center.x < cullBounds.left || center.x > cullBounds.right || center.y < cullBounds.top || center.y > cullBounds.bottom;
@@ -549,6 +572,7 @@ export function createLiveEntitiesSceneSystem(
       }
       if (!offscreen && entry.sprite) {
         const sprite = entry.sprite;
+        sprite.base.visible = sprite.tintLayer.visible = sprite.shadow.visible = !seated.has(golfer.id);
         if (golfer.scoredHoles > sprite.lastScored) {
           sprite.lastScored = golfer.scoredHoles;
           const reaction = reactionFor(golfer.lastHoleDelta);
@@ -558,31 +582,59 @@ export function createLiveEntitiesSceneSystem(
           }
         }
         if (!animationsEnabled || golfer.shot || golfer.segKind === "walk" || nowMs >= sprite.reactionUntil) sprite.reaction = null;
-        const riding = golfer.mobilityUnitMode === "riding_cart" && golfer.segKind === "walk";
+        const riding = isCartTravel(golfer);
+        const teeTransition = golfer.teeCompany?.role === "approaching" || golfer.teeCompany?.role === "clearing";
+        const displayWalking = golfer.steppingAside || (teeTransition && golfer.teeCompany?.moving);
+        const waiting = golfer.heldForGroup || golfer.greenExit?.phase === "waiting";
+        const poseSegment = waiting ? "pause" : displayWalking ? "walk" : golfer.segKind;
+        const previousPhase = sprite.walkPhase;
         sprite.walkPhase = advanceGroundedWalkPhase(
           sprite.walkPhase,
           sprite.lastPos,
           golfer,
-          riding || !animationsEnabled ? null : golfer.segKind,
+          riding || !animationsEnabled ? null : poseSegment,
           WALK_STRIDES_PER_TILE,
+          nowMs - sprite.lastStrideMs,
         );
+        // The simulation publishes at a fixed rate. Frames between updates
+        // must not consume the next step's time on high-refresh displays.
+        if (sprite.walkPhase !== previousPhase || !sprite.lastPos || riding
+          || !animationsEnabled || poseSegment !== "walk") sprite.lastStrideMs = nowMs;
         sprite.lastPos = { x: golfer.x, y: golfer.y };
-        if (golfer.dirX !== 0 || golfer.dirY !== 0) {
-          sprite.dirX = golfer.dirX;
-          sprite.dirY = golfer.dirY;
+        const preShotPose = animationsEnabled && !displayWalking && !golfer.shot && poseSegment === "pause"
+          ? golfer.preShotPose : undefined;
+        const socialPose = animationsEnabled && !reducedMotion && !golfer.shot && !riding
+          && poseSegment === "pause" && !displayWalking ? golfer.socialPose : undefined;
+        const sighting = preShotPose === "read" || preShotPose === "sight" || socialPose
+          || golfer.socialPartnerId != null;
+        const attention = animationsEnabled && !sighting && !displayWalking && !golfer.shot ? golfer.groupAttention : undefined;
+        const dirX = attention ? attention.targetX - golfer.x : golfer.dirX;
+        const dirY = attention ? attention.targetY - golfer.y : golfer.dirY;
+        if (dirX !== 0 || dirY !== 0) {
+          sprite.dirX = dirX;
+          sprite.dirY = dirY;
         }
         // Count-only automatic finishes have no retained putt motion. Never
         // wind up for an inferred stroke or reuse the previous motion owner.
         const retainedPutt = golfer.addressingPutt || golfer.ballMotion?.active && golfer.ballMotion.identity.club === "Putter";
-        const shot = golfer.shot === "putt" && !retainedPutt ? null : golfer.shot;
+        const shot = teeTransition || golfer.shot === "putt" && !retainedPutt ? null : golfer.shot;
         const pose = golferPose({
-          segKind: riding || !animationsEnabled ? null : golfer.segKind,
-          segT: golfer.segT,
+          segKind: riding || !animationsEnabled ? null : poseSegment,
+          segT: golfer.teeCompany?.addressT ?? golfer.segT,
+          segDurationMinutes: golfer.segDurationMinutes,
           shot: animationsEnabled ? shot : null,
           facingOct: facingOctant(sprite.dirX, sprite.dirY, rotation),
           walkPhase: animationsEnabled ? sprite.walkPhase : 0,
-          timeSec: animationsEnabled && !riding ? nowMs / 1000 + (golfer.id % 17) * .17 : 0,
+          timeSec: animationsEnabled && !riding
+            ? (golfer.presentationMinute ?? nowMs / 1000) + (golfer.id % 17) * .17 : 0,
+          compactSwing: golfer.compactSwing,
+          shortWalk: displayWalking || golfer.greenExit?.phase === "clearing" || golfer.shortWalk,
+          watchingPartner: attention != null,
+          preShotPose,
+          socialPose,
+          socialProgress: golfer.socialProgress,
           reaction: sprite.reaction,
+          reactionProgress: 1 - (sprite.reactionUntil - nowMs) / (REACTION_SEC * 1000),
         });
         const frame = golferFrameName(sprite.variant, pose, false);
         if (frame !== sprite.lastFrame) {
@@ -612,6 +664,7 @@ export function createLiveEntitiesSceneSystem(
         } else if (sprite.ring.visible) sprite.ring.visible = false;
       } else if (!offscreen && entry.dot) {
         const dot = entry.dot;
+        dot.body.visible = !seated.has(golfer.id);
         const moodBucket = Math.round(Math.max(0, Math.min(1, golfer.mood)) * 10);
         if (dot.lastColor !== golfer.color || dot.lastMoodBucket !== moodBucket) {
           dot.lastColor = golfer.color;
@@ -671,6 +724,7 @@ export function createLiveEntitiesSceneSystem(
         }
       } else if (entry.reliefMarker) entry.reliefMarker.visible = false;
 
+      let ballFocus: { x: number; y: number; elevation: number } | null = null;
       if (golfer.ballX != null && golfer.ballY != null) {
         const from = { x: golfer.x, y: golfer.y };
         const to = golfer.ballToX != null && golfer.ballToY != null
@@ -734,6 +788,7 @@ export function createLiveEntitiesSceneSystem(
           heightPx = ground.y - ballPosition.y;
           shadowScale = Math.max(.2, 1 - Math.max(0, heightPx) / 160);
         }
+        ballFocus = { x, y, elevation: elevation + heightPx / ELEVATION_STEP_PX };
         entry.ball.position.set(ballPosition.x, ballPosition.y);
         const depth = Math.round(entityDepth(x, y, elevation, rotation) * 10) / 10;
         if (entry.ball.zIndex !== depth) entry.ball.zIndex = depth;
@@ -768,10 +823,45 @@ export function createLiveEntitiesSceneSystem(
       }
       // Keep the finishing green in view during the compressed walk to the gate.
       if (followSelected && selectedGolferId === golfer.id && !golfer.leavingCourse) {
-        followCamera(
-          !reducedMotion && golfer.segKind === "flight" && golfer.ballX != null ? golfer.ballX : golfer.x,
-          !reducedMotion && golfer.segKind === "flight" && golfer.ballY != null ? golfer.ballY : golfer.y,
-        );
+        if (followLanding?.id !== golfer.id || followLanding.holeId !== golfer.currentHoleId) followLanding = null;
+        if (!reducedMotion && golfer.segKind === "flight" && ballFocus) {
+          const company = golfer.waitingAfterDrive === true;
+          followLanding = { id: golfer.id, holeId: golfer.currentHoleId,
+            x: golfer.ballToX ?? ballFocus.x, y: golfer.ballToY ?? ballFocus.y, company: company || followLanding?.company === true };
+          const context = followLanding.company ? [
+            { x: golfer.x, y: golfer.y, elevation: surfaceHeightAt(golfer.x + .5, golfer.y + .5) },
+            { x: followLanding.x, y: followLanding.y, elevation: surfaceHeightAt(followLanding.x + .5, followLanding.y + .5) },
+          ] : undefined;
+          const lead = !followLanding.company && golfer.shot !== "putt"
+            && Math.hypot(followLanding.x - golfer.x, followLanding.y - golfer.y) > 6
+            ? { destination: { x: followLanding.x, y: followLanding.y,
+              elevation: surfaceHeightAt(followLanding.x + .5, followLanding.y + .5) },
+              progress: retainedMotion?.active ? retainedMotion.pose.time : golfer.segT } : undefined;
+          followCamera(ballFocus.x, ballFocus.y, { elevation: ballFocus.elevation, movingBall: true,
+            ...(context ? { context } : {}), ...(lead ? { lead } : {}) });
+        } else if (!reducedMotion && followLanding && !golfer.shot) {
+          // The walker is still back at the shot origin when flight ends.
+          // Retain the actual rest/landing until they arrive instead of
+          // dragging the view back through the entire woodland corridor.
+          if (retainedMotion && !retainedMotion.active) {
+            const rest = retainedMotion.pose.reliefPosition ?? retainedMotion.pose.point;
+            followLanding.x = rest.x;
+            followLanding.y = rest.y;
+          }
+          if (Math.hypot(golfer.x - followLanding.x, golfer.y - followLanding.y) > 1.25) {
+            followCamera(followLanding.x, followLanding.y,
+              { elevation: surfaceHeightAt(followLanding.x + .5, followLanding.y + .5),
+                ...(followLanding.company ? { context: [
+                  { x: golfer.x, y: golfer.y, elevation: surfaceHeightAt(golfer.x + .5, golfer.y + .5) },
+                ] } : {}) });
+          } else {
+            followLanding = null;
+            followCamera(golfer.x, golfer.y);
+          }
+        } else {
+          followLanding = null;
+          followCamera(golfer.x, golfer.y);
+        }
       }
     }
 
@@ -830,7 +920,7 @@ export function createLiveEntitiesSceneSystem(
       const golfer = golfers.find((candidate) => candidate.id === id);
       const entry = pool.get(id);
       if (!golfer || !entry) return null;
-      const frame = groundedGolferFrame(golfer.x, golfer.y, authority.rotation, authority.surfaceHeightAt);
+      const frame = groundedGolferFrame(golfer.x, golfer.y, authority.rotation, authority.deckHeightAt);
       return {
         golfer: { x: golfer.x, y: golfer.y, segKind: golfer.segKind, segT: golfer.segT },
         sample: { x: golfer.x + 0.5, y: golfer.y + 0.5, elevation: frame.elevation },

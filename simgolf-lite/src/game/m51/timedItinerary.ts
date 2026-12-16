@@ -126,7 +126,25 @@ export class TimedItineraryBuilder {
     trajectory?: { landing: Point; rollPath: readonly Point[] },
     retained?: { motion: RetainedShotMotionV1; contactTerrain: string },
   ): void {
-    const duration = Math.max(LIVE.pace.flightMin, Math.min(LIVE.pace.flightMax, distance(from, retained?.motion.physicalRest.point ?? to) * LIVE.pace.flightPerTile));
+    const compact = shot === "putt" || retained?.motion.identity.club === "Chip";
+    const legacyDuration = Math.max(LIVE.pace.flightMin,
+      Math.min(LIVE.pace.flightMax, distance(from, retained?.motion.physicalRest.point ?? to) * LIVE.pace.flightPerTile));
+    let duration = legacyDuration;
+    const address = this.segments.at(-1);
+    // Historical rounds without retained flight data keep their recorded
+    // cadence, including the clock used to settle and replay a saved week.
+    if (retained && !compact && address?.kind === "pause" && !address.concession
+      && address.holeIndex === holeIndex && address.dur === LIVE.pace.swingPause
+      && address.from.x === from.x && address.from.y === from.y
+      && address.to.x === from.x && address.to.y === from.y) {
+      // One shared world clock owns contact and ball launch. Borrow some of
+      // the old flight time for the coil; add at most .45 game-minutes per
+      // full stroke, proportionally less on short wedges. No walk is changed.
+      const total = address.dur + legacyDuration
+        + LIVE.pace.fullSwingExtraMax * legacyDuration / LIVE.pace.flightMax;
+      address.dur = total * LIVE.pace.fullSwingWindupFraction;
+      duration = total - address.dur;
+    }
     this.segments.push({
       kind: "flight",
       from,

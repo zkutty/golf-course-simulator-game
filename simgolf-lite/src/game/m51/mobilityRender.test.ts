@@ -19,10 +19,18 @@ function course(): Course {
 }
 
 describe("M51 shared mobility render data", () => {
+  it("parks at the resolved cart stop while renters walk to their balls", () => {
+    const units = mobilityRenderUnits(course(), [golfer(1, { x: 14, mobilityUnitId: "cart", mobilityUnitMode: "riding_cart",
+      mobilityTravelMode: "walk", mobilityUnitX: 10, mobilityUnitY: 5 })]);
+    expect(units.find(unit => unit.id === "cart")).toMatchObject({ state: "parked", x: 10, y: 5, riderIds: [], riderColors: [] });
+    expect(mobilityRenderUnits(course(), [golfer(1, { mobilityUnitId: "cart", mobilityUnitMode: "riding_cart", mobilityTravelMode: "walk" })])
+      .find(unit => unit.id === "cart")).toMatchObject({ state: "parked", x: 2.2, y: 2.7, riderIds: [] });
+  });
+
   it("emits one riding cart for shared riders, plus parked fleet and a walking connection", () => {
     const units = mobilityRenderUnits(course(), [
       golfer(1, { mobilityUnitId: "cart", mobilityUnitMode: "riding_cart", mobilityAssignmentId: "a" }),
-      golfer(2, { mobilityUnitId: "cart", mobilityUnitMode: "riding_cart", mobilityAssignmentId: "a" }),
+      golfer(2, { x: 1.2, mobilityUnitId: "cart", mobilityUnitMode: "riding_cart", mobilityAssignmentId: "a" }),
       golfer(3, { mobilityUnitMode: "walk", mobilityAssignmentId: "walk-a" }),
     ]);
     expect(units.filter((unit) => unit.id === "cart")).toEqual([expect.objectContaining({ state: "riding_cart", riderIds: [1, 2] })]);
@@ -34,7 +42,7 @@ describe("M51 shared mobility render data", () => {
     const golfers = Array.from({ length: 100 }, (_, id) => golfer(id, { mobilityUnitId: "cart", mobilityUnitMode: "riding_cart", mobilityAssignmentId: "a" }));
     const units = mobilityRenderUnits(course(), golfers);
     expect(units.filter((unit) => unit.id === "cart")).toHaveLength(1);
-    expect(units.find((unit) => unit.id === "cart")?.riderIds).toHaveLength(100);
+    expect(units.find((unit) => unit.id === "cart")?.riderIds).toEqual([0]);
     expect(MOBILITY_VISUAL_FALLBACK).toMatchObject({ optionalAssets: false, reducedMotion: "static" });
     expect(MOBILITY_VISUAL_FALLBACK.colorIndependentShapes).toHaveLength(3);
   });

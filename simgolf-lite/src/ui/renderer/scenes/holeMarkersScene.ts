@@ -132,7 +132,20 @@ export function createHoleMarkersSceneSystem(
         // the walk to the cup. A group on an adjacent hole keeps its flag.
         const nearby = (p: Point) => Math.hypot(pin.x - p.x, pin.y - p.y) <= 1.35;
         if (from && nearby(from)) return;
-        if (golfers?.some(g => (!g.currentHoleId || !hole.id || g.currentHoleId === hole.id) && nearby(g))) return;
+        if (golfers?.some(g => {
+          if (g.currentHoleId && hole.id && g.currentHoleId !== hole.id) return false;
+          if (nearby(g)) return true;
+          // From across the green, a golfer beyond the usual tending
+          // radius can still sit directly behind the pole or pennant.
+          if (Math.abs(g.x - pin.x) > 3 || Math.abs(g.y - pin.y) > 3) return false;
+          const z = snapshot.surfaceHeightAt(g.x + .5, g.y + .5);
+          if (entityDepth(g.x, g.y, z, snapshot.rotation) >= graphic.zIndex) return false;
+          const feet = tileCenterIso(g.x, g.y, z, snapshot.rotation);
+          const dx = feet.x - graphic.position.x, dy = feet.y - graphic.position.y;
+          const pole = Math.abs(dx) <= 8 && dy >= -46 && dy <= 27;
+          const pennant = dx >= -6 && dx <= 28 && dy >= -46 && dy <= -6;
+          return pole || pennant;
+        })) return;
       }
     }
     graphic.moveTo(0, 1);

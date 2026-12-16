@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_WORLD } from "../models/defaults";
+import type { Course, Point } from "../models/types";
+import { createRetainedShotMotion } from "../rules/shotMotion";
+import { ISO_ROTATIONS, worldToIso } from "../render/iso";
+import { companyPath } from "./companyGround";
+import { createLiveState, liveRenderData } from "./simulation";
+import type { Golfer, Segment } from "./types";
+
+const cup = { x: 10, y: 10 };
+function fixture() {
+  const course: Course = { name: "Green", width: 24, height: 24, tiles: Array(576).fill("green"),
+    elevations: Array(576).fill(0), obstacles: [], buildings: [], baseGreenFee: 25, condition: 1, yardsPerTile: 10,
+    holes: [{ tee: { x: 2, y: 10 }, green: cup, parMode: "MANUAL", parManual: 3 }] };
+  const players = [1, 2, 3, 4].map((id): Golfer => {
+    const origin = { x: 10 + (id - 2.5) * .16, y: 10 + (id % 2 ? .13 : -.13) };
+    const from = { point: origin, heightYards: 0 }, to = { point: cup, heightYards: 0 };
+    const motion = createRetainedShotMotion({
+      identity: { shotId: String(id), holeId: "one", shotNumber: 3, seed: id, club: "Putter", style: "stock", modelVersion: "test" },
+      yardsPerTile: 10, from, landing: from, physicalRest: to, flight: null, rollPath: [from, to], holed: true,
+    })!;
+    const wait: Segment = { kind: "pause", from: origin, to: origin, dur: 2, holeIndex: 0 };
+    return { id, name: "Partner", groupId: "booked", courseId: "club", archetype: "casual", color: "#445511",
+      personality: { skill: .5, consistency: .5, patience: .5, spendPropensity: .5, prefs: { difficulty: 0, scenery: 0, price: 0 } },
+      segments: [wait, { ...wait, dur: .3 }, { kind: "flight", from: origin, to: cup, motion, shot: "putt", dur: .3, holeIndex: 0 }],
+      segIndex: 0, segElapsed: 1, pos: origin, ball: { ...origin },
+      holePar: [3], holeStrokes: [3], scoredHoles: 0, currentHole: 0, strokes: 0, scoreToPar: 0,
+      mood: .7, thought: null, thoughtUntil: 0, finished: false, spent: 0, wallet: 40, purchasedSegmentIndexes: [] };
+  });
+  const state = createLiveState(course, DEFAULT_WORLD, 0);
+  state.golfers = players;
+  return { course, players, state, sample: () => liveRenderData(state, [], course) };
+}
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+function readable(a: Point, b: Point) {
+  for (const rotation of ISO_ROTATIONS) {
+    const p = worldToIso(a.x, a.y, 0, rotation), q = worldToIso(b.x, b.y, 0, rotation);
+    expect(Math.max(0, 26 - Math.abs(p.x - q.x)) * Math.max(0, 39 - Math.abs(p.y - q.y)) / (26 * 39)).toBeLessThan(.12);
+  }
+}
+
+describe("cup companions", () => {
+  it("separates waiting silhouettes, the cup and every real putter at all four rotations", () => {
+    const f = fixture(), rows = f.sample();
+    for (let i = 0; i < rows.length; i++) {
+      expect(distance(rows[i], cup)).toBeLessThanOrEqual(2.401);
+      expect(companyPath(f.course, f.players[i].pos, rows[i], true)).toBe(true);
+      readable(rows[i], cup);
+      for (const g of f.players) readable(rows[i], g.pos);
+      for (let j = i + 1; j < rows.length; j++) readable(rows[i], rows[j]);
+    }
+  });
+
+  it("plans the same positions in any order and keeps them when partners finish or leave", () => {
+    const a = fixture(), b = fixture();
+    b.players.reverse();
+    const expected = a.sample();
+    expect(b.sample().reverse()).toEqual(expected);
+    a.players[0].finished = true;
+    a.players.splice(0, 1);
+    expect(a.sample().map(r => [r.x, r.y])).toEqual(expected.slice(1).map(r => [r.x, r.y]));
+  });
+
+  it("reserves space across nearby booked parties and avoids a real long-putt corridor", () => {
+    const f = fixture();
+    f.players[2].groupId = "next";
+    f.players[3].groupId = "next";
+    const longOrigin = { x: 12, y: 10.2 };
+    const long = { ...f.players[0], id: 5, segments: f.players[0].segments.map(s => ({ ...s, from: longOrigin })), pos: longOrigin };
+    f.players.push(long);
+    const rows = f.sample();
+    for (const r of rows.slice(0, 4)) {
+      readable(r, longOrigin);
+      // Waiting bodies must leave at least .7 tiles around the actual line.
+      const dx = cup.x - longOrigin.x, dy = cup.y - longOrigin.y;
+      const t = Math.max(0, Math.min(1, ((r.x - longOrigin.x) * dx + (r.y - longOrigin.y) * dy) / (dx * dx + dy * dy)));
+      expect(distance(r, { x: longOrigin.x + t * dx, y: longOrigin.y + t * dy })).toBeGreaterThanOrEqual(.7);
+    }
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) readable(rows[i], rows[j]);
+  });
+
+  it("uses a safe alternate beside water or a tree and stays on the validated straight join", () => {
+    const f = fixture();
+    f.course.tiles[12 * 24 + 10] = "water";
+    f.course.obstacles.push({ x: 8, y: 10, type: "tree" });
+    const before = JSON.stringify(f.state);
+    for (let tick = 0; tick <= 200; tick++) {
+      f.players.forEach(g => { g.segElapsed = tick / 100; });
+      f.sample().forEach((r, i) => expect(companyPath(f.course, f.players[i].pos, r, true)).toBe(true));
+    }
+    f.players.forEach(g => { g.segElapsed = 1; });
+    expect(JSON.stringify(f.state)).toBe(before);
+    f.course.tiles.fill("water");
+    f.sample().forEach((r, i) => expect(r).toMatchObject(f.players[i].pos));
+  });
+
+  it("joins and leaves continuously, preserving ball, contact, clock, and serialized state", () => {
+    const f = fixture(), before = JSON.stringify(f.state);
+    let prior = f.sample();
+    for (let tick = 0; tick <= 200; tick++) {
+      f.players.forEach(g => { g.segElapsed = tick / 100; });
+      const rows = f.sample();
+      rows.forEach((r, i) => {
+        if (tick > 0) expect(distance(r, prior[i])).toBeLessThan(.16);
+        expect([r.ballX, r.ballY]).toEqual([f.players[i].pos.x, f.players[i].pos.y]);
+        expect(r.segT).toBeCloseTo(tick / 200);
+      });
+      prior = rows;
+    }
+    f.players.forEach(g => { g.segIndex = 1; g.segElapsed = 0; });
+    f.sample().forEach((r, i) => {
+      expect(distance(r, prior[i])).toBeLessThan(.001);
+      expect(r).toMatchObject({ ...f.players[i].pos, shot: "putt", steppingAside: false });
+    });
+    f.players.forEach(g => { g.segIndex = 0; g.segElapsed = 1; });
+    expect(JSON.stringify(f.state)).toBe(before);
+    const reused = f.sample();
+    f.players.forEach(g => { g.groupId = undefined; });
+    liveRenderData(f.state, reused, f.course).forEach((r, i) => expect(r).toMatchObject({ ...f.players[i].pos, steppingAside: false }));
+  });
+});

@@ -36,6 +36,8 @@ import {
 } from "../render/atlas";
 import {
   DESIGN_CATEGORIES,
+  buildDesignCatalog,
+  type DesignCatalogInput,
   type DesignCatalogItem,
   type DesignCategory,
   type DesignRiskLevel,
@@ -319,6 +321,11 @@ export function PathWidthControl(props: PathWidthControlProps) {
       <button type="button" data-testid="design-path-width-cancel" onClick={props.onCancel}>{t("designDock.pathWidth.cancel")}</button>
     </div>}
   </>;
+}
+
+// Keep seasonal previews and price calculations inside the on-demand editor.
+export function CourseDesignDock({ catalogInput, ...props }: Omit<DesignDockProps, "catalog"> & { catalogInput: DesignCatalogInput }) {
+  return <DesignDock {...props} catalog={buildDesignCatalog(catalogInput)} />;
 }
 
 export function DesignDock(props: DesignDockProps) {

@@ -1,8 +1,10 @@
+import { crossingSurface } from "../../../game/render/crossingSurface";
 import { destroySceneSubtree } from "../../../game/render/destroySceneSubtree";
 import * as PIXI from "pixi.js";
 import type { GolferRenderData } from "../../../game/live/types";
 import { mobilityRenderUnits, type MobilityRenderUnit } from "../../../game/m51/mobilityRender";
 import { tileCenterIso } from "../../../game/render/iso";
+import { cartHeading, drawRidingCart } from "./ridingCart";
 import { entityDepth } from "../../../game/render/objectPlacement";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
@@ -42,7 +44,7 @@ export interface MobilityEntitiesSceneSystem extends RenderSceneSystem {
   unitCount(): number;
 }
 
-function drawMobilityUnit(graphic: PIXI.Graphics, unit: MobilityRenderUnit): void {
+function drawMobilityUnit(graphic: PIXI.Graphics, unit: MobilityRenderUnit, heading: number): void {
   graphic.clear();
   if (unit.state === "walking_connection") {
     graphic.circle(0, -4, 7);
@@ -50,6 +52,8 @@ function drawMobilityUnit(graphic: PIXI.Graphics, unit: MobilityRenderUnit): voi
     graphic.moveTo(-5, -4);
     graphic.lineTo(5, -4);
     graphic.stroke({ width: 1.5, color: 0x385d45, alpha: 0.9 });
+  } else if (unit.mode === "riding_cart" && unit.assignmentId) {
+    drawRidingCart(graphic, unit, heading);
   } else if (unit.mode === "riding_cart") {
     graphic.roundRect(-10, -9, 20, 10, 3);
     graphic.fill({ color: 0xe7dfba, alpha: unit.state === "parked" ? 0.62 : 0.95 });
@@ -86,7 +90,7 @@ export function createMobilityEntitiesSceneSystem(
     authority = {
       course: snapshot.course,
       rotation: snapshot.rotation,
-      surfaceHeightAt: snapshot.surfaceHeightAt,
+      surfaceHeightAt: crossingSurface(snapshot.course, snapshot.surfaceHeightAt),
     };
   };
 
@@ -132,10 +136,11 @@ export function createMobilityEntitiesSceneSystem(
       ) / 10;
       if (entry.holder.zIndex !== depth) entry.holder.zIndex = depth;
 
-      const signature = `${unit.state}:${unit.mode}`;
+      const heading = unit.mode === "riding_cart" ? cartHeading(unit, rotation) : 0;
+      const signature = `${unit.state}:${unit.mode}:${heading}:${unit.riderColors?.join(",") ?? ""}:${!!unit.assignmentId}`;
       if (entry.signature !== signature) {
         entry.signature = signature;
-        drawMobilityUnit(entry.graphic, unit);
+        drawMobilityUnit(entry.graphic, unit, heading);
       }
     }
 

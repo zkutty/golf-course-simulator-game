@@ -1,0 +1,114 @@
+import type { Course } from "../models/types";
+import type { Golfer, GolferRenderData } from "./types";
+import { companyGround, companyPath } from "./companyGround";
+import { companyWalkRun, sampleCompanyWalker, sharesCompanyWalk, companyWalkDeparture, needsCompanyQueue } from "./pathCompany";
+import { cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
+
+/** Keep a party's booked order across the whole walk, including real turns.
+ * Positions here are presentation only; shots and the itinerary keep their clock. */
+export function separateSharedWalkers(
+  golfers: readonly Golfer[], display: GolferRenderData[], course?: Course,
+): void {
+  if (!course || golfers.length < 2) return;
+  const groups = new Map<string, number[]>();
+  for (let i = 0; i < golfers.length; i++) {
+    const g = golfers[i], r = display[i];
+    if (!r || !g.groupId || g.finished || (r.mobilityTravelMode ?? r.mobilityUnitMode) === "riding_cart") continue;
+    const key = `${g.courseId}:${g.groupId}`;
+    const members = groups.get(key);
+    if (members) members.push(i);
+    else groups.set(key, [i]);
+  }
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    const parties = new Map<string, number[]>();
+    for (const i of members) {
+      const g = golfers[i], r = display[i], run = companyWalkRun(g);
+      if (!run) continue;
+      let companions = parties.get(run.key);
+      if (!companions) {
+        // Earlier departures lead on narrow decks. Include partners who have
+        // not joined yet or already arrived, so a handoff cannot change lanes.
+        companions = members.filter(j => sharesCompanyWalk(golfers[j], run.key));
+        companions.sort((a, b) => companyWalkDeparture(golfers[a], run.key) - companyWalkDeparture(golfers[b], run.key)
+          || golfers[a].id - golfers[b].id);
+        parties.set(run.key, companions);
+      }
+      if (companions.length < 2 || !needsCompanyQueue(course, g, companions.length)) {
+        separateNearbyWalker(golfers, display, course, members, i);
+        continue;
+      }
+      const sample = sampleCompanyWalker(course, g, companions.indexOf(i), companions.length);
+      if (!sample) continue;
+      r.x = sample.point.x; r.y = sample.point.y;
+      r.dirX = sample.direction.x; r.dirY = sample.direction.y;
+    }
+  }
+}
+
+// Individual shot endpoints can produce slightly different routes through the
+// same open fairway. Preserve the established proximity lanes for those walks.
+function separateNearbyWalker(golfers: readonly Golfer[], display: GolferRenderData[], course: Course, members: number[], i: number) {
+  const g = golfers[i], r = display[i], s = g.segments[g.segIndex];
+  if (s?.kind !== "walk" || s.holeIndex < 0 || !companyGround(course, g.pos, true)) return;
+  const length = Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y);
+  if (length < 2) return;
+  const ease = (d: number) => { const t = Math.max(0, Math.min(1, d / 1.35)); return t * t * (3 - 2 * t); };
+  let proximity = 0;
+  for (const j of members) {
+    const peer = golfers[j], other = display[j];
+    if (i === j || peer.currentHole !== g.currentHole) continue;
+    let dx = other.dirX, dy = other.dirY;
+    if (other.segKind !== "walk") {
+      // A partner arriving at the shared ball must not erase the follower's
+      // lane in one frame. Keep their incoming heading during address.
+      let previous = peer.segIndex - 1;
+      while (previous >= 0 && peer.segments[previous].kind !== "walk") previous--;
+      const incoming = peer.segments[previous];
+      if (!incoming || incoming.holeIndex !== s.holeIndex) continue;
+      const length = Math.hypot(incoming.to.x - incoming.from.x, incoming.to.y - incoming.from.y) || 1;
+      dx = (incoming.to.x - incoming.from.x) / length; dy = (incoming.to.y - incoming.from.y) / length;
+    }
+    if (r.dirX * dx + r.dirY * dy < .83) continue;
+    proximity = Math.max(proximity, ease(2.2 - Math.hypot(peer.pos.x - g.pos.x, peer.pos.y - g.pos.y)));
+  }
+  const edge = g.segIndex === 0 ? 1 - r.segT : Math.min(r.segT, 1 - r.segT);
+  const scale = proximity * ease(length * edge);
+  if (!scale) return;
+  const rank = [...members].sort((a, b) => golfers[a].id - golfers[b].id).indexOf(i);
+  const lateral = (rank - (members.length - 1) / 2) * .92, stagger = rank % 2 === 0 ? -.12 : .12;
+  const dx = (r.dirX * stagger - r.dirY * lateral) * scale;
+  const dy = (r.dirY * stagger + r.dirX * lateral) * scale;
+  for (const span of [1, .6, .3]) {
+    const point = { x: g.pos.x + dx * span, y: g.pos.y + dy * span };
+    if (companyPath(course, g.pos, point, true)) { r.x = point.x; r.y = point.y; break; }
+  }
+}
+
+// Step aside only during the staged tap-in wait, returning to the real ball
+// before address. The planned cup fan survives partners finishing or retiring.
+export function spacePuttingPartners(
+  golfers: readonly Golfer[], display: GolferRenderData[], course?: Course,
+): void {
+  for (let i = 0; i < golfers.length; i++) {
+    const g = golfers[i], r = display[i];
+    r.steppingAside = false;
+    if (!course || !g.groupId || g.finished || r.segKind !== "pause" || r.shot || r.teeCompany) continue;
+    const wait = g.segments[g.segIndex], putt = stagedCupPutt(g, g.segIndex);
+    if (!putt || Math.hypot(putt.from.x - g.pos.x, putt.from.y - g.pos.y) > .01) continue;
+    const point = cupWaitingSlot(golfers, g, course);
+    if (!point || !companyPath(course, g.pos, point, true)) continue;
+    const step = Math.min(.24, wait.dur / 2);
+    const remaining = wait.dur - g.segElapsed;
+    const t = Math.max(0, Math.min(1, g.segElapsed / step, remaining / step));
+    const amount = t * t * (3 - 2 * t);
+    const dir = remaining < step ? -1 : 1;
+    r.x += (point.x - g.pos.x) * amount;
+    r.y += (point.y - g.pos.y) * amount;
+    r.steppingAside = t > 0 && t < 1;
+    if (r.steppingAside) {
+      r.dirX = dir * (point.x - g.pos.x);
+      r.dirY = dir * (point.y - g.pos.y);
+    }
+  }
+}

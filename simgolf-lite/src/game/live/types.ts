@@ -309,6 +309,35 @@ export interface GolferRenderData {
   ballLandingY?: number | null;
   ballMotion?: LiveBallMotionV1 | null;
   addressingPutt?: boolean;
+  /** Upcoming / active retained chip, independent of the previous ball at rest. */
+  compactSwing?: boolean;
+  /** Walk without a carry bag near the cup or alongside a push cart. */
+  shortWalk?: boolean;
+  /** A pace hold has halted this walk while another party clears. */
+  heldForGroup?: boolean;
+  /** A partner's display position on the shared walk away from a completed hole. */
+  greenExit?: {
+    phase: "clearing" | "waiting" | "leaving";
+    partnerId?: number;
+    waitElapsed?: number;
+    waitRemaining?: number;
+  };
+  /** One-off gestures run on the simulation clock and never enter a saved itinerary. */
+  socialPose?: "ack" | "miss";
+  socialProgress?: number;
+  socialPartnerId?: number;
+  /** A staged wait follows this tee shot even if the next player is already moving. */
+  waitingAfterDrive?: boolean;
+  /** Transient display movement around an actual staged tee turn. */
+  teeCompany?: { role: "waiting" | "clearing" | "approaching" | "addressing"; moving: boolean; addressT?: number };
+  /** Stepping back while a playing partner putts, or returning to address. */
+  steppingAside?: boolean;
+  /** Quiet preparation during a real staged wait; never part of a stroke. */
+  preShotPose?: "lean" | "read" | "sight";
+  /** Nearby playing partner being watched; never a simulation action. */
+  groupAttention?: { kind: "striker" | "ball" | "fairway"; partnerId: number; targetX: number; targetY: number };
+  /** Simulation clock for quiet idle movement, frozen while play is paused. */
+  presentationMinute?: number;
   ballUsesResolvedRollout?: boolean;
   ballRolloutStartT?: number | null;
   color: string;
@@ -324,6 +353,8 @@ export interface GolferRenderData {
   segKind: SegmentKind | null;
   /** Progress through the current segment, 0..1. */
   segT: number;
+  /** Current segment duration, for contact visibility at fixed world steps. */
+  segDurationMinutes?: number;
   /**
    * The stroke being addressed (pause before a flight) or in the air
    * (flight); null while walking or plain waiting.
@@ -347,6 +378,11 @@ export interface GolferRenderData {
   mobilityAssignmentId?: string;
   mobilityUnitId?: string;
   mobilityUnitMode?: "walk" | "pushcart" | "riding_cart";
+  /** Actual travel for this leg and the rental's last known spot when on foot. */
+  mobilityTravelMode?: "walk" | "pushcart" | "riding_cart";
+  mobilityUnitX?: number;
+  mobilityUnitY?: number;
+  mobilityParkedDirection?: { x: number; y: number };
 }
 
 // Result of committing a finished day into the economy/reputation model.

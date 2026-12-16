@@ -1,454 +1,427 @@
-// Generates the procedural golfer character sprites (ZKU-153) per
-// ART_GUIDE.md: chibi proportions (~2.5 heads), 48x72 canvas, feet at
-// bottom-center, NW light, 1px darkened outline, <=4 value steps.
-//
-// The characters are built from a tiny "3D-lite" part model (side/forward/up
-// coordinates) projected with the same 2:1 dimetric math the renderer uses,
-// so one model yields every direction row. Five direction rows are authored
-// per animation; the renderer mirrors them for the remaining three octants.
-//
-// Two layers per frame: the BASE layer (skin, pants, shoes, club) is drawn
-// in real colors; the TINT layer (shirt + hat) is authored in grayscale and
-// multiplied with the golfer's color at runtime (Pixi sprite tint) — one
-// sheet serves every archetype palette.
-//
-// Output: grid sheets in src/assets/sprites/golfers/, one file per
-// (variant, animation, layer): golfer{v}_{anim}.grid{COLS}x{ROWS}.png and
-// golfer{v}_{anim}_t.grid{COLS}x{ROWS}.png. build-atlas.mjs slices grids
-// into frames named `${base}_${row}_${col}`.
-//
-// Direction row conventions (index 0..4):
-// - walk/idle rows are FACING octants [s, sw, w, nw, n]
-// - swing/putt rows are ball TARGET octants [s, sw, w, nw, n] (the stance
-//   faces 90° off-target like a real golfer; mirrored rows read as
-//   left-handers, which is invisible in practice)
-// - cheer/mad are single-row, facing the camera (s)
-//
-// Usage: npm run gen:sprites (runs after the prop generator)
+// Original low-resolution character rig for the live golfer atlas.
+// Run with node scripts/gen-golfer-sprites.mjs, then npm run build:atlas.
+// Poses share the same feet, cup contact point, direction rows and layer names
+// as golferSprites.ts. Positive inks are RGB, negative inks are tint values.
 import { PNG } from "pngjs";
-import { writeFileSync, mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
 
-const OUT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../src/assets/sprites/golfers"
-);
-mkdirSync(OUT, { recursive: true });
-
-const FW = 48; // frame width
-const FH = 72; // frame height
-const ANCHOR_X = 24;
-const ANCHOR_Y = 69; // feet line (ground anchor is bottom-center per ART_GUIDE)
-
-const BASE = 0; // layer ids
-const TINT = 1;
-
-const hex = (s) => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
-const darken = ([r, g, b], f) => [
-  Math.min(255, Math.round(r * f)),
-  Math.min(255, Math.round(g * f)),
-  Math.min(255, Math.round(b * f)),
+const out = new URL("../src/assets/sprites/golfers/", import.meta.url);
+mkdirSync(out, { recursive: true });
+const W = 48, H = 72;
+const ink = 0x262231, navy = 0x26364c, blue = 0x446281, cream = 0xfff0cf, white = 0xfff9e6;
+const steel = 0xb8cdd1, gold = 0xe9ae55;
+const looks = [
+  { hat: "cap", hair: 0x492a25, skin: 0xf6ac69, shade: 0xba6745, pants: 0xe3c393, seam: 0x977153, trim: navy },
+  { hat: "visor", hair: 0x33202a, skin: 0xbf754c, shade: 0x844236, pants: 0x527093, seam: 0x34445d, trim: 0x803a39 },
+  { hat: "bucket", hair: 0xd8caba, skin: 0xf2af83, shade: 0xbf7156, pants: 0x6a7752, seam: 0x414e3c, trim: 0x753f2e },
 ];
+const mix = (a, b, t) => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+const move = ([x, y], dx, dy) => [x + dx, y + dy];
 
-// World angles (degrees) whose 2:1 dimetric projection FACES each screen
-// octant row. F_world = (cos, sin); screen = (Fx - Fy, (Fx + Fy) / 2).
-const FACING_PSI = { s: 45, sw: 90, w: 135, nw: 180, n: 225 };
-// World angles whose LEFT side (+S = ball target for a right-hander) points
-// at each screen octant row.
-const TARGET_PSI = { s: 135, sw: 180, w: 225, nw: 270, n: 315 };
-const ROWS = ["s", "sw", "w", "nw", "n"];
-
-// Projection basis for a world angle psi: screen offsets per unit of
-// side (s, character's left), forward (f) and up (h) model coordinates.
-function basis(psiDeg) {
-  const a = (psiDeg * Math.PI) / 180;
-  const F = { x: Math.cos(a) - Math.sin(a), y: (Math.cos(a) + Math.sin(a)) / 2 };
-  const S = { x: Math.cos(a) + Math.sin(a), y: (Math.sin(a) - Math.cos(a)) / 2 };
-  // Painter depth per unit of s/f (world x+y grows toward the camera).
-  const depthS = Math.sin(a) - Math.cos(a);
-  const depthF = Math.cos(a) + Math.sin(a);
-  return { F, S, depthS, depthF };
-}
-
-// --- Frame buffer with per-pixel layer tags -------------------------------
-
-function makeBuf() {
-  return {
-    color: new Uint8Array(FW * FH * 3),
-    alpha: new Uint8Array(FW * FH),
-    layer: new Uint8Array(FW * FH),
-  };
-}
-
-function putPx(buf, x, y, rgb, layer) {
-  x = Math.round(x);
-  y = Math.round(y);
-  if (x < 0 || y < 0 || x >= FW || y >= FH) return;
-  const i = y * FW + x;
-  buf.color[i * 3] = rgb[0];
-  buf.color[i * 3 + 1] = rgb[1];
-  buf.color[i * 3 + 2] = rgb[2];
-  buf.alpha[i] = 255;
-  buf.layer[i] = layer;
-}
-
-// A "part" is a screen-space ellipse with NW-lit band shading and a painter
-// depth. Frames are lists of parts, depth-sorted then rasterized.
-function ellipsePart(cx, cy, rx, ry, rgb, layer, depth, opts = {}) {
-  return {
-    depth,
-    draw(buf) {
-      const lit = darken(rgb, opts.flat ? 1 : 1.14);
-      const shad = darken(rgb, opts.flat ? 1 : 0.82);
-      for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
-        for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
-          const nx = (x - cx) / rx;
-          const ny = (y - cy) / ry;
-          if (nx * nx + ny * ny > 1) continue;
-          const l = nx * 0.7 + ny * 0.7; // NW..SE band
-          let c = rgb;
-          if (!opts.flat) {
-            if (l < -0.5) c = lit;
-            else if (l > 0.55) c = shad;
-            if ((x * 7 + y * 13) % 11 === 0 && Math.abs(l) < 0.7) c = darken(c, 0.94);
-          }
-          putPx(buf, x, y, c, layer);
-        }
+// Paint both layers into one index buffer. A nearer limb always knocks out the
+// shirt behind it, even when the two parts go to different textures.
+function canvas() {
+  const pixels = new Int32Array(W * H);
+  function dot([x, y], rx, ry, color) {
+    for (let j = Math.ceil(y - ry); j <= y + ry; j++) {
+      for (let i = Math.ceil(x - rx); i <= x + rx; i++) {
+        if (((i - x) / rx) ** 2 + ((j - y) / ry) ** 2 > 1) continue;
+        if (i < 0 || i >= W || j < 0 || j >= H) throw Error(`Clipped golfer at ${i},${j}`);
+        pixels[j * W + i] = color;
       }
-    },
-  };
+    }
+  }
+  function line(a, b, r, color) {
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2));
+    for (let i = 0; i <= n; i++) dot(mix(a, b, i / n), r, r, color);
+  }
+  function stroke(a, b, r, color, edge = ink) {
+    line(a, b, r + 1, edge);
+    line(a, b, r, color);
+  }
+  function oval(p, rx, ry, color, edge = ink) {
+    dot(p, rx + 1, ry + 1, edge);
+    dot(p, rx, ry, color);
+  }
+  return { pixels, dot, line, stroke, oval };
 }
 
-// Model-space helpers bound to a projection basis. All draw code below works
-// in (s, f, h) model pixels; these convert to screen parts.
-function projector(b) {
-  const px = (s, f) => ANCHOR_X + s * b.S.x + f * b.F.x;
-  const py = (s, f, h) => ANCHOR_Y - h + s * b.S.y + f * b.F.y;
-  const depth = (s, f, h) => s * b.depthS + f * b.depthF + h * 1e-3;
-  return {
-    px,
-    py,
-    depth,
-    blob(s, f, h, rx, ry, rgb, layer, extraDepth = 0) {
-      return ellipsePart(px(s, f), py(s, f, h), rx, ry, rgb, layer, depth(s, f, h) + extraDepth);
-    },
-    // Capsule between two model points, rasterized as depth-sorted discs so
-    // limbs and club occlude correctly against the body.
-    capsule(p0, p1, r, rgb, layer, parts, shadeEnd = 1) {
-      const steps = Math.max(2, Math.ceil(Math.hypot(px(p1.s, p1.f) - px(p0.s, p0.f), py(p1.s, p1.f, p1.h) - py(p0.s, p0.f, p0.h)) / (r * 0.7)));
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        const s = p0.s + (p1.s - p0.s) * t;
-        const f = p0.f + (p1.f - p0.f) * t;
-        const h = p0.h + (p1.h - p0.h) * t;
-        const c = darken(rgb, 1 - (1 - shadeEnd) * t);
-        parts.push(ellipsePart(px(s, f), py(s, f, h), r, r * 0.9, c, layer, depth(s, f, h), { flat: true }));
+function face(paint, v, head, turn, away, mood, down) {
+  const { dot, oval, line } = paint;
+  const at = (x, y) => move(head, x, y);
+  const side = turn > 0 ? 1 : -1;
+  const profile = Math.abs(turn) > .88;
+  if (v.hat === "visor") {
+    const puff = at(-turn * 8, -5);
+    oval(puff, 6.5, 6, v.hair);
+    dot(move(puff, -2, -2), 3, 2, 0x664037);
+    dot(move(puff, 1, 3), 3.5, 3.5, v.hair);
+  }
+  oval(head, 9, 9, v.hair);
+  if (!away) {
+    dot(at(turn * 2, 1), 8.1, 8, v.shade);
+    dot(at(turn * 2.4 - .4, .5), 7.7, 7.5, v.skin);
+    for (const s of [-1, 1]) {
+      if (Math.abs(turn) > .4 && s === side) continue;
+      const ear = at(s * (profile ? 1.7 : 7.4), 2);
+      dot(ear, 2.2, 2.6, v.shade);
+      dot(move(ear, -.3, -.6), 1.65, 1.8, v.skin);
+      dot(at(s * (profile ? 2 : 7), -1.4), 2, 2.2, v.hair);
+    }
+    const gaze = turn * 5.5;
+    for (const s of [-1, 1]) {
+      if (profile && s === side) continue;
+      const eye = at(gaze + s * (profile ? 0 : 3.1), down ? 2 : 1);
+      if (mood === "sigh") line(move(eye, -1, .3), move(eye, 1, .3), .75, ink);
+      else {
+        dot(eye, 1.45, 2, ink);
+        dot(move(eye, -.4, -.8), .72, .72, white);
       }
-    },
-  };
-}
-
-// --- Variant looks --------------------------------------------------------
-// Shirt/hat live on the TINT layer in grayscale (~2 value steps under the
-// blob shader); everything else is base-layer color.
-const GRAY_SHIRT = [204, 204, 204];
-const GRAY_HAT = [226, 226, 226];
-
-const VARIANTS = [
-  {
-    // v0: ball cap + polo, khaki slacks — the club regular
-    skin: hex("#e8b58a"),
-    pants: hex("#b09a6e"),
-    shoes: hex("#e6e6e0"),
-    hat: "cap",
-    torsoR: 8.4,
-  },
-  {
-    // v1: bare head + polo, slate slacks — the walk-on
-    skin: hex("#b97f4e"),
-    hair: hex("#5d4330"),
-    pants: hex("#7a7f8a"),
-    shoes: hex("#4a4a44"),
-    hat: "none",
-    torsoR: 8.0,
-  },
-  {
-    // v2: bucket hat, olive trousers — the sunday veteran (stockier)
-    skin: hex("#e8b58a"),
-    pants: hex("#55663f"),
-    shoes: hex("#6b4f33"),
-    hat: "bucket",
-    torsoR: 9.2,
-  },
-];
-
-const CLUB_SHAFT = [154, 154, 154];
-const CLUB_HEAD = [104, 104, 104];
-
-// --- Character assembly ----------------------------------------------------
-// pose: everything animatable, in model px.
-//   legL/legR: {fwd, lift}; armL/armR: {s, f, h} hand position;
-//   bob: body raise; lean: {s, f} upper-body shift; jump: whole-body raise;
-//   club: null | {hand: 'L'|'R'|'both', head: {s,f,h}} — shaft drawn from
-//   hands to head; headTilt: forward head pitch (mad pose).
-function drawGolfer(buf, psiDeg, v, pose) {
-  const b = basis(psiDeg);
-  const P = projector(b);
-  const parts = [];
-  const jump = pose.jump ?? 0;
-  const bob = (pose.bob ?? 0) + jump;
-  const leanS = pose.lean?.s ?? 0;
-  const leanF = pose.lean?.f ?? 0;
-
-  const HIP = 11;
-  // Legs + shoes
-  for (const side of [-1, 1]) {
-    const leg = side < 0 ? pose.legL : pose.legR;
-    const fwd = leg?.fwd ?? 0;
-    const lift = (leg?.lift ?? 0) + jump;
-    P.capsule(
-      { s: side * 3.1, f: 0, h: HIP + bob * 0.5 },
-      { s: side * 3.1, f: fwd, h: lift + 2 },
-      2.1,
-      v.pants,
-      BASE,
-      parts,
-      0.85
-    );
-    parts.push(P.blob(side * 3.1, fwd + 1.2, lift + 1.2, 2.6, 1.7, v.shoes, BASE));
+      line(move(eye, -1.3, -2.7), move(eye, 1, -3), .72, v.hair);
+    }
+    if (Math.abs(turn) > .45) dot(at(turn * 9.2, 3), 1.6, 1.4, v.skin);
+    const mouth = at(turn * 6, 5.1);
+    line(move(mouth, -1.5, -.3), move(mouth, 1.2, 0), .72, 0x723729);
+    if (!down && mood !== "sigh") dot(move(mouth, 1.7, -.9), .8, .8, 0x723729);
+    if (v.hat === "bucket") dot(at(turn * 6, 4), 3.5, 1.2, cream);
+  } else if (v.hat === "visor") {
+    oval(at(-turn * 4, 1), 6.6, 6.3, v.hair);
+    dot(at(-turn * 4 - 2, -1), 3, 2, 0x654032);
   }
-
-  // Torso (shirt — tint layer)
-  const torsoH = 17.5 + bob;
-  parts.push(P.blob(leanS * 0.6, 0.4 + leanF * 0.6, torsoH, v.torsoR, v.torsoR * 0.92, GRAY_SHIRT, TINT));
-
-  // Arms (skin) — hands are free points so swings/cheers read
-  for (const side of [-1, 1]) {
-    const arm = side < 0 ? pose.armL : pose.armR;
-    const hand = arm ?? { s: side * 7.6, f: 1.5, h: 13 };
-    P.capsule(
-      { s: side * 6.6 + leanS * 0.6, f: 0.6 + leanF * 0.6, h: 22 + bob },
-      { s: hand.s, f: hand.f, h: hand.h + bob * 0.5 },
-      1.9,
-      v.skin,
-      BASE,
-      parts,
-      0.9
-    );
-  }
-
-  // Club: shaft from the lead hand to the club head, small head blob.
-  if (pose.club) {
-    const hand = pose.club.hand === "L" ? pose.armL : pose.armR;
-    const from = hand ?? { s: 7, f: 2, h: 13 };
-    P.capsule(
-      { s: from.s, f: from.f, h: from.h + bob * 0.5 },
-      pose.club.head,
-      1.1,
-      CLUB_SHAFT,
-      BASE,
-      parts,
-      1
-    );
-    parts.push(P.blob(pose.club.head.s, pose.club.head.f, pose.club.head.h, 2.8, 1.8, CLUB_HEAD, BASE));
-  }
-
-  // Head + hat
-  const headH = 33 + bob + (pose.headDrop ?? 0);
-  const headS = leanS;
-  const headF = 0.8 + leanF;
-  parts.push(P.blob(headS, headF, headH, 8, 7.6, v.skin, BASE, 0.02));
-  if (v.hat === "cap") {
-    parts.push(P.blob(headS, headF - 0.6, headH + 5.5, 7.2, 4.4, GRAY_HAT, TINT, 0.04));
-    parts.push(P.blob(headS, headF + 6.2, headH + 5.6, 4.6, 1.8, darken(GRAY_HAT, 0.9), TINT, 0.05));
-  } else if (v.hat === "bucket") {
-    parts.push(P.blob(headS, headF, headH + 5.2, 8.2, 4.6, GRAY_HAT, TINT, 0.04));
-    parts.push(P.blob(headS, headF + 1, headH + 1.8, 9.6, 3.4, darken(GRAY_HAT, 0.88), TINT, 0.05));
+  const brim = down ? -2.9 : -4.2;
+  if (v.hat === "bucket") {
+    oval(at(0, -6), 8.6, 5.1, 0xe1ba79);
+    dot(at(-1, -7), 7.2, 3.8, cream);
+    line(at(-8, -5), at(8, -5), 1.35, -190);
+    oval(at(0, brim), 11, 2.6, 0xc89457);
+    dot(at(-.6, brim - 1), 10.8, 2.1, cream);
   } else {
-    parts.push(P.blob(headS, headF - 1.4, headH + 5.4, 7, 4.2, v.hair, BASE, 0.04));
-  }
-
-  // Rasterize far-to-near.
-  parts.sort((a, c) => a.depth - c.depth);
-  for (const part of parts) part.draw(buf);
-
-  // Eyes last, only when the face points toward the camera.
-  if (b.F.y > 0.12 && !pose.hideEyes) {
-    const ex = P.px(headS, headF + 6);
-    const ey = P.py(headS, headF + 6, headH + 0.5);
-    const eyeSep = 2.6 * Math.max(0.4, Math.abs(b.S.x) / 1.42);
-    putPx(buf, ex - eyeSep, ey, [42, 32, 26], BASE);
-    putPx(buf, ex + eyeSep, ey, [42, 32, 26], BASE);
-  }
-}
-
-// 1px outline: darkened local color, written into the layer of the pixel it
-// outlines so tint-layer outlines tint along with the shirt.
-function outlineBuf(buf) {
-  const marks = [];
-  for (let y = 0; y < FH; y++) {
-    for (let x = 0; x < FW; x++) {
-      const i = y * FW + x;
-      if (buf.alpha[i] > 0) continue;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= FW || ny >= FH) continue;
-        const ni = ny * FW + nx;
-        if (buf.alpha[ni] > 0) {
-          const c = darken([buf.color[ni * 3], buf.color[ni * 3 + 1], buf.color[ni * 3 + 2]], 0.55);
-          marks.push([x, y, c, buf.layer[ni]]);
-          break;
-        }
-      }
+    if (v.hat === "cap") {
+      oval(at(0, -5.8), 9.2, 6.6, 0xd3ad7f);
+      dot(at(-1, -6.6), 8.4, 5.6, cream);
+      dot(at(-3, -8), 4, 2.5, white);
+      dot(at(0, -12), 1.5, 1, v.trim);
+    } else {
+      for (const x of [-6, -2, 2, 6]) dot(at(x, -7 + Math.abs(x) * .32), 3.8, 4, v.hair);
+      line(at(-8, -4), at(8, -4), 1.7, white);
+    }
+    if (!away) {
+      const visor = at(turn * 6.7, brim);
+      oval(visor, 7.3, 1.7, v.trim);
+      dot(move(visor, 0, -.9), 7.2, 1.2, v.hat === "cap" ? cream : -234);
+      dot(at(turn * 6.5, -5.5), 1.7, 1.4, -214);
+    } else if (v.hat === "cap") {
+      dot(at(-turn * 4, -1.6), 3.4, 1.7, v.hair);
+      line(at(-turn * 4 - 3, -.6), at(-turn * 4 + 3, -.6), .85, navy);
     }
   }
-  for (const [x, y, c, layer] of marks) putPx(buf, x, y, c, layer);
 }
 
-// --- Poses per animation ----------------------------------------------------
-
-function walkPose(t) {
-  const p = t * Math.PI * 2;
-  return {
-    legL: { fwd: Math.sin(p) * 3.6, lift: Math.max(0, Math.cos(p)) * 2 },
-    legR: { fwd: -Math.sin(p) * 3.6, lift: Math.max(0, -Math.cos(p)) * 2 },
-    armL: { s: -7.4, f: 1.2 - Math.sin(p) * 2.6, h: 13.5 },
-    armR: { s: 7.4, f: 1.2 + Math.sin(p) * 2.6, h: 13.5 },
-    bob: 0.5 * (1 + Math.cos(2 * p)) * 0.5,
-  };
+function bag(paint, base, rim) {
+  const { line, stroke, oval } = paint;
+  for (const s of [-1, 1]) {
+    const top = move(rim, s * 2, -9 + 2 * s);
+    stroke(rim, top, .8, steel);
+    stroke(top, move(top, -2, -1), 1.3, blue);
+  }
+  stroke(base, rim, 4.2, navy);
+  line(move(base, -2, 0), move(rim, -2, 0), 1.1, blue);
+  oval(rim, 4.5, 1.8, gold);
+  const pocket = mix(base, rim, .36);
+  oval(pocket, 4.1, 4.7, blue);
+  line(move(pocket, -3, -1), move(pocket, 2, -2), .8, cream);
 }
 
-function idlePose(i) {
-  return {
-    bob: i === 0 ? 0 : 0.5,
-    armL: { s: -7.5, f: 1.4, h: 13 },
-    armR: { s: 7.5, f: 1.4, h: 13 },
-  };
-}
-
-// Full swing: 8 frames. 0..5 = address→contact (driven by the pre-shot pause
-// so CONTACT LANDS EXACTLY at ball launch); 6..7 = follow-through/finish
-// (shown during early ball flight). Ball target is +S (character's left).
-const SWING_KEYS = [
-  { hands: { s: 6, f: 4.4, h: 12 }, club: { s: 7.4, f: 5, h: 0.8 }, lean: { s: 0, f: 1 } }, // address
-  { hands: { s: 5.4, f: 4.4, h: 12 }, club: { s: 5.6, f: 5.2, h: 1.2 }, lean: { s: 0, f: 1 } }, // waggle
-  { hands: { s: -2.5, f: 3.6, h: 15 }, club: { s: -9.5, f: 3.8, h: 8 }, lean: { s: -0.6, f: 0.8 } }, // takeaway
-  { hands: { s: -5.5, f: 1.8, h: 23 }, club: { s: -10.5, f: 0.6, h: 33.5 }, lean: { s: -1.6, f: 0.4 } }, // top
-  { hands: { s: 1.5, f: 4, h: 14 }, club: { s: -6, f: 4.4, h: 6 }, lean: { s: -0.3, f: 0.9 } }, // downswing
-  { hands: { s: 6.4, f: 4.6, h: 12 }, club: { s: 7.8, f: 5, h: 0.8 }, lean: { s: 0.4, f: 1 } }, // contact
-  { hands: { s: 5.6, f: 2, h: 21 }, club: { s: 10.5, f: 1, h: 29 }, lean: { s: 1.4, f: 0.2 } }, // follow
-  { hands: { s: 3.5, f: 0.6, h: 23.5 }, club: { s: 6.5, f: -1.6, h: 33 }, lean: { s: 2, f: -0.2 } }, // finish
-];
-
-function swingPose(i) {
-  const k = SWING_KEYS[i];
-  return {
-    legL: { fwd: 0.5 }, // slight open stance
-    legR: { fwd: -0.5 },
-    armL: { s: k.hands.s - 1.2, f: k.hands.f, h: k.hands.h },
-    armR: { s: k.hands.s + 1.2, f: k.hands.f, h: k.hands.h },
-    lean: k.lean,
-    club: { hand: "R", head: k.club },
-  };
-}
-
-// Putt: 4 frames. 0..2 = address→contact (pause-driven), 3 = hold.
-const PUTT_KEYS = [
-  { hands: { s: 4.8, f: 3.4, h: 11 }, club: { s: 5.4, f: 3.8, h: 0.8 } },
-  { hands: { s: 3.4, f: 3.4, h: 11.4 }, club: { s: 1.6, f: 3.8, h: 1.6 } },
-  { hands: { s: 5.6, f: 3.4, h: 11 }, club: { s: 7.4, f: 3.8, h: 1 } },
-  { hands: { s: 6.2, f: 3.4, h: 11.2 }, club: { s: 8.6, f: 3.8, h: 1.8 } },
-];
-
-function puttPose(i) {
-  const k = PUTT_KEYS[i];
-  return {
-    legL: { fwd: 0.3 },
-    legR: { fwd: -0.3 },
-    armL: { s: k.hands.s - 1.1, f: k.hands.f, h: k.hands.h },
-    armR: { s: k.hands.s + 1.1, f: k.hands.f, h: k.hands.h },
-    lean: { s: 0, f: 1.6 },
-    headDrop: -1.5,
-    club: { hand: "R", head: k.club },
-  };
-}
-
-// Cheer: jump with both arms up (classic SimGolf hole-out).
-function cheerPose(i) {
-  const up = [0, 2.5, 4, 1][i];
-  const armH = [24, 29, 31, 27][i];
-  return {
-    jump: up,
-    legL: { fwd: 0, lift: up > 1 ? 1.5 : 0 },
-    legR: { fwd: 0, lift: up > 1 ? 1.5 : 0 },
-    armL: { s: -8.6, f: 0.5, h: armH },
-    armR: { s: 8.6, f: 0.5, h: armH + (i === 2 ? 1 : 0) },
-  };
-}
-
-// Frustrated: slump, then slam the club into the turf.
-function madPose(i) {
-  const keys = [
-    { hands: { s: 6, f: 3, h: 12 }, club: { s: 6.6, f: 3.4, h: 1 }, drop: -2, bob: -0.5 },
-    { hands: { s: 4, f: 1.5, h: 24 }, club: { s: 3, f: -1, h: 32 }, drop: -1, bob: 0 },
-    { hands: { s: 5.5, f: 4.4, h: 9 }, club: { s: 6.4, f: 6.4, h: 0.4 }, drop: -3, bob: -1 },
-    { hands: { s: 5.8, f: 4, h: 10 }, club: { s: 6.6, f: 5.6, h: 0.6 }, drop: -3, bob: -1 },
-  ];
-  const k = keys[i];
-  return {
-    legL: { fwd: 0.4, lift: i === 2 ? 0 : 0 },
-    legR: { fwd: -0.4 },
-    armL: { s: k.hands.s - 1.2, f: k.hands.f, h: k.hands.h },
-    armR: { s: k.hands.s + 1.2, f: k.hands.f, h: k.hands.h },
-    lean: { s: 0, f: 1.2 },
-    headDrop: k.drop,
-    bob: k.bob,
-    club: { hand: "R", head: k.club },
-  };
-}
-
-// --- Sheet assembly ---------------------------------------------------------
-
-const ANIMS = [
-  { name: "walk", cols: 6, rows: ROWS.map((r) => FACING_PSI[r]), pose: (c, cols) => walkPose(c / cols) },
-  { name: "idle", cols: 2, rows: ROWS.map((r) => FACING_PSI[r]), pose: (c) => idlePose(c) },
-  { name: "swing", cols: 8, rows: ROWS.map((r) => TARGET_PSI[r]), pose: (c) => swingPose(c) },
-  { name: "putt", cols: 4, rows: ROWS.map((r) => TARGET_PSI[r]), pose: (c) => puttPose(c) },
-  { name: "cheer", cols: 4, rows: [FACING_PSI.s], pose: (c) => cheerPose(c) },
-  { name: "mad", cols: 4, rows: [FACING_PSI.s], pose: (c) => madPose(c) },
-];
-
-for (let v = 0; v < VARIANTS.length; v++) {
-  for (const anim of ANIMS) {
-    const rows = anim.rows.length;
-    const base = new PNG({ width: anim.cols * FW, height: rows * FH });
-    const tint = new PNG({ width: anim.cols * FW, height: rows * FH });
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < anim.cols; c++) {
-        const buf = makeBuf();
-        drawGolfer(buf, anim.rows[r], VARIANTS[v], anim.pose(c, anim.cols));
-        outlineBuf(buf);
-        // Split layers into the two sheets.
-        for (let y = 0; y < FH; y++) {
-          for (let x = 0; x < FW; x++) {
-            const i = y * FW + x;
-            if (!buf.alpha[i]) continue;
-            const dst = buf.layer[i] === TINT ? tint : base;
-            const di = ((r * FH + y) * dst.width + (c * FW + x)) << 2;
-            dst.data[di] = buf.color[i * 3];
-            dst.data[di + 1] = buf.color[i * 3 + 1];
-            dst.data[di + 2] = buf.color[i * 3 + 2];
-            dst.data[di + 3] = 255;
-          }
-        }
+// Original stationary silhouettes. Their planted soles use the live rig's
+// feet anchor; the low reading pose is authored, never a scaled idle frame.
+function drawPreShotGolfer(v, pose, row, col = 0) {
+  const paint = canvas();
+  const { dot, line, oval, stroke } = paint;
+  const a = row * Math.PI / 4;
+  const turn = -Math.sin(a), depth = Math.cos(a), side = Math.cos(a), recede = Math.sin(a);
+  const reading = pose === "read", leaning = pose === "lean";
+  const acknowledging = pose === "ack", missing = pose === "miss";
+  // A quiet greeting rises to the brim, opens briefly toward company, then
+  // lowers. A missed putt releases the shoulders and lowers the gaze; feet
+  // and the putter head remain planted throughout both one-shot gestures.
+  const slump = missing ? [0, .65, 1, .45][col] : 0;
+  // A small nod follows the hand to the brim. The palm then clears the
+  // outline of even the bucket hat when drawn at normal course zoom.
+  const nod = acknowledging ? [0, 1.8, .6, 0][col] : 0;
+  const hip = [reading ? 24 - turn * 4 : leaning ? 22 : 24, reading ? 60 : 52];
+  const chest = [hip[0] + turn * (reading ? 6 : leaning ? -2 : 1) + turn * (slump * 3 + nod * .35),
+    reading ? 49 : 39 + slump * 4 + nod * .35];
+  const head = move(chest, turn * (reading ? 4 : 1.5) + turn * (slump * 3.5 + nod * .55),
+    reading ? -9 : -11 + slump * 3.2 + nod);
+  const order = recede < 0 ? [1, -1] : [-1, 1];
+  for (const s of order) {
+    const foot = [24 + s * (reading ? 7 : leaning ? 5.5 : 4.5) * side
+      + (reading ? -turn * (3 + s * recede * 2) : turn * (s < 0 && leaning ? -3 : 0)),
+      66 - Math.max(0, -s * recede * 3)];
+    // In profile, seat the pelvis behind the heels while the knees reach
+    // forward: a folded thigh and slanting shin, not a smaller standing leg.
+    const knee = reading ? [24 + s * side * 10 + turn * (11 + s * recede), 55 - s * recede * 2]
+      : move(mix(hip, foot, .5), s * side * (leaning ? 2 : 0), 0);
+    const root = move(hip, s * side * 3, 0);
+    stroke(root, knee, 3.15, v.seam);
+    stroke(knee, foot, 2.8, v.seam);
+    line(move(root, -.7, 0), move(knee, -.7, 0), 2.4, v.pants);
+    line(move(knee, -.7, 0), move(foot, -.7, -2), 2, v.pants);
+    const toe = move(foot, turn * 3 + side * s * 2, .2);
+    stroke(foot, toe, 2.55, v.trim);
+    line(move(foot, 0, 1.8), move(toe, 0, 1.8), .85, cream);
+  }
+  // Keep the planted club clearly outside the torso even in profile.
+  const clubSide = turn < -.35 ? 1 : -1;
+  const clubHead = [24 + clubSide * (leaning ? 14 : 12), 65.5];
+  const grip = [clubHead[0] - clubSide * (leaning ? 2 : 1), reading ? 49 : leaning ? 40 : 42 + slump * 3];
+  stroke(grip, clubHead, .8, steel);
+  line(grip, mix(grip, clubHead, .2), 1.2, navy);
+  stroke(clubHead, move(clubHead, -clubSide * 3, .5), 1.3, navy);
+  line(move(clubHead, 0, -.8), move(clubHead, -clubSide * 3, -.3), .6, steel);
+  const width = 5 + Math.abs(side) * 2.7;
+  const torso = () => {
+    for (const edge of [true, false]) for (let y = chest[1] - 3; y <= hip[1]; y++) {
+      const t = Math.max(0, (y - chest[1]) / (hip[1] - chest[1]));
+      const x = mix(chest, hip, t)[0], radius = width * (1 - t) + 6.3 * t;
+      if (edge) line([x - radius, y], [x + radius, y], 1.3, ink);
+      else {
+        line([x - radius, y], [x + radius, y], .72, -154);
+        line([x - radius + 1, y], [x + radius - 2, y], .72, -222);
+        line([x - radius + 1, y], [x - radius + 2, y], .72, -254);
       }
     }
-    const grid = `grid${anim.cols}x${rows}`;
-    writeFileSync(path.join(OUT, `golfer${v}_${anim.name}.${grid}.png`), PNG.sync.write(base));
-    writeFileSync(path.join(OUT, `golfer${v}_${anim.name}_t.${grid}.png`), PNG.sync.write(tint));
-    console.log(`wrote golfer${v}_${anim.name}.${grid}.png (+tint)`);
+    line(move(hip, -6, 0), move(hip, 6, 0), 1.25, 0x563628);
+    if (depth > .1) {
+      dot(move(hip, turn * 4, 0), 1.7, 1, gold);
+      for (const s of [-1, 1]) line(move(chest, 4 * turn + s * 4, 0), move(chest, turn * 4, 4), 1.15, white);
+      dot(move(chest, turn * 4, 7), .9, .9, cream);
+    }
+  };
+  const arm = (s) => {
+    const clubArm = s === clubSide;
+    const screenSide = clubArm ? clubSide : -clubSide;
+    const shoulder = move(chest, screenSide * (4 + Math.abs(side) * 2), s * recede * 2);
+    const hand = clubArm ? grip
+      : reading ? [24 - clubSide * side * 8 + turn * 4, 55]
+      : missing ? move(hip, -clubSide * (7 + slump * 2) + turn * slump * 2, -1 + slump * 7)
+      : leaning ? move(hip, -clubSide * 7, -1)
+      : acknowledging ? [
+        move(hip, -clubSide * 8, -3),
+        move(head, turn * 5 - clubSide * 6, -4),
+        move(head, -clubSide * 17, -7),
+        move(chest, -clubSide * 11, -1),
+      ][col]
+      : move(head, turn * 7 - clubSide * (Math.abs(turn) > .5 ? 3 : 7), -4);
+    const elbow = move(mix(shoulder, hand, .54), screenSide * (reading ? 3 : leaning ? 2 : missing && !clubArm ? 7 - 5 * slump : 7),
+      !reading && !leaning && !missing && !clubArm ? 3 : 0);
+    stroke(elbow, hand, 1.8, v.shade);
+    line(elbow, hand, 1.35, v.skin);
+    stroke(shoulder, elbow, 2.65, -207);
+    line(move(shoulder, -.8, -1), move(elbow, -.8, -1), 1.25, -250);
+    dot(elbow, 2.65, 1.35, cream);
+    oval(hand, 2, 2, clubArm ? white : v.skin);
+    if (acknowledging && !clubArm && col === 2) {
+      // A small open palm, never a fist pump or a raised victory arm.
+      stroke(move(hand, 0, -1), move(hand, -clubSide * .5, -3.5), 1.75, v.skin);
+      dot(move(hand, clubSide * 2, -.8), 1.3, 1.5, v.skin);
+      dot(move(hand, 0, -2.5), 1.3, 1.4, cream);
+    }
+  };
+  arm(order[0]);
+  torso();
+  arm(order[1]);
+  // Face and cap stay readable at the shipped 26 px display width.
+  face(paint, v, head, turn, depth < -.2, missing ? "sigh" : "", reading || slump > .2 || nod > 1);
+  if (acknowledging && (col === 1 || col === 2)) arm(-clubSide);
+  if (pose === "sight") {
+    // The free elbow and hand sit in front of the cap in every view. A back
+    // view still shows the outer forearm reaching up to the brim.
+    arm(-clubSide);
+    const brow = move(head, turn * 7 - clubSide * (Math.abs(turn) > .5 ? 3 : 7), -4);
+    stroke(move(brow, -2, 0), move(brow, 2, 0), 1.15, v.skin);
+    line(move(brow, -1.5, -.7), move(brow, 1.5, -.7), .65, v.skin);
+  }
+  return paint.pixels;
+}
+
+function drawGolfer(v, anim, row, col) {
+  if (["lean", "read", "sight", "ack", "miss"].includes(anim)) return drawPreShotGolfer(v, anim, row, col);
+  const paint = canvas();
+  const { dot, line, oval, stroke } = paint;
+  const carry = anim === "walk", walk = carry || anim === "step", putt = anim === "putt";
+  const shot = putt || anim === "swing";
+  const cheer = anim === "cheer", sigh = anim === "mad";
+  // Project a lateral axis and a forward axis. A stroke uses the target
+  // direction for its lateral axis, a walk uses it for forward motion.
+  const a = row * Math.PI / 4;
+  // A right-handed player stands with the LEFT shoulder toward the target.
+  // In screen coordinates left of (forwardX, forwardY) is (forwardY, -forwardX).
+  // Project each stance independently, including views of the golfer's back.
+  const turn = shot ? -Math.cos(a) : -Math.sin(a);
+  const depth = shot ? -Math.sin(a) : Math.cos(a);
+  const side = shot ? -Math.sin(a) : Math.cos(a);
+  const recede = shot ? Math.cos(a) : Math.sin(a);
+  const phase = walk ? col * Math.PI * 2 / clips[anim] : 0;
+  const stride = Math.sin(phase);
+  // Column 5 remains contact. The extra release and wrap keys are
+  // appended so chips can still use the low takeaway and low finish.
+  const full = anim === "swing";
+  const finish = full && col === 7;
+  const release = full && (col === 8 || col === 9);
+  const pivot = finish ? 1 : release ? (col === 9 ? .75 : .4) : 0;
+  const crouch = shot && !finish;
+  // Pelvis starts toward the target while the chest is still closed.
+  const pelvis = full ? [0, 0, -.4, -1.2, 1.5, 2, 2, 4, 3, 3.7][col] : 0;
+  const sway = full ? [0, 0, -.6, -1, -.8, 0, 2, 4, 1.4, 3][col] : 0;
+  const bob = walk ? Math.round(Math.cos(2 * phase)) : anim === "idle" ? -col : sigh ? [0, 1, 2, 1][col] : 0;
+  const center = 24 - (shot ? turn * 5 : 0);
+  const hip = [center + pelvis * side, 52 + bob + (crouch ? 1 : 0) - pivot];
+  const chest = [center + (crouch ? turn * 3 : 0) + sway * side, hip[1] - (crouch ? 10 : 13)];
+  const head = move(chest, crouch ? turn * 3.2 - side * sway * .65 : 0, crouch ? -9 - 2 * pivot : -11);
+  const belt = v.hat === "bucket" ? 7.3 : 6.3;
+  const coil = full ? [0, .09, .39, 1.05, .54, -.14, -.46, -1.33, -.72, -1.14][col] : 0;
+  const shoulderAxis = side * Math.cos(coil) + turn * Math.sin(coil);
+  const shoulderWidth = 5 + Math.abs(shoulderAxis) * 3;
+  const bagSide = turn < -.2 ? 1 : -1;
+  const rim = move(chest, bagSide * 10, 1 + stride);
+  const base = move(hip, bagSide * (Math.abs(turn) > .45 ? 13 : 6), 5 - stride);
+  if (carry && depth > 0) bag(paint, base, rim);
+
+  // Plant the leading foot. Flex the passing knee, then raise the trailing heel.
+  const order = recede < 0 ? [1, -1] : [-1, 1];
+  for (const s of order) {
+    const swing = s * stride;
+    const lift = walk ? Math.max(0, s * Math.cos(phase)) * 4 : s < 0 ? 3.5 * pivot : 0;
+    const x = center + s * side * (shot ? (s < 0 ? 6 - 3 * pivot : 6) : 4.2) + turn * swing * 7;
+    const foot = [x, 66 - lift - Math.max(0, -s * recede * 3 - depth * swing * 3)];
+    const knee = move(mix(hip, foot, .55), s * side + turn * (crouch ? 2 : lift) + (s < 0 ? side * (pivot * 3 + pelvis * .4) : 0), 0);
+    const root = move(hip, s * side * 3.2, 0);
+    stroke(root, knee, 3.15, v.seam);
+    stroke(knee, foot, 2.8, v.seam);
+    line(move(root, -.7, 0), move(knee, -.7, 0), 2.4, v.pants);
+    line(move(knee, -.7, 0), move(foot, -.7, -2), 2, v.pants);
+    // Keep the lead foot flared and the trail toe planted as its heel lifts.
+    const toe = move(foot, turn * 3 * (1 - pivot) + side * (shot && s > 0 ? 2 : s + 3 * pivot), walk ? 0 : lift);
+    stroke(foot, toe, 2.55, v.trim);
+    line(move(foot, 0, 1.8), move(toe, 0, 1.8), .85, cream);
+    dot(move(toe, -.4, -.9), 1.5, .85, steel);
+  }
+
+  // Full swings coil and transfer weight. A putt rocks only the shoulders.
+  // Keys are [grip across, grip height, club across, club height, club reach].
+  const key = putt ? [[0, 12, 0, 2, 5], [-2, 13, -6, 4.5, 6], [0, 12, 0, 2, 5], [3, 13, 7, 4.5, 6]][col]
+    : [[0, 13, 0, 2, 5], [-1, 14, -3, 3, 6], [-6, 18, -16, 12, 8], [-10, 32, -14, 49, 6],
+       [-4, 20, -17, 26, 7], [0, 13, 0, 2, 5], [6, 16, 13, 9, 7], [10, 35, 2, 51, 4],
+       [10, 21, 17, 23, 8], [11, 27, 15, 42, 10]][col];
+  function clubPoint(across, height, reach) {
+    return [center + side * across + turn * reach, 69 - height + recede * across * .47];
+  }
+  const grip = shot && clubPoint(key[0], key[1], 10);
+  const club = shot && clubPoint(key[2], key[3], key[4]);
+  // The takeaway travels away from the target. The finish comes over
+  // the lead shoulder. Both wrists turn with the torso in profile views.
+  const high = anim === "swing" && (col === 3 || col === 7);
+  if (high) {
+    const lead = Math.abs(side) > .5 ? Math.sign(side) : Math.sign(turn);
+    // The club wraps behind the lead shoulder on the finish. On a
+    // foreshortened view, show the handle on the outside of the cap.
+    if (finish) {
+      grip[0] = 24 + lead * 12;
+      grip[1] = 34 + recede * 2;
+      club[0] = 24 - lead * 15;
+      club[1] = 14 + recede * 3;
+    } else {
+      // Fold the right elbow, turn the left shoulder under the chin,
+      // and set the shaft across the line of the shoulders.
+      grip[0] = 24 - lead * 12;
+      grip[1] = 30 - recede * 3;
+      club[0] = 24 + lead * 10;
+      club[1] = 11 + recede * 4;
+    }
+  }
+  const shaft = shot ? Math.hypot(club[0] - grip[0], club[1] - grip[1]) || 1 : 1;
+  // Left glove above the bare right hand along the shaft, even at the top.
+  const handAt = s => mix(grip, club, -s * 1.7 / shaft);
+  function arm(s) {
+    const shoulder = move(chest, s * shoulderAxis * 6, s * (recede * 2 + coil * 1.8));
+    const hand = shot ? handAt(s)
+      : carry && s === bagSide ? move(chest, bagSide * 6, 5)
+      : cheer && s === 1 ? move(chest, 11, [4, -2, -5, 2][col])
+      : move(hip, s * side * 9 - turn * stride * s * 6 + turn * 2, -1 - Math.abs(stride) * 2);
+    const slot = full && col === 4 && s < 0;
+    const fold = slot ? .4 : backView ? 5.8 : shot && s === 1 ? .45 : 2.5;
+    const elbow = move(mix(shoulder, hand, .52), s * side * fold - turn * 1.5, shot || cheer ? 2 : 0);
+    stroke(elbow, hand, 1.8, v.shade);
+    line(elbow, hand, 1.35, v.skin);
+    stroke(shoulder, elbow, 2.65, -207);
+    line(move(shoulder, -.8, -1), move(elbow, -.8, -1), 1.25, -250);
+    dot(elbow, 2.65, 1.35, cream);
+    oval(hand, 2.05, 2.1, shot && s === 1 ? white : v.skin);
+  }
+  const backView = shot && depth < -.2;
+  const farArmBehind = !shot && Math.abs(recede) > .2;
+  if (farArmBehind) arm(order[0]);
+  if (backView) {
+    arm(order[0]);
+    arm(order[1]);
+  }
+  // Tapered polo, folded collar, belt, brass buckle and sleeve trim.
+  for (const edge of [true, false]) for (let y = chest[1] - 3; y <= hip[1]; y++) {
+    const t = Math.max(0, (y - chest[1]) / (hip[1] - chest[1]));
+    const x = mix(chest, hip, t)[0], r = shoulderWidth * (1 - t) + belt * t;
+    if (edge) { line([x-r, y], [x+r, y], 1.3, ink); continue; }
+    line([x-r, y], [x+r, y], .72, -154);
+    line([x-r+1, y], [x+r-2, y], .72, -222);
+    line([x-r+1, y], [x-r+2, y], .72, -254);
+  }
+  line(move(hip, -belt, 0), move(hip, belt, 0), 1.25, 0x563628);
+  if (depth > .1) {
+    dot(move(hip, turn * 4, 0), 1.7, 1, gold);
+    for (const s of [-1, 1]) line(move(chest, 4 * turn + s * 4, 0), move(chest, turn * 4, 4), 1.15, white);
+    dot(move(chest, turn * 4, 7), .9, .9, cream);
+  }
+  if (carry) line(rim, move(hip, -bagSide * 2, -2), 1.3, navy);
+  if (!farArmBehind && !backView) arm(order[0]);
+  if (!backView) arm(order[1]);
+  if (carry && depth <= 0) bag(paint, base, rim);
+  const look = finish ? side * .8 + turn * .3 : turn;
+  const drawHead = () => face(paint, v, head, look, finish ? recede < -.2 : depth < -.2, sigh ? "sigh" : "", crouch);
+  if (shot) {
+    const hiddenGrip = backView && Math.abs(grip[0] - chest[0]) <= 6;
+    const visibleShaft = hiddenGrip ? mix(grip, club, .5) : grip;
+    stroke(visibleShaft, club, .85, steel);
+    if (!hiddenGrip) line(grip, mix(grip, club, .24), 1.3, navy);
+    const end = move(club, club[0] < 24 ? -2.5 : 2.5, finish ? .7 : -.6);
+    stroke(club, end, 1.35, navy);
+    line(move(club, 0, -.7), move(end, 0, -.7), .7, steel);
+    if (!backView || Math.abs(grip[0] - chest[0]) > 6) {
+      oval(handAt(-1), 1.8, 1.8, v.skin);
+      oval(handAt(1), 2, 1.9, white);
+    }
+  }
+  drawHead();
+  return paint.pixels;
+}
+
+const clips = { walk: 6, step: 4, idle: 2, swing: 10, putt: 4, cheer: 4, mad: 4, lean: 1, read: 1, sight: 1, ack: 4, miss: 4 };
+for (const [v, look] of looks.entries()) {
+  for (const [anim, cols] of Object.entries(clips)) {
+    const rows = anim === "cheer" || anim === "mad" ? 1 : anim === "swing" || anim === "putt" ? 8 : 5;
+    const sheets = ["", "_t"].map(() => new PNG({ width: W * cols, height: H * rows }));
+    for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
+      const pixels = drawGolfer(look, anim, row, col);
+      pixels.forEach((color, i) => {
+        if (!color) return;
+        const sheet = sheets[Number(color < 0)];
+        const offset = ((row * H + Math.floor(i / W)) * sheet.width + col * W + i % W) * 4;
+        const rgb = color < 0 ? -color * 0x010101 : color;
+        sheet.data.set([rgb >> 16, (rgb >> 8) & 255, rgb & 255, 255], offset);
+      });
+    }
+    sheets.forEach((sheet, layer) => writeFileSync(
+      new URL(`golfer${v}_${anim}${layer ? "_t" : ""}.grid${cols}x${rows}.png`, out),
+      PNG.sync.write(sheet),
+    ));
   }
 }
-console.log("done");

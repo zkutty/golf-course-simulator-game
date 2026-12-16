@@ -1,13 +1,12 @@
-import {
-  BUG_ACTION_FIELD_KEYS,
-  BUG_REPORT_LIMITS,
-  type BugActionFieldKey,
-  type BugActionRecord,
-  type BugGameContext,
-  type BugReportDiagnostics,
-  type BugReportEnvironment,
-  type BugReportSource,
-  type BugScalar,
+import { BUG_ACTION_FIELD_KEYS, BUG_REPORT_LIMITS } from './captureLimits'
+import type {
+  BugActionFieldKey,
+  BugActionRecord,
+  BugGameContext,
+  BugReportDiagnostics,
+  BugReportEnvironment,
+  BugReportSource,
+  BugScalar,
 } from './contracts'
 
 interface CapturedError {

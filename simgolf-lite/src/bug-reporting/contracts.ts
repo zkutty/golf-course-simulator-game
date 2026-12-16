@@ -1,19 +1,7 @@
-export const BUG_REPORT_SCHEMA_VERSION = 1 as const
+import { BUG_ACTION_FIELD_KEYS, BUG_REPORT_LIMITS } from './captureLimits'
+export { BUG_ACTION_FIELD_KEYS, BUG_REPORT_LIMITS }
 
-export const BUG_REPORT_LIMITS = {
-  actionCount: 40,
-  actionFieldCount: 8,
-  componentStackCharacters: 12_000,
-  errorMessageCharacters: 2_000,
-  errorStackCharacters: 12_000,
-  screenshotBytes: 900_000,
-  screenshotHeight: 1_200,
-  screenshotWidth: 1_920,
-  steps: 12,
-  textCharacters: 2_000,
-  titleCharacters: 160,
-  totalBytes: 1_500_000,
-} as const
+export const BUG_REPORT_SCHEMA_VERSION = 1 as const
 
 export const BUG_REPORT_SOURCES = [
   'manual',
@@ -32,22 +20,6 @@ export const BUG_REPORT_ENVIRONMENTS = [
   'production',
   'e2e',
   'unknown',
-] as const
-
-export const BUG_ACTION_FIELD_KEYS = [
-  'buildingType',
-  'courseId',
-  'holeIndex',
-  'kind',
-  'obstacleType',
-  'parcelId',
-  'pinRotation',
-  'screen',
-  'surface',
-  'teeSet',
-  'tool',
-  'x',
-  'y',
 ] as const
 
 export type BugReportSource = (typeof BUG_REPORT_SOURCES)[number]

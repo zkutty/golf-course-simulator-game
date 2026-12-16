@@ -42,6 +42,13 @@ import { emptyM51LiveMobilityState } from "../m51/mobility";
 import { applyGolferMobilityReaction, reapplyGroupMobility, releaseFinishedMobilityGroups, reserveGroupMobility } from "../m51/operations";
 import { acceptsPublicStarts } from "../sim/isCoursePlayable";
 import { shotEnvironmentFromWeather } from "../rules/shotEnvironment";
+import { applyRentalCompany, mobilityPresentation } from "./mixedCompany";
+import { applyGreenExit } from "./greenExit";
+import { applyPartnerMoments } from "./partnerMoments";
+import { applyPreShotPoses } from "./preShotPose";
+import { applyGroupAttention } from "./groupAttention";
+import { applyTeeCompany } from "./teeCompany";
+import { separateSharedWalkers, spacePuttingPartners } from "./sharedWalkers";
 
 export interface PublicOperationPolicy {
   /** A completed private preview permits public play on a valid three-hole layout. */
@@ -910,13 +917,14 @@ function shotRecordFromOutcome(outcome: LiveShotOutcome): NonNullable<CompletedR
   };
 }
 
-export function liveRenderData(state: LiveState, out: GolferRenderData[] = []): GolferRenderData[] {
+export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], course?: Course): GolferRenderData[] {
   const mobilityRiders = new Map<number, { assignmentId: string; unitId?: string; mode: "walk" | "pushcart" | "riding_cart" }>();
   for (const assignment of state.m51?.assignments ?? []) {
     if (assignment.status !== "active") continue;
     for (const rider of assignment.riders) mobilityRiders.set(rider.golferId, { assignmentId: assignment.id, unitId: rider.fleetUnitId, mode: assignment.mode });
     if (assignment.mode === "walk") for (const golfer of state.golfers.filter((golfer) => golfer.groupId === assignment.groupId)) mobilityRiders.set(golfer.id, { assignmentId: assignment.id, mode: "walk" });
   }
+  const waitingGroups = new Set(state.groups?.filter(group => group.blocked).map(group => group.id));
   let outIndex = 0;
   for (const g of state.golfers) {
     // Animation facts (ZKU-153): current segment kind/progress, the stroke
@@ -964,14 +972,33 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = []): 
       && !["water", "wetland", "out_of_bounds", "out_of_play"].includes(motion.groundRestTerrain ?? "")
       ? motion.physicalRest.point : null;
     const mobility = mobilityRiders.get(g.id);
+    const stroke = seg?.kind === "pause" ? g.segments[g.segIndex + 1] : seg;
+    // Show the real ball during address, including the first tee where no
+    // previous rest exists. Never infer one for aggregate or legacy strokes.
+    const address = seg?.kind === "pause" && stroke?.kind === "flight" ? stroke.motion?.from.point : null;
+    const shortWalk = seg?.kind === "walk" && ((seg.mobility?.resolvedMode ?? mobility?.mode ?? g.mobilityMode) === "pushcart"
+      || motion?.identity.club === "Putter" && motionSegment?.holeIndex === seg.holeIndex
+      || Math.hypot(seg.to.x - seg.from.x, seg.to.y - seg.from.y) <= 1.5);
+    // A tick ending exactly at a walk boundary advances the segment cursor
+    // before position interpolation. Draw the arrival at the new pause so
+    // a large catch-up tick cannot flash the golfer back to the old green.
+    const standing = seg?.kind === "pause" && g.segElapsed === 0
+      && g.segments[g.segIndex - 1]?.kind === "walk" ? seg.from : g.pos;
     const next: GolferRenderData = {
       id: g.id,
       personId: g.personId,
-      x: g.pos.x,
-      y: g.pos.y,
-      ballX: g.ball?.x ?? stationary?.x ?? null,
-      ballY: g.ball?.y ?? stationary?.y ?? null,
-      ...(seg?.kind === "pause" && g.segments[g.segIndex + 1]?.motion?.identity.club === "Putter" ? { addressingPutt: true } : {}),
+      x: standing.x,
+      y: standing.y,
+      ballX: g.ball?.x ?? address?.x ?? stationary?.x ?? null,
+      ballY: g.ball?.y ?? address?.y ?? stationary?.y ?? null,
+      // The render slot is reused. Always overwrite prior shot and walk flags.
+      heldForGroup: segKind === "walk" && !!g.groupId && waitingGroups.has(g.groupId),
+      waitingAfterDrive: !!g.groupId && seg?.kind === "flight" && seg.motion?.identity.shotNumber === 1
+        && g.segments[g.segIndex + 1]?.kind === "pause" && !g.segments[g.segIndex + 1].concession
+        && g.segments[g.segIndex + 1].holeIndex === seg.holeIndex,
+      addressingPutt: seg?.kind === "pause" && stroke?.kind === "flight" && stroke.motion?.identity.club === "Putter",
+      compactSwing: stroke?.kind === "flight" && stroke.motion?.identity.club === "Chip",
+      shortWalk,
       ballMotion: motion && motionPose ? { identity: motion.identity, pose: motionPose, events: motion.events,
         contactTerrain: motionSegment!.motionContactTerrain ?? "unknown",
         collisionTerrain: motion.flight?.collision.kind === "terrain" ? motion.flight.collision.terrain : null,
@@ -993,6 +1020,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = []): 
       currentHoleId: g.currentHoleId,
       segKind,
       segT,
+      segDurationMinutes: seg?.dur,
       shot,
       dirX,
       dirY,
@@ -1006,12 +1034,21 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = []): 
       mobilityAssignmentId: mobility?.assignmentId ?? g.mobilityAssignmentId,
       mobilityUnitId: mobility?.unitId,
       mobilityUnitMode: mobility?.mode ?? g.mobilityMode,
+      ...mobilityPresentation(g, mobility?.mode ?? g.mobilityMode),
     };
     if (out[outIndex]) Object.assign(out[outIndex], next);
     else out.push(next);
     outIndex += 1;
   }
   out.length = outIndex;
+  separateSharedWalkers(state.golfers, out, course);
+  applyTeeCompany(state, out, course);
+  spacePuttingPartners(state.golfers, out, course);
+  applyRentalCompany(state, out, course);
+  applyGroupAttention(state.golfers, out, state.dayMinute);
+  applyPreShotPoses(state.golfers, out, course);
+  applyGreenExit(state, out, course);
+  applyPartnerMoments(state, out, course);
   return out;
 }
 

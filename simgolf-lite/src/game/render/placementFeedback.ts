@@ -57,7 +57,7 @@ export function placementFeedback(course: Course, { x, y }: Point, context: Plac
     const cost = tool.free ? 0 : decorationCost(item, course.theme, multiplier);
     return { fp: { x: left, y: top, w: Math.max(...xs) - left + 1, d: Math.max(...ys) - top + 1 },
       frame: visual.frame as AtlasFrame, anchor: visual.anchor, flip: item.rotation % 2 === 1,
-      width: item.kind === "bridge" || item.kind === "boardwalk" ? Math.max(2, tiles.length * .72) : visual.scale,
+      width: visual.scale,
       cost, valid: tiles.every(t => isOwnedTile(course, t.x, t.y)) && canPlaceDecoration(course, item).ok && cash >= cost };
   }
   if (course.obstacles.some(o => o.x === x && o.y === y)) return null;
