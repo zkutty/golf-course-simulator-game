@@ -4077,7 +4077,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   // ---------------------------------------------------------------------
 
   const { ambienceFx: tickerAmbienceFx, animationsEnabled: tickerAnimationsEnabled, colorVision: tickerColorVision, decorationRotation: tickerDecorationRotation, decorationSpan: tickerDecorationSpan, followSelected: tickerFollowSelected, graphicsQuality: tickerGraphicsQuality, onFrameTime: tickerOnFrameTime, playerShotPreview: tickerPlayerShotPreview, reducedMotion: tickerReducedMotion, sculptRadius: tickerSculptRadius, seasonalVisualState: tickerSeasonalVisualState, selectedDecorationKind: tickerSelectedDecorationKind, selectedGolferId: tickerSelectedGolferId, showGolfers: tickerShowGolfers, treeSway: tickerTreeSway, waterAnimation: tickerWaterAnimation } = props;
-  const { selectedBuildingType, decorationAction } = props;
+  const { selectedBuildingType, decorationAction, readLivePopulation: tickerReadLivePopulation } = props;
 
   useEffect(() => {
     if (!appReady) return;
@@ -4178,9 +4178,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
         }
       }
 
-      // Tall-prop selection/follow occlusion: any canopy whose screen-space
-      // silhouette sits directly in front of the selected golfer fades,
-      // preserving both the person and selection ring at every rotation.
+      // Keep nearby live golfers readable through foreground canopies.
+      // The scene tests projected body bounds and actual object depth, so
+      // trees behind a golfer retain their normal appearance at every turn.
       const selectedIso = selectedGolfer
         ? tileCenterIso(
             selectedGolfer.x,
@@ -4194,6 +4194,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
         animationsEnabled: tickerAnimationsEnabled,
         treeSway: tickerTreeSway,
         focus: selectedIso,
+        golfers: liveActive && tickerShowGolfers !== false
+          ? tickerReadLivePopulation?.().golfers ?? list : [],
         coversEdit: strokeMask ?? hoverMask,
       });
 
@@ -4287,7 +4289,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     return () => {
       app.ticker?.remove(tick);
     };
-  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
+  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerReadLivePopulation, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
 
   useEffect(() => {
     const app = appRef.current;
