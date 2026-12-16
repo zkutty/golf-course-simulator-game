@@ -1035,9 +1035,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
     course.width,
   ]);
   const lightingCacheRef = useRef<{ previous?: LightingPass }>({});
-  const initialLightingRef = useRef({ field: visualHeightfield, tiles: effectiveTiles });
+  const initialLightingRef = useRef<{ field: typeof visualHeightfield; tiles: readonly Terrain[] } | null>({
+    field: visualHeightfield, tiles: effectiveTiles,
+  });
   useLayoutEffect(() => {
-    initialLightingRef.current = { field: visualHeightfield, tiles: effectiveTiles };
+    if (initialLightingRef.current) initialLightingRef.current = { field: visualHeightfield, tiles: effectiveTiles };
   }, [visualHeightfield, effectiveTiles]);
   const landscapeComponentCacheRef = useRef(createLandscapeComponentCache({ immutableTiles: true }));
   const landscapeComponents = useMemo(() => {
@@ -1958,8 +1960,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const height = Math.max(container.clientHeight || 600, 100);
 
       const { theme, graphicsQuality, season, standardPath } = initialRendererConfigRef.current;
-      if (theme === "parkland" && graphicsQuality !== "low") {
-        const { field, tiles } = initialLightingRef.current;
+      const initialLighting = initialLightingRef.current;
+      if (initialLighting && theme === "parkland" && graphicsQuality !== "low") {
+        const { field, tiles } = initialLighting;
         void prepareParklandLighting(field, macroLandformTiles(tiles, true), theme, graphicsQuality === "high" ? 6 : 4)
           .then((pass) => {
             if (!cancelled && pass && !lightingCacheRef.current.previous) lightingCacheRef.current.previous = pass;
@@ -2013,6 +2016,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         releaseIdleGraphicsPools(idleGraphicsPoolApi);
         return;
       }
+      initialLightingRef.current = null;
       deferredWorldScenesRef.current = deferredWorldScenes;
       viewportInputControllerModuleRef.current = viewportInputControllerModule;
       sceneCameraDeriversRef.current = [
