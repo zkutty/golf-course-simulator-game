@@ -17,8 +17,8 @@ import {
 } from "../rules/shotEffects";
 import { DISPERSION_CLUBS } from "../rules/dispersionRegistry";
 import { resolveBivariateDispersionRuntime } from "../rules/dispersionRuntime";
-import { resolveObstacleCollision, type FlightObstacle } from "../rules/obstacleCollision";
-import type { GolferCapabilities, RejectedAlternative, ShotIntent, StrategicHolePlan, StrategicIntentKind, StrategyFact } from "./m47Types";
+import { overlapsTreeTrunk, resolveObstacleCollision, type FlightObstacle } from "../rules/obstacleCollision";
+import type { GolferCapabilities, LiveShotOutcome, RejectedAlternative, ShotIntent, StrategicHolePlan, StrategicIntentKind, StrategyFact } from "./m47Types";
 import type { Personality } from "./personality";
 import { liveCourseSnapshot, resolveLiveShot, terrainAt } from "./livePhysics";
 import { analyzeShotSlope, resolveShotCurve, type ShotCurveTechnique } from "../models/shotSlope";
@@ -1169,7 +1169,7 @@ function physicalShortGreenChip(args: {
   return clearance.collision.kind === "none" ? high : low;
 }
 
-export function followUpIntent(args: {
+interface FollowUpArgs {
   course: Course;
   hole: Hole;
   from: Point;
@@ -1179,23 +1179,112 @@ export function followUpIntent(args: {
   shotNumber: number;
   snapshot?: PlayerRoundCourseSnapshot;
   obstacleRecoveryContext?: boolean;
-  recentOutcomes?: readonly { from: Point; rest: Point }[];
-}): ShotIntent {
-  const target = { ...args.hole.green! };
-  if (args.snapshot && !args.obstacleRecoveryContext && (args.lie === "fairway" || recoveryLies.has(args.lie))
-    && !routeObstacle(args.course, args.from, target)) {
-    const chip = physicalShortGreenChip({ ...args, pin: target, snapshot: args.snapshot, lie: args.lie as ShotLie });
-    if (chip && !routeObstacle(args.course, args.from, chip.target)) {
-      const club = { name: "Chip", power: chip.power };
-      const profile = profileFor(args.capabilities, args.course, args.snapshot);
-      const kind = args.lie === "fairway" ? "approach" : "recovery";
-      const intent = evaluateIntent({ ...args, kind, profile }, args.from, chip.target, club, "normal");
-      intent.id = `${args.hole.id ?? "hole"}-follow-${args.shotNumber}-chip`;
-      intent.flightProfile = chip.flightProfile;
-      intent.style = chip.style;
-      return withSelectedPreview({ ...args, intent });
-    }
+  recentOutcomes?: readonly Pick<LiveShotOutcome, "from" | "rest" | "sharedOutcome">[];
+}
+
+// A ball can stop inside the trunk volume. The physical resolver permits
+// departure away from the wood, but an inward swing can stop at the origin.
+function pinnedTreeEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent | null {
+  const { snapshot, from, capabilities, lie, shotNumber } = args;
+  const latest = args.recentOutcomes?.at(-1);
+  const pin = args.hole.green;
+  if (!snapshot || !pin || !usesClubShotModel(snapshot.shotModel) || !latest
+    || distance(latest.rest, from) >= .1 || (lie !== "fairway" && !recoveryLies.has(lie))) return null;
+  const blocker = snapshot.obstacles.find(o => o.type === "tree" && overlapsTreeTrunk(from, o));
+  if (!blocker) return null;
+  const stalled = args.obstacleRecoveryContext && distance(latest.from, latest.rest) < .05;
+  const radial = { x: from.x - blocker.x, y: from.y - blocker.y };
+  const inward = radial.x * (ordinary.target.x - from.x) + radial.y * (ordinary.target.y - from.y) < 0;
+  // Keep a useful existing exit, especially a direct chip onto the green.
+  if (!inward && (!stalled || (ordinary.previewRest && distance(ordinary.previewRest, from) >= .3))) return null;
+  const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
+  const simulate = (intent: ShotIntent, seed: number) => resolveLiveShot({
+    individualPlayback: false, snapshot, capabilities, holeId, shotNumber, from, lie, intent, seed,
+  });
+  // A glancing line may already play cleanly. Only intervene on a realized
+  // stall or a stationary collision in the independent planning samples.
+  if (!stalled && ![0, 1, 2].some(index => {
+    const projected = simulate(ordinary, stableHash(`${capabilities.seed}:pin-check:${index}`));
+    return projected.sharedOutcome?.collision.kind === "obstacle" && distance(projected.rest, from) < .05;
+  })) return null;
+  const outward = distance(blocker, from) > .001 ? unit(blocker, from) : unit(pin, from);
+  const obstacles = snapshot.obstacles.filter(o => o.type === "tree" || o.type === "bush" || o.type === "rock");
+  const profile = profileFor(capabilities, args.course, snapshot);
+  let best: { intent: ShotIntent; cost: number } | null = null;
+  const bearings = [-67.5, 67.5, -45, 45, 0];
+  for (const [index, degrees] of bearings.entries()) {
+    const angle = degrees * Math.PI / 180;
+    const direction = { x: outward.x * Math.cos(angle) - outward.y * Math.sin(angle),
+      y: outward.y * Math.cos(angle) + outward.x * Math.sin(angle) };
+    // A short lateral chip leaves room for rollout while opening the next line.
+    const target = { x: from.x + direction.x * .8, y: from.y + direction.y * .8 };
+    if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))) continue;
+    const intent = recoveryCandidate({ ...args, snapshot, profile, lie: lie as ShotLie,
+      spec: { route: "safe", shape: "around", target, technique: "normal", flightProfile: "low",
+        club: "Chip", style: "chip", key: `escape-${index}` }, sampleCount: 1 });
+    if (intent?.previewSeed == null) continue;
+    const samples = [simulate(intent, intent.previewSeed),
+      ...[1, 2].map(sample => simulate(intent, stableHash(`${capabilities.seed}:escape-check:${index}:${sample}`)))];
+    if (samples.some((outcome) => outcome.sharedOutcome?.collision.kind !== "none"
+      || outcome.penaltyStrokes > 0 || (!playable.has(outcome.lieAfter) && !outcome.holed)
+      || distance(outcome.rest, from) < .4
+      || distance(outcome.rest, blocker) < distance(from, blocker) + .6)) continue;
+    const clearance = Math.min(...samples.map((outcome) =>
+      obstacles.reduce((nearest, obstacle) => Math.min(nearest, distance(outcome.rest, obstacle)), Infinity)));
+    const remaining = samples.reduce((sum, outcome) => sum + distance(outcome.rest, pin), 0) / samples.length;
+    const cost = remaining + Math.max(0, 1.2 - clearance) * 4;
+    if (!best || cost < best.cost) best = { intent: { ...intent,
+      id: `${args.hole.id ?? "hole"}-follow-${shotNumber}-escape-${index}`,
+      facts: [...intent.facts.slice(0, 11), { code: "context", detail: "escape:tree-clearance" }] }, cost };
   }
+  return best?.intent ?? null;
+}
+
+export function followUpIntent(args: FollowUpArgs): ShotIntent {
+  const ordinary = ordinaryFollowUp(args);
+  return pinnedTreeEscape(ordinary, args) ?? ordinary;
+}
+
+function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
+  const { snapshot, from, recentOutcomes } = args;
+  if (!snapshot || (args.lie !== "fairway" && !recoveryLies.has(args.lie))) return null;
+  const last = recentOutcomes?.at(-1)?.sharedOutcome?.collision;
+  const prior = recentOutcomes?.at(-2)?.sharedOutcome?.collision;
+  const nearTree = (last?.kind === "obstacle" && last.obstacleType === "tree")
+    || (prior?.kind === "obstacle" && prior.obstacleType === "tree" && distance(prior.point, from) < 1.5);
+  const open = !args.obstacleRecoveryContext && !routeObstacle(args.course, from, target);
+  if (!open && !nearTree) return null;
+  const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie });
+  if (!chip) return null;
+  const club = { name: "Chip", power: chip.power };
+  const profile = profileFor(args.capabilities, args.course, snapshot);
+  const kind = args.lie === "fairway" ? "approach" : "recovery";
+  const intent = evaluateIntent({ ...args, kind, profile }, args.from, chip.target, club, "normal");
+  intent.id = `${args.hole.id ?? "hole"}-follow-${args.shotNumber}-chip`;
+  intent.flightProfile = chip.flightProfile;
+  intent.style = chip.style;
+  const direct = open && !routeObstacle(args.course, from, chip.target);
+  if (!direct && !nearTree) return null;
+  const selected = withSelectedPreview({ ...args, intent });
+  if (direct) return selected;
+  // A wedge can catch the same canopy on every return from the fringe.
+  // Permit the low route only when the sampled flight passes underneath,
+  // without cutting through the trunk or giving up ground to the cup.
+  if (chip.flightProfile === "low" && !snapshot.obstacles.some(o => o.type === "tree" && overlapsTreeTrunk(from, o))
+    && [0, 1, 2].every(index => {
+      const sample = resolveLiveShot({ individualPlayback: false, snapshot, capabilities: args.capabilities,
+        holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1", shotNumber: args.shotNumber,
+        from, lie: args.lie, intent: selected, seed: stableHash(`${args.capabilities.seed}:low-line:${index}`) });
+      return sample.sharedOutcome?.collision.kind === "none" && sample.penaltyStrokes === 0
+        && (sample.holed || (playable.has(sample.lieAfter) && distance(sample.rest, target) < distance(from, target)));
+    })) return selected;
+  return null;
+}
+
+function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
+  const target = { ...args.hole.green! };
+  const chip = shortApproach(args, target);
+  if (chip) return chip;
   const ordinaryLie = args.lie === "tee" || args.lie === "fairway" || args.lie === "green";
   const modernShortObstacleRecovery = hasModernShortObstacleRecovery(args.course, args.from, target, args.snapshot);
   const modernObstacleLine = modernShortObstacleRecovery

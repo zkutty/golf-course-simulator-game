@@ -46,14 +46,22 @@ interface ObstacleVolume {
   maxHeightYards: number;
 }
 
+const TREE_TRUNK_RADIUS_TILES = .24;
+
 const VOLUMES: Readonly<Record<ObstacleType, readonly ObstacleVolume[]>> = {
   tree: [
-    { name: "trunk", radiusTiles: 0.24, minHeightYards: 0, maxHeightYards: 8 },
+    { name: "trunk", radiusTiles: TREE_TRUNK_RADIUS_TILES, minHeightYards: 0, maxHeightYards: 8 },
     { name: "canopy", radiusTiles: 0.9, minHeightYards: 8, maxHeightYards: 24 },
   ],
   bush: [{ name: "body", radiusTiles: 0.7, minHeightYards: 0, maxHeightYards: 3 }],
   rock: [{ name: "body", radiusTiles: 0.6, minHeightYards: 0, maxHeightYards: 2.4 }],
 };
+
+/** Ground-level tree contact uses the same footprint as the flight resolver. */
+export function overlapsTreeTrunk(point: Point, tree: Point): boolean {
+  const radius = TREE_TRUNK_RADIUS_TILES;
+  return Math.abs(point.x - tree.x) <= radius && Math.hypot(point.x - tree.x, point.y - tree.y) <= radius;
+}
 
 export interface FlightObstacle {
   x: number;
