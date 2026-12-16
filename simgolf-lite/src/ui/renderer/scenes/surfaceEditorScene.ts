@@ -55,21 +55,33 @@ export function surfacePathPreviewPolygons(
     const a = indices[index] * 2;
     const b = indices[index + 1] * 2;
     const c = indices[index + 2] * 2;
-    const left = Math.min(positions[a], positions[b], positions[c]);
-    const right = Math.max(positions[a], positions[b], positions[c]);
-    const top = Math.min(positions[a + 1], positions[b + 1], positions[c + 1]);
-    const bottom = Math.max(positions[a + 1], positions[b + 1], positions[c + 1]);
+    const ax = positions[a], ay = positions[a + 1];
+    const bx = positions[b], by = positions[b + 1];
+    const cx = positions[c], cy = positions[c + 1];
+    const left = Math.min(ax, bx, cx);
+    const right = Math.max(ax, bx, cx);
+    const top = Math.min(ay, by, cy);
+    const bottom = Math.max(ay, by, cy);
     const minX = Math.max(0, Math.floor(left));
     const minY = Math.max(0, Math.floor(top));
     const maxX = Math.min(width - 1, Math.ceil(right) - 1);
     const maxY = Math.min(height - 1, Math.ceil(bottom) - 1);
+    // Most triangles are already in one accepted tile. Apply the same signed
+    // area test before allocating points, with the original operation order.
+    if (minX === maxX && minY === maxY && left >= minX && right <= minX + 1 && top >= minY && bottom <= minY + 1) {
+      if (active.has(minY * width + minX)
+        && Math.abs((0 + (ax * by - bx * ay) + (bx * cy - cx * by) + (cx * ay - ax * cy)) / 2) > 1e-12) {
+        polygons.push([{ x: ax, y: ay }, { x: bx, y: by }, { x: cx, y: cy }]);
+      }
+      continue;
+    }
     let triangle: Point[] | undefined;
     for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
       if (!active.has(y * width + x)) continue;
       triangle ??= [
-        { x: positions[a], y: positions[a + 1] },
-        { x: positions[b], y: positions[b + 1] },
-        { x: positions[c], y: positions[c + 1] },
+        { x: ax, y: ay },
+        { x: bx, y: by },
+        { x: cx, y: cy },
       ];
       // Ribbon triangles usually already fit their accepted tile. Only triangles
       // crossing a tile edge need the four exact clipping passes.
@@ -82,12 +94,22 @@ export function surfacePathPreviewPolygons(
   return polygons;
 }
 
+interface PathPreviewProjection {
+  surfaceHeightAt: SurfaceEditorRenderSnapshot["surfaceHeightAt"];
+  rotation: SurfaceEditorRenderSnapshot["rotation"];
+  projectedByX: Map<number, Map<number, Point>>;
+  pointCount: number;
+}
+
+const MAX_RETAINED_PATH_PREVIEW_POINTS = 8192;
+
 function projectPathPreview(
   polygons: readonly (readonly Point[])[],
   project: (point: Point) => Point,
+  projection: PathPreviewProjection,
 ): PIXI.GraphicsPath {
   const path = new PIXI.GraphicsPath();
-  const projectedByX = new Map<number, Map<number, Point>>();
+  const { projectedByX } = projection;
   for (const polygon of polygons) {
     const positions = new Array<number>(polygon.length * 2);
     for (let index = 0; index < polygon.length; index++) {
@@ -101,6 +123,7 @@ function projectPathPreview(
       if (!projected) {
         projected = project(point);
         projectedByY.set(point.y, projected);
+        projection.pointCount++;
       }
       positions[index * 2] = projected.x;
       positions[index * 2 + 1] = projected.y;
@@ -114,6 +137,7 @@ function drawSurfaceEditor(
   graphics: PIXI.Graphics,
   state: SurfaceEditorRenderSnapshot | undefined,
   pathPreviewPolygons: readonly (readonly Point[])[],
+  projection: PathPreviewProjection | null,
 ): void {
   graphics.clear();
   if (!state) return;
@@ -212,10 +236,10 @@ function drawSurfaceEditor(
 
   // These disjoint polygons come only from the final G triangles intersecting
   // the edit footprint. Empty loop interiors stay empty without ring repair.
-  if (pathPreviewPolygons.length) {
+  if (projection) {
     // Submit a single Graphics path for polygons already in screen space.
     // This avoids copying the same Graphics transform for each triangle.
-    graphics.path(projectPathPreview(pathPreviewPolygons, project));
+    graphics.path(projectPathPreview(pathPreviewPolygons, project, projection));
     graphics.fill({ color: state.pathPreviewAffordable === false ? 0xff7664 : 0xffe28a, alpha: .38 });
   }
 
@@ -281,6 +305,7 @@ export function createSurfaceEditorSceneSystem(
   let previousFootprint = "";
   let previewPolygons: readonly (readonly Point[])[] = [];
   let previewClipMs = 0;
+  let projection: PathPreviewProjection | null = null;
   const resolvePreview = (state: SurfaceEditorRenderSnapshot | undefined) => {
     const startedAt = state?.pathPreview ? now() : 0;
     const footprint = `${state?.width}:${state?.height}:${state?.pathPreviewCoverage?.join(",") ?? ""}`;
@@ -297,7 +322,15 @@ export function createSurfaceEditorSceneSystem(
     const polygons = resolvePreview(state);
     const receipt = state?.editorMode === "PAINT" && state.pathPreview?.key === state.pathPreviewReceipt?.key ? state.pathPreviewReceipt : null;
     const startedAt = receipt ? now() : 0;
-    drawSurfaceEditor(owned, state, polygons);
+    if (state?.editorMode !== "PAINT" || !polygons.length) {
+      projection = null;
+    } else if (projection?.surfaceHeightAt !== state.surfaceHeightAt || projection.rotation !== state.rotation) {
+      // A drag can change one part of the path while keeping many vertices
+      // exactly fixed. Reuse their projection only against the same surface.
+      projection = { surfaceHeightAt: state.surfaceHeightAt, rotation: state.rotation, projectedByX: new Map(), pointCount: 0 };
+    }
+    drawSurfaceEditor(owned, state, polygons, projection);
+    if (projection && projection.pointCount > MAX_RETAINED_PATH_PREVIEW_POINTS) projection = null;
     if (receipt) completePathPreviewCompute(receipt, previewClipMs, now() - startedAt);
   };
 
@@ -320,6 +353,7 @@ export function createSurfaceEditorSceneSystem(
       previousFootprint = "";
       previewPolygons = [];
       previewClipMs = 0;
+      projection = null;
       if (!owned) return;
       if (owned.parent) owned.parent.removeChild(owned);
       owned.destroy();

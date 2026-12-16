@@ -349,6 +349,37 @@ describe("continuous path editor preview", () => {
     scene.create?.(snapshot(1, editor({ width: source.width, height: source.height, tiles: source.tiles, pathPreview: plan, pathPreviewCoverage: affected })));
     expect(owned.poly).toHaveBeenCalledTimes(polygons.length);
   });
+  it("reuses shared vertex projections across edits and refreshes them after a projection change", () => {
+    const source = continuousPathFixture("straight");
+    const first = buildContinuousPathPlan(source);
+    source.tiles[4 * source.width + 11] = "path";
+    const extended = buildContinuousPathPlan(source);
+    const owned = graphics();
+    const scene = createSurfaceEditorSceneSystem(container() as unknown as PIXI.Container, () => owned as unknown as PIXI.Graphics);
+    const height = vi.fn((x: number, y: number) => x + y);
+    const state = editor({ width: source.width, height: source.height, pathPreview: first, pathPreviewCoverage: first.coverage, surfaceHeightAt: height });
+    scene.create?.(snapshot(1, state));
+    expect(height.mock.calls.length).toBeGreaterThan(0);
+    const existing = new Set(height.mock.calls.map(([x, y]) => `${x},${y}`));
+    height.mockClear();
+
+    const next = { ...state, pathPreview: extended, pathPreviewCoverage: extended.coverage };
+    scene.update?.(snapshot(2, next));
+    expect(height.mock.calls.length).toBeGreaterThan(0);
+    expect(height.mock.calls.every(([x, y]) => !existing.has(`${x},${y}`))).toBe(true);
+    const polygons = surfacePathPreviewPolygons(extended, extended.coverage, source.width, source.height);
+    const verify = (rise: number, rotation: 0 | 90) => expect(owned.operations.filter(([name]) => name === "poly"))
+      .toEqual(polygons.map(polygon => ["poly", polygon.flatMap(({ x, y }) => {
+        const projected = worldToIso(x, y, x + y + rise, rotation);
+        return [projected.x, projected.y];
+      })]));
+    verify(0, 0);
+    scene.update?.(snapshot(3, { ...next, rotation: 90 }));
+    verify(0, 90);
+    scene.update?.(snapshot(4, { ...next, rotation: 90, surfaceHeightAt: (x, y) => x + y + 1 }));
+    verify(1, 90);
+    scene.destroy?.();
+  });
   it("clips a crossing final triangle to affected coverage instead of selecting its centroid", () => {
     const source = continuousPathFixture("empty"); const plan = buildContinuousPathPlan(source);
     const crossing = { ...plan, layers: [{ role: "core" as const, rings: [], positions: [0, 0, 2, 0, 0, 2], indices: [0, 1, 2] }] };
