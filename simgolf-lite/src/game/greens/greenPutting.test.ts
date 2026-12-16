@@ -268,3 +268,74 @@ it("uses a longer fringe putt only across a clear, level shared edge", () => {
   value.elevations[3 * value.width + 7] = 1;
   expect(canPutt(rest)).toBe(false);
 });
+
+/** A continuous 4-yard tile plane: .08 elevation/tile is a 5% cross slope. */
+function largePuttingGreen(slope = 0, speed = 9.5) {
+  const value = snapshot();
+  value.tiles.fill("green");
+  value.yardsPerTile = 4;
+  value.greenSnapshot!.program.targetSpeedFeet = speed;
+  value.elevations = value.elevations.map((_, i) => Math.floor(i / value.width) * slope);
+  if (slope) value.greenSnapshot!.surface.tiles = Array.from({ length: value.width * value.height }, (_, i) => ({
+    x: i % value.width, y: Math.floor(i / value.width),
+    offsets: Array.from({ length: 16 }, (_, j) => Math.round(Math.floor(j / 4) / 3 * slope * 1024)),
+  }));
+  return value;
+}
+
+it("lags long putts with varied physical outcomes and retains skill separation", () => {
+  const value = largePuttingGreen();
+  const play = (skill: number) => Array.from({ length: 128 }, (_, seed) => modern(value, seed,
+    { putting: skill, shortGame: skill, recovery: skill }, { x: 4.5, y: 6 }));
+  const advanced = play(95), ordinary = play(50);
+  expect(ordinary.some((result) => result.putts === 1)).toBe(true);
+  expect(ordinary.some((result) => result.putts === 2)).toBe(true);
+  expect(ordinary.some((result) => result.putts === 3)).toBe(true);
+  expect(ordinary.filter((result) => result.putts >= 3).length).toBeLessThan(32);
+  expect(advanced.reduce((sum, result) => sum + result.putts, 0)).toBeLessThan(ordinary.reduce((sum, result) => sum + result.putts, 0));
+  for (const result of ordinary) {
+    expect(result.fallback).toBeUndefined();
+    expect(isValidGreenPutting(result)).toBe(true);
+    const leave = result.strokes![0].physicalRest.point;
+    expect(Math.hypot(leave.x - 12, leave.y - 6) * 4).toBeLessThan(4.5);
+  }
+});
+
+it("keeps tap-ins and speed-sensitive contour reads physical across long sloped greens", () => {
+  for (const speed of [8, 12]) for (const slope of [0, .03, .08]) {
+    const value = largePuttingGreen(slope, speed);
+    for (const yards of [.25, 1, 8, 18, 30]) for (let seed = 0; seed < 24; seed++) {
+      const result = modern(value, seed, skilled, { x: 12 - yards / 4, y: 6 });
+      expect(result.fallback).toBeUndefined();
+      expect(isValidGreenPutting(result)).toBe(true);
+      expect(result.putts).toBeLessThanOrEqual(3);
+      if (yards === .25) expect(result.putts).toBe(1);
+      const first = result.strokes![0];
+      expect(first.groundTiming!.steps.at(-1)).toBeGreaterThan(0);
+      if (yards >= 8) expect(Math.hypot(first.physicalRest.point.x - 12, first.physicalRest.point.y - 6) * 4).toBeLessThan(3);
+    }
+  }
+  const slow = modern(largePuttingGreen(.08, 8), 55, skilled, { x: 7.5, y: 6 });
+  const fast = modern(largePuttingGreen(.08, 12), 55, skilled, { x: 7.5, y: 6 });
+  expect(fast.strokes![0].groundPath).not.toEqual(slow.strokes![0].groundPath);
+});
+
+it("retains finite, speed-bounded evidence on severe seams and steep exposed edges", () => {
+  const seam = largePuttingGreen();
+  seam.elevations = seam.elevations.map((_, i) => Math.floor(i / seam.width) % 2);
+  const edge = snapshot();
+  edge.yardsPerTile = 10;
+  edge.tiles.fill("rough");
+  edge.tiles[6 * edge.width + 12] = "green";
+  edge.greenSnapshot!.surface.tiles = [{ x: 12, y: 6,
+    offsets: Array.from({ length: 16 }, (_, i) => Math.floor(i / 4) * 180) }];
+  for (const value of [seam, edge]) for (let seed = 0; seed < 24; seed++) {
+    const result = modern(value, seed, developing, value === seam ? { x: 4.5, y: 6 } : { x: 12.3, y: 6.3 });
+    expect(isValidGreenPutting(result)).toBe(true);
+    for (const stroke of result.strokes!) for (let i = 1; i < stroke.groundPath.length; i++) {
+      const from = stroke.groundPath[i - 1].point, to = stroke.groundPath[i].point;
+      const seconds = (stroke.groundTiming!.steps[i] - stroke.groundTiming!.steps[i - 1]) * .1;
+      expect(Math.hypot(to.x - from.x, to.y - from.y) * value.yardsPerTile / seconds).toBeLessThanOrEqual(8.001);
+    }
+  }
+});

@@ -998,12 +998,17 @@ export function generateStrategicHolePlan(args: {
 
 // A one-tile green is only one chip rollout wide. The cup sits at its
 // corner under the floor-based rules. Aim inside it and leave room to roll.
-function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: PlayerRoundCourseSnapshot): Point | null {
+function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: PlayerRoundCourseSnapshot, lie?: ShotLie): Point | null {
   if (!usesClubShotModel(snapshot.shotModel) || distance(from, pin) * course.yardsPerTile > 30) return null;
   const x = Math.floor(pin.x), y = Math.floor(pin.y);
   const green = (i: number, j: number) => i >= 0 && i < snapshot.width && j >= 0 && j < snapshot.height
     && snapshot.tiles[j * snapshot.width + i] === "green";
-  if (!green(x, y) || green(x - 1, y) || green(x + 1, y) || green(x, y - 1) || green(x, y + 1)) return null;
+  if (!green(x, y)) return null;
+  // The same exposed corner occurs on a larger green when the apron
+  // meets both sides of the cup. Keep normal approaches to interior pins.
+  const exposed = (lie === "rough" || lie === "deep_rough") && distance(from, pin) * course.yardsPerTile <= 15
+    && !green(x - 1, y) && !green(x, y - 1);
+  if (!exposed && (green(x - 1, y) || green(x + 1, y) || green(x, y - 1) || green(x, y + 1))) return null;
   const center = { x: x + .5, y: y + .5 };
   const line = unit(from, center);
   // Reserve about half the chip’s full rollout for a partial shot. The
@@ -1042,11 +1047,14 @@ function physicalShortGreenChip(args: {
   course: Course; pin: Point; from: Point; snapshot: PlayerRoundCourseSnapshot;
   lie: ShotLie; capabilities: GolferCapabilities;
 }): ShortGreenChip | null {
-  const inset = shortGreenTarget(args.course, args.pin, args.from, args.snapshot);
+  const inset = shortGreenTarget(args.course, args.pin, args.from, args.snapshot, args.lie);
   if (!inset) return null;
   // From just off the surface, the center of a single tile can be
   // farther away than the original lie. Keep room on both sides of the cup.
-  const close = distance(args.from, args.pin) * args.snapshot.yardsPerTile <= 8;
+  // Equivalent eight-yard lies can differ by a few floating-point bits
+  // after course rotation. Use the same touch shot in either direction.
+  const close = distance(args.from, args.pin) * args.snapshot.yardsPerTile <= 8 + 1e-8;
+  const touch = close && (args.lie === "rough" || args.lie === "deep_rough" || args.lie === "fairway");
   const inside = (axis: number) => Math.floor(axis) + (close ? clamp(axis - Math.floor(axis), .32, .68) : .5);
   const center = { x: inside(args.pin.x), y: inside(args.pin.y) };
   const direction = unit(args.from, center);
@@ -1095,8 +1103,9 @@ function physicalShortGreenChip(args: {
       const rollout = settle(target);
       const onGreen = holdsGreen(rollout);
       let greenSamples = Number(onGreen);
-      let cost = distance(rollout.rest, center) + (onGreen ? 0 : 1);
-      if (incumbent) {
+      const finishTarget = touch ? args.pin : center;
+      let cost = distance(rollout.rest, finishTarget) + (onGreen ? 0 : 1);
+      if (incumbent || touch) {
         spread ??= landingSpread(styled.value.effects.dispersionTiles);
         if (spread) {
           const { along, across } = spread;
@@ -1108,7 +1117,7 @@ function physicalShortGreenChip(args: {
               y: target.y + line.y * forward + line.x * side });
             const sampleOnGreen = holdsGreen(sample);
             greenSamples += Number(sampleOnGreen);
-            cost += distance(sample.rest, center) + (sampleOnGreen ? 0 : 1);
+            cost += distance(sample.rest, finishTarget) + (sampleOnGreen ? 0 : 1);
           }
           cost /= 9;
         }
@@ -1133,6 +1142,12 @@ function physicalShortGreenChip(args: {
     const retreat = Math.min(1.6, distance(args.from, center) * .8);
     for (let index = 0; index <= 6; index++) evaluate({ x: center.x - direction.x * retreat * index / 6,
       y: center.y - direction.y * retreat * index / 6 });
+    // Search off the centerline toward the pin. Leave some margin
+    // even on the closest row, where landing scatter can cross the edge.
+    if (touch) for (const dx of [.75, .375, 0]) for (const dy of [.75, .375, 0]) {
+      if (dx === 0 && dy === 0) continue; // Center already sampled above.
+      evaluate({ x: center.x + (args.pin.x - center.x) * dx, y: center.y + (args.pin.y - center.y) * dy });
+    }
     // Two bounded corrections account for cross-slope ground break.
     for (let index = 0; index < 2; index++) {
       const prior = best.value;
@@ -1273,17 +1288,17 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
   const direct = open && !routeObstacle(args.course, from, chip.target);
   const selected = withSelectedPreview({ ...args, intent });
   if (direct) return selected;
-  // Test the low line before forcing another sideways escape, even
-  // when the previous shot did not actually hit the canopy.
-  // Permit the low route only when the sampled flight passes underneath,
-  // without cutting through the trunk or giving up ground to the cup.
-  if (chip.flightProfile === "low" && !snapshot.obstacles.some(o => o.type === "tree" && overlapsTreeTrunk(from, o))
+  // A canopy near the line need not block a chip. Require three clear
+  // samples that gain ground or leave a short putt on the target green.
+  if (!snapshot.obstacles.some(o => o.type === "tree" && overlapsTreeTrunk(from, o))
     && [0, 1, 2].every(index => {
       const sample = resolveLivePlanningShot({ snapshot, capabilities: args.capabilities,
         holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1", shotNumber: args.shotNumber,
         from, lie: args.lie, intent: selected, seed: stableHash(`${args.capabilities.seed}:low-line:${index}`) });
       return sample.sharedOutcome?.collision.kind === "none" && sample.penaltyStrokes === 0
-        && (sample.holed || (playable.has(sample.lieAfter) && distance(sample.rest, target) < distance(from, target)));
+        && (sample.holed || (playable.has(sample.lieAfter) && distance(sample.rest, target) < distance(from, target))
+          || (sample.lieAfter === "green" && Math.floor(sample.rest.x) === Math.floor(target.x)
+            && Math.floor(sample.rest.y) === Math.floor(target.y) && distance(sample.rest, target) * snapshot.yardsPerTile <= 5));
     })) return selected;
   return null;
 }
@@ -1305,9 +1320,24 @@ function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
     const stalledOpenRecovery = !!latest
       && distance(args.from, target) >= distance(prior?.rest ?? latest.from, target) - .4
       && routeObstacle(args.course, args.from, target) === null;
-    const chosen = args.capabilities.riskStyle === "conservative" && !stalledOpenRecovery && !modernShortObstacleRecovery
+    let chosen = args.capabilities.riskStyle === "conservative" && !stalledOpenRecovery && !modernShortObstacleRecovery
       ? recoveryCandidates.find((candidate) => candidate.facts.some((fact) => fact.code === "context" && fact.detail.includes("recovery:safe"))) ?? recoveryCandidates[0]
       : recoveryCandidates[0];
+    // A single favorable preview can conceal a dispersed trunk strike.
+    // Spend the wider ranking only when independent outcomes expose it.
+    // Beside the green even one contact warrants the extra check; farther
+    // out require both samples so useful long escapes retain their rank.
+    const snapshot = args.snapshot;
+    if (modernShortObstacleRecovery && snapshot && [1, 2].filter(index => {
+      const sample = resolveLivePlanningShot({ snapshot, capabilities: args.capabilities,
+        holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1", shotNumber: args.shotNumber,
+        from: args.from, lie: args.lie, intent: chosen,
+        seed: stableHash(`${args.capabilities.seed}:${chosen.id}:${index}`) });
+      return sample.sharedOutcome?.collision.kind === "obstacle"
+        && sample.sharedOutcome.collision.obstacleType === "tree";
+    }).length >= (distance(args.from, target) <= 4 ? 1 : 2)) {
+      chosen = generateRecoveryCandidates({ ...args, sampleCount: 3 })[0] ?? chosen;
+    }
     const intent: ShotIntent = {
       ...chosen,
       id: `${args.hole.id ?? "hole"}-follow-${args.shotNumber}-${chosen.id.split("-").slice(-2).join("-")}`,

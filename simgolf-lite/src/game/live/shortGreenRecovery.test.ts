@@ -97,6 +97,63 @@ describe("small-green physical landing selection", () => {
     expect(arrivals).toBeGreaterThan(80);
   });
 
+  it("reduces short rough-chip leave distance while retaining independent-seed green arrivals", () => {
+    const args = fixture("rough");
+    let arrivals = 0, farther = 0, lowFarther = 0, leave = 0, lowLeave = 0;
+    const starts = [{ x: 15.8, y: 10.2 }, { x: 15.6, y: 10.1 },
+      { x: 16.1, y: 9.6 }, { x: 15.95, y: 10.65 }, { x: 16.65, y: 9.95 }];
+    for (const from of starts) {
+      const selected = followUpIntent({ ...args, from });
+      expect(selected.club).toBe("Chip");
+      expect(selected.power).toBeGreaterThanOrEqual(.25);
+      const initial = Math.hypot(from.x - args.hole.green!.x, from.y - args.hole.green!.y);
+      expect(initial * args.course.yardsPerTile).toBeLessThanOrEqual(8);
+      const otherIdentity = followUpIntent({ ...args, from,
+        capabilities: { ...args.capabilities, seed: args.capabilities.seed + 73 } });
+      expect(otherIdentity.target).toEqual(selected.target);
+      expect(otherIdentity.power).toBe(selected.power);
+      expect(otherIdentity.flightProfile).toBe(selected.flightProfile);
+      for (let seed = 6100; seed < 6180; seed++) {
+        const input = { ...args, from, holeId: args.hole.id!, seed };
+        const outcome = resolveLiveShot({ ...input, intent: selected });
+        const low = resolveLiveShot({ ...input,
+          intent: { ...selected, style: "chip", flightProfile: "low" } });
+        const distanceToCup = (point: Point) => Math.hypot(point.x - args.hole.green!.x, point.y - args.hole.green!.y);
+        arrivals += Number(outcome.lieAfter === "green" || outcome.holed);
+        farther += Number(distanceToCup(outcome.rest) > initial);
+        lowFarther += Number(distanceToCup(low.rest) > initial);
+        leave += distanceToCup(outcome.rest);
+        lowLeave += distanceToCup(low.rest);
+        expect(outcome.penaltyStrokes).toBe(0);
+        expect(outcome.sharedOutcome?.impact?.power).toBe(selected.power);
+      }
+      expect(resolveLiveShot({ ...args, from, holeId: args.hole.id!, seed: selected.previewSeed!, intent: selected }).rest)
+        .toEqual(selected.previewRest);
+    }
+    expect(arrivals).toBeGreaterThanOrEqual(320);
+    expect(farther).toBeLessThan(lowFarther * .8);
+    expect(leave).toBeLessThan(lowLeave * .85);
+  });
+
+  it.each(["rough", "deep_rough"] as const)("plays to an exposed corner of a larger green from %s", (lie) => {
+    const args = fixture(lie);
+    for (let x = 16; x <= 18; x++) for (let y = 10; y <= 12; y++) {
+      args.course.tiles[y * args.course.width + x] = "green";
+    }
+    const snapshot = liveCourseSnapshot({ ...args, teeSet: "member", pinRotation: "A", modernShotModel: true });
+    let held = 0;
+    for (const from of [{ x: 15.2, y: 10 }, { x: 16, y: 9.2 }, { x: 15.6, y: 9.8 }, { x: 14.8, y: 10 }]) {
+      const intent = followUpIntent({ ...args, snapshot, from });
+      expect(intent.club).toBe("Chip");
+      for (let seed = 70; seed < 110; seed++) {
+        const shot = resolveLiveShot({ ...args, snapshot, from, intent, seed, holeId: args.hole.id! });
+        if (shot.lieAfter === "green" || shot.holed) held++;
+        expect(shot.penaltyStrokes).toBe(0);
+      }
+    }
+    expect(held).toBeGreaterThanOrEqual(130);
+  });
+
   it("uses a legal higher stopping shot only when the low centerline cannot hold the green", () => {
     const args = fixture("rough");
     args.course.yardsPerTile = 3;

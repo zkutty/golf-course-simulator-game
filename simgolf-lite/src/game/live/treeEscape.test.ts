@@ -88,6 +88,20 @@ function eastCourse(): Course {
   return course;
 }
 
+function westCourse(): Course {
+  const course = northCourse();
+  const west = ({ x, y }: Point) => ({ x: y, y: course.width - x });
+  const rotate = <T,>(grid: T[]) => grid.map((_, i) => {
+    const x = i % course.width, y = Math.floor(i / course.width);
+    return grid[x * course.width + (course.width - y) % course.width];
+  });
+  course.tiles = rotate(course.tiles);
+  course.elevations = rotate(course.elevations);
+  course.obstacles = course.obstacles.map(tree => ({ ...tree, ...west(tree) }));
+  course.holes[0].tee = west(course.holes[0].tee!);
+  return course;
+}
+
 const movement = (from: Point, rest: Point) => Math.hypot(rest.x - from.x, rest.y - from.y);
 
 function publicRound(index: number, course = northCourse()) {
@@ -172,14 +186,21 @@ describe("tree escape in public rounds", () => {
     expect(escape.rest).toEqual(escape.sharedOutcome?.physicalRest);
   });
 
-  it("turns away from the trunk after a stationary glancing chip (East 1883)", () => {
+  it("checks dispersed recovery flights before repeating a trunk strike (East 1883)", () => {
     const shots = publicRound(1883, eastCourse()).shotOutcomes!;
-    const stalled = shots[2], exit = shots[3];
-    expect(stalled.sharedOutcome?.collision).toMatchObject({ kind: "obstacle", obstacleType: "tree" });
-    expect(movement(stalled.from, stalled.rest)).toBeLessThan(.05);
-    expect(exit.from).toEqual(stalled.rest);
-    expect(exit.sharedOutcome?.collision.kind).toBe("none");
-    expect(movement(exit.from, exit.rest)).toBeGreaterThan(.4);
+    expect(shots[0].sharedOutcome?.collision).toMatchObject({ kind: "obstacle", obstacleType: "tree" });
+    expect(shots.slice(1).every(shot => shot.sharedOutcome?.collision.kind === "none")).toBe(true);
+    expect(shots.slice(1).every(shot => movement(shot.from, shot.rest) > .4)).toBe(true);
+    expect(shots).toHaveLength(3);
+    expect(shots.at(-1)?.greenPutting?.strokes?.at(-1)?.events.at(-1)?.kind).toBe("hole_out");
+  });
+
+  it("takes a clear lateral recovery instead of retrying through trunks (West 250)", () => {
+    const round = publicRound(250, westCourse());
+    const shots = round.shotOutcomes!;
+    expect(shots.every(shot => shot.sharedOutcome?.collision.kind === "none")).toBe(true);
+    expect(shots.every(shot => shot.penaltyStrokes === 0)).toBe(true);
+    expect(round.holeReactions![0].actualScore).toBeLessThanOrEqual(7);
     expect(shots.at(-1)?.greenPutting?.strokes?.at(-1)?.events.at(-1)?.kind).toBe("hole_out");
   });
 

@@ -689,6 +689,31 @@ describe("ZK-1498 population lifecycle controls", () => {
 });
 
 describe("live golfer pose authority", () => {
+  it("keeps selection quiet through a putt and restores it off the green", () => {
+    const scene = fixture({ atlasReady: true });
+    scene.system.create!(snapshot());
+    const show = (g: GolferRenderData, nowMs: number) => {
+      scene.system.tickEntities({
+        nowMs, animationsEnabled: true, golfers: [g], selectedGolferId: g.id, cullBounds: unbounded,
+        worldPointToScreen: (x, y) => ({ x, y }), followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn(),
+      });
+    };
+    try {
+      const g = golfer(7, { shot: "putt", segKind: "pause", addressingPutt: true });
+      show(g, 150);
+      const ring = (scene.objects.children[0] as FakeContainer).children[1] as FakeGraphics;
+      expect(ring.visible).toBe(true);
+      expect(ring.ellipse).toHaveBeenLastCalledWith(0, 0, 11, 5.5);
+      expect(ring.stroke).toHaveBeenLastCalledWith(expect.objectContaining({ alpha: .42 }));
+      const miss = retainedGolfer(1, "green", false, "green");
+      show({ ...miss, id: g.id, ballX: 12, ballY: 6 }, 500);
+      expect(ring.ellipse).toHaveBeenLastCalledWith(0, 0, 11, 5.5);
+      expect(ring.stroke).toHaveBeenLastCalledWith(expect.objectContaining({ alpha: .42 }));
+      show(golfer(7), 970);
+      expect(ring.stroke).toHaveBeenLastCalledWith(expect.objectContaining({ alpha: .95 }));
+    } finally { scene.system.destroy!(); }
+  });
+
   it("does not pantomime aggregate putts, walk during a ride, or replay scores after culling", () => {
     const scene = fixture({ atlasReady: true });
     scene.system.create!(snapshot());

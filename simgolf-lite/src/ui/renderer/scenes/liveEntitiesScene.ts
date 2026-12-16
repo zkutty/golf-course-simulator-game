@@ -598,10 +598,16 @@ export function createLiveEntitiesSceneSystem(
           sprite.tintLayer.scale.x = Math.abs(sprite.tintLayer.scale.x) * flip;
         }
         if (selected) {
-          const pulse = animationsEnabled ? 1 + Math.sin(nowMs * 0.006) * 0.12 : 1;
+          // A bright moving outline competes with a short roll. Keep a
+          // steady selection cue through the walk to a missed putt.
+          const previous = golfer.ballMotion;
+          const onGreen = retainedPutt || (!previous?.active && previous?.groundRestTerrain === "green"
+            && (golfer.ballX != null || (previous.identity.club === "Putter" && !golfer.shot
+              && Math.hypot(previous.pose.point.x - golfer.x, previous.pose.point.y - golfer.y) < 1.35)));
+          const pulse = animationsEnabled && !onGreen ? 1 + Math.sin(nowMs * 0.006) * 0.12 : 1;
           sprite.ring.clear();
           sprite.ring.ellipse(0, 0, 11 * pulse, 5.5 * pulse);
-          sprite.ring.stroke({ width: 1.8, color: 0xffffff, alpha: 0.95 });
+          sprite.ring.stroke({ width: onGreen ? 1 : 1.8, color: 0xffffff, alpha: onGreen ? 0.42 : 0.95 });
           sprite.ring.visible = true;
         } else if (sprite.ring.visible) sprite.ring.visible = false;
       } else if (!offscreen && entry.dot) {

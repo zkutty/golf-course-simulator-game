@@ -20,6 +20,17 @@ describe("versioned club-dependent shot styles", () => {
     expect(soft.effects.rolloutYards).toBeLessThan(regular.effects.rolloutYards / 2);
   });
 
+  it("blends short lofted chips back into normal dispersion at half power", () => {
+    const loft = (power: number) => calculate({ clubId: "chip", style: "straight_run", flightProfile: "high", power, lie: "rough" });
+    const soft = loft(.25), middle = loft(.375), firm = loft(.5);
+    expect(soft.effects.dispersionTiles).toBeGreaterThan(0);
+    expect(soft.effects.dispersionTiles).toBeLessThan(middle.effects.dispersionTiles);
+    expect(middle.effects.dispersionTiles).toBeLessThan(firm.effects.dispersionTiles);
+    expect(firm.effects.dispersionTiles).toBe(loft(1).effects.dispersionTiles);
+    expect(soft.effects.rolloutYards).toBe(soft.impact.forwardRollPotentialYards);
+    expect(soft.effects.rolloutYards).toBeLessThan(middle.effects.rolloutYards);
+  });
+
   it("maps styles through existing technique/flight gate authority", () => {
     expect(SHOT_STYLES.map(({ id, technique, flightProfile }) => [id, technique, flightProfile])).toEqual([
       ["straight_run", "normal", null], ["high_spin", "backspin", "high"], ["pitch", "normal", "standard"],

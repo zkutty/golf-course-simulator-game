@@ -74,6 +74,39 @@ function prepareGreen({ snapshot, holeId, rollout }: SequenceInput) {
 
 type Green = ReturnType<typeof prepareGreen>;
 
+/** Solve a local slope read with the same rolling dynamics used by the struck ball. */
+function readVelocity(green: Green, from: Point, read: number, vx: number, vy: number, tx: number, ty: number) {
+  const predict = (startX: number, startY: number) => {
+    let x = 0, y = 0, dx = startX, dy = startY;
+    for (let step = 0; step < GREEN_ROLLOUT_MAX_STEPS; step++) {
+      const surface = green.at({ x: from.x + x / green.yardsPerTile, y: from.y + y / green.yardsPerTile });
+      const gx = dx + surface.ax * read * DT, gy = dy + surface.ay * read * DT;
+      const scale = Math.max(0, 1 - surface.drag * DT / Math.max(1e-9, Math.hypot(gx, gy)));
+      const nx = gx * scale, ny = gy * scale;
+      x += (dx + nx) * .5 * DT; y += (dy + ny) * .5 * DT;
+      dx = nx; dy = ny;
+      if (Math.hypot(dx, dy) < .001) break;
+    }
+    return { x, y };
+  };
+  let best = { vx, vy }, bestError = Infinity;
+  for (let iteration = 0; iteration < 4; iteration++) {
+    if (!Number.isFinite(vx + vy) || Math.hypot(vx, vy) > 8) break;
+    const p = predict(vx, vy);
+    const error = Math.hypot(tx - p.x, ty - p.y);
+    if (error < bestError) { best = { vx, vy }; bestError = error; }
+    if (error < .005) break;
+    const px = predict(vx + .01, vy), py = predict(vx, vy + .01);
+    const a = (px.x - p.x) / .01, b = (py.x - p.x) / .01;
+    const c = (px.y - p.y) / .01, d = (py.y - p.y) / .01;
+    const determinant = a * d - b * c;
+    if (Math.abs(determinant) < 1e-6) break;
+    vx += ((tx - p.x) * d - (ty - p.y) * b) / determinant;
+    vy += ((ty - p.y) * a - (tx - p.x) * c) / determinant;
+  }
+  return best;
+}
+
 function playPutt(green: Green, args: SequenceInput, from: Point, attempt: number) {
   const { pin, yardsPerTile, at } = green;
   const seed = attemptSeed(args.seed, attempt);
@@ -87,7 +120,9 @@ function playPutt(green: Green, args: SequenceInput, from: Point, attempt: numbe
   // Estimate line and pace before striking. The moving ball only sees local slope and resistance.
   const cross = middle.ay * ux - middle.ax * uy;
   const resistance = middle.drag - middle.ax * ux - middle.ay * uy;
-  const read = .55 + .45 * args.puttingSkill;
+  const read = .9 + .1 * args.puttingSkill;
+  // Distance control improves relative to length: lag errors grow in yards, not unbounded angles.
+  const lagPrecision = Math.sqrt(8 / (8 + Math.max(0, length - 7)));
   const paceError = (rng() - rng()) * (.065 + .29 * (1 - args.consistency) + start.wear * .05);
   let lineError = (rng() - rng()) * (.022 + .09 * (1 - args.puttingSkill));
   let margin = Math.min(.18, length * .4);
@@ -107,8 +142,23 @@ function playPutt(green: Green, args: SequenceInput, from: Point, attempt: numbe
     const side = Math.sign(lineError) * probe;
     lineError *= !safeSide(side) && safeSide(-side) ? -.26 : .26;
   }
-  const angle = bearing - read * Math.atan2(cross, resistance) * .6 * length / (length + .4) + lineError;
-  const speed = Math.min(8, Math.sqrt(2 * resistance * (length * pace + margin)));
+  // On a breaking line, leave less run beyond the cup so the curved approach
+  // still crosses its mouth rather than the straight extension of the initial bearing.
+  if (!exposed && length > 1 && Math.abs(cross) > .02) margin = Math.min(margin, .05);
+  if (!exposed) {
+    pace = 1 + paceError * lagPrecision;
+    lineError *= Math.sqrt(12 / Math.max(12, length));
+  }
+  const target = length * pace + margin;
+  const initialSpeed = Math.sqrt(2 * resistance * target);
+  const aimed = !exposed && length > 1 && length < 60
+    && Math.abs(cross) + Math.abs(middle.ax * ux + middle.ay * uy) > .001
+    ? readVelocity(green, from, read, ux * initialSpeed, uy * initialSpeed, ux * target, uy * target)
+    : { vx: ux * initialSpeed, vy: uy * initialSpeed };
+  const angle = exposed || length <= 1
+    ? bearing - (.55 + .45 * args.puttingSkill) * Math.atan2(cross, resistance) * .6 * length / (length + .4) + lineError
+    : Math.atan2(aimed.vy, aimed.vx) + lineError;
+  const speed = Math.min(8, Math.hypot(aimed.vx, aimed.vy));
   let vx = Math.cos(angle) * speed;
   let vy = Math.sin(angle) * speed;
   let current = start;
