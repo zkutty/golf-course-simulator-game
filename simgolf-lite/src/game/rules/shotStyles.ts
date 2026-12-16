@@ -193,8 +193,11 @@ export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotSt
   ));
   const flightRoll = flightProfile === "low" ? 1.4 : flightProfile === "high" ? .6 : 1;
   const styleRoll = style.id === "flop" ? .65 : style.id === "draw" ? 1.06 : style.id === "fade" ? .95 : 1;
+  // Short strokes carry less run and scatter than a full bump-and-run.
+  // Share the reduction with the planner and the committed strike.
+  const touch = club.id === "chip" ? Math.min(1, .5 + power) : 1;
   const forwardRollPotentialYards = rounded(bounded(
-    club.rolloutYards * Math.pow(power, .7) * flightRoll * styleRoll
+    club.rolloutYards * Math.pow(power, .7) * touch * flightRoll * styleRoll
       * (1 + (baseline.stoppingPotential - stoppingPotential) * .95), 0, 0, 80,
   ));
   const impact: ClubImpactV1 = {
@@ -208,6 +211,7 @@ export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotSt
       version: SHOT_STYLE_VERSION, style: style.id, effectiveSelection,
       effects: {
         ...calculated.value,
+        dispersionTiles: calculated.value.dispersionTiles * touch,
         flight: {
           ...calculated.value.flight,
           launchAngleDegrees,

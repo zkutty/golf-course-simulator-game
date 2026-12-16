@@ -1305,7 +1305,8 @@ export function resolvePlayableShot(args: {
   const leaveDistanceYards = Math.hypot(trace.rest.x - hole.pin.x, trace.rest.y - hole.pin.y) * args.snapshot.yardsPerTile;
   // The cup may lie on a tile seam. A short fairway fringe leave still needs a
   // played putt, without changing the rules lie or gifting a hole-out.
-  const fringe = individual && isShortFringePutt(trace.lieAfter, leaveDistanceYards, lieAt(args.snapshot, hole.pin), trace.penaltyStrokes);
+  const fringe = individual && isShortFringePutt(trace.lieAfter, leaveDistanceYards, lieAt(args.snapshot, hole.pin), trace.penaltyStrokes,
+    { snapshot: args.snapshot, rest: trace.rest, pin: hole.pin });
   if (!trace.holed && (trace.lieAfter === "green" || fringe)) {
     const automaticPuttingPerformance = resolvePerformanceModifiers(args.performanceLoadout, { clubId: "putter", lie: "green", flightProfile: "standard", leaveDistanceYards });
     trace.greenPutting = resolveAutomaticPutts({

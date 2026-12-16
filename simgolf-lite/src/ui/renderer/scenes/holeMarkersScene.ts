@@ -6,6 +6,8 @@ import { entityDepth } from "../../../game/render/objectPlacement";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 
+type LivePosition = Point & { currentHoleId?: string };
+
 const MARKER_LABEL = "hole-marker";
 const FLAG_LABEL = "hole-pin-flag";
 
@@ -15,7 +17,7 @@ export interface HoleMarkersSceneDependencies {
 
 export interface HoleMarkersSceneSystem extends RenderSceneSystem {
   readonly id: "holeMarkers";
-  tick(nowMs: number): void;
+  tick(nowMs: number, golfers?: readonly LivePosition[]): void;
   markerCount(): number;
   flagCount(): number;
   rebuildCount(): number;
@@ -110,7 +112,7 @@ export function createHoleMarkersSceneSystem(
     graphic.stroke({ width: 1, color: 0xe9efe4, alpha: 0.85 * alpha });
   };
 
-  const drawFlag = (graphic: PIXI.Graphics, snapshot: RenderSnapshot, holeIndex: number, nowMs: number) => {
+  const drawFlag = (graphic: PIXI.Graphics, snapshot: RenderSnapshot, holeIndex: number, nowMs: number, golfers?: readonly LivePosition[]) => {
     const phase = snapshot.animationsEnabled ? nowMs / 160 + holeIndex * 1.3 : 0;
     const waveOne = Math.sin(phase) * 2.8;
     const waveTwo = Math.sin(phase + 0.9) * 4;
@@ -122,10 +124,16 @@ export function createHoleMarkersSceneSystem(
     // Tend the flag for a nearby stroke. Keep the cup in place, including
     // during flag ticks, without rebuilding all markers on every ball frame.
     const from = snapshot.openingMarker?.shot.from;
-    if (from) {
+    if (from || golfers?.length) {
       const hole = snapshot.holes[holeIndex];
       const pin = getPinPosition(hole, snapshot.course.activePinRotation ?? "A") ?? getPinPosition(hole, "A");
-      if (pin && Math.hypot(pin.x - from.x, pin.y - from.y) <= 1.35) return;
+      if (pin) {
+        // Keep the pole out of the golfer's silhouette from address through
+        // the walk to the cup. A group on an adjacent hole keeps its flag.
+        const nearby = (p: Point) => Math.hypot(pin.x - p.x, pin.y - p.y) <= 1.35;
+        if (from && nearby(from)) return;
+        if (golfers?.some(g => (!g.currentHoleId || !hole.id || g.currentHoleId === hole.id) && nearby(g))) return;
+      }
     }
     graphic.moveTo(0, 1);
     graphic.lineTo(0, -46);
@@ -215,9 +223,9 @@ export function createHoleMarkersSceneSystem(
     },
     update: render,
     destroy,
-    tick(nowMs) {
+    tick(nowMs, golfers) {
       if (!current) return;
-      for (const [holeIndex, graphic] of flags) drawFlag(graphic, current, holeIndex, nowMs);
+      for (const [holeIndex, graphic] of flags) drawFlag(graphic, current, holeIndex, nowMs, golfers);
     },
     markerCount: () => activeMarkerCount,
     flagCount: () => flags.size,

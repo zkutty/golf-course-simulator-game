@@ -175,6 +175,24 @@ export function isValidGreenPuttingForShot(
 
 
 /** A cup on the edge of its tile can have a short, playable fringe leave. */
-export function isShortFringePutt(lie: string, distanceYards: number, pinLie: string, penaltyStrokes: number): boolean {
-  return lie === "fairway" && distanceYards >= 0 && distanceYards <= 1 && pinLie === "green" && penaltyStrokes === 0;
+export function isShortFringePutt(
+  lie: string, distanceYards: number, pinLie: string, penaltyStrokes: number,
+  line?: { snapshot: PlayerRoundCourseSnapshot; rest: Point; pin: Point },
+): boolean {
+  if (lie !== "fairway" || pinLie !== "green" || penaltyStrokes !== 0 || !(distanceYards >= 0)) return false;
+  if (distanceYards <= 1) return true;
+  // A longer putt needs an unobstructed, level apron sharing a full edge
+  // with the cup tile. Never cut diagonally over an uninspected third lie.
+  if (!line || distanceYards > Math.min(5, line.snapshot.yardsPerTile / 2)) return false;
+  const { pin, rest, snapshot } = line;
+  const x = Math.floor(rest.x), y = Math.floor(rest.y);
+  const px = Math.floor(pin.x), py = Math.floor(pin.y);
+  if (Math.abs(px - x) + Math.abs(py - y) !== 1) return false;
+  // Do not start along a second seam where even a small miss hits rough.
+  const across = x === px ? rest.x - x : rest.y - y;
+  if (Math.min(across, 1 - across) * snapshot.yardsPerTile < .5) return false;
+  if (snapshot.elevations[y * snapshot.width + x] !== snapshot.elevations[py * snapshot.width + px]) return false;
+  const mx = (rest.x + pin.x) / 2, my = (rest.y + pin.y) / 2;
+  const halfSpan = distanceYards / (2 * snapshot.yardsPerTile);
+  return !snapshot.obstacles.some(o => Math.hypot(o.x - mx, o.y - my) <= halfSpan + (o.type === "tree" ? .3 : .75));
 }

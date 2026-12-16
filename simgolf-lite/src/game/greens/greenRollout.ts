@@ -519,7 +519,13 @@ function resolvePreparedGreenRollout(input: ResolveGreenRolloutInput, prepared: 
     const sampleSurface = prepared.sampleSurface;
     // Club/strike energy is independent of maintenance condition. Surface
     // speed, moisture, and firmness act through deceleration after impact.
-    const initialFriction = initialTerrain === "green" ? BASE_GREEN_FRICTION : frictionFor(initialTerrain, condition);
+    const landingFriction = initialTerrain === "green" ? BASE_GREEN_FRICTION : frictionFor(initialTerrain, condition);
+    // Inverting thick-grass drag for a full roll budget gives a chip
+    // excess speed if it immediately crosses onto the green. Bound only
+    // the launch energy. Each step below still uses actual local drag.
+    const initialFriction = input.impact?.clubId === "chip" && landingFriction > 2 * BASE_GREEN_FRICTION
+      && lineTouchesGreen(input.course, landing, direction, requestedTiles)
+      ? 2 * BASE_GREEN_FRICTION : landingFriction;
     const angleEnergy = input.club === "Putter"
       ? 1
       : clamp(1.1 - clamp(finite(input.landingAngleDegrees), 0, 90) / 135, 0.5, 1.05);

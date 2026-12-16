@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { calculateShotStyleEffects } from "../rules/shotStyles";
 import { DEFAULT_COURSE } from "../models/defaults";
 import { createRetainedShotMotion, sampleRetainedShotMotion } from "../rules/shotMotion";
 import type { Course, Terrain } from "../models/types";
@@ -360,4 +361,16 @@ describe("retained solver step times", () => {
     expect(endpointOnly.path).toHaveLength(2);
     expect(endpointOnly).not.toHaveProperty("timing");
   });
+});
+
+it("does not carry a full deep-rough rollout budget onto faster grass at the seam", () => {
+  const value = course(Array.from({ length: 3 }, () => ["deep_rough", "deep_rough", "green", "rough", "rough"]));
+  const chip = calculateShotStyleEffects({ clubId: "chip", lie: "rough", style: "chip", power: .5,
+    recoverySkill: 65, shortGameSkill: 65 });
+  if (!chip.ok) throw new Error(chip.blocker.message);
+  const roll = resolve(value, { landing: { x: 1.96, y: 1.5 }, club: "Chip", sourceLie: "rough",
+    trajectory: "low", requestedRollYards: 5, impact: chip.value.impact });
+  expect(roll.lieAfter).toBe("green");
+  expect(roll.rest.x).toBeGreaterThan(2);
+  expect(roll.rest.x).toBeLessThan(3);
 });

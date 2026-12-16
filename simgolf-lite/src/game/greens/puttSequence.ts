@@ -88,10 +88,26 @@ function playPutt(green: Green, args: SequenceInput, from: Point, attempt: numbe
   const cross = middle.ay * ux - middle.ax * uy;
   const resistance = middle.drag - middle.ax * ux - middle.ay * uy;
   const read = .55 + .45 * args.puttingSkill;
-  const margin = Math.min(.18, length * .4);
-  const pace = 1 + (rng() - rng()) * (.065 + .29 * (1 - args.consistency) + start.wear * .05);
-  const angle = bearing - read * Math.atan2(cross, resistance) * .6 * length / (length + .4)
-    + (rng() - rng()) * (.022 + .09 * (1 - args.puttingSkill));
+  const paceError = (rng() - rng()) * (.065 + .29 * (1 - args.consistency) + start.wear * .05);
+  let lineError = (rng() - rng()) * (.022 + .09 * (1 - args.puttingSkill));
+  let margin = Math.min(.18, length * .4);
+  let pace = 1 + paceError;
+  // An editor pin can sit exactly on a seam. With no yard of green
+  // behind it, play for a dying roll and favor the safe side on a miss.
+  const exposed = start.terrain === "fairway" || (start.terrain === "green"
+    && at({ x: pin.x + ux / yardsPerTile, y: pin.y + uy / yardsPerTile }).terrain !== "green");
+  if (exposed) {
+    margin = 0;
+    // A more uncertain read leaves a longer second putt. Keep tap-ins firm.
+    pace = 1 - (.16 * Math.abs(paceError) + .65 * Math.abs(lineError)) * Math.min(1, length / 7);
+    const probe = Math.min(.3, length * .05) / yardsPerTile;
+    const safeSide = (offset: number) => at({
+      x: pin.x - ux * probe - uy * offset, y: pin.y - uy * probe + ux * offset,
+    }).terrain === "green";
+    const side = Math.sign(lineError) * probe;
+    lineError *= !safeSide(side) && safeSide(-side) ? -.26 : .26;
+  }
+  const angle = bearing - read * Math.atan2(cross, resistance) * .6 * length / (length + .4) + lineError;
   const speed = Math.min(8, Math.sqrt(2 * resistance * (length * pace + margin)));
   let vx = Math.cos(angle) * speed;
   let vy = Math.sin(angle) * speed;

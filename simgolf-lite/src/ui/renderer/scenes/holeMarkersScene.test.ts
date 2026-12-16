@@ -186,6 +186,27 @@ describe("hole marker scene ownership", () => {
     scene.destroy?.();
   });
 
+  it("tends a live group's flag while the golfer is by the cup and restores it on departure", () => {
+    const decals = container(), objects = container();
+    const scene = createHoleMarkersSceneSystem(decals as unknown as PIXI.Container, objects as unknown as PIXI.Container,
+      { createGraphics: () => graphics() as unknown as PIXI.Graphics });
+    scene.create?.(snapshot({ animationsEnabled: false }));
+    const flag = objects.children[0] as ReturnType<typeof graphics>;
+    const golfer = { x: 9.8, y: 9, currentHoleId: HOLE.id };
+    flag.poly.mockClear();
+    scene.tick(10, [golfer]);
+    scene.tick(20, [{ ...golfer, x: 9 }]);
+    expect(flag.poly).not.toHaveBeenCalled();
+    expect(flag.circle).toHaveBeenCalledTimes(3);
+    scene.tick(30, [{ ...golfer, currentHoleId: "other" }]);
+    expect(flag.poly).toHaveBeenCalled();
+    flag.poly.mockClear();
+    scene.tick(40, []);
+    expect(flag.poly).toHaveBeenCalled();
+    expect(scene.rebuildCount()).toBe(1);
+    scene.destroy?.();
+  });
+
   it("pools marker graphics, retains flags, and removes stale holes", () => {
     const decals = container();
     const objects = container();

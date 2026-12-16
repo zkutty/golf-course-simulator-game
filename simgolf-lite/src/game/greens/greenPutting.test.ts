@@ -109,6 +109,31 @@ describe("individual automatic putts", () => {
     expect(saved).toEqual(result);
   });
 
+  it("keeps real misses on the putting surface at an exposed corner without guaranteeing a make", () => {
+    const value = snapshot();
+    value.yardsPerTile = 10;
+    value.tiles.fill("rough");
+    value.tiles[6 * value.width + 12] = "green";
+    let makes = 0, misses = 0;
+    for (const rest of [{ x: 12.05, y: 6.6 }, { x: 12.6, y: 6.05 }, { x: 12.3, y: 6.3 }]) {
+      for (let seed = 0; seed < 48; seed++) {
+        const result = modern(value, seed, developing, rest);
+        expect(result.fallback).toBeUndefined();
+        expect(isValidGreenPutting(result)).toBe(true);
+        const [first, next] = result.strokes!;
+        if (next) {
+          misses++;
+          expect(first.events.at(-1)?.kind).toBe("rest");
+          expect(first.groundRestTerrain).toBe("green");
+          expect(next.from).toEqual(first.physicalRest);
+          expect(next.events.at(-1)?.kind).toBe("hole_out");
+        } else makes++;
+      }
+    }
+    expect(misses).toBeGreaterThan(0);
+    expect(makes).toBeGreaterThan(0);
+  });
+
   it("sweeps between samples, rejecting runs with too much speed or lateral offset", () => {
     const pin = { x: 0, y: 0 };
     const crossed = (speed: number, offset: number) =>
@@ -222,4 +247,24 @@ it("plays the short fairway leave at either pin seam without gifting a make or p
     expect(sequence.strokes![0].from.point).toEqual(rest);
     expect(sequence.strokes!.at(-1)!.events.at(-1)!.kind).toBe("hole_out");
   }
+});
+
+it("uses a longer fringe putt only across a clear, level shared edge", () => {
+  const value = snapshot();
+  const pin = { x: 8, y: 3 };
+  value.yardsPerTile = 10;
+  value.holes[0].pin = pin;
+  const canPutt = (rest: { x: number; y: number }) => isShortFringePutt("fairway",
+    Math.hypot(rest.x - pin.x, rest.y - pin.y) * value.yardsPerTile, "green", 0, { snapshot: value, rest, pin });
+  const rest = { x: 7.9, y: 3.3 };
+  expect(canPutt(rest)).toBe(true);
+  expect(canPutt({ x: 8.3, y: 2.9 })).toBe(true);
+  expect(canPutt({ x: 7.7, y: 2.8 })).toBe(false);
+  expect(canPutt({ x: 7.7, y: 3.01 })).toBe(false);
+  expect(canPutt({ x: 7.7, y: 3.45 })).toBe(false);
+  value.obstacles.push({ type: "tree", x: 7.98, y: 3.2 });
+  expect(canPutt(rest)).toBe(false);
+  value.obstacles = [];
+  value.elevations[3 * value.width + 7] = 1;
+  expect(canPutt(rest)).toBe(false);
 });

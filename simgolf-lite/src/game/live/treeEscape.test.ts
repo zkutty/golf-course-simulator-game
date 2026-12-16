@@ -74,6 +74,20 @@ function northCourse(): Course {
   };
 }
 
+function eastCourse(): Course {
+  const course = northCourse();
+  const east = ({ x, y }: Point) => ({ x: course.width - y, y: x });
+  const rotate = <T,>(grid: T[]) => grid.map((_, i) => {
+    const x = i % course.width, y = Math.floor(i / course.width);
+    return grid[((course.width - x) % course.width) * course.width + y];
+  });
+  course.tiles = rotate(course.tiles);
+  course.elevations = rotate(course.elevations);
+  course.obstacles = course.obstacles.map(tree => ({ ...tree, ...east(tree) }));
+  course.holes[0].tee = east(course.holes[0].tee!);
+  return course;
+}
+
 const movement = (from: Point, rest: Point) => Math.hypot(rest.x - from.x, rest.y - from.y);
 
 function publicRound(index: number, course = northCourse()) {
@@ -113,11 +127,36 @@ describe("tree escape in public rounds", () => {
     if (modernShotModel) expect(full.sharedOutcome?.motion).toBeDefined();
   });
 
-  it.each([
-    { index: 290, from: { x: 25.23363, y: 25.035872 } },
-    { index: 417, from: { x: 25.082904, y: 24.996648 } },
-  ])("leaves the trunk and finishes without a stationary retry (North $index)", ({ index, from }) => {
-    const outcomes = publicRound(index).shotOutcomes!;
+  it("holds the green after the first escape instead of running back into the trunk (North 290)", () => {
+    const outcomes = publicRound(290).shotOutcomes!;
+    expect(outcomes).toHaveLength(4);
+    const approach = outcomes[3];
+    expect(approach.from).toEqual(outcomes[2].rest);
+    expect(approach).toMatchObject({ club: "Chip", lieAfter: "green", penaltyStrokes: 0 });
+    expect(approach.sharedOutcome?.collision.kind).toBe("none");
+    expect(approach.sharedOutcome?.physicalRest).toEqual(approach.rest);
+    expect(approach.greenPutting?.strokes?.at(-1)?.events.at(-1)?.kind).toBe("hole_out");
+  });
+
+  it("still plays out of the former North 290 trunk lie if a ball stops there", () => {
+    const course = northCourse();
+    const rng = mulberry32(424242 + 290 * 131);
+    const personality = rollPersonality(Object.values(ARCHETYPES)[290 % Object.values(ARCHETYPES).length].personality, rng);
+    const capabilities = createGolferCapabilities({ personality, seed: 424242 + 290 });
+    const snapshot = liveCourseSnapshot({ course, teeSet: "member", pinRotation: "A", capabilities, modernShotModel: true });
+    const from = { x: 25.23363, y: 25.035872 };
+    const args = { course, hole: course.holes[0], snapshot, from, lie: "deep_rough", personality, capabilities, shotNumber: 6 };
+    const intent = followUpIntent({ ...args, obstacleRecoveryContext: true, recentOutcomes: [{ from, rest: from }] });
+    const escape = resolveLiveShot({ ...args, holeId: "h-2", intent, seed: 731345 });
+    expect(movement({ x: 25, y: 25 }, escape.rest)).toBeGreaterThan(.84);
+    expect(escape.sharedOutcome?.collision.kind).toBe("none");
+    expect(escape.penaltyStrokes).toBe(0);
+    expect(escape.rest).toEqual(escape.sharedOutcome?.physicalRest);
+  });
+
+  it("leaves the trunk and finishes without a stationary retry (North 417)", () => {
+    const from = { x: 25.082904, y: 24.996648 };
+    const outcomes = publicRound(417).shotOutcomes!;
     const at = outcomes.findIndex((shot) => movement(shot.from, from) < .00001);
     expect(at).toBeGreaterThan(0);
     const escape = outcomes[at];
@@ -133,17 +172,19 @@ describe("tree escape in public rounds", () => {
     expect(escape.rest).toEqual(escape.sharedOutcome?.physicalRest);
   });
 
+  it("turns away from the trunk after a stationary glancing chip (East 1883)", () => {
+    const shots = publicRound(1883, eastCourse()).shotOutcomes!;
+    const stalled = shots[2], exit = shots[3];
+    expect(stalled.sharedOutcome?.collision).toMatchObject({ kind: "obstacle", obstacleType: "tree" });
+    expect(movement(stalled.from, stalled.rest)).toBeLessThan(.05);
+    expect(exit.from).toEqual(stalled.rest);
+    expect(exit.sharedOutcome?.collision.kind).toBe("none");
+    expect(movement(exit.from, exit.rest)).toBeGreaterThan(.4);
+    expect(shots.at(-1)?.greenPutting?.strokes?.at(-1)?.events.at(-1)?.kind).toBe("hole_out");
+  });
+
   it("stays below the branches on the return shot instead of repeating a blocked wedge", () => {
-    const course = northCourse();
-    const east = ({ x, y }: Point) => ({ x: course.width - y, y: x });
-    const rotate = <T,>(grid: T[]) => grid.map((_, i) => {
-      const x = i % course.width, y = Math.floor(i / course.width);
-      return grid[((course.width - x) % course.width) * course.width + y];
-    });
-    course.tiles = rotate(course.tiles);
-    course.elevations = rotate(course.elevations);
-    course.obstacles = course.obstacles.map(tree => ({ ...tree, ...east(tree) }));
-    course.holes[0].tee = east(course.holes[0].tee!);
+    const course = eastCourse();
     const shots = publicRound(563, course).shotOutcomes!;
     expect(shots[1].sharedOutcome?.collision).toMatchObject({ kind: "obstacle", obstacleType: "tree" });
     expect(shots[2].lieAfter).toBe("rough");

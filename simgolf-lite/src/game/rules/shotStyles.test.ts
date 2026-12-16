@@ -10,6 +10,16 @@ function calculate(overrides: Partial<ShotStyleSelection> = {}): CalculatedShotS
 }
 
 describe("versioned club-dependent shot styles", () => {
+  it("controls scatter and run on a delicate chip while retaining full-shot dispersion", () => {
+    const chip = (power: number) => calculate({ clubId: "chip", style: "chip", power, lie: "rough" });
+    const soft = chip(.25), regular = chip(.5), full = chip(1);
+    expect(soft.effects.dispersionTiles).toBeGreaterThan(0);
+    expect(soft.effects.dispersionTiles).toBeLessThan(regular.effects.dispersionTiles);
+    expect(full.effects.dispersionTiles).toBe(regular.effects.dispersionTiles);
+    expect(soft.effects.rolloutYards).toBe(soft.impact.forwardRollPotentialYards);
+    expect(soft.effects.rolloutYards).toBeLessThan(regular.effects.rolloutYards / 2);
+  });
+
   it("maps styles through existing technique/flight gate authority", () => {
     expect(SHOT_STYLES.map(({ id, technique, flightProfile }) => [id, technique, flightProfile])).toEqual([
       ["straight_run", "normal", null], ["high_spin", "backspin", "high"], ["pitch", "normal", "standard"],

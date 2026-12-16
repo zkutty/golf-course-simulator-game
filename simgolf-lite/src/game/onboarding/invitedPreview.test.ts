@@ -75,7 +75,7 @@ describe("invited first-hole preview authority", () => {
   });
 
   it.each([
-    { seed: 2, id: "invited-preview:2:09fa503d", scores: [16, 5], swingCount: 8, penalties: 8, putts: 0, finish: "attempt-limit" },
+    { seed: 2, id: "invited-preview:2:ea4fc7a7", scores: [16, 5], swingCount: 8, penalties: 8, putts: 0, finish: "attempt-limit" },
     { seed: 5, id: "invited-preview:5:d06161c9", scores: [5, 3], swingCount: 2, penalties: 2, putts: 1, finish: "automatic-putts" },
   ])("balances a par 3 with recorded swings, penalties and automatic putts (seed $seed)", (fixture) => {
     // Seed 2 reproduces the shape of the video report on available terrain data:

@@ -4152,7 +4152,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
         = overlaysDiagnostics?.playerShotPlayback() ?? null;
       const perfMark = (name: string) => overlaysDiagnostics?.markPerf(name);
 
-      holeMarkersSceneRef.current?.tick(nowMs);
+      const list = liveActive && tickerShowGolfers !== false ? golfersRef?.current ?? [] : [];
+      holeMarkersSceneRef.current?.tick(nowMs, list);
 
       perfMark("hover+flags");
       terrainWaterSceneRef.current?.tickWater(
@@ -4212,7 +4213,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
 
       perfMark("fx");
 
-      const list = liveActive && tickerShowGolfers !== false ? golfersRef?.current ?? [] : [];
       const terrainPreview = terrainStrokePreview;
       habitatFieldSceneRef.current?.tick({
         golfers: list,

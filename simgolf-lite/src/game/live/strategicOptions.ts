@@ -1044,7 +1044,11 @@ function physicalShortGreenChip(args: {
 }): ShortGreenChip | null {
   const inset = shortGreenTarget(args.course, args.pin, args.from, args.snapshot);
   if (!inset) return null;
-  const center = { x: Math.floor(args.pin.x) + .5, y: Math.floor(args.pin.y) + .5 };
+  // From just off the surface, the center of a single tile can be
+  // farther away than the original lie. Keep room on both sides of the cup.
+  const close = distance(args.from, args.pin) * args.snapshot.yardsPerTile <= 8;
+  const inside = (axis: number) => Math.floor(axis) + (close ? clamp(axis - Math.floor(axis), .32, .68) : .5);
+  const center = { x: inside(args.pin.x), y: inside(args.pin.y) };
   const direction = unit(args.from, center);
   const holeId = args.snapshot.holes.find(({ pin }) => pin.x === args.pin.x && pin.y === args.pin.y)?.id;
   if (holeId == null) return null;
@@ -1121,7 +1125,7 @@ function physicalShortGreenChip(args: {
     // Near a corner, search all landing points when minimum carry dominates.
     const sideOn = Math.floor(args.from.x) === Math.floor(center.x)
       || Math.floor(args.from.y) === Math.floor(center.y);
-    if (flightProfile === "low" && (sideOn || distance(args.from, args.pin) >= .5)) {
+    if (!close && flightProfile === "low" && (sideOn || distance(args.from, args.pin) >= .5)) {
       evaluate(inset);
       if (!incumbent && best.value?.onGreen && best.value.cost <= .25) return best.value;
     }
@@ -1142,7 +1146,7 @@ function physicalShortGreenChip(args: {
     return incumbentSamples !== undefined && (best.value?.greenSamples ?? 0) < incumbentSamples + 2 ? null : best.value;
   };
   const low = search("low", "chip");
-  if (low?.onGreen && Math.floor(args.from.x) !== Math.floor(center.x) && Math.floor(args.from.y) !== Math.floor(center.y)
+  if (!close && low?.onGreen && Math.floor(args.from.x) !== Math.floor(center.x) && Math.floor(args.from.y) !== Math.floor(center.y)
     && hasFlatChipCorridor(args.snapshot, args.from, center, args.lie)) {
     const spread = landingSpread(low.dispersionTiles);
     if (spread) {
@@ -1154,9 +1158,9 @@ function physicalShortGreenChip(args: {
       if (cornerOffset <= 1) return search("low", "chip", low.target) ?? low;
     }
   }
-  if (!low || low.onGreen) return low;
-  // A minimum-power bump can still run beyond a tiny putting surface. Only
-  // then consider the legal higher flight, with its own impact/roll budget.
+  if (!low || (low.onGreen && (!close || low.cost <= .08))) return low;
+  // Compare a softer landing if the bump runs through or leaves
+  // a long return putt from beside the cup.
   const high = search("high", "straight_run");
   if (!high || high.cost >= low.cost) return low;
   const effects = calculateShotEffects({ clubId: "chip", lie: args.lie, recoverySkill: skills.recovery,
@@ -1196,8 +1200,9 @@ function pinnedTreeEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent 
   const stalled = args.obstacleRecoveryContext && distance(latest.from, latest.rest) < .05;
   const radial = { x: from.x - blocker.x, y: from.y - blocker.y };
   const inward = radial.x * (ordinary.target.x - from.x) + radial.y * (ordinary.target.y - from.y) < 0;
-  // Keep a useful existing exit, especially a direct chip onto the green.
-  if (!inward && (!stalled || (ordinary.previewRest && distance(ordinary.previewRest, from) >= .3))) return null;
+  // Keep a useful outward line until actual contact proves it can stall.
+  // A single favorable preview must not override that evidence.
+  if (!inward && !stalled) return null;
   const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
   const simulate = (intent: ShotIntent, seed: number) => resolveLivePlanningShot({
     snapshot, capabilities, holeId, shotNumber, from, lie, intent, seed,
@@ -1212,7 +1217,9 @@ function pinnedTreeEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent 
   const obstacles = snapshot.obstacles.filter(o => o.type === "tree" || o.type === "bush" || o.type === "rock");
   const profile = profileFor(capabilities, args.course, snapshot);
   let best: { intent: ShotIntent; cost: number } | null = null;
-  const bearings = [-67.5, 67.5, -45, 45, 0];
+  // After a stall, trade the two grazing lines for angles farther
+  // from the trunk. Keep the same number of independent checks.
+  const bearings = stalled ? [-22.5, 22.5, -45, 45, 0] : [-67.5, 67.5, -45, 45, 0];
   for (const [index, degrees] of bearings.entries()) {
     const angle = degrees * Math.PI / 180;
     const direction = { x: outward.x * Math.cos(angle) - outward.y * Math.sin(angle),
@@ -1247,14 +1254,13 @@ export function followUpIntent(args: FollowUpArgs): ShotIntent {
 }
 
 function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
-  const { snapshot, from, recentOutcomes } = args;
+  const { snapshot, from } = args;
   if (!snapshot || (args.lie !== "fairway" && !recoveryLies.has(args.lie))) return null;
-  const last = recentOutcomes?.at(-1)?.sharedOutcome?.collision;
-  const prior = recentOutcomes?.at(-2)?.sharedOutcome?.collision;
-  const nearTree = (last?.kind === "obstacle" && last.obstacleType === "tree")
-    || (prior?.kind === "obstacle" && prior.obstacleType === "tree" && distance(prior.point, from) < 1.5);
+  // Only a known tree contact justifies trying a shot under a canopy.
+  // For other blocked recoveries keep the normal escape selection.
+  const last = args.recentOutcomes?.at(-1)?.sharedOutcome?.collision;
+  if (args.obstacleRecoveryContext && !(last?.kind === "obstacle" && last.obstacleType === "tree")) return null;
   const open = !args.obstacleRecoveryContext && !routeObstacle(args.course, from, target);
-  if (!open && !nearTree) return null;
   const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie });
   if (!chip) return null;
   const club = { name: "Chip", power: chip.power };
@@ -1265,10 +1271,10 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
   intent.flightProfile = chip.flightProfile;
   intent.style = chip.style;
   const direct = open && !routeObstacle(args.course, from, chip.target);
-  if (!direct && !nearTree) return null;
   const selected = withSelectedPreview({ ...args, intent });
   if (direct) return selected;
-  // A wedge can catch the same canopy on every return from the fringe.
+  // Test the low line before forcing another sideways escape, even
+  // when the previous shot did not actually hit the canopy.
   // Permit the low route only when the sampled flight passes underneath,
   // without cutting through the trunk or giving up ground to the cup.
   if (chip.flightProfile === "low" && !snapshot.obstacles.some(o => o.type === "tree" && overlapsTreeTrunk(from, o))
