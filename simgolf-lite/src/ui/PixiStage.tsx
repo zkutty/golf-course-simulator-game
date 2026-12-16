@@ -4152,7 +4152,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
 
       const overlaysDiagnostics = overlaysDiagnosticsSceneRef.current;
       overlaysDiagnostics?.beginFrame(nowMs);
-      const paintTarget = editorMode === "PAINT" && onCommitTerrainStroke && paintHover.current?.quote === onPreviewTerrainStroke
+      const selectedGolfer = tickerSelectedGolferId == null
+        ? null
+        : golfersRef?.current?.find((golfer) => golfer.id === tickerSelectedGolferId) ?? null;
+      // The camera moves under a stationary pointer during Follow. An idle
+      // paint price can otherwise cover the ball. Active strokes keep their quote.
+      const followingShot = tickerFollowSelected && selectedGolfer?.ballMotion?.active;
+      const paintTarget = !followingShot && editorMode === "PAINT" && onCommitTerrainStroke && paintHover.current?.quote === onPreviewTerrainStroke
         ? paintHover.current : null;
       if (props.firstFairway && paintTarget?.tile !== lastHover) {
         lastHover = paintTarget?.tile;
@@ -4222,9 +4228,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
       // Tall-prop selection/follow occlusion: any canopy whose screen-space
       // silhouette sits directly in front of the selected golfer fades,
       // preserving both the person and selection ring at every rotation.
-      const selectedGolfer = tickerSelectedGolferId == null
-        ? null
-        : golfersRef?.current?.find((golfer) => golfer.id === tickerSelectedGolferId) ?? null;
       const selectedIso = selectedGolfer
         ? tileCenterIso(
             selectedGolfer.x,
