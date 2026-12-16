@@ -1000,6 +1000,8 @@ function roundedPoint(value: PlayerProPoint): PlayerProPoint {
 
 export function resolvePlayableShot(args: {
   individualPlayback?: boolean;
+  /** Internal candidate probes consume only terminal outcomes and rulings. */
+  planningProbe?: true;
   snapshot: PlayerRoundCourseSnapshot;
   rulesSnapshot?: unknown;
   holeId: string;
@@ -1169,7 +1171,8 @@ export function resolvePlayableShot(args: {
         endpointHeightsYards: { from: heightAt(args.from), to: heightAt(landing) }, terrainHeightAtYards: heightAt,
         width: args.snapshot.width, height: args.snapshot.height, yardsPerTile: args.snapshot.yardsPerTile,
         elevations: args.snapshot.elevations, tiles: args.snapshot.tiles as Terrain[],
-        obstacles: obstacleInputFor(args.snapshot), obstaclesAreStable: true, retainGeometry: true }) : null;
+        obstacles: obstacleInputFor(args.snapshot), obstaclesAreStable: true, retainGeometry: true,
+        ...(args.planningProbe ? { clearanceMarginTiles: 0 } : {}) }) : null;
   if (physicalFlight && physicalFlight.collision.kind !== "none") landing = { ...physicalFlight.collision.point };
   const outside = landing.x < 0 || landing.y < 0 || landing.x >= args.snapshot.width || landing.y >= args.snapshot.height;
   const rawLanding = { ...landing };
@@ -1338,9 +1341,10 @@ export function resolvePlayableShot(args: {
       tiles: args.snapshot.tiles as readonly Terrain[],
       obstacles: obstacleInputFor(args.snapshot),
       obstaclesAreStable: true,
+      ...(args.planningProbe ? { clearanceMarginTiles: 0 } : {}),
     },
   });
-  if (newModel) {
+  if (newModel && !args.planningProbe) {
     const at = (point: PlayerProPoint) => ({ point: { ...point }, heightYards: heightAt(point) });
     const retainedFlight = physicalFlight?.retained ?? null;
     const sourceImpact = physicalFlight && retainedFlight

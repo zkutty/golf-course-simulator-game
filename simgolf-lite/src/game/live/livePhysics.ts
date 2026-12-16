@@ -106,7 +106,7 @@ export function liveCourseSnapshot(args: {
   };
 }
 
-export function resolveLiveShot(args: {
+interface ResolveLiveShotInput {
   individualPlayback?: boolean;
   snapshot: PlayerRoundCourseSnapshot;
   capabilities: GolferCapabilities;
@@ -116,7 +116,18 @@ export function resolveLiveShot(args: {
   lie: string;
   intent: ShotIntent;
   seed: number;
-}): LiveShotOutcome {
+}
+
+export function resolveLiveShot(args: ResolveLiveShotInput): LiveShotOutcome {
+  return resolveLiveShotInternal(args);
+}
+
+/** Resolve the same shot for a discarded strategy sample using its own seed. */
+export function resolveLivePlanningShot(args: Omit<ResolveLiveShotInput, "individualPlayback">) {
+  return resolveLiveShotInternal({ ...args, individualPlayback: false }, true);
+}
+
+function resolveLiveShotInternal(args: ResolveLiveShotInput, planningProbe?: true): LiveShotOutcome {
   let selection: PlayerShotSelection = {
     club: args.intent.club,
     aim: args.intent.target,
@@ -151,6 +162,7 @@ export function resolveLiveShot(args: {
   }
   const trace = resolvePlayableShot({
     individualPlayback: args.individualPlayback,
+    planningProbe,
     snapshot: args.snapshot,
     holeId: args.holeId,
     shotNumber: args.shotNumber,

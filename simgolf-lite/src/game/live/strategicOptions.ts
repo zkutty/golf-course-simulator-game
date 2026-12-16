@@ -20,7 +20,7 @@ import { resolveBivariateDispersionRuntime } from "../rules/dispersionRuntime";
 import { overlapsTreeTrunk, resolveObstacleCollision, type FlightObstacle } from "../rules/obstacleCollision";
 import type { GolferCapabilities, LiveShotOutcome, RejectedAlternative, ShotIntent, StrategicHolePlan, StrategicIntentKind, StrategyFact } from "./m47Types";
 import type { Personality } from "./personality";
-import { liveCourseSnapshot, resolveLiveShot, terrainAt } from "./livePhysics";
+import { liveCourseSnapshot, resolveLivePlanningShot, terrainAt } from "./livePhysics";
 import { analyzeShotSlope, resolveShotCurve, type ShotCurveTechnique } from "../models/shotSlope";
 import { planGreenLandingZones, type GreenLandingCandidate } from "./greenLandingStrategy";
 import { capabilitiesToPlayerSkills, stableGolferHandedness } from "./capabilities";
@@ -461,6 +461,9 @@ function recoveryCandidate(args: {
     elevations: args.course.elevations,
     tiles: args.course.tiles,
     obstacles: args.course.obstacles,
+    // Ranking uses around-clearance only within three tiles. Leave one tile
+    // of slack for sampling and decimal rounding at that boundary.
+    clearanceMarginTiles: 4,
   });
   const baseIntent: ShotIntent = {
     id,
@@ -485,8 +488,7 @@ function recoveryCandidate(args: {
       handedness: stableGolferHandedness(args.capabilities.seed),
     }),
   };
-  const samples = Array.from({ length: args.sampleCount ?? 3 }, (_, index) => resolveLiveShot({
-    individualPlayback: false,
+  const samples = Array.from({ length: args.sampleCount ?? 3 }, (_, index) => resolveLivePlanningShot({
     snapshot: args.snapshot,
     capabilities: args.capabilities,
     holeId: args.hole.id ?? args.snapshot.holes[0]?.id ?? "hole-1",
@@ -807,8 +809,7 @@ function withSelectedPreview(args: {
     }
   }
   const previewSeed = stableHash(`${args.capabilities.seed}:${args.intent.id}:slope-preview`);
-  const preview = resolveLiveShot({
-    individualPlayback: false,
+  const preview = resolveLivePlanningShot({
     snapshot,
     capabilities: args.capabilities,
     holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1",
@@ -1198,8 +1199,8 @@ function pinnedTreeEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent 
   // Keep a useful existing exit, especially a direct chip onto the green.
   if (!inward && (!stalled || (ordinary.previewRest && distance(ordinary.previewRest, from) >= .3))) return null;
   const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
-  const simulate = (intent: ShotIntent, seed: number) => resolveLiveShot({
-    individualPlayback: false, snapshot, capabilities, holeId, shotNumber, from, lie, intent, seed,
+  const simulate = (intent: ShotIntent, seed: number) => resolveLivePlanningShot({
+    snapshot, capabilities, holeId, shotNumber, from, lie, intent, seed,
   });
   // A glancing line may already play cleanly. Only intervene on a realized
   // stall or a stationary collision in the independent planning samples.
@@ -1272,7 +1273,7 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
   // without cutting through the trunk or giving up ground to the cup.
   if (chip.flightProfile === "low" && !snapshot.obstacles.some(o => o.type === "tree" && overlapsTreeTrunk(from, o))
     && [0, 1, 2].every(index => {
-      const sample = resolveLiveShot({ individualPlayback: false, snapshot, capabilities: args.capabilities,
+      const sample = resolveLivePlanningShot({ snapshot, capabilities: args.capabilities,
         holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1", shotNumber: args.shotNumber,
         from, lie: args.lie, intent: selected, seed: stableHash(`${args.capabilities.seed}:low-line:${index}`) });
       return sample.sharedOutcome?.collision.kind === "none" && sample.penaltyStrokes === 0

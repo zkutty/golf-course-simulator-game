@@ -56,6 +56,11 @@ const VOLUMES: Readonly<Record<ObstacleType, readonly ObstacleVolume[]>> = {
   bush: [{ name: "body", radiusTiles: 0.7, minHeightYards: 0, maxHeightYards: 3 }],
   rock: [{ name: "body", radiusTiles: 0.6, minHeightYards: 0, maxHeightYards: 2.4 }],
 };
+const OUTER_RADII = {
+  tree: Math.max(...VOLUMES.tree.map((volume) => volume.radiusTiles)),
+  bush: Math.max(...VOLUMES.bush.map((volume) => volume.radiusTiles)),
+  rock: Math.max(...VOLUMES.rock.map((volume) => volume.radiusTiles)),
+};
 
 /** Ground-level tree contact uses the same footprint as the flight resolver. */
 export function overlapsTreeTrunk(point: Point, tree: Point): boolean {
@@ -91,6 +96,8 @@ export interface ObstacleCollisionInput {
   obstaclesAreStable?: boolean;
   /** Versioned new-shot callers opt in; legacy result bytes remain unchanged. */
   retainGeometry?: boolean;
+  /** Planning-only evidence range beyond all possible obstacle contacts. */
+  clearanceMarginTiles?: number;
 }
 
 export interface FlightPathSample {
@@ -356,7 +363,7 @@ function obstacleEvidence(args: {
         && first.pathHeightYards <= baseHeight + volume.maxHeightYards) departing.add(volume);
     }
   }
-  const maxRadius = Math.max(...volumes.map((volume) => volume.radiusTiles));
+  const maxRadius = OUTER_RADII[args.obstacle.type];
   const curveBound = Math.abs(args.input.flight.curve?.lateralOffsetTiles ?? 0);
   if ((!args.input.flight.curve || closestDistance <= maxRadius)
     && segmentDistance(args.obstacle, args.input.from, args.input.to) <= maxRadius + curveBound) {
@@ -461,7 +468,13 @@ export function resolveObstacleCollision(args: ObstacleCollisionInput): Obstacle
   }
   const evidence: ShotClearanceEvidence[] = [];
   const orderedObstacles = args.obstaclesAreStable ? args.obstacles : prepareObstacleInput(args.obstacles);
+  const curveBound = Math.abs(args.flight.curve?.lateralOffsetTiles ?? 0);
+  const clearanceMargin = args.clearanceMarginTiles === undefined ? undefined : Math.max(0, args.clearanceMarginTiles);
   for (const [index, obstacle] of orderedObstacles.entries()) {
+    // The same chord bound gates collision in obstacleEvidence. Planning may
+    // omit clearance beyond that bound without removing any possible contact.
+    if (clearanceMargin !== undefined
+      && segmentDistance(obstacle, args.from, args.to) > OUTER_RADII[obstacle.type] + curveBound + clearanceMargin) continue;
     const resolved = obstacleEvidence({ obstacle, samples, input: args, distanceAt, bounds });
     evidence.push(resolved.evidence);
     if (resolved.collision) candidates.push({ ...resolved.collision, priority: index + 1 });

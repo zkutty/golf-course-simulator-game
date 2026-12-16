@@ -4,8 +4,9 @@ import { mulberry32 } from "../../utils/rng";
 import { ARCHETYPES } from "./archetypes";
 import { createGolferCapabilities } from "./capabilities";
 import { buildStrategicGolferRound } from "./m47Round";
+import type { ShotIntent } from "./m47Types";
 import { rollPersonality } from "./personality";
-import { liveCourseSnapshot } from "./livePhysics";
+import { liveCourseSnapshot, resolveLivePlanningShot, resolveLiveShot } from "./livePhysics";
 import { followUpIntent } from "./strategicOptions";
 
 // North-facing crop of Parkland 424242. Preserve the original coordinates
@@ -87,6 +88,31 @@ function publicRound(index: number, course = northCourse()) {
 }
 
 describe("tree escape in public rounds", () => {
+  it.each([
+    { route: "inward", modernShotModel: true, target: { x: 24.2, y: 25 }, collision: "obstacle" },
+    { route: "outward", modernShotModel: true, target: { x: 26.6, y: 25 }, collision: "none" },
+    { route: "historical", modernShotModel: false, target: { x: 24.2, y: 25 }, collision: "obstacle" },
+  ] as const)("keeps the $route shot outcome when discarding unused planning evidence", ({ modernShotModel, target, collision }) => {
+    const course = northCourse();
+    const personality = rollPersonality(ARCHETYPES.casual.personality, mulberry32(424242));
+    const capabilities = createGolferCapabilities({ seed: 424242, personality });
+    const snapshot = liveCourseSnapshot({ course, teeSet: "member", pinRotation: "A", capabilities, modernShotModel });
+    const from = { x: 25.08, y: 25 };
+    const intent: ShotIntent = { id: "tree-probe", kind: "recovery", from, target, club: "Chip", power: .25,
+      technique: "normal", flightProfile: "low", expectedStrokes: 1, variance: 0, hazardRisk: 0, nextShotQuality: 0, facts: [] };
+    const input = { snapshot, capabilities, holeId: "h-2", shotNumber: 4, from, lie: "deep_rough", seed: 731345, intent };
+    const full = resolveLiveShot({ ...input, individualPlayback: false });
+    const sample = resolveLivePlanningShot(input);
+    expect(full.sharedOutcome?.collision.kind).toBe(collision);
+    expect(sample).toMatchObject({ landing: full.landing, rest: full.rest, finalPosition: full.finalPosition,
+      lieAfter: full.lieAfter, holed: full.holed, penaltyStrokes: full.penaltyStrokes, seed: full.seed,
+      shotSlope: full.shotSlope, ruling: full.ruling, relief: full.relief });
+    expect(sample.sharedOutcome?.collision).toEqual(full.sharedOutcome?.collision);
+    expect(sample.sharedOutcome!.flight.clearance.length).toBeLessThan(full.sharedOutcome!.flight.clearance.length);
+    expect(sample.sharedOutcome?.motion).toBeUndefined();
+    if (modernShotModel) expect(full.sharedOutcome?.motion).toBeDefined();
+  });
+
   it.each([
     { index: 290, from: { x: 25.23363, y: 25.035872 } },
     { index: 417, from: { x: 25.082904, y: 24.996648 } },
