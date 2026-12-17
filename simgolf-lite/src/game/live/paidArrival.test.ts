@@ -4,6 +4,8 @@ import { restoreLiveSimulation, snapshotLiveSimulation } from "./persistence";
 import { createLiveState, liveRenderData, stepLive } from "./simulation";
 import { validateStarterArrival } from "../property/starterArrival";
 import { arrivalNote } from "../../ui/courseEncounterNotes";
+import { emptyCourseRecords, recordCompletedRound } from "../retention/records";
+import { capturePublicShot, publicShotStatus } from "../retention/publicShot";
 import { pickGolferAt } from "./pick";
 
 function opening(fee = 65) {
@@ -73,6 +75,25 @@ describe("the opening paid walk", () => {
     expect(state.greenFeeCollected).toBe(122);
     expect(state.paidStarts).toBe(2);
     expect(state.receipts).toHaveLength(1);
+
+    // Continue that same public booking through its first record. This
+    // opening preview uses a partially built published route.
+    for (let i = 0; i < 1200; i++) {
+      const completed = stepLive(state, course, .5, world).completedRounds[0];
+      if (!completed) continue;
+      const { records } = recordCompletedRound(emptyCourseRecords(), completed, world.week, { course, day: 0 });
+      expect(records.publicShot?.golfer).toBe(completed.golferName);
+      expect(publicShotStatus(course, records.publicShot!)).toBe("ready");
+      const shared = completed.sharedShot!;
+      const drive = completed.shotOutcomes!.find(s => s.holeId === shared.holeId && s.shotNumber === 1)!;
+      const isolated = { ...completed, shotOutcomes: [drive] };
+      expect(capturePublicShot(course, isolated, world.week, 0)?.witness)
+        .toBe(shared.hitterId === completed.personId ? shared.partner : undefined);
+      expect(capturePublicShot(course, { ...isolated, sharedShot: { ...shared, shotId: "elsewhere" } }, world.week, 0)?.witness)
+        .toBeUndefined();
+      return;
+    }
+    throw Error("The paid group did not finish");
   });
 
   it("keeps the actual walk when disconnected, and never manufactures a visit from a name or an old fee", () => {
