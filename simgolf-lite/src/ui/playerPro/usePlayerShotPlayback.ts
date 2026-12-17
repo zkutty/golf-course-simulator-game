@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { PlayerPlayableRound, PlayerRoundCourseSnapshot, PlayerShotTrace } from "../../game/models/playerProTypes";
 import {
-  PLAYER_SHOT_CONTACT_FRACTION,
   isPlayerShotPresentation,
   playerStrokeTimeline,
   playerShotPlaybackFrame,
@@ -17,26 +16,25 @@ export function createPlayerShotPlaybackDriver(shot: PlayerShotTrace, saved?: Pl
   let cursor: PlayerShotPresentationV1 = isPlayerShotPresentation(saved, shot.id)
     ? { ...saved } : { version: 1, shotId: shot.id, progress: 0 };
   let completed = false;
-  const { strokes, spans, indexAt, transitionAt, elapsedAt, progressAt } = playerStrokeTimeline(shot, course);
+  const { strokes, spans, indexAt, transitionAt, outcomeAt, strokeProgressAt, elapsedAt, progressAt } = playerStrokeTimeline(shot, course);
   const frame = (): PlayerShotPlaybackFrame => {
     const index = indexAt(cursor.progress);
-    const { start, strokeStart, end } = spans[index]!;
-    const raw = (cursor.progress - start) / (end - start);
-    const prefix = (strokeStart - start) / (end - start);
-    const displayProgress = prefix && raw < PLAYER_SHOT_CONTACT_FRACTION
-      ? Math.max(0, raw - prefix) / (PLAYER_SHOT_CONTACT_FRACTION - prefix) * PLAYER_SHOT_CONTACT_FRACTION : raw;
-    const local = playerShotPlaybackFrame(shot.id, displayProgress);
+    const local = playerShotPlaybackFrame(shot.id, strokeProgressAt(cursor.progress));
+    const outcome = outcomeAt(cursor.progress);
     const transition = transitionAt(cursor.progress);
-    return { ...local, ...(transition && { transition }), strokeIndex: index, strokeProgress: local.progress, progress: cursor.progress, complete: cursor.progress === 1 };
+    return {
+      ...local, ...(transition && { transition }), ...(outcome && { outcome }),
+      strokeIndex: index, strokeProgress: local.progress, progress: cursor.progress, complete: cursor.progress === 1,
+    };
   };
   const events = strokes.flatMap((motion, index) => {
-    const { contact, end } = spans[index]!;
+    const { contact, motionEnd } = spans[index]!;
     const club = index === 0 ? shot.club : "Putter";
     return [
       { at: contact, event: { kind: "contact", club } as PlayerPlaybackEvent },
       ...(motion?.events ?? []).filter((event) => event.kind !== "launch" && event.kind !== "rest"
         && !(event.kind === "first_contact" && club === "Putter")).map(event => ({
-        at: contact + event.time * (end - contact), event,
+        at: event.time === 1 ? motionEnd : contact + event.time * (motionEnd - contact), event,
       })),
     ];
   });
@@ -101,7 +99,8 @@ export function usePlayerShotPlayback(options: PlaybackOptions) {
       const paused = current.paused || document.hidden;
       const result = driver.advance(elapsed, paused, skip || current.immediate && !paused);
       const strokeChanged = frameRef.current?.strokeIndex !== result.frame.strokeIndex
-        || frameRef.current?.transition?.phase !== result.frame.transition?.phase;
+        || frameRef.current?.transition?.phase !== result.frame.transition?.phase
+        || frameRef.current?.outcome?.kind !== result.frame.outcome?.kind;
       frameRef.current = result.frame;
       const bucket = Math.floor(result.frame.progress * 10);
       if (strokeChanged || bucket !== checkpoint || result.events.length || result.complete) {

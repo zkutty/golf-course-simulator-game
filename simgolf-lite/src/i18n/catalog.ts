@@ -2024,6 +2024,7 @@ export const en = {
   "playerPro.shot.walkToPutt": "Walking to the ball…",
   "playerPro.shot.lineUpPutt": "Lining up the putt…",
   "playerPro.shot.putting": "Playing the putt…",
+  "playerPro.shot.nearMiss": "Just missed",
   "playerPro.shot.animation": "Ball in flight…",
   "playerPro.shot.committedClub": "Shot {shot} · {club}",
   "playerPro.shot.roundScore": "{score} total strokes including penalties",
