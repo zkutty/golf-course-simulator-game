@@ -1,3 +1,5 @@
+import { teeGroundMessages } from "./teeGroundMessages";
+import { buildingSiteMessages } from "./buildingSiteMessages";
 import { generatedEn } from "./generatedCatalog";
 import type { setupEn } from "./setupCatalog";
 import type { visionIntroEn } from "./visionIntroCatalog";
@@ -8,6 +10,28 @@ import type { firstFairwayReportEn } from "./firstFairwayReportCatalog";
 
 export const en = {
   ...generatedEn,
+  ...buildingSiteMessages,
+  ...teeGroundMessages,
+  "grounds.manage": "Move or remove",
+  "grounds.pick": "Choose a plant, rock, crossing or decoration.",
+  "grounds.move": "Move at no charge",
+  "grounds.stays": "Ground after removal · {terrain}. No waiting period.",
+  "grounds.choose": "Choose a new site. The original stays in place until you finish.",
+  "grounds.clear": "Clear for {amount}",
+  "grounds.remove": "Remove · recover {amount}",
+  "grounds.protected": "Protected",
+  "grounds.banks": "The deck comes up. The banks and water stay.",
+  "grounds.disconnected": "No other walk connects these banks. Build another crossing first to keep the route open.",
+  "grounds.detour": "The walk between banks changes from {before} to {after} steps.",
+  "grounds.moveDeck": "This move leaves no walk between the original banks. Move the crossing anyway?",
+  "grounds.occupied": "Choose clear, dry ground away from objects, tees, pins and access routes.",
+  "grounds.terrain": "This change would flood a site or break a crossing. Move the object or adjust the outline first.",
+  "property.arrival.reconnect": "Reconnect entrance · {cost}",
+  "property.arrival.closed": "Entrance disconnected. {reason}",
+  "property.arrival.reopen": "Reopen the road and parking to resume arrivals.",
+  "property.arrival.plan": "Gate {gate} → parking {parking} → clubhouse {door} · Capacity {capacity}",
+  "property.asset.confirmRemoval": "Remove {name} and recover {salvage}? The underlying terrain stays. {impact}",
+  "property.arrival.confirmClosure": "Close {name}? Arrival capacity will fall from {capacity} to zero until access reopens.",
   "localHole.build": "Keep building",
   "localHole.direct": "Place tee and flag",
   "localHole.review": "Last week’s guests",
@@ -39,7 +63,8 @@ export const en = {
   "treeSiting.distance": "{yards} yd to pin {hole}",
   "treeSiting.roughPreview": "Fairway → Rough · 1 tile for upkeep",
   "treeSiting.roughLie": "Rough lie under tree",
-  "treeSiting.roughTotal": "{count, plural, one {# rough tile} other {# rough tiles}} under fairway trees",
+  "treeSiting.shrubLie": "Rough lie under shrub",
+  "treeSiting.roughTotal": "{count, plural, one {# rough tile} other {# rough tiles}} under fairway trees and shrubs",
   "greenTrees.title": "Trees near this pin",
   "greenTrees.help": "Check the approach before clearing. The map shows trees within {yards} yards of the pin.",
   "greenTrees.mapAria": "North-up sketch: pin at center, numbered nearby trees matching the list",

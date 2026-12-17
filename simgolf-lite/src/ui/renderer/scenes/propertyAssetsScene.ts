@@ -2,6 +2,7 @@ import * as PIXI from "pixi.js";
 import { getBiomeDefinition } from "../../../game/models/biomes";
 import { worldToIso } from "../../../game/render/iso";
 import type { RenderSnapshot } from "../RenderSnapshot";
+import { drawPropertyGround } from "./propertyGround";
 import { drawFirstFairwayArrival } from "./firstFairwayArrival";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 
@@ -73,7 +74,8 @@ export function createPropertyAssetsSceneSystem(
       ];
       graphic.poly(corners.flatMap((point) => [point.x, point.y]));
       graphic.fill({ color: asset.surface ? surfaceColors[asset.surface] : colors[asset.category], alpha: asset.enabled ? 0.88 : 0.38 });
-      graphic.stroke({ width: asset.enabled ? 2 : 1, color: asset.enabled ? 0xfff6d7 : 0x5d625e, alpha: 0.9 });
+      graphic.stroke({ width: asset.enabled ? 1.35 : 1, color: asset.enabled ? 0x5a563b : 0x5d625e, alpha: 0.8 });
+      drawPropertyGround(graphic, asset, elevation, rotation, structureOwner === "desert");
       if (asset.kind === "road" && asset.route?.points.length) {
         const drawRoute = () => asset.route!.points.map((point) => {
           const height = surfaceHeightAt(point.x + 0.5, point.y + 0.5);

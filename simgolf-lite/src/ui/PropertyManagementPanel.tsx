@@ -5,6 +5,9 @@ import { formatCurrency, formatNumber } from "../i18n/format";
 import { TEE_SETS, type Course, type World } from "../game/models/types";
 import {
   FACILITY_MODULE_SPECS,
+  entranceRepairPreview,
+  propertyAccessCapacity,
+  propertyRemovalPreview,
   membershipProgramPreview,
   PROPERTY_ASSET_SPECS,
   propertyOutingPreview,
@@ -87,7 +90,25 @@ export function PropertyManagementPanel(props: {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [props.operationsFocus, referenceReady]);
+  const repair = useMemo(() => activeTab === "campus" && props.course.property?.arrivalVersion === 1 && !summary.accessCapacity
+    ? entranceRepairPreview(props.course) : null, [activeTab, props.course, summary.accessCapacity]);
   const run = (command: PropertyCommand) => {
+    if (command.type === "REMOVE" || command.type === "TOGGLE") {
+      const asset = summary.assets.find((item) => item.id === command.assetId);
+      if (!asset) return;
+      if (command.type === "REMOVE") {
+        const preview = propertyRemovalPreview(props.course, props.world, asset);
+        if (preview.blocker) {
+          setNotice({ ok: false, message: preview.blocker });
+          return;
+        }
+        if (!window.confirm(translateCurrent("property.asset.confirmRemoval", {
+          name: asset.name, salvage: formatCurrency(preview.salvage), impact: preview.impact,
+        }))) return;
+      } else if (props.course.property?.arrivalVersion === 1 && asset.enabled && summary.accessCapacity > 0
+        && (asset.kind === "road" || asset.kind === "parking")
+        && !window.confirm(translateCurrent("property.arrival.confirmClosure", { name: asset.name, capacity: summary.accessCapacity }))) return;
+    }
     const result = props.onCommand(command);
     setNotice({ ok: result.ok, message: result.message });
   };
@@ -157,7 +178,22 @@ export function PropertyManagementPanel(props: {
       {notice && <div role="status" data-testid="property-notice" className={`cc-property-notice ${notice.ok ? "is-success" : "is-error"}`}><strong><IconUi name={notice.ok ? "completed" : "inspect"} /> {translateCurrent(notice.ok ? "property.notice.success" : "property.notice.error")}: </strong><span data-testid="property-notice-message">{notice.message}</span></div>}
 
       <div role="tabpanel" id="property-shell-tabpanel" aria-labelledby={`property-tab-${activeTab}`} tabIndex={0} className="cc-property-body">
-        {activeTab !== "ledger" && <PropertyMap course={props.course} summary={summary} />}
+        {activeTab !== "ledger" && <PropertyMap course={props.course} summary={summary} repair={repair} />}
+        {repair && <aside data-testid="entrance-repair" className="cc-property-notice is-error">
+          <div>
+            <strong>{translateCurrent("property.arrival.closed", { reason: repair.closed ? translateCurrent("property.arrival.reopen") : repair.reason })}</strong>
+            {repair.plan && repair.candidate && <>
+              <div>{translateCurrent("property.arrival.plan", {
+                gate: coordinates(repair.plan.gateway), parking: coordinates(repair.plan.parking),
+                door: coordinates(repair.plan.clubhouseEntrance), capacity: propertyAccessCapacity(repair.candidate, props.world),
+              })}</div>
+              <button data-testid="reconnect-entrance" style={smallButton}
+                onClick={() => run({ type: "RECONNECT_ENTRANCE", quotedCost: repair.cost })}>
+                {translateCurrent("property.arrival.reconnect", { cost: formatCurrency(repair.cost) })}
+              </button>
+            </>}
+          </div>
+        </aside>}
         {activeTab === "ledger" ? <LedgerView summary={summary} world={props.world} /> : tabInfo.categories.map((category) => {
           const copy = CATEGORY_COPY[category]!;
           const kinds = (Object.keys(PROPERTY_ASSET_SPECS) as PropertyAssetKind[]).filter((kind) => PROPERTY_ASSET_SPECS[kind].category === category && !(activeTab === "community" && (kind === "houses" || kind === "condos")));
@@ -168,7 +204,9 @@ export function PropertyManagementPanel(props: {
               <div data-tooltip={copy.help} style={{ fontSize: 11, color: "#677267", cursor: "help" }}>{copy.help}</div>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 8 }}>
-              {kinds.map((kind) => <AssetCard key={kind} course={props.course} kind={kind} asset={summary.assets.find((candidate) => candidate.kind === kind)} detailed={detailed} onCommand={run} />)}
+              {kinds.map((kind) => <AssetCard key={kind} course={props.course} kind={kind} asset={summary.assets.find((candidate) => candidate.kind === kind)}
+                jointRepair={!!repair && repair.missing.length === 2 && (kind === "road" || kind === "parking")}
+                detailed={detailed} onCommand={run} />)}
             </div>
           </section>;
         })}
@@ -211,7 +249,7 @@ function ShellMetric(props: { label: string; value: string; warning?: boolean })
   return <div className={`cc-property-metric${props.warning ? " is-warning" : ""}`}><div>{props.label}</div><strong>{props.value}</strong>{props.warning && <IconUi name="inspect" className="cc-property-metric-warning" />}</div>;
 }
 
-function AssetCard(props: { course: Course; kind: PropertyAssetKind; asset?: PropertyAsset; detailed: boolean; onCommand: (command: PropertyCommand) => void }) {
+function AssetCard(props: { course: Course; kind: PropertyAssetKind; asset?: PropertyAsset; jointRepair: boolean; detailed: boolean; onCommand: (command: PropertyCommand) => void }) {
   const { asset } = props;
   const spec = PROPERTY_ASSET_SPECS[props.kind];
   const preview = asset ? propertyUpgradePreview(props.course, asset.id) : null;
@@ -246,7 +284,7 @@ function AssetCard(props: { course: Course; kind: PropertyAssetKind; asset?: Pro
         }}><option value="7-16">7–16</option><option value="7-20">7–20</option><option value="8-20">8–20</option><option value="9-23">9–23</option></select></label>}
         {props.detailed && <label style={compactLabel}>{translateCurrent("property.asset.upkeep")} <select aria-label={translateCurrent("property.asset.upkeepLabel", { name: spec.label })} value={asset.upkeepPolicy ?? "standard"} onChange={(event) => props.onCommand({ type: "SET_UPKEEP", assetId: asset.id, policy: event.target.value as "lean" | "standard" | "premium" })}><option value="lean">{translateCurrent("property.asset.lean")}</option><option value="standard">{translateCurrent("property.asset.standard")}</option><option value="premium">{translateCurrent("property.asset.premium")}</option></select></label>}
       </div>
-    </> : <button data-testid={`build-${props.kind}`} onClick={() => props.onCommand({ type: "BUILD", kind: props.kind })} style={{ ...smallButton, background: "#3f6c43", color: "white", borderColor: "#315b35" }}>{translateCurrent("property.asset.build", { amount: formatCurrency(spec.buildCost) })}</button>}
+    </> : props.jointRepair ? null : <button data-testid={`build-${props.kind}`} onClick={() => props.onCommand({ type: "BUILD", kind: props.kind })} style={{ ...smallButton, background: "#3f6c43", color: "white", borderColor: "#315b35" }}>{translateCurrent("property.asset.build", { amount: formatCurrency(spec.buildCost) })}</button>}
   </article>;
 }
 
@@ -471,15 +509,37 @@ function ActionCard(props: { testId?: string; icon: string; title: string; detai
   return <article data-testid={props.testId} style={{ border: "1px solid #d3cab6", borderRadius: 9, padding: 10, background: "#fffdf8" }}><strong>{props.icon} {props.title}</strong><p style={{ fontSize: 11, color: "#697269", minHeight: 28 }}>{props.detail}</p><button disabled={props.disabled} onClick={props.onClick} style={smallButton}>{props.button}</button></article>;
 }
 
-function PropertyMap(props: { course: Course; summary: ReturnType<typeof propertySummary> }) {
-  const assets = props.summary.assets;
+function coordinates(point: { x: number; y: number }) {
+  return `(${point.x}, ${point.y})`;
+}
+
+function PropertyMap(props: { course: Course; summary: ReturnType<typeof propertySummary>; repair: ReturnType<typeof entranceRepairPreview> }) {
+  const assets = props.repair?.candidate?.property.assets ?? props.summary.assets;
+  const plan = props.repair?.plan;
+  let viewBox = `0 0 ${props.course.width} ${props.course.height}`;
+  if (plan) {
+    const points = [...plan.driveway, ...plan.pedestrianRoute];
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    const x = Math.min(...xs) - 9;
+    const y = Math.min(...ys) - 6;
+    viewBox = `${x} ${y} ${Math.max(...xs) - x + 10} ${Math.max(...ys) - y + 7}`;
+  }
   if (assets.length === 0) return <div data-testid="property-map" style={{ padding: 10, border: "1px dashed #aaa58f", borderRadius: 8, color: "#77705f", fontSize: 11 }}>{translateCurrent("property.map.empty")}</div>;
   const colors: Record<PropertyAssetCategory, string> = { access: "#848b86", practice: "#74a85b", clubhouse: "#b88d52", resort: "#678fa8", community: "#c58f76", safety: "#497c49" };
   return <figure data-testid="property-map" style={{ margin: 0, border: "1px solid #cfc6b2", borderRadius: 8, overflow: "hidden", background: "#dce8c8" }}>
-    <svg role="img" aria-label={translateCurrent("property.map.aria")} viewBox={`0 0 ${props.course.width} ${props.course.height}`} style={{ display: "block", width: "100%", height: 112 }} preserveAspectRatio="none">
+    <svg role="img" aria-label={translateCurrent("property.map.aria")} viewBox={viewBox} style={{ display: "block", width: "100%", height: plan ? 148 : 112 }} preserveAspectRatio={plan ? "xMidYMid meet" : "none"}>
       <defs><pattern id="private-land-hatch" width="2" height="2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2" stroke="#56372f" strokeWidth=".45" /></pattern><pattern id="committed-land-hatch" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M0 0L3 3M3 0L0 3" stroke="#7a6635" strokeWidth=".35" /></pattern></defs>
       <rect width={props.course.width} height={props.course.height} fill="#dce8c8" />
       {assets.map((asset) => <g key={asset.id}><rect x={asset.x} y={asset.y} width={asset.width} height={asset.height} rx="1" fill={colors[asset.category]} stroke={asset.tenure === "sold" || asset.tenure === "partnered" ? "#56372f" : asset.tenure === "reacquired" ? "#315b35" : "#fff"} strokeDasharray={asset.tenure === "reacquired" ? "1 1" : undefined} strokeWidth=".7" opacity={asset.enabled ? 0.92 : 0.56} />{(asset.tenure === "sold" || asset.tenure === "partnered" || asset.tenure === "retained") && <rect x={asset.x} y={asset.y} width={asset.width} height={asset.height} rx="1" fill="url(#private-land-hatch)" />}{asset.tenure === "committed" && <rect x={asset.x} y={asset.y} width={asset.width} height={asset.height} rx="1" fill="url(#committed-land-hatch)" />}<text x={asset.x + .5} y={asset.y + 1.5} fontSize="1.35" fontWeight="900" fill="#fff">{asset.tenure === "sold" ? "S" : asset.tenure === "retained" ? "R" : asset.tenure === "partnered" ? "P" : asset.tenure === "committed" ? "C" : asset.tenure === "reacquired" ? "↺" : ""}</text><title>{translateCurrent("property.map.asset", { name: asset.name, tier: asset.tier })}{asset.tenure ? ` · ${translateCurrent("property.community.mapTenure", { tenure: asset.tenure })}` : ""}</title></g>)}
+      {assets.map((asset) => {
+        const route = asset.kind === "road" ? asset.route : asset.kind === "parking" ? asset.pedestrianRoute : null;
+        return route && Array.isArray(route.points) && route.points.every((point) => point) && <polyline key={route.id} points={route.points.map((point) => `${point.x + .5},${point.y + .5}`).join(" ")}
+          fill="none" stroke={asset.kind === "road" ? "#314e6b" : "#733d22"} strokeWidth={plan ? 1 : 2.5}
+          strokeDasharray={plan ? "2 1" : undefined} />;
+      })}
+      {plan && [plan.gateway, plan.pedestrianRoute[0], plan.clubhouseEntrance].map((point, i) =>
+        <circle key={i} cx={point.x + .5} cy={point.y + .5} r="1.3" stroke="#fff" strokeWidth=".5" fill="#154b3e" />)}
       {props.summary.easements.filter((easement) => easement.protected).map((easement) => <rect key={easement.id} x={easement.x} y={easement.y} width={easement.width} height={easement.height} fill="none" stroke="#314e6b" strokeDasharray="1 1" strokeWidth=".8"><title>{translateCurrent("property.community.easementProtected", { kind: easement.kind })}</title></rect>)}
     </svg>
     <figcaption style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "5px 8px", fontSize: 9, background: "#f8f5ea" }}>{Object.entries(colors).map(([category, color]) => <span key={category}><i style={{ display: "inline-block", width: 7, height: 7, background: color, marginRight: 3 }} />{category}</span>)}<span>{translateCurrent("property.community.legendCommitted")}</span><span>{translateCurrent("property.community.legendSold")}</span><span>{translateCurrent("property.community.legendRental")}</span><span>{translateCurrent("property.community.legendPartner")}</span><span>{translateCurrent("property.community.legendReacquired")}</span><span>{translateCurrent("property.community.legendEasement")}</span></figcaption>

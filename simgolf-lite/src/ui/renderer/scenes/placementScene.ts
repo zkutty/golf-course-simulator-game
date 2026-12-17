@@ -12,6 +12,7 @@ import { frontCorner, placeObject } from "../../../game/render/objectPlacement";
 import { placementFeedback, type PlacementFeedback } from "../../../game/render/placementFeedback";
 import { TILE_W, tileCenterIso, tileDiamondCorners, worldToIso } from "../../../game/render/iso";
 import type { Point } from "../../../game/models/types";
+import { decorationLift, naturalFootLip } from "./propGround";
 import { firstFairwayPropScale } from "./firstFairwayProps";
 import type { OverlaysDiagnosticsLayers, OverlayTickInput } from "./overlaysDiagnosticsScene";
 
@@ -33,13 +34,15 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
   let quote: PlacementFeedback | null = null;
   let wizard: { label: string; valid: boolean } | null = null;
   let treeLie = false;
+  let shrubLie = false;
   let previousPlacement: OverlayTickInput["placement"];
   const redraw = (input: OverlayTickInput, tile: Point | null) => {
     footprint.clear();
     deck.clear();
     wizard = null;
-    treeLie = Boolean(tile && input.course.tiles[tile.y * input.course.width + tile.x] === "fairway"
-      && treeBeds(input.course).has(tile.y * input.course.width + tile.x));
+    const bed = tile && treeBeds(input.course).get(tile.y * input.course.width + tile.x);
+    treeLie = !!bed;
+    shrubLie = !!bed?.shrub;
     if (tile && input.placement?.tool.kind === "hole") {
       const { tool, multiplier, cash } = input.placement;
       const { x, y } = tile;
@@ -76,7 +79,10 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
     const tool = input.placement.tool;
     const color = valid ? 0xf7e7a2 : 0xff907b;
     const corner = frontCorner(fp, input.rotation);
-    const location = quote.treeBed
+    const site = input.course.tiles[fp.y * input.course.width + fp.x];
+    const stone = tool.kind === "nature" && tool.item.type === "rock"
+      && (site === "fairway" || site === "rough" || site === "deep_rough");
+    const location = quote.treeBed || stone
       ? tileCenterIso(fp.x, fp.y, input.surfaceHeightAt(fp.x + .5, fp.y + .5), input.rotation)
       : placeObject(fp, quote.grade ?? input.surfaceHeightAt(corner.x, corner.y), input.rotation).position;
     if (quote.treeBed) {
@@ -119,7 +125,9 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
     const scale = width * TILE_W / texture.width * (tree ? firstFairwayPropScale(tool.item.type) : 1);
     prop.scale.set((flip ? -1 : 1) * scale, scale);
     prop.anchor.set(anchor[0], anchor[1]);
-    prop.position.set(location.x, location.y);
+    const lift = tool.kind === "decor" ? decorationLift(tool.item.kind) : 0;
+    const lip = quote.treeBed?.shrub || stone ? naturalFootLip(texture.width * scale) : 0;
+    prop.position.set(location.x, location.y + lip - lift);
     prop.tint = valid ? 0xffffff : 0xff8875;
     prop.alpha = valid ? .7 : .48;
     prop.visible = true;
@@ -152,7 +160,7 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
         const priceWithDistance = near
           ? priceText + " · " + t("treeSiting.distance", { yards: near.yards, hole: near.holeNumber })
           : priceText;
-        const text = wizard ? wizard.label : inspectLie ? t("treeSiting.roughLie")
+        const text = wizard ? wizard.label : inspectLie ? t(shrubLie ? "treeSiting.shrubLie" : "treeSiting.roughLie")
           : !paid && quote?.treeBed ? `${priceWithDistance}\n${t("treeSiting.roughPreview")}` : priceWithDistance;
         if (label.text !== text) label.text = text;
         label.tint = valid ? 0xffffff : 0xff9990;

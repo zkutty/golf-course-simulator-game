@@ -210,7 +210,7 @@ import type {
 
 type DeferredWorldScenes = typeof import("./renderer/scenes/deferredWorldScenes");
 type ViewportInputControllerModule = typeof import("./renderer/viewportInputController");
-type DeriveCourseSceneComposition = typeof import("../game/render/courseSceneComposition")["deriveCourseSceneComposition"];
+type DeriveCourseSceneComposition = typeof import("../game/render/courseSceneComposition")["deriveEditorSceneComposition"];
 type DeriveCourseSceneCamera = typeof import("../game/render/courseSceneCamera")["deriveCourseSceneCamera"];
 
 const TERRAIN_LABEL_KEYS: Record<Terrain, MessageKey> = {
@@ -976,7 +976,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     if (!appReady || courseSceneComposition) return;
     const derivePlan = sceneCameraDeriversRef.current?.[0];
     if (!derivePlan) return;
-    setCourseSceneCompositionEntry([course, worldSeed, derivePlan({ course, seed: worldSeed })]);
+    setCourseSceneCompositionEntry([course, worldSeed, derivePlan({ course, seed: worldSeed }, currentCourseCompositionRef.current)]);
   }, [appReady, course, courseSceneComposition, worldSeed]);
   const effectiveTiles = useMemo(() => effectiveSurfaceTilesForRenderer(
     course.tiles,
@@ -2056,7 +2056,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       deferredWorldScenesRef.current = deferredWorldScenes;
       viewportInputControllerModuleRef.current = viewportInputControllerModule;
       sceneCameraDeriversRef.current = [
-        compositionModule.deriveCourseSceneComposition,
+        compositionModule.deriveEditorSceneComposition,
         cameraModule.deriveCourseSceneCamera,
       ];
       const initialCompositionInput = initialCameraCompositionInputRef.current;

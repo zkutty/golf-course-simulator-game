@@ -5,6 +5,8 @@ import { naturalFeatureInstallationQuote } from "../models/plantRegistry";
 import { nearbyPinForTree } from "../models/treeSiting";
 import { isOwnedTile } from "../estate/estate";
 import { isWaterHazard } from "../models/terrainRules";
+import { planGroundMove, type GroundMove } from "../editor/groundEdits";
+import { objectSiteOccupied } from "../editor/objectSite";
 import { treeBeds, type TreeBed } from "../geometry/treeFootprint";
 import { isConcessionUnlocked, isObstacleUnlocked } from "../progression/progression";
 import { pickNaturalProp, isCultivatedNaturalProp } from "./naturalProps";
@@ -15,7 +17,17 @@ export type PlacementTool = { kind: "hole"; index: number; tee: Point | null }
   | { kind: "nature"; item: Omit<Obstacle,"x" | "y">; free: boolean }
   | { kind: "decor"; item: Omit<Decoration,"x" | "y">; free: boolean }
   | { kind: "building"; type: ConcessionType };
+export function movingTool(course: Course, { kind, from }: Pick<GroundMove, "kind" | "from">): PlacementTool | undefined {
+  if (kind === "decor") {
+    const item = decorationAtTile(course, from.x, from.y);
+    return item && { kind, item, free: true };
+  }
+  const item = course.obstacles.find(o => o.x === from.x && o.y === from.y);
+  return item && { kind, item, free: true };
+}
+
 export interface PlacementContext {
+  movingFrom?: Point;
   tool: PlacementTool;
   reputation: number;
   cash: number;
@@ -49,8 +61,13 @@ export function placementFeedback(course: Course, { x, y }: Point, context: Plac
       width: w, anchor: [.5, 1], flip: false, cost: quote.totalCost,
       valid: quote.ok && cash >= quote.totalCost && isConcessionUnlocked(tool.type, reputation) };
   }
+  // A moved span can reuse part of its own footprint. Use the same rule as
+  // commit and exclude the old planting when joining adjacent bed edges.
+  const moved = context.movingFrom ? planGroundMove(course, {
+    type: "MOVE_GROUND_OBJECT", kind: tool.kind, from: context.movingFrom, to: { x, y },
+  }) : undefined;
   if (tool.kind === "decor") {
-    if (decorationAtTile(course, x, y)) return null;
+    if (!context.movingFrom && decorationAtTile(course, x, y)) return null;
     const item = { ...tool.item, x, y };
     const tiles = decorationTiles(item);
     const xs = tiles.map(t => t.x), ys = tiles.map(t => t.y);
@@ -60,9 +77,9 @@ export function placementFeedback(course: Course, { x, y }: Point, context: Plac
     return { fp: { x: left, y: top, w: Math.max(...xs) - left + 1, d: Math.max(...ys) - top + 1 },
       frame: visual.frame as AtlasFrame, anchor: visual.anchor, flip: item.rotation % 2 === 1,
       width: visual.scale,
-      cost, valid: tiles.every(t => isOwnedTile(course, t.x, t.y)) && canPlaceDecoration(course, item).ok && cash >= cost };
+      cost, valid: context.movingFrom ? !!moved : tiles.every(t => isOwnedTile(course, t.x, t.y)) && canPlaceDecoration(course, item).ok && cash >= cost };
   }
-  if (course.obstacles.some(o => o.x === x && o.y === y)) return null;
+  if (!context.movingFrom && course.obstacles.some(o => o.x === x && o.y === y)) return null;
   const obstacle = { ...tool.item, x, y };
   const index = y * course.width + x, terrain = course.tiles[index];
   const cost = tool.free ? 0 : naturalFeatureInstallationQuote({ theme: course.theme, obstacleType: obstacle.type, plantId: obstacle.plantId, costMult: multiplier }).net;
@@ -72,9 +89,9 @@ export function placementFeedback(course: Course, { x, y }: Point, context: Plac
       if (isWaterHazard(course.tiles[r * course.width + c])) nearWater = true;
   const { variant, scale } = pickNaturalProp({ theme: course.theme, runSeed: context.seed, obstacle, terrain,
     elevation: course.elevations[index] ?? 0, nearWater, cultivated: isCultivatedNaturalProp(obstacle, course.buildings ?? []) });
-  const valid = isOwnedTile(course, x, y) && !isWaterHazard(terrain) && isObstacleUnlocked(obstacle.type, reputation) && cash >= cost;
-  const treeBed = valid && obstacle.type === "tree" && terrain === "fairway"
-    ? treeBeds({ ...course, obstacles: [...course.obstacles.filter((other) => other.type === "tree"
+  const valid = context.movingFrom ? !!moved : isOwnedTile(course, x, y) && !objectSiteOccupied(course, obstacle) && !isWaterHazard(terrain) && isObstacleUnlocked(obstacle.type, reputation) && cash >= cost;
+  const treeBed = valid && obstacle.type !== "rock" && terrain === "fairway"
+    ? treeBeds(moved ?? { ...course, obstacles: [...course.obstacles.filter((other) => other.type !== "rock"
       && Math.abs(other.x - x) <= 1 && Math.abs(other.y - y) <= 1), obstacle] }).get(index)
     : undefined;
   return { fp: { x, y, w: 1, d: 1 }, frame: variant.frame, width: .72 * scale, anchor: variant.anchor, flip: false, cost,

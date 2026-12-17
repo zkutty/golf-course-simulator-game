@@ -893,6 +893,25 @@ function canonicalCourseHash(course: Course, obstacles: readonly Obstacle[]): st
   return hashCanonicalValue(semantic);
 }
 
+/** A decor edit changes the source hash, but no habitat owner or camera
+ * landmark. Reuse only an immutable production plan with all other fields
+ * unchanged. Projected scenes and custom topology requests still resolve fully. */
+export function deriveEditorSceneComposition(
+  input: CourseSceneCompositionInput,
+  previous?: readonly [Course, number, CourseSceneCompositionPlanV1] | null,
+): CourseSceneCompositionPlanV1 {
+  const { course, seed } = input;
+  if (previous && previous[1] === seed && !input.atlas && !input.topologyResolver) {
+    const [source, , plan] = previous;
+    const keys = new Set([...Object.keys(source), ...Object.keys(course)] as (keyof Course)[]);
+    keys.delete("decorations");
+    if ([...keys].every(key => Object.is(source[key], course[key]))) {
+      return { ...plan, courseHash: canonicalCourseHash(course, canonicalObstacleEntries(course.obstacles)) };
+    }
+  }
+  return deriveCourseSceneComposition(input);
+}
+
 function candidateConflicts(course: Course, candidate: HabitatCandidate, reserved: ReadonlySet<number>): boolean {
   return candidate.occupied.some((point) => reserved.has(cell(course, point.x, point.y)));
 }

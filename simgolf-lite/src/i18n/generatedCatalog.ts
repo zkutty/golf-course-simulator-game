@@ -101,7 +101,7 @@ export const generatedEn = {
   "auto.ui.hud.cash": "CASH",
   "auto.ui.hud.cash.2": "Cash",
   "auto.ui.hud.casual": "Casual",
-  "auto.ui.hud.choose.a.shop.then.click.clear.near.flat.land.to.build": "Choose a shop, then click clear, near-flat land to build. Click an existing concession to remove it for 35% salvage.",
+  "auto.ui.hud.choose.a.shop.then.click.clear.near.flat.land.to.build": "Choose a shop to preview its site costs. Click an existing shop to review repairs, salvage and the ground left behind.",
   "auto.ui.hud.click.on.the.canvas.to.place.remove.an.obstacle.does.n": "Click on the canvas to place/remove an obstacle (does not change terrain).",
   "auto.ui.hud.concession.buildings": "Concession buildings",
   "auto.ui.hud.concessions": "Concessions (",

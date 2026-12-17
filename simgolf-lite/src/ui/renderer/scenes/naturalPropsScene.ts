@@ -37,8 +37,9 @@ import { composeArrivalGarden } from "../../../game/render/firstFairwayGarden";
 import { buildWoodlandFloor } from "../../../game/render/woodlandFloor";
 import { treeFloorBeds } from "../../../game/geometry/treeFootprint";
 import { fairwayTreeFloor } from "../../../game/render/fairwayTreeFloor";
-import { drawFairwayTreeDetail } from "./fairwayTreeDetail";
+import { drawFairwayTreeDetail, drawStoneContact } from "./fairwayTreeDetail";
 import { woodlandFloorMesh } from "./woodlandFloorMesh";
+import { naturalFootLip } from "./propGround";
 import { firstFairwayPropScale } from "./firstFairwayProps";
 import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp, woodlandSeason } from "../../../game/render/grovePresentation";
 import { isWaterHazard } from "../../../game/models/terrainRules";
@@ -745,7 +746,7 @@ export function createNaturalPropsSceneSystem(
     }
     const prepared = snapshot.obstacles.map((obstacle) => {
       const index = obstacle.y * course.width + obstacle.x;
-      const bed = obstacle.type === "tree" ? floorBeds.get(index) : undefined;
+      const bed = floorBeds.get(index);
       const context = {
         theme: course.theme,
         runSeed: snapshot.worldSeed,
@@ -910,7 +911,9 @@ export function createNaturalPropsSceneSystem(
       const footprint = { x: obstacle.x, y: obstacle.y, w: 1, d: 1 };
       // Front corners can fall over the water from one side of the bank.
       // Give the native trunk and its shadow one fixed dry root at all turns.
-      const centeredRoot = !!bed || obstacle.type === "tree" && course.theme === "parkland"
+      const lie = snapshot.effectiveTiles[obstacle.y * course.width + obstacle.x];
+      const stone = obstacle.type === "rock" && (lie === "fairway" || obstacle.origin === "player" && (lie === "rough" || lie === "deep_rough"));
+      const centeredRoot = !!bed || stone || obstacle.type === "tree" && course.theme === "parkland"
         && (obstacle.origin === "player" && (obstacle.plantId === "parkland-oak" || obstacle.plantId === "parkland-white-pine")
           || firstFairway && obstacle.origin === "natural" && terrainNearWater(obstacle.x, obstacle.y, 1));
       const anchor = centeredRoot ? { x: obstacle.x + .5, y: obstacle.y + .5 } : frontCorner(footprint, snapshot.rotation);
@@ -927,6 +930,8 @@ export function createNaturalPropsSceneSystem(
         : grove?.trees.get(key) ?? (firstFairway ? firstFairwayPropScale(obstacle.type) : 1);
       const visibleScale = firstFairway ? edgeTreeScale(obstacle, scale, snapshot.effectiveTiles, course.width) : scale;
       const size = TILE_W * 0.72 * selected.scale * visibleScale;
+      // A small rounded rock or shrub meets the ground behind its front lip.
+      if (stone || bed?.shrub) sprite.position.y += naturalFootLip(size);
       sprite.width = size * (seasonal?.scaleX ?? 1);
       sprite.height = (size * texture.height) / texture.width * (seasonal?.scaleY ?? 1);
       const authoredParkland = course.theme === "parkland" && obstacle.origin === "player";
@@ -970,7 +975,6 @@ export function createNaturalPropsSceneSystem(
       // World-relative clusters stay on rough ground even when a path
       // cuts across the crown’s shadow, or the camera turns.
       const groundY = placement.position.y - (bed ? 0 : firstFairway ? size / 32 : TILE_H / 2 - 1);
-      const lie = snapshot.effectiveTiles[obstacle.y * course.width + obstacle.x];
       if (authoredParkland && season && snapshot.graphicsQuality !== "low"
         && (lie === "rough" || lie === "deep_rough") && obstacle.type === "tree"
         && (obstacle.plantId === "parkland-oak" || obstacle.plantId === "parkland-white-pine")) {
@@ -1006,6 +1010,7 @@ export function createNaturalPropsSceneSystem(
         }
       }
       if (bed) drawFairwayTreeDetail(shadow, snapshot, floorBeds, bed, selected.variant.seasonalProfile === "evergreen");
+      else if (stone) drawStoneContact(shadow, snapshot, obstacle.x, obstacle.y);
       else shadow.position.set(placement.position.x, groundY);
       terrainDecals.addChild(shadow);
 

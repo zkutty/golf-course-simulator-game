@@ -455,7 +455,13 @@ export function habitatFieldRevisionDependencies(
 ): readonly unknown[] {
   return [
     input.atlasRevision,
-    input.course,
+    // A bench changes the authored props, not the habitat geometry.
+    input.course.name,
+    input.course.width,
+    input.course.height,
+    input.course.theme,
+    input.course.buildings,
+    input.course.elevations,
     input.effectiveTiles,
     input.obstacles,
     input.holes,

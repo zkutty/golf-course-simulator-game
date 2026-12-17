@@ -18,7 +18,7 @@ export type TerrainMutationAction =
   | { type: "SCULPT_GREEN"; surface: GreenSurfaceV1 }
   | { type: "PLACE_HOLE"; holeIndex: number; tee: Point; green: Point }
   | { type: "PLACE_TEE"; holeIndex: number; position: Point }
-  | { type: "MOVE_TEE"; holeIndex: number; position: Point; oldPosition: Point }
+  | { type: "MOVE_TEE"; holeIndex: number; position: Point; oldPosition: Point; restoreTeeGround?: Terrain; quotedNet?: number }
   | { type: "PLACE_GREEN"; holeIndex: number; position: Point }
   | { type: "MOVE_GREEN"; holeIndex: number; position: Point; oldPosition: Point }
   | { type: "NEW_GAME"; course: Course; world: World }
@@ -33,7 +33,7 @@ export type ObstacleMutationAction =
 export type BuildingMutationAction =
   | { type: "PLACE_BUILDING"; buildingType: BuildingType; x: number; y: number; quotedTotal?: number }
   | { type: "REPAIR_BUILDING_SITE"; x: number; y: number; quotedTotal?: number }
-  | { type: "REMOVE_BUILDING"; x: number; y: number }
+  | { type: "REMOVE_BUILDING"; x: number; y: number; site?: "keep" | "restore" | "blend"; quoteKey?: string }
   | { type: "CONFIGURE_BUILDING"; x: number; y: number; tier?: BuildingTier; price?: number };
 export type MobilityBusinessAction =
   | { type: "CONFIGURE_MOBILITY_PRODUCT"; buildingId: string; mode: "pushcart" | "riding_cart"; enabled?: boolean; price?: number }
@@ -50,11 +50,11 @@ export type DecorationMutationAction =
 export type MarkerMutationAction =
   | { type: "PLACE_HOLE"; holeIndex: number; tee: Point; green: Point }
   | { type: "PLACE_TEE"; holeIndex: number; position: Point }
-  | { type: "MOVE_TEE"; holeIndex: number; position: Point; oldPosition: Point }
+  | { type: "MOVE_TEE"; holeIndex: number; position: Point; oldPosition: Point; restoreTeeGround?: Terrain; quotedNet?: number }
   | { type: "PLACE_GREEN"; holeIndex: number; position: Point }
   | { type: "MOVE_GREEN"; holeIndex: number; position: Point; oldPosition: Point }
-  | { type: "SET_TEE_BOX"; holeIndex: number; teeSet: TeeSet; position: Point }
-  | { type: "REMOVE_TEE_BOX"; holeIndex: number; teeSet: TeeSet }
+  | { type: "SET_TEE_BOX"; holeIndex: number; teeSet: TeeSet; position: Point; restoreTeeGround?: Terrain; quotedNet?: number }
+  | { type: "REMOVE_TEE_BOX"; holeIndex: number; teeSet: TeeSet; restoreTeeGround?: Terrain; quotedNet?: number }
   | { type: "SET_PIN_POSITION"; holeIndex: number; pinRotation: PinRotation; position: Point }
   | { type: "REMOVE_PIN_POSITION"; holeIndex: number; pinRotation: PinRotation }
   | { type: "SET_ACTIVE_PIN_ROTATION"; pinRotation: PinRotation }
@@ -72,16 +72,16 @@ export type EconomyMutationAction =
   | { type: "SCULPT_GREEN"; surface: GreenSurfaceV1 }
   | { type: "PLACE_HOLE"; holeIndex: number; tee: Point; green: Point }
   | { type: "PLACE_TEE"; holeIndex: number; position: Point }
-  | { type: "MOVE_TEE"; holeIndex: number; position: Point; oldPosition: Point }
+  | { type: "MOVE_TEE"; holeIndex: number; position: Point; oldPosition: Point; restoreTeeGround?: Terrain; quotedNet?: number }
   | { type: "PLACE_GREEN"; holeIndex: number; position: Point }
   | { type: "MOVE_GREEN"; holeIndex: number; position: Point; oldPosition: Point }
-  | { type: "SET_TEE_BOX"; holeIndex: number; teeSet: TeeSet; position: Point }
-  | { type: "REMOVE_TEE_BOX"; holeIndex: number; teeSet: TeeSet }
+  | { type: "SET_TEE_BOX"; holeIndex: number; teeSet: TeeSet; position: Point; restoreTeeGround?: Terrain; quotedNet?: number }
+  | { type: "REMOVE_TEE_BOX"; holeIndex: number; teeSet: TeeSet; restoreTeeGround?: Terrain; quotedNet?: number }
   | { type: "PLACE_OBSTACLE"; x: number; y: number; obstacleType: ObstacleType; plantId?: PlantId }
   | { type: "REMOVE_OBSTACLE"; x: number; y: number }
   | { type: "PLACE_BUILDING"; buildingType: BuildingType; x: number; y: number; quotedTotal?: number }
   | { type: "REPAIR_BUILDING_SITE"; x: number; y: number; quotedTotal?: number }
-  | { type: "REMOVE_BUILDING"; x: number; y: number }
+  | { type: "REMOVE_BUILDING"; x: number; y: number; site?: "keep" | "restore" | "blend"; quoteKey?: string }
   | { type: "PLACE_DECORATION"; decoration: Decoration }
   | { type: "REMOVE_DECORATION"; x: number; y: number }
   | { type: "TAKE_LOAN"; kind: "BRIDGE" | "EXPANSION" }
@@ -98,6 +98,7 @@ export type UIAction =
 
 // Union of all actions
 export type Action =
+  | import("../game/editor/groundEdits").GroundMove
   | TerrainMutationAction
   | ObstacleMutationAction
   | BuildingMutationAction

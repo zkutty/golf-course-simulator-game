@@ -5,7 +5,7 @@ import { createNewGame } from "../gen/newGame";
 import { defaultObstaclePlantId } from "../models/plantRegistry";
 import type { Terrain } from "../models/types";
 import { treeBeds, treeCareTiles } from "../geometry/treeFootprint";
-import { placementFeedback, type PlacementContext } from "./placementFeedback";
+import { movingTool, placementFeedback, type PlacementContext } from "./placementFeedback";
 
 const state = { ...DEFAULT_STATE, ...createNewGame({ theme: "parkland", mode: "sandbox", courseName: "First Fairway",
   seed: 424242, experienceProfile: "classic", economicPressure: "balanced" }) };
@@ -14,6 +14,18 @@ const context: PlacementContext = { seed: 424242, multiplier: 1, reputation: 100
 const at = { x: 112, y: 69 };
 
 describe("placement feedback", () => {
+  it("previews the original object at zero cost and rejects occupied move destinations", () => {
+    const course = { ...state.course, decorations: [{ ...at, kind: "bench" as const, rotation: 2 as const }] };
+    const tool = movingTool(course, { kind: "decor", from: at })!;
+    expect(tool).toMatchObject({ item: { kind: "bench", rotation: 2 }, free: true });
+    const preview = { ...context, tool, movingFrom: at, cash: 0 };
+    expect(placementFeedback(course, at, preview)).toMatchObject({ valid: false, cost: 0 });
+    const to = { ...at, x: at.x + 1 };
+    expect(placementFeedback(course, to, preview)).toMatchObject({ valid: true, cost: 0 });
+    const blocked = { ...course, obstacles: [{ ...to, type: "tree" as const }] };
+    expect(placementFeedback(blocked, to, preview)?.valid).toBe(false);
+    expect(course.decorations[0]).toMatchObject(at);
+  });
   it("quotes the accepted purchase exactly and yields to removal on the next hover", () => {
     const quote = placementFeedback(state.course, at, context);
     expect(quote?.valid).toBe(true);
@@ -43,6 +55,8 @@ describe("placement feedback", () => {
       { tee: { x: 90, y: 70 }, green: { x: at.x + 3, y: at.y }, parMode: "AUTO" },
       { tee: { x: 90, y: 75 }, green: { x: at.x + 7, y: at.y }, pinPositions: { B: pin }, parMode: "AUTO" },
     ];
+    expect(placementFeedback(course, at, context)?.valid).toBe(false);
+    course.holes[0].green = null;
     expect(placementFeedback(course, at, context)).toMatchObject({ cost, valid: true, nearbyPin: { pin, holeNumber: 3, yards: 14 } });
     expect(placementFeedback(course, at, { ...context, cash: 0 })?.nearbyPin).toBeUndefined();
     expect(placementFeedback(course, at, { ...context, tool: { kind: "nature", free: true, item: { type: "rock" } } })?.nearbyPin).toBeUndefined();
@@ -73,7 +87,7 @@ describe("placement feedback", () => {
     expect(state.world.cash - placed.world.cash).toBe(preview?.cost);
   });
 
-  it("omits the rough patch for other props and for trees off fairway", () => {
+  it("shows smaller shrub beds but omits the patch for rocks and trees off fairway", () => {
     const quote = (terrain: Terrain, tool = context.tool) => {
       const tiles = [...state.course.tiles];
       tiles[at.y * state.course.width + at.x] = terrain;
@@ -82,9 +96,8 @@ describe("placement feedback", () => {
     for (const terrain of ["rough", "deep_rough", "green", "tee", "path", "sand", "waste_area", "water", "wetland"] as const) {
       expect(quote(terrain)?.treeBed).toBeUndefined();
     }
-    for (const type of ["bush", "rock"] as const) {
-      expect(quote("fairway", { kind: "nature", item: { type }, free: true })).toMatchObject({ valid: true, treeBed: undefined });
-    }
+    expect(quote("fairway", { kind: "nature", item: { type: "bush" }, free: true })).toMatchObject({ valid: true, treeBed: { shrub: true } });
+    expect(quote("fairway", { kind: "nature", item: { type: "rock" }, free: true })).toMatchObject({ valid: true, treeBed: undefined });
   });
 
   it("quotes the same bench and orientation that the editor commits", () => {

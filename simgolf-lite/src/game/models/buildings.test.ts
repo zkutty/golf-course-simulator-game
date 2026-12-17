@@ -19,6 +19,7 @@ function flatCourse(width = 20, height = 20): Course {
     holes: [],
     obstacles: [],
     buildings: [],
+    property: undefined,
   };
 }
 
@@ -48,6 +49,18 @@ describe("buildings", () => {
     built.buildings = [{ type: "clubhouse", x: 6, y: 6 }];
     expect(canPlaceBuilding(built, "clubhouse", 5, 5).ok).toBe(false); // overlap
     expect(canPlaceBuilding(built, "clubhouse", 10, 10).ok).toBe(true);
+  });
+
+  it("reserves guest access footprints and routes beyond the road rectangle", () => {
+    const c = flatCourse();
+    c.property = structuredClone(DEFAULT_COURSE.property!);
+    expect(canPlaceBuilding(c, "snack_bar", 5, 5).ok).toBe(false);
+    expect(canPlaceBuilding(c, "snack_bar", 8, 11).ok).toBe(true);
+    c.property.assets[0].route = { id: "drive", points: [{ x: 8, y: 11 }] };
+    expect(canPlaceBuilding(c, "snack_bar", 8, 11).ok).toBe(false);
+    expect(canPlaceBuilding(c, "snack_bar", 9, 11).ok).toBe(true);
+    c.elevations[11 * c.width + 8] = 2;
+    expect(canPlaceBuilding(c, "snack_bar", 9, 11).ok).toBe(false);
   });
 
   it("defines all M4 concessions with build and pricing configuration", () => {

@@ -8,6 +8,9 @@ import type {
   Point,
   LandTheme,
 } from "./types";
+import { getElevation, clampElevation } from "./elevation";
+import { computeElevationChangeCost, TERRAIN_BUILD_COST } from "./terrainEconomics";
+import { propertyAt, markerAt, decorAt } from "./siteOccupancy";
 import { isOwnedTile } from "../estate/estate";
 import { getBiomeDefinition } from "./biomes";
 import { planBuildingSiteGrade, type BuildingSiteGradePlan } from "./buildingSiteGrade";
@@ -99,6 +102,31 @@ export function isConcession(building: Building): building is Building & { type:
   return isConcessionType(building.type);
 }
 
+type OriginalGrade = NonNullable<BuildingSiteGradeRecordV1["originalGrade"]>;
+
+/** Drop the whole optional history if a save proposes duplicate or outlying edits. */
+function validatedGrade(building: Building): OriginalGrade | undefined {
+  const cells = building.siteGrade?.originalGrade;
+  if (!Array.isArray(cells)) return undefined;
+  const { w, d } = BUILDING_SPECS[building.type];
+  if (cells.length > (w + 2) * (d + 2)) return undefined;
+  const seen = new Set<number>();
+  const result: OriginalGrade = [];
+  for (const cell of cells) {
+    if (!cell || typeof cell !== "object") return undefined;
+    const { dx, dy, before, after, terrain } = cell;
+    const key = (dy + 1) * (w + 2) + dx + 1;
+    if (!Number.isInteger(dx) || dx < -1 || dx > w || !Number.isInteger(dy) || dy < -1 || dy > d
+      || seen.has(key) || !Number.isInteger(before) || before !== clampElevation(before)
+      || !Number.isInteger(after) || after !== clampElevation(after)
+      || before === after || Math.abs(after - before) > MAX_BUILDING_GRADE_DELTA
+      || typeof terrain !== "string" || !Object.hasOwn(TERRAIN_BUILD_COST, terrain)) return undefined;
+    seen.add(key);
+    result.push({ dx, dy, before, after, terrain });
+  }
+  return result;
+}
+
 export function normalizedBuilding(building: Building): Building {
   const rawGrade = building.siteGrade;
   const siteGrade = rawGrade
@@ -111,6 +139,11 @@ export function normalizedBuilding(building: Building): Building {
     && Number.isFinite(rawGrade.totalSiteCost) && rawGrade.totalSiteCost >= 0
       ? { ...rawGrade } satisfies BuildingSiteGradeRecordV1
       : undefined;
+  if (siteGrade?.originalGrade !== undefined) {
+    const original = validatedGrade(building);
+    if (original) siteGrade.originalGrade = original;
+    else delete siteGrade.originalGrade;
+  }
   const { siteGrade: _ignoredGrade, ...safeBuilding } = building;
   const identified = {
     ...safeBuilding,
@@ -245,7 +278,7 @@ export function quoteBuildingPlacement(
     }
   }
   for (const hole of course.holes) {
-    for (const marker of [hole.tee, hole.green]) {
+    for (const marker of [hole.tee, hole.green, ...Object.values(hole.teeBoxes ?? {}), ...Object.values(hole.pinPositions ?? {})]) {
       if (!marker) continue;
       if (site.some((cell) => cell.x === marker.x && cell.y === marker.y)) {
         return blocked("marker_conflict", "engineered site covers a tee or green", buildingCost);
@@ -260,6 +293,12 @@ export function quoteBuildingPlacement(
     }
   }
   const grade = planBuildingSiteGrade(course, { type, x, y }, { costMult });
+  // Allow an unchanged transition beside an existing walkway. Never build
+  // on the walkway or change its grade as a side effect of leveling the pad.
+  if (site.some(cell => (cell.role === "footprint" || grade.mutations.some(m => m.x === cell.x && m.y === cell.y))
+    && (decorAt(course, cell.x, cell.y) || propertyAt(course, cell.x, cell.y)))) {
+    return blocked("obstacle_conflict", "site overlaps decor, a facility or an access route", buildingCost);
+  }
   if (
     grade.maximumSupportDelta > MAX_BUILDING_SUPPORT_DELTA
     || grade.maximumDelta > MAX_BUILDING_GRADE_DELTA
@@ -294,9 +333,15 @@ export function canPlaceBuilding(
   return quote.ok ? { ok: true } : { ok: false, reason: quote.reason };
 }
 
-export function buildingSiteGradeRecord(quote: BuildingPlacementQuote): BuildingSiteGradeRecordV1 | undefined {
+export function buildingSiteGradeRecord(quote: BuildingPlacementQuote, course?: Course): BuildingSiteGradeRecordV1 | undefined {
   if (!quote.ok || !quote.grade) return undefined;
+  const { building, mutations } = quote.grade;
   return {
+    ...(course && building.type !== "clubhouse" ? {
+      originalGrade: mutations.map(({ x, y, index, before, after }) => ({
+        dx: x - building.x, dy: y - building.y, before, after, terrain: course.tiles[index],
+      })),
+    } : {}),
     version: 1,
     supportElevation: quote.grade.supportElevation,
     cutSteps: quote.grade.costBaseline.cutSteps,
@@ -305,6 +350,63 @@ export function buildingSiteGradeRecord(quote: BuildingPlacementQuote): Building
     foundationCost: quote.foundationCost,
     totalSiteCost: quote.earthworkCost + quote.foundationCost,
   };
+}
+
+/** Old saves can opt into an estimate inside the pad, never in the surrounding ring. */
+function estimateGrade(course: Course, building: Building): OriginalGrade {
+  const { w, d } = buildingSpec(building);
+  const cells: OriginalGrade = [];
+  for (const { x, y } of buildingTiles(building)) {
+    const dx = x - building.x, dy = y - building.y;
+    const samples = [
+      { x: building.x - 1, y }, { x: building.x + w, y },
+      { x, y: building.y - 1 }, { x, y: building.y + d },
+    ].filter((p) => p.x >= 0 && p.y >= 0 && p.x < course.width && p.y < course.height
+      && !["water", "wetland"].includes(course.tiles[p.y * course.width + p.x]));
+    if (samples.length < 2) continue;
+    let weight = 0, sum = 0;
+    for (const p of samples) {
+      const influence = 1 / (Math.abs(x - p.x) + Math.abs(y - p.y));
+      weight += influence;
+      sum += getElevation(course, p.x, p.y) * influence;
+    }
+    const after = getElevation(course, x, y);
+    const before = clampElevation(sum / weight);
+    if (before !== after) cells.push({ dx, dy, before, after, terrain: course.tiles[y * course.width + x] });
+  }
+  return cells;
+}
+
+/** Quote only reversible earthwork. The UI and commit path share this calculation. */
+export function quoteBuildingRemoval(course: Course, building: Building, costMult = 1) {
+  const spec = buildingSpec(building);
+  const allowed = isConcession(building) && buildingTiles(building).every(({ x, y }) => isOwnedTile(course, x, y));
+  const salvage = Math.round((spec.buildCost + (building.siteGrade?.foundationCost ?? 0)) * 0.35);
+  const original = validatedGrade(building);
+  const mode = original ? "restore" as const : "blend" as const;
+  const cells = (original ?? estimateGrade(course, building)).map(({ dx, dy, before, after, terrain }) => {
+    const x = building.x + dx, y = building.y + dy;
+    const index = y * course.width + x;
+    const current = getElevation(course, x, y);
+    const blocked = x < 0 || x >= course.width || y < 0 || y >= course.height
+      || current !== after || terrain !== course.tiles[index] || !isOwnedTile(course, x, y)
+      || ["water", "wetland", "green", "tee"].includes(terrain)
+      || Math.abs(before - after) > MAX_BUILDING_GRADE_DELTA
+      || markerAt(course, x, y) || propertyAt(course, x, y) || decorAt(course, x, y)
+      || course.obstacles.some((o) => o.x === x && o.y === y)
+      || course.buildings.some((other) => {
+        if (other === building) return false;
+        // A neighboring building can rely on the same transition shoulder.
+        const { w, d } = buildingSpec(other);
+        return x >= other.x - 1 && x <= other.x + w && y >= other.y - 1 && y <= other.y + d;
+      });
+    return { x, y, index, blocked, current, target: before };
+  });
+  const changes = cells.filter((cell) => !cell.blocked);
+  const steps = changes.reduce((sum, cell) => sum + Math.abs(cell.target - cell.current), 0);
+  const earthwork = Math.round(computeElevationChangeCost(steps, costMult, course.theme).net);
+  const quoteKey = JSON.stringify([building.id, building.type, building.x, building.y, mode, salvage, earthwork, cells]);
+  return { allowed, mode, cells, changes, salvage, earthwork, quoteKey };
 }
 
 export function applyBuildingSiteGrade(course: Course, plan: BuildingSiteGradePlan): Course {

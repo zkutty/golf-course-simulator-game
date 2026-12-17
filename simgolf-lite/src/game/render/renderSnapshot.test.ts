@@ -47,7 +47,12 @@ describe("RenderSnapshot invalidation contract", () => {
     };
     expect(habitatFieldRevisionDependencies(input)).toEqual([
       7,
-      course,
+      course.name,
+      course.width,
+      course.height,
+      course.theme,
+      course.buildings,
+      course.elevations,
       course.tiles,
       course.obstacles,
       course.holes,
@@ -68,6 +73,10 @@ describe("RenderSnapshot invalidation contract", () => {
       estateSurvey: [],
     };
     const first = tracker.update({ ...required, habitatField: habitatFieldRevisionDependencies(input) });
+    expect(habitatFieldRevisionDependencies({ ...input, course: { ...course, decorations: [] } }))
+      .toEqual(habitatFieldRevisionDependencies(input));
+    expect(habitatFieldRevisionDependencies({ ...input, course: { ...course, width: course.width + 1 } }))
+      .not.toEqual(habitatFieldRevisionDependencies(input));
     expect(tracker.update({ ...required, habitatField: habitatFieldRevisionDependencies(input) }).habitatField)
       .toBe(first.habitatField);
     expect(tracker.update({

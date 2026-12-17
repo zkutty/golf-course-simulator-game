@@ -26,6 +26,7 @@ import {
 import { useAudio } from "../audio/audioContext";
 import type { BuildingTier, ConcessionType, Course, DecorationKind, DecorationRotation, Point, Terrain, WeekResult, World } from "../game/models/types";
 import { demandBreakdown, priceAttractiveness } from "../game/sim/score";
+import { editorShotView } from "../game/editor/shotView";
 import { scoreCourseHoles, scoreSelectedCourseHole } from "../game/sim/holes";
 import { computeHoleDistanceTiles } from "../game/sim/holeMetrics";
 import { currentObjectiveFigures } from "../game/objectives/liveProgress";
@@ -283,12 +284,13 @@ export function HUD(props: {
   const cartRentals = useMemo(() => editorMode === "BUILDING"
     ? normalizeM51CourseMobilityState(course.m51, course).cartRentals
     : undefined, [course, editorMode]);
-  const holeSummary = useMemo(() => scoreCourseHoles(course, "overview"), [course]);
+  const shotView = useMemo(() => editorShotView(course), [course]);
+  const holeSummary = useMemo(() => scoreCourseHoles(shotView, "overview"), [shotView]);
   const price = useMemo(() => showMetrics ? Math.round(priceAttractiveness(course) * 100) : 0, [course, showMetrics]);
   const liveDemand = useMemo(() => showMetrics ? demandBreakdown(course, world) : null, [course, showMetrics, world]);
   const greenKeeping = useMemo(() => showUpgrades ? greenKeepingOverview(course, world) : null, [course, showUpgrades, world]);
   const greenProgram = useMemo(() => normalizeGreenProgram(course.greenProgram), [course.greenProgram]);
-  const activeHole = useMemo(() => activeTab === "Editor" ? scoreSelectedCourseHole(course, activeHoleIndex) : undefined, [activeTab, activeHoleIndex, course]);
+  const activeHole = useMemo(() => activeTab === "Editor" ? scoreSelectedCourseHole(shotView, activeHoleIndex) : undefined, [activeTab, activeHoleIndex, shotView]);
   const holeDef = course.holes[activeHoleIndex];
   const distanceTiles =
     holeDef?.tee && holeDef?.green ? computeHoleDistanceTiles(holeDef.tee, holeDef.green) : null;

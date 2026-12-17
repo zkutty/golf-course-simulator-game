@@ -34,7 +34,8 @@ import type {
   ResortOperations,
   ResortTravelerSegment,
 } from "./types";
-import { validateStarterArrival } from "./starterArrival";
+import { decorationTiles } from "../models/siteOccupancy";
+import { planStarterArrival, validateStarterArrival } from "./starterArrival";
 import { isOwnedTile } from "../estate/estate";
 import { buildingFootprintSet } from "../models/buildings";
 import { lastItem } from "../../utils/array";
@@ -746,6 +747,7 @@ export function propertyUpgradePreview(course: Course, assetId: string): Propert
 
 export type PropertyCommand =
   | { type: "BUILD"; kind: PropertyAssetKind }
+  | { type: "RECONNECT_ENTRANCE"; quotedCost?: number }
   | { type: "UPGRADE"; assetId: string }
   | { type: "MAINTAIN"; assetId: string }
   | { type: "SET_PRICE"; assetId: string; price: number }
@@ -970,10 +972,119 @@ export function propertyOutingPreview(course: Course, world: World, packageKind:
   return { package: packageKind, guests, gross, variableCost, deposit: Math.round(gross * 0.2), parkingDemand: Math.ceil(guests / 2.4), blockers };
 }
 
+const arrivalKinds = ["road", "parking"] as const;
+
+/** Replacement purchases pay for missing components only. Legacy rebuilds
+ * already paid for their assets, so routing those assets costs nothing. */
+export function entranceRepairPreview(course: Course) {
+  const property = normalizePropertyCourse(course.property);
+  const current = { ...course, property };
+  const validation = validateStarterArrival(current);
+  if (property.arrivalVersion !== 1 || validation.ok) return null;
+  const components = property.assets.filter((asset) => asset.kind === "road" || asset.kind === "parking");
+  const missing = arrivalKinds.filter((kind) => !components.some((asset) => asset.kind === kind));
+  const cost = missing.reduce((sum, kind) => sum + PROPERTY_ASSET_SPECS[kind].buildCost, 0);
+  const closed = components.some((asset) => !asset.enabled);
+  const blocked = (reason: string) => ({ reason, closed, cost, missing, candidate: null, plan: null });
+  if (closed) return blocked("Reopen the closed entrance facilities first.");
+  if (components.length + missing.length !== 2) return blocked("Resolve duplicate entrance facilities before reconnecting.");
+  // Keep intact components in place when possible. A legacy site that is
+  // itself obstructed can be moved as part of the player's reviewed repair.
+  const plan = planStarterArrival(current, true) ?? planStarterArrival(current);
+  if (!plan) return blocked(`${validation.reason} Clear obstructions or reduce the grade to make room for a connected entrance.`);
+  const linked = arrivalKinds.map((kind) => {
+    const site = kind === "road" ? plan.roadFootprint : plan.parking;
+    const original = components.find((asset) => asset.kind === kind)
+      ?? createAsset(property.assets, PROPERTY_ASSET_SPECS[kind], site);
+    const route = kind === "road"
+      ? { route: { id: "starter-arrival-driveway", points: plan.driveway } }
+      : { pedestrianRoute: { id: "starter-arrival-pedestrian", points: plan.pedestrianRoute } };
+    return { ...original, ...site, id: `property-${kind}-starter`, ...route };
+  });
+  const assets = [...linked, ...property.assets.filter((asset) => !components.includes(asset))];
+  const candidate = { ...current, property: { ...property, assets } };
+  const checked = validateStarterArrival(candidate);
+  if (!checked.ok || propertyAccessCapacity(candidate) <= 0) return blocked(checked.reason ?? "The entrance still has no arrival capacity.");
+  return { reason: validation.reason ?? "The entrance is disconnected.", closed, cost, missing, candidate, plan };
+}
+
+function removalBlocker(course: Course, enterprise: PropertyEnterpriseState, asset: PropertyAsset): string | null {
+  const stays = enterprise.reservations.filter((stay) => stay.status === "booked" || stay.status === "checked_in");
+  if (stays.some((stay) => stay.assetId === asset.id)) return "Finish the booked stays at this property before removal.";
+  const outings = enterprise.outings.filter((outing) => outing.status === "scheduled");
+  const remaining = course.property!.assets.filter((item) => item.id !== asset.id);
+  const without = { ...course, property: { ...course.property!, assets: remaining } };
+  const requiresEventSpace = outings.length > 0 || stays.some((stay) => stay.package === "event");
+  const requiresDining = outings.some((o) => o.package === "golf_catering" || o.package === "destination_event")
+    || stays.some((stay) => stay.package !== "room_only");
+  if (requiresEventSpace && hasFacilityCapability(course, "event_space", "function_room")
+      && !hasFacilityCapability(without, "event_space", "function_room")) return "Complete the scheduled events or provide another function room first.";
+  if (requiresDining && hasFacilityCapability(course, "restaurant", "restaurant")
+      && !hasFacilityCapability(without, "restaurant", "restaurant")) return "Provide another dining room for the scheduled meals first.";
+  if (["hotel", "cottages", "lodge"].includes(asset.kind) && outings.some((outing) => outing.package === "destination_event")
+      && !remaining.some((item) => ["hotel", "cottages", "lodge"].includes(item.kind) && isOperational(item))) {
+    return "The scheduled destination event needs lodging. Arrange an alternative first.";
+  }
+  if (asset.category === "practice" && stays.some((stay) => stay.package === "academy")
+      && !remaining.some((item) => item.category === "practice" && isOperational(item))) return "Booked academy stays need a practice facility.";
+  return null;
+}
+
+function propertySalvage(asset: PropertyAsset) {
+  return Math.round(PROPERTY_ASSET_SPECS[asset.kind].buildCost * 0.3 * asset.condition);
+}
+
+export function propertyRemovalPreview(course: Course, world: World, asset: PropertyAsset) {
+  const property = normalizePropertyCourse(course.property);
+  const enterprise = normalizePropertyEnterprise(world.enterprise);
+  const current = { ...course, property };
+  const next = { ...course, property: { ...property, assets: property.assets.filter((item) => item.id !== asset.id) } };
+  const impact: string[] = [];
+  if (asset.category === "access") {
+    const before = propertyAccessCapacity(current, world);
+    const after = propertyAccessCapacity(next, world);
+    if (before !== after) impact.push(`Arrival capacity changes from ${before} to ${after}.`);
+    if (after === 0) impact.push("Reconnect the entrance before accepting new arrivals.");
+  }
+  if (asset.category === "safety" && property.developments.length + enterprise.residents.length > 0) {
+    impact.push(`Residential exposure changes from ${Math.round(analyzeResidentialSafety(current).score)} to ${Math.round(analyzeResidentialSafety(next).score)} out of 100.`);
+  }
+  const dependents = property.assets.filter((item) => {
+    if (asset.kind === "clubhouse") return ["pro_shop", "restaurant", "bar", "locker_room", "event_space"].includes(item.kind);
+    if (asset.kind === "restaurant") return item.kind === "bar";
+    if (asset.kind === "lodge") return ["hotel", "cottages", "spa"].includes(item.kind);
+    if (asset.kind === "shuttle") return ["hotel", "cottages", "overflow_parking"].includes(item.kind);
+    return false;
+  });
+  if (dependents.length) impact.push(`Review dependent facilities including ${dependents.map((item) => item.name).join(", ")}.`);
+  if (asset.modules?.length) impact.push(`This also removes ${asset.modules.length} installed modules.`);
+  return { salvage: propertySalvage(asset), impact: impact.join(" "), blocker: removalBlocker(current, enterprise, asset) };
+}
+
 export function applyPropertyCommand(course: Course, world: World, command: PropertyCommand): PropertyCommandResult {
   const property = normalizePropertyCourse(course.property);
   let enterprise = normalizePropertyEnterprise(world.enterprise);
   if (world.isBankrupt) return outcome(false, course, world, "The property cannot invest while bankrupt.");
+
+  if (command.type === "RECONNECT_ENTRANCE"
+      || (command.type === "BUILD" && property.arrivalVersion === 1 && (command.kind === "road" || command.kind === "parking"))) {
+    if (command.type === "BUILD" && property.assets.some((asset) => asset.kind === command.kind)) {
+      return outcome(false, course, world, "This facility already exists. Use Reconnect entrance to repair its route.");
+    }
+    const preview = entranceRepairPreview(course);
+    if (!preview) return outcome(false, course, world, "This entrance does not need repair.");
+    if (!preview.candidate) return outcome(false, course, world, preview.reason);
+    if (command.type === "BUILD" && preview.missing.length !== 1) {
+      return outcome(false, course, world, "Use Reconnect entrance to build both missing facilities together.");
+    }
+    if (command.type === "RECONNECT_ENTRANCE" && command.quotedCost !== undefined && command.quotedCost !== preview.cost) {
+      return outcome(false, course, world, "The entrance quote has changed. Review the replacement cost again.");
+    }
+    if (world.cash < preview.cost) return outcome(false, course, world, `Need $${preview.cost.toLocaleString()} to reconnect the entrance.`);
+    const capacity = propertyAccessCapacity(preview.candidate, world);
+    return outcome(true, preview.candidate, { ...world, cash: world.cash - preview.cost },
+      `The entrance is connected. Arrival capacity is ${capacity}.`);
+  }
 
   if (command.type === "PLAN_DEVELOPMENT") {
     if (!command.confirmed) return outcome(false, course, world, "Confirm the permanent land commitment, development capital, and residential tenure before approving this phase.");
@@ -1389,7 +1500,9 @@ export function applyPropertyCommand(course: Course, world: World, command: Prop
   }
   if (command.type === "REMOVE") {
     if ((asset.kind === "houses" || asset.kind === "condos") && enterprise.residents.some((resident) => resident.assetId === asset.id && resident.occupied > 0)) return outcome(false, course, world, "Occupied homes cannot be removed; a negotiated buyback is required.");
-    const salvage = Math.round(PROPERTY_ASSET_SPECS[asset.kind].buildCost * 0.3 * asset.condition);
+    const blocker = removalBlocker({ ...course, property }, enterprise, asset);
+    if (blocker) return outcome(false, course, world, blocker);
+    const salvage = propertySalvage(asset);
     const disconnectsArrival = property.arrivalVersion === 1 && (asset.kind === "road" || asset.kind === "parking");
     return outcome(true, { ...course, property: { ...property, assets: assets.filter((candidate) => candidate.id !== asset.id) } }, { ...world, cash: world.cash + salvage }, disconnectsArrival
       ? `${asset.name} removed; ${salvage.toLocaleString()} recovered. Starter arrival access is disconnected and new arrivals pause until a connected replacement is built.`
@@ -1524,11 +1637,18 @@ function propertySiteBlocker(course: Course, assets: PropertyAsset[], candidate:
   const buildingTiles = buildingFootprintSet(course);
   for (let y = candidate.y; y < candidate.y + candidate.height; y++) for (let x = candidate.x; x < candidate.x + candidate.width; x++) {
     if (course.estate && !isOwnedTile(course, x, y)) return "the land is not owned";
-    if (course.tiles[y * course.width + x] === "water") return "the footprint crosses water";
+    if (["water", "wetland"].includes(course.tiles[y * course.width + x])) return "the footprint crosses water or wetland";
     if (buildingTiles.has(y * course.width + x)) return "the footprint overlaps a course building";
   }
+  const overlaps = (point: { x: number; y: number }) => point.x >= candidate.x && point.x < candidate.x + candidate.width
+    && point.y >= candidate.y && point.y < candidate.y + candidate.height;
+  if (course.decorations?.some((item) => decorationTiles(item).some(overlaps))) return "the footprint overlaps course decor";
   for (const asset of assets) {
     if (asset.id === excludeId) continue;
+    // A driveway terminates on its own parking area. Other facilities must
+    // stay clear of both the drive and the walk, including during closure.
+    if (candidate.kind !== "parking" && asset.kind === "road" && asset.route?.points.some(overlaps)) return "the footprint blocks the driveway";
+    if (candidate.kind !== "road" && asset.kind === "parking" && asset.pedestrianRoute?.points.some(overlaps)) return "the footprint blocks the entrance walk";
     if (rectanglesOverlap(candidate, asset)) return `the footprint overlaps ${asset.name}`;
   }
   for (const obstacle of course.obstacles) if (obstacle.x >= candidate.x && obstacle.x < candidate.x + candidate.width && obstacle.y >= candidate.y && obstacle.y < candidate.y + candidate.height) return `the footprint is blocked by a ${obstacle.type}`;

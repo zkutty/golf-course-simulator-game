@@ -69,6 +69,8 @@ interface DesignDockProps {
   onPathWidthApply?: () => void;
   onPathWidthCancel?: () => void;
   showHistory?: boolean;
+  managingGround?: boolean;
+  onManageGround?: () => void;
   onUndo: () => void;
   onRedo: () => void;
   collapseSignal?: number;
@@ -537,6 +539,10 @@ export function DesignDock(props: DesignDockProps) {
               <b>{selected.shortLabel}</b> · {formatCurrency(selected.buildPrice)}
             </span>
             {categories}
+            {props.onManageGround && <button type="button" aria-pressed={!!props.managingGround}
+              data-testid="manage-ground" onClick={props.onManageGround}>
+              {t(props.managingGround ? "courseSetup.cancel" : "grounds.manage")}
+            </button>}
             <button type="button" className="cc-design-toolbar__details"
               data-testid="design-placement-details" aria-expanded={detailsOpen}
               aria-controls="design-placement-inspector" onClick={() => setDetailsOpen((value) => !value)}>

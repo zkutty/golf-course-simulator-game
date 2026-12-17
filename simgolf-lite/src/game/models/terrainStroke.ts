@@ -1,3 +1,4 @@
+import { conflictsWithGroundEdit } from "../editor/groundEdits";
 import { preparePathStrokeCoverage } from "./pathStrokeCoverage";
 import { isOwnedTile } from "../estate/estate";
 import { isTerrainUnlocked } from "../progression/progression";
@@ -48,6 +49,7 @@ export type TerrainClimateWarning =
 
 export interface TerrainStrokePreview {
   previewKind: "stroke" | "surface-edit";
+  blockedBySite?: boolean;
   tiles: TerrainPaintTile[];
   /** Valid coverage including already-matching cells, used to clip visual intent. */
   acceptedTiles: TerrainPaintTile[];
@@ -185,6 +187,15 @@ export function computeTerrainBatch(input: TerrainBatchInput): TerrainStrokePrev
       excluded.protected++;
       excludedTiles.push({ ...tile, reason: "protected" });
       continue;
+    }
+    if (conflictsWithGroundEdit(course, tile.x, tile.y, tile.terrain)) {
+      // A clipped pond can strand an approach or drain part of a deck. Reject
+      // the entire gesture, including its price and automatic excavation.
+      return {
+        ...computeTerrainBatch({ ...input, tiles: [] }), blockedBySite: true,
+        excludedCount: 1, excluded: { protected: 1, unowned: 0, locked: 0, outOfBounds: 0 },
+        excludedTiles: [{ ...tile, reason: "protected" }],
+      };
     }
     acceptedTiles.push(tile);
     const prev = course.tiles[tile.y * course.width + tile.x];

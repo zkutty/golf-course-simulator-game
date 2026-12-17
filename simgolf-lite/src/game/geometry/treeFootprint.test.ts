@@ -64,6 +64,19 @@ describe("fairway tree ground", () => {
       expect(treeCareTiles(c)[13]).toBe(t);
     }
     const c = make();
-    for (const type of ["rock","bush"]) expect(treeCareTiles({ ...c, obstacles: [{ ...tree, type }] })).toBe(c.tiles);
+    expect(treeCareTiles({ ...c, obstacles: [{ ...tree, type: "rock" }] })).toBe(c.tiles);
+  });
+  it("joins smaller shrub beds and restores a surviving neighbor after removal", () => {
+    const c = make();
+    const shrub = { ...tree, type: "bush" };
+    const single = { ...c, obstacles: [shrub] };
+    expect(treeBeds(single).get(12)?.shrub).toBe(true);
+    expect(treeCareTiles(single)[12]).toBe("rough");
+    expect(onTreeRough(single, shrub)).toBe(true);
+    expect(onTreeRough(single, { x: 2.56, y: 2 })).toBe(false);
+    const joined = { ...c, obstacles: [shrub, { ...tree, x: 3 }] };
+    expect(onTreeRough(joined, { x: 2.56, y: 2 })).toBe(true);
+    expect(treeCareTiles(joined)[13]).toBe("rough");
+    expect(treeCareTiles(single)[13]).toBe("fairway");
   });
 });

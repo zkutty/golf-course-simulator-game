@@ -1,5 +1,6 @@
 import { buildingEntrance, buildingFootprintSet } from "../models/buildings";
 import type { Building, Course, Point, Terrain } from "../models/types";
+import { decorationTiles } from "../models/siteOccupancy";
 import { isOwnedTile } from "../estate/estate";
 import type { PropertyAsset, PropertyCourseState } from "./types";
 
@@ -59,12 +60,34 @@ function pointInRect(point: Point, rect: { x: number; y: number; width: number; 
   return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
 }
 
+/** Replanning may reuse the two access sites. Everything else stays in place. */
+function blockedSites(course: Course, planning = false): Set<number> {
+  const blocked = buildingFootprintSet(course);
+  const mark = ({ x, y }: Point) => blocked.add(y * course.width + x);
+  for (const obstacle of course.obstacles ?? []) mark(obstacle);
+  for (const item of course.decorations ?? []) decorationTiles(item).forEach(mark);
+  // Old tutorial courses may already have a pin on the forecourt. A
+  // marker alone must not shut down a working entrance on load. Keep all
+  // new routes and replacement footprints clear of every tee and pin.
+  if (planning) for (const hole of course.holes) {
+    for (const point of [hole.tee, hole.green, ...Object.values(hole.teeBoxes ?? {}), ...Object.values(hole.pinPositions ?? {})]) {
+      if (point) mark(point);
+    }
+  }
+  for (const asset of course.property?.assets ?? []) {
+    if (asset.kind === "road" || asset.kind === "parking") continue;
+    for (let y = asset.y; y < Math.min(course.height, asset.y + asset.height); y++) {
+      for (let x = asset.x; x < Math.min(course.width, asset.x + asset.width); x++) blocked.add(y * course.width + x);
+    }
+  }
+  return blocked;
+}
+
 function clearPoint(course: Course, point: Point, blocked: ReadonlySet<number>): boolean {
   if (point.x < 0 || point.y < 0 || point.x >= course.width || point.y >= course.height) return false;
   if (!isOwnedTile(course, point.x, point.y)) return false;
   if (isHazard(course.tiles[point.y * course.width + point.x])) return false;
-  if (blocked.has(point.y * course.width + point.x)) return false;
-  return !(course.obstacles ?? []).some((obstacle) => samePoint(obstacle, point));
+  return !blocked.has(point.y * course.width + point.x);
 }
 
 function clearRect(course: Course, rect: { x: number; y: number; width: number; height: number }, blocked: ReadonlySet<number>): boolean {
@@ -128,8 +151,8 @@ function candidateParkingRects(clubhouse: Building): Array<{ x: number; y: numbe
   return candidates;
 }
 
-function parkingCandidates(course: Course, clubhouse: Building, entrance: Point, blocked: ReadonlySet<number>): ParkingCandidate[] {
-  const raw = candidateParkingRects(clubhouse);
+function parkingCandidates(course: Course, clubhouse: Building, entrance: Point, blocked: ReadonlySet<number>, keep?: Point): ParkingCandidate[] {
+  const raw = keep ? [keep] : candidateParkingRects(clubhouse);
   const candidates: ParkingCandidate[] = [];
   for (const rect of raw) {
     const parking = { ...rect, width: PARKING_WIDTH, height: PARKING_HEIGHT };
@@ -242,16 +265,25 @@ function routeToParking(
   return null;
 }
 
-export function planStarterArrival(course: Course): StarterArrivalPlan | null {
+export function planStarterArrival(course: Course, retainSites = false): StarterArrivalPlan | null {
   const clubhouse = course.buildings.find((building) => building.type === "clubhouse");
   if (!clubhouse || !course.estate) return null;
   const entrance = buildingEntrance(course, clubhouse);
-  const blocked = buildingFootprintSet(course);
-  const parking = parkingCandidates(course, clubhouse, entrance, blocked);
-  const gateways = gatewayCandidates(course, blocked);
+  const blocked = blockedSites(course, true);
+  if (!clearPoint(course, entrance, blocked)) return null;
+  const keep = (kind: "road" | "parking") => retainSites
+    ? course.property?.assets.find((asset) => asset.id === `property-${kind}-starter` && asset.kind === kind)
+    : undefined;
+  const road = keep("road");
+  const parking = parkingCandidates(course, clubhouse, entrance, blocked, keep("parking"));
+  const gateways = gatewayCandidates(course, blocked).filter(({ footprint }) => !road || samePoint(footprint, road));
+  if (!gateways.length) return null;
   let best: { plan: StarterArrivalPlan; score: number } | null = null;
   for (const lot of parking) {
-    const driveway = routeToParking(course, gateways.map((gateway) => gateway.publicPoint), { ...lot, width: PARKING_WIDTH, height: PARKING_HEIGHT }, blocked);
+    const candidates = gateways.filter(({ footprint }) =>
+      footprint.x + ROAD_WIDTH <= lot.x || lot.x + PARKING_WIDTH <= footprint.x
+      || footprint.y + ROAD_HEIGHT <= lot.y || lot.y + PARKING_HEIGHT <= footprint.y);
+    const driveway = routeToParking(course, candidates.map((gateway) => gateway.publicPoint), { ...lot, width: PARKING_WIDTH, height: PARKING_HEIGHT }, blocked);
     if (!driveway) continue;
     const gateway = gateways.find((candidate) => samePoint(candidate.publicPoint, driveway[0]));
     if (!gateway) continue;
@@ -329,38 +361,46 @@ export function installStarterArrival(course: Course): Course {
   return { ...course, property: { ...property, version: 2, arrivalVersion: 1, assets: [...starterAssets(plan), ...retained] } };
 }
 
-function safeRoute(course: Course, points: readonly Point[], allow: (point: Point) => boolean): boolean {
-  if (!routeIsAdjacent(points)) return false;
-  for (let index = 0; index < points.length; index++) {
-    const point = points[index];
-    if (!allow(point)) return false;
-    if (index > 0) {
-      const previous = points[index - 1];
-      const grade = Math.abs((course.elevations[point.y * course.width + point.x] ?? 0) - (course.elevations[previous.y * course.width + previous.x] ?? 0));
-      if (grade > MAX_GRADE_STEP) return false;
-    }
+function routeBlocker(course: Course, points: readonly Point[], blocked: ReadonlySet<number>, label: string): string | null {
+  for (const [index, point] of points.entries()) {
+    const previous = points[index - 1];
+    const location = `(${point.x}, ${point.y})`;
+    if (!clearPoint(course, point, blocked)) return `${label} is obstructed at ${location}.`;
+    if (!previous) continue;
+    if (manhattan(previous, point) !== 1) return `${label} has a gap at ${location}.`;
+    const grade = Math.abs((course.elevations[point.y * course.width + point.x] ?? 0)
+      - (course.elevations[previous.y * course.width + previous.x] ?? 0));
+    if (grade > MAX_GRADE_STEP) return `${label} is too steep at ${location}.`;
   }
-  return true;
+  return null;
 }
 
 export function validateStarterArrival(course: Course): StarterArrivalValidation {
-  const road = course.property?.assets.find((asset) => asset.id === "property-road-starter");
-  const parking = course.property?.assets.find((asset) => asset.id === "property-parking-starter");
+  const road = course.property?.assets.find((asset) => asset.id === "property-road-starter" && asset.kind === "road");
+  const parking = course.property?.assets.find((asset) => asset.id === "property-parking-starter" && asset.kind === "parking");
   const clubhouse = course.buildings.find((building) => building.type === "clubhouse");
-  if (!road?.enabled || !parking?.enabled || !clubhouse) return { ok: false, reason: "starter road, parking, or clubhouse is unavailable" };
+  if (!clubhouse) return { ok: false, reason: "The clubhouse is unavailable." };
+  if (!road?.enabled) return { ok: false, reason: "The road needs a connection to the public gate." };
+  if (!parking?.enabled) return { ok: false, reason: "Parking needs a connection to the clubhouse." };
   const driveway = road.route?.points ?? [];
   const pedestrianRoute = parking.pedestrianRoute?.points ?? [];
   const parcel = course.estate?.parcels.find((candidate) => candidate.id === course.estate?.starterParcelId);
-  if (!parcel || driveway.length === 0 || pedestrianRoute.length === 0) return { ok: false, reason: "starter arrival routes are missing" };
+  if (!parcel || ![driveway, pedestrianRoute].every((points) => Array.isArray(points) && points.length
+    && points.every((point) => Number.isInteger(point?.x) && Number.isInteger(point?.y)))) {
+    return { ok: false, reason: "The saved entrance route is incomplete." };
+  }
   const gateway = driveway[0];
   const onBoundary = gateway.x === parcel.bounds.minX || gateway.x === parcel.bounds.maxX || gateway.y === parcel.bounds.minY || gateway.y === parcel.bounds.maxY;
-  if (!onBoundary) return { ok: false, reason: "driveway does not reach the public-road gateway" };
-  const blocked = buildingFootprintSet(course);
-  if (!safeRoute(course, driveway, (point) => pointInRect(point, parking) || clearPoint(course, point, blocked))) return { ok: false, reason: "driveway crosses blocked, hazardous, unowned, or excessive-grade land" };
+  if (!onBoundary || !pointInRect(gateway, road)) return { ok: false, reason: "driveway does not reach the public-road gateway" };
+  const blocked = blockedSites(course);
+  if (!clearRect(course, road, blocked) || !clearRect(course, parking, blocked)) {
+    return { ok: false, reason: "road or parking footprint crosses blocked, hazardous, unowned, or excessive-grade land" };
+  }
+  const problem = routeBlocker(course, driveway, blocked, "Driveway") ?? routeBlocker(course, pedestrianRoute, blocked, "Clubhouse walk");
+  if (problem) return { ok: false, reason: problem };
   if (!pointInRect(driveway[driveway.length - 1], parking)) return { ok: false, reason: "driveway does not join clubhouse parking" };
   const entrance = buildingEntrance(course, clubhouse);
   if (!pointInRect(pedestrianRoute[0], parking) || !samePoint(pedestrianRoute[pedestrianRoute.length - 1], entrance)) return { ok: false, reason: "pedestrian path does not join parking to the clubhouse entrance" };
-  if (!safeRoute(course, pedestrianRoute, (point) => pointInRect(point, parking) || clearPoint(course, point, blocked))) return { ok: false, reason: "pedestrian path crosses blocked, hazardous, or unowned land" };
   return {
     ok: true,
     plan: { gateway, roadFootprint: { x: road.x, y: road.y, width: road.width, height: road.height }, driveway: [...driveway], parking: { x: parking.x, y: parking.y, width: parking.width, height: parking.height }, pedestrianRoute: [...pedestrianRoute], clubhouseEntrance: entrance },

@@ -1,4 +1,5 @@
-import type { PlacementContext, PlacementReceipt } from "./game/render/placementFeedback";
+import { editorShotView } from "./game/editor/shotView";
+import { movingTool, type PlacementContext, type PlacementReceipt } from "./game/render/placementFeedback";
 import { resetPathPreviewTelemetry } from "./game/render/pathPreviewTelemetry";
 import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, useCallback, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
@@ -56,6 +57,12 @@ import {
 } from "./game/greens/fineGreenSculpt";
 import { normalizeGreenProgram } from "./game/greens/greenSurface";
 import { greenKeepingOverview } from "./game/greens/greenMaintenance";
+import { GroundObjectDialog, type GroundSelection } from "./ui/GroundObjectDialog";
+import { crossingDetour, planGroundMove } from "./game/editor/groundEdits";
+import { TeeGroundDialog, type TeeGroundReview } from "./ui/TeeGroundDialog";
+import { quoteTeeGround } from "./game/editor/teeGround";
+import { BuildingSiteDialog } from "./ui/BuildingSiteDialog";
+import { markerObstruction, objectSiteOccupied } from "./game/editor/objectSite";
 import { holePlacement, markerSiteIssue } from "./game/editor/holePlacement";
 import { localHoleEligibility } from "./game/onboarding/localHole";
 import { LocalHoleControls, LocalScore } from "./ui/LocalHoleControls";
@@ -586,7 +593,7 @@ export default function App() {
       "PAINT_TILES", "EDIT_SURFACE_FEATURE", "SCULPT_TILES", "SCULPT_GREEN", "PLACE_HOLE", "PLACE_TEE", "MOVE_TEE", "PLACE_GREEN", "MOVE_GREEN",
       "SET_TEE_BOX", "REMOVE_TEE_BOX", "SET_PIN_POSITION", "REMOVE_PIN_POSITION", "ADD_WAYPOINT",
       "UPDATE_WAYPOINT", "REMOVE_WAYPOINT", "PLACE_OBSTACLE", "REMOVE_OBSTACLE", "PLACE_BUILDING", "REPAIR_BUILDING_SITE",
-      "REMOVE_BUILDING", "PLACE_DECORATION", "REMOVE_DECORATION", "ROTATE_DECORATION", "SET_COURSE_LAYOUTS",
+      "PLACE_HOLE_TEMPLATE", "MOVE_GROUND_OBJECT", "REMOVE_BUILDING", "PLACE_DECORATION", "REMOVE_DECORATION", "ROTATE_DECORATION", "SET_COURSE_LAYOUTS",
     ]).has(action.type);
     if (editingLocked && physicalEdit) return;
     const next = gameSession.dispatch(action);
@@ -610,6 +617,9 @@ export default function App() {
       } : null;
     }
     if (action.type === "NEW_GAME" || action.type === "LOAD_GAME") {
+      setSiteToReview(null);
+      setTeeReview(null);
+      setGroundSelection(null);
       editorHistoryRef.current = emptyEditorEditHistory();
       setPathWidthDraft(null);
       setSelectedSurfaceFeatureId(null);
@@ -671,6 +681,9 @@ export default function App() {
   const [sculptRadius, setSculptRadius] = useState<SculptRadius>(1);
   const [fineGreenBrush, setFineGreenBrush] = useState<FineGreenBrush>("raise");
   const [fineGreenRadius, setFineGreenRadius] = useState<FineGreenRadius>(1);
+  const [groundSelection, setGroundSelection] = useState<GroundSelection | null>(null);
+  const [teeReview, setTeeReview] = useState<TeeGroundReview | null>(null);
+  const [siteToReview, setSiteToReview] = useState<Point | null>(null);
   const [buildingType, setBuildingType] = useState<ConcessionType>("snack_bar");
   const [decorationKind, setDecorationKind] = useState<DecorationKind>("bench");
   const [decorationRotation, setDecorationRotation] = useState<DecorationRotation>(0);
@@ -1262,8 +1275,9 @@ export default function App() {
   const playerRoundLocksEditing = (!!activePlayerRound && activePlayerRound.phase !== "round_complete" && activePlayerRound.phase !== "conceded") || Boolean(playerPro.activeChallengeGroupRound);
   useEffect(() => {
     if (screen !== "game" || playerRoundLocksEditing) return;
-    if (editorMode !== "PAINT" && editorMode !== "SCULPT" && editorMode !== "OBSTACLE" && holeEditMode !== "hole") return;
+    if (editorMode === "HOLE_WIZARD" && holeEditMode !== "hole") return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable=true]")) return;
       const command = event.metaKey || event.ctrlKey;
@@ -1311,8 +1325,22 @@ export default function App() {
     : editorMode === "OBSTACLE" ? { kind: "nature", item: { type: obstacleType, origin: "player", plantId: obstaclePlantId }, free: plantFree(obstaclePlantId) }
     : editorMode === "DECOR" && decorationAction === "place" ? { kind: "decor", item: decorationAt(0, 0), free: plantFree(semanticPlantId) }
     : editorMode === "BUILDING" ? { kind: "building", type: buildingType } : undefined;
-  const placement = placementTool && !openingReadOnly && !playerRoundLocksEditing && !setupPlacement && !pendingTeePlacement && !photoMode
-    ? { tool: placementTool, cash: world.cash, reputation: world.reputation, multiplier: costMult, seed: world.runSeed } : undefined;
+  const moveSelection = groundSelection?.phase === "move" ? groundSelection : undefined;
+  const previewTool = moveSelection ? movingTool(course, moveSelection) : groundSelection ? undefined : placementTool;
+  const placement = previewTool && !openingReadOnly && !playerRoundLocksEditing && !setupPlacement && !pendingTeePlacement && !photoMode
+    ? { tool: previewTool, movingFrom: moveSelection?.from, cash: world.cash, reputation: world.reputation, multiplier: costMult, seed: world.runSeed } : undefined;
+  useEffect(() => {
+    if (!groundSelection) return;
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || groundSelection.phase === "review") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setGroundSelection(null);
+      setPaintFeedback(null);
+    };
+    window.addEventListener("keydown", cancel, true);
+    return () => window.removeEventListener("keydown", cancel, true);
+  }, [groundSelection]);
   const designDockVisible = workspace === "design"
     && (editorMode === "PAINT" || editorMode === "OBSTACLE" || editorMode === "DECOR")
     && holeEditMode !== "hole"
@@ -2534,6 +2562,7 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       const target = event.target as HTMLElement | null;
       const editingOrControl = target?.matches(
         "input, textarea, select, button, a[href], [role='button'], [contenteditable='true']",
@@ -2635,9 +2664,11 @@ export default function App() {
     return Math.max(4, Math.min(40, size));
   }, [paneSize.width, paneSize.height, course.width, course.height]);
 
+  const shotView = useMemo(() => editorShotView(course), [course]);
+  const minimapCourse = useMemo(() => courseForLayout(shotView, activeLayout.id), [shotView, activeLayout.id]);
   const activeSetupCourse = useMemo(
-    () => courseForCourseSetup(course, selectedTeeSet, course.activePinRotation ?? "A"),
-    [course, selectedTeeSet],
+    () => courseForCourseSetup(shotView, selectedTeeSet, shotView.activePinRotation ?? "A"),
+    [shotView, selectedTeeSet],
   );
   // Validate-hole deliberately uses the same persisted member/A course view
   // as tutorialCanAdvance. Inspector tee/pin exploration must not change the
@@ -2816,6 +2847,7 @@ export default function App() {
   useEffect(() => {
     if (holeEditMode !== "hole") return;
     function handleKeyDown(e: KeyboardEvent) {
+      if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
         exitHoleEditMode();
       } else if (e.key === "[" && !e.ctrlKey && !e.metaKey) {
@@ -5130,6 +5162,7 @@ export default function App() {
         waterPolicy: world.seasonal?.operations.waterPolicy,
       },
     );
+    if (preview.blockedBySite) { setPaintFeedback(t("grounds.terrain")); return false; }
     if (!preview.affordable) {
       setPaintFeedback(t("error.insufficientFunds", {
         amount: formatCurrency(Math.ceil(preview.net)),
@@ -5253,6 +5286,7 @@ export default function App() {
   const commitTerrainStroke = useCallback((points: Point[]) => {
     if (world.isBankrupt) return;
     const preview = getTerrainStrokePreview(points);
+    if (preview.blockedBySite) { setPaintFeedback(t("grounds.terrain")); return; }
     if (!preview.affordable) {
       setPaintFeedback(
         `Terrain stroke needs ${formatCurrency(Math.ceil(preview.net))}; ` +
@@ -5393,6 +5427,7 @@ export default function App() {
         waterPolicy: world.seasonal?.operations.waterPolicy,
       },
     );
+    if (prepared?.preview.blockedBySite) { setPaintFeedback(t("grounds.terrain")); return; }
     if (!prepared?.commitAllowed) {
       setPaintFeedback(t("progression.locked", { reputation: terrainMinReputation(feature.terrain) }));
       return;
@@ -5560,44 +5595,52 @@ export default function App() {
     if (index >= 0) selectWizardHole(index);
   }
 
-  function moveMarker(markerType: "tee" | "green", newPos: Point) {
-    if (world.isBankrupt) return;
-    
-    const hole = course.holes[activeHoleIndex];
-    if (!hole) return;
-    
-    // Get old position
-    const oldPos = markerType === "tee" ? hole.tee : hole.green;
-    if (!oldPos) return; // Can't move if it doesn't exist
-    
-    // Check if position changed
-    if (oldPos.x === newPos.x && oldPos.y === newPos.y) return; // No change
-    
-    // Calculate cost: remove old marker, place new marker
-    const oldIdx = oldPos.y * course.width + oldPos.x;
-    const newIdx = newPos.y * course.width + newPos.x;
-    const oldTerrain = course.tiles[oldIdx];
-    const newTerrain = course.tiles[newIdx];
-    
-    // Cost to remove old marker (revert to rough, get salvage)
-    const removeCost = computeTerrainChangeCost(oldTerrain, "rough", costMult, course.theme); // Reverting to rough
-    // Cost to place new marker
-    const placeCost = computeTerrainChangeCost(newTerrain, markerType, costMult, course.theme);
-    const totalNet = placeCost.net + removeCost.net; // removeCost.net is negative (refund), so this is correct
-    
-    if (totalNet > 0 && world.cash < totalNet) {
-      setPaintFeedback(t("error.insufficientMove", { marker: markerType, amount: formatCurrency(Math.ceil(totalNet)) }));
+  function closeTeeReview() {
+    if (teeReview?.action.type === "MOVE_TEE") {
+      setDraftTee(course.holes[teeReview.action.holeIndex]?.tee ?? null);
+      setWizardStep("MOVE_TEE");
+    }
+    setTeeReview(null);
+  }
+
+  function commitTeeEdit(action: TeeGroundReview["action"]) {
+    const before = gameSession.getState().course;
+    dispatch(action);
+    if (gameSession.getState().course === before) {
+      closeTeeReview();
+      setPaintFeedback(t("teeGround.stale"));
       return;
     }
-    
-    // Dispatch MOVE_TEE or MOVE_GREEN action
-    if (markerType === "tee") {
-      dispatch({ type: "MOVE_TEE", holeIndex: activeHoleIndex, position: newPos, oldPosition: oldPos });
-    } else {
-      dispatch({ type: "MOVE_GREEN", holeIndex: activeHoleIndex, position: newPos, oldPosition: oldPos });
-    }
-    
+    if (action.type === "SET_TEE_BOX") setSelectedTeeSet(action.teeSet);
+    setPendingTeePlacement(null);
+    setTeeReview(null);
+    setPaintFeedback(null);
     void audio.playSfx("confirm");
+  }
+
+  function moveMarker(markerType: "tee" | "green", newPos: Point) {
+    const hole = course.holes[activeHoleIndex];
+    const oldPos = markerType === "tee" ? hole?.tee : hole?.green;
+    if (world.isBankrupt || !oldPos || (oldPos.x === newPos.x && oldPos.y === newPos.y)) return;
+    const action = { holeIndex: activeHoleIndex, position: newPos, oldPosition: oldPos };
+    const quote = markerType === "tee" ? quoteTeeGround(course, activeHoleIndex, "member", newPos, costMult) : null;
+    if (quote?.restore) {
+      setTeeReview({ action: { type: "MOVE_TEE", ...action }, quote });
+      return;
+    }
+    // The old putting surface remains in use and earns no salvage.
+    const net = quote?.net ?? computeTerrainChangeCost(course.tiles[newPos.y * course.width + newPos.x], "green", costMult, course.theme).net;
+    if (net > 0 && world.cash < net) {
+      if (markerType === "tee") setDraftTee(oldPos);
+      else setDraftGreen(oldPos);
+      setPaintFeedback(t("error.insufficientMove", { marker: markerType, amount: formatCurrency(Math.ceil(net)) }));
+      return;
+    }
+    if (markerType === "tee") commitTeeEdit({ type: "MOVE_TEE", ...action, quotedNet: net });
+    else {
+      dispatch({ type: "MOVE_GREEN", ...action });
+      void audio.playSfx("confirm");
+    }
   }
 
   function confirmWizardWithValues(tee: Point, green: Point) {
@@ -5631,35 +5674,23 @@ export default function App() {
     }
   }
 
-  function teePlacementCost(holeIndex: number, teeSet: TeeSet, point: Point): number {
-    const hole = course.holes[holeIndex];
-    if (!hole || point.x < 0 || point.y < 0 || point.x >= course.width || point.y >= course.height) return Infinity;
-    const old = getTeeBox(hole, teeSet);
-    const place = computeTerrainChangeCost(course.tiles[point.y * course.width + point.x], "tee", costMult, course.theme).net;
-    if (!old || (old.x === point.x && old.y === point.y)) return place;
-    const remove = computeTerrainChangeCost(course.tiles[old.y * course.width + old.x], "rough", costMult, course.theme).net;
-    return remove + place;
-  }
-
   function previewTeeBox(teeSet: TeeSet, point: Point): boolean {
     const hole = course.holes[activeHoleIndex];
     if (!hole) return false;
+    if (markerObstruction(course, point) || isWaterHazard(course.tiles[point.y * course.width + point.x])) { setPaintFeedback(t("grounds.occupied")); return false; }
     const prospective = withNormalizedHoleSetup({ ...hole, teeBoxes: { ...hole.teeBoxes, [teeSet]: point }, ...(teeSet === "member" ? { tee: point } : {}) });
     const issue = validateHoleCourseSetup(course, prospective).find((entry) => entry.code === "OUT_OF_BOUNDS" || entry.code === "DUPLICATE" || entry.code === "TEE_ORDER");
     if (issue) { setPaintFeedback(issue.message); return false; }
-    const netCost = teePlacementCost(activeHoleIndex, teeSet, point);
-    if (!Number.isFinite(netCost)) { setPaintFeedback("Tee location is out of bounds."); return false; }
-    setPendingTeePlacement({ holeIndex: activeHoleIndex, teeSet, point, netCost });
+    const quote = quoteTeeGround(course, activeHoleIndex, teeSet, point, costMult);
+    if (quote.restore) setTeeReview({ action: { type: "SET_TEE_BOX", holeIndex: activeHoleIndex, teeSet, position: point }, quote });
+    else setPendingTeePlacement({ holeIndex: activeHoleIndex, teeSet, point, netCost: quote.net });
     setPaintFeedback(null);
     return true;
   }
 
   function commitTeeBox(holeIndex: number, teeSet: TeeSet, point: Point, netCost: number) {
     if (netCost > world.cash) { setPaintFeedback(t("error.insufficientFunds", { amount: formatCurrency(Math.ceil(netCost)) })); return; }
-    dispatch({ type: "SET_TEE_BOX", holeIndex, teeSet, position: point });
-    setSelectedTeeSet(teeSet);
-    setPendingTeePlacement(null);
-    setPaintFeedback(null);
+    commitTeeEdit({ type: "SET_TEE_BOX", holeIndex, teeSet, position: point, quotedNet: netCost });
   }
 
   useEffect(() => {
@@ -5680,8 +5711,10 @@ export default function App() {
     const hole = course.holes[activeHoleIndex];
     if (!hole || !getTeeBox(hole, teeSet)) return;
     const remaining = TEE_SETS.filter((set) => set !== teeSet && getTeeBox(hole, set)).length;
-    if (remaining === 0 && !window.confirm("Remove the final tee? This hole will be incomplete and unavailable for new rounds.")) return;
-    dispatch({ type: "REMOVE_TEE_BOX", holeIndex: activeHoleIndex, teeSet });
+    const quote = quoteTeeGround(course, activeHoleIndex, teeSet, null, costMult);
+    const action = { type: "REMOVE_TEE_BOX" as const, holeIndex: activeHoleIndex, teeSet };
+    if (remaining === 0 || quote.restore) setTeeReview({ action, quote, finalTee: remaining === 0 });
+    else commitTeeEdit({ ...action, quotedNet: quote.net });
   }
 
   function setTeePar(teeSet: TeeSet, setting: ParSetting) {
@@ -5703,6 +5736,7 @@ export default function App() {
     if (course.tiles[point.y * course.width + point.x] !== "green") { setPaintFeedback(`Pin ${pinRotation} must sit on existing green terrain.`); return false; }
     const hole = course.holes[activeHoleIndex];
     if (!hole) return false;
+    if (markerObstruction(course, point)) { setPaintFeedback(t("grounds.occupied")); return false; }
     const prospective = withNormalizedHoleSetup({ ...hole, pinPositions: { ...hole.pinPositions, [pinRotation]: point }, ...(pinRotation === "A" ? { green: point } : {}) });
     const issue = validateHoleCourseSetup(course, prospective).find((entry) => entry.code === "DUPLICATE");
     if (issue) { setPaintFeedback(issue.message); return false; }
@@ -5737,6 +5771,29 @@ export default function App() {
       return;
     }
     
+    if (groundSelection && workspace === "design" && (editorMode === "OBSTACLE" || editorMode === "DECOR" || editorMode === "PAINT")) {
+      if (groundSelection.phase === "pick") {
+        if (decorationAtTile(course, x, y) || course.obstacles.some(o => o.x === x && o.y === y)) {
+          setGroundSelection({ phase: "review", point: { x, y } });
+          setPaintFeedback(null);
+        } else setPaintFeedback(t("grounds.pick"));
+      } else if (groundSelection.phase === "move") {
+        const { kind, from } = groundSelection;
+        const move = { type: "MOVE_GROUND_OBJECT" as const, kind, from, to: { x, y } };
+        const proposed = planGroundMove(course, move);
+        if (!proposed) { setPaintFeedback(t("grounds.occupied")); return; }
+        const deck = kind === "decor" && decorationAtTile(course, from.x, from.y);
+        if (deck) {
+          const route = crossingDetour(course, deck, decorationAtTile(proposed, x, y));
+          if (route && route.newSteps == null && !window.confirm(t("grounds.moveDeck"))) return;
+        }
+        dispatch(move);
+        setGroundSelection(null);
+        setPaintFeedback(null);
+      }
+      return;
+    }
+
     // Check if clicking on existing tee/green marker (direct interaction)
     // Only check if not already in HOLE_WIZARD mode (to avoid conflicts)
     if (editorMode !== "HOLE_WIZARD") {
@@ -5793,7 +5850,10 @@ export default function App() {
     if (editorMode === "OBSTACLE") {
       const existingIdx = course.obstacles.findIndex((o) => o.x === x && o.y === y);
       if (existingIdx >= 0) {
-        if (appProfile.gameplay.confirmBulldoze && !window.confirm(t("confirm.bulldoze"))) return;
+        if (appProfile.gameplay.confirmBulldoze || (world.constraints?.protectedTrees && course.obstacles[existingIdx].type === "tree")) {
+          setGroundSelection({ phase: "review", point: { x, y } });
+          return;
+        }
         const removal = naturalFeatureRemovalQuote({
           theme: course.theme,
           obstacle: course.obstacles[existingIdx],
@@ -5812,6 +5872,10 @@ export default function App() {
         }
         if (isWaterHazard(course.tiles[y * course.width + x])) {
           setPaintFeedback(t("error.obstacleWater"));
+          return;
+        }
+        if (objectSiteOccupied(course, { x, y })) {
+          setPaintFeedback(t("grounds.occupied"));
           return;
         }
         const plantId = obstaclePlantId;
@@ -5838,8 +5902,7 @@ export default function App() {
           setPaintFeedback(t("error.clubhouseRemove"));
           return;
         }
-        if (appProfile.gameplay.confirmSalvage && !window.confirm(t("confirm.salvage", { building: BUILDING_SPECS[existing.type].name.toLowerCase() }))) return;
-        dispatch({ type: "REMOVE_BUILDING", x, y });
+        setSiteToReview({ x, y });
         setPaintFeedback(null);
         return;
       }
@@ -5864,6 +5927,11 @@ export default function App() {
     }
     if (editorMode === "DECOR") {
       const existing = decorationAtTile(course, x, y);
+      if (existing && (decorationAction === "place" || (decorationAction === "remove" &&
+        (existing.kind === "bridge" || existing.kind === "boardwalk" || appProfile.gameplay.confirmSalvage)))) {
+        setGroundSelection({ phase: "review", point: { x, y } });
+        return;
+      }
       if (decorationAction === "remove") {
         if (!existing) { setPaintFeedback(t("decor.noneHere")); return; }
         dispatch({ type: "REMOVE_DECORATION", x, y });
@@ -6100,6 +6168,7 @@ export default function App() {
 
   useEffect(() => {
     const onPhotoKey = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       const target = event.target as HTMLElement | null;
       if (target?.matches("input,textarea,select,[contenteditable='true']") || event.key.toLowerCase() !== "p" || flow.base !== "in-game" || flow.modal) return;
       event.preventDefault();
@@ -6338,7 +6407,10 @@ export default function App() {
 
   const wizardHole = course.holes[activeHoleIndex];
   const wizardComplete = !!wizardHole?.tee && !!wizardHole.green;
-  const admission = useMemo(() => localHoleEligibility(course, activeHoleIndex), [course, activeHoleIndex]);
+  const showLocalControls = !!(live.canOpenLocalHole || live.localPlay?.playing);
+  const checkAdmission = wizardComplete && (showLocalControls || activeTutorial?.stage === "place-hole");
+  const admission = useMemo(() => checkAdmission ? localHoleEligibility(course, activeHoleIndex) : null,
+    [checkAdmission, course, activeHoleIndex]);
   const visitReview = reviewedVisits && reviewedVisits.scope.courseId === activeLayout.id
     && weekCloseReviewTarget(reviewedVisits, course, world.runSeed, world.week - 1)?.holeIndex === activeHoleIndex
     ? reviewedVisits : null;
@@ -6354,7 +6426,7 @@ export default function App() {
     exitHoleEditMode();
     prepareTutorialPaintCorridor();
   };
-  const localControls = live.canOpenLocalHole || live.localPlay?.playing ? <LocalHoleControls index={activeHoleIndex} admission={admission}
+  const localControls = showLocalControls && admission ? <LocalHoleControls index={activeHoleIndex} admission={admission}
     session={live.localPlay} onClose={live.closeLocalHole}
     onOpen={() => {
       if (live.openLocalHole(activeHoleIndex)) finishPlacement();
@@ -6400,6 +6472,7 @@ export default function App() {
   };
 
   function selectDesignItem(item: DesignCatalogItem) {
+    setGroundSelection(null);
     if (item.terrain) {
       activateTerrainEditing(terrainTool, item.terrain);
       return;
@@ -6548,7 +6621,7 @@ export default function App() {
             <button className="cc-tee-start" onClick={() => advanceTutorial("direct")}>{t("localHole.direct")}</button>
             : activeTutorial.stage === "place-hole" && wizardComplete ? <>
               {localControls}
-              {admission.canOpen && <button onClick={() => advanceTutorial("invite")}>{t("tutorial.preview.invite.action")}</button>}
+              {admission?.canOpen && <button onClick={() => advanceTutorial("invite")}>{t("tutorial.preview.invite.action")}</button>}
             </> : undefined}
           onAdvance={() => advanceTutorial()}
           onClassicWatch={canWatchClassicInvitation(activeTutorial, openingFingerprint) ? () => advanceTutorial("watch") : undefined}
@@ -6906,6 +6979,12 @@ export default function App() {
                   collapseSignal={designDockCollapseSignal}
                   tutorialActive={Boolean(activeTutorial)}
                   onSelect={selectDesignItem}
+                  managingGround={!!groundSelection}
+                  onManageGround={() => {
+                    setGroundSelection(groundSelection ? null : { phase: "pick" });
+                    setPaintFeedback(groundSelection ? null : t("grounds.pick"));
+                    if (!groundSelection && editorMode === "PAINT") setEditorMode("DECOR");
+                  }}
                   decorationAction={decorationAction}
                   onDecorationAction={setDecorationAction}
                   decorationRotation={decorationRotation}
@@ -6920,6 +6999,15 @@ export default function App() {
                 />
               </DeferredSurface>
               )}
+            {groundSelection?.phase === "review" && <GroundObjectDialog course={course} point={groundSelection.point}
+              cash={world.cash} costMult={costMult} protectedTrees={world.constraints?.protectedTrees}
+              onAction={dispatch} select={(selection) => {
+                setGroundSelection(selection);
+                setPaintFeedback(selection?.phase === "move" ? t("grounds.choose") : null);
+              }} />}
+            {teeReview && <TeeGroundDialog review={teeReview} cash={world.cash} onCancel={closeTeeReview} onChoose={commitTeeEdit} />}
+            {siteToReview && <BuildingSiteDialog course={course} cash={world.cash} costMult={costMult}
+              point={siteToReview} onClose={() => setSiteToReview(null)} onAction={dispatch} />}
             {showContextualInspector && !activeTutorial && (
               <DeferredSurface label={t("inspector.aria")}><ContextualInspectorPanel
                 courseName={course.name}
@@ -7148,7 +7236,7 @@ export default function App() {
             {/* HoverTooltip now rendered on canvas to avoid React re-renders */}
             {!activeTutorial && <Suspense fallback={null}><HoleMinimap
               key={viewMode}
-              course={activeOperatingCourse}
+              course={minimapCourse}
               following={followSelected && live.selectedId != null}
               closed={viewMode === "COZY" && (workspace === "operate" || (course.theme === "parkland" && !course.holes.some(hole => hole.tee || hole.green)))}
               viewport={minimapViewport}
@@ -7322,7 +7410,7 @@ export default function App() {
                       dispatch({ type: "REMOVE_OBSTACLE", x, y });
                     },
                   }}
-                  thumbnail={<HoleMinimap course={course} hole={course.holes[activeHoleIndex]} holeIndex={activeHoleIndex} thumbnail />}
+                  thumbnail={<HoleMinimap course={shotView} hole={course.holes[activeHoleIndex]} holeIndex={activeHoleIndex} thumbnail />}
                   onSetHoleIndex={(newIndex: number) => {
                     // Update hole.holeIndex in course
                     setCourse((c) => {

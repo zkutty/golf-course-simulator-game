@@ -1,3 +1,4 @@
+import { conflictsWithGroundEdit } from "../editor/groundEdits";
 import { isOwnedTile } from "../estate/estate";
 import { isTerrainUnlocked } from "../progression/progression";
 import { clearsStarterTree, isWaterHazard, occupiedMarkerIndices } from "./terrainRules";
@@ -248,6 +249,12 @@ export function prepareSurfaceFeatureEdit(
     if (finalTiles[index] === course.tiles[index]) continue;
     const x = index % course.width;
     const y = Math.floor(index / course.width);
+    if (conflictsWithGroundEdit(course, x, y, finalTiles[index])) {
+      const preview = noChangePreview(cash, { outOfBounds: 0, unowned: 0, locked: 0, protected: 1 },
+        [{ x, y, terrain: finalTiles[index], reason: "protected" }]);
+      return { feature: existing, intent, tiles: course.tiles, elevations: course.elevations,
+        obstacles: course.obstacles, preview: { ...preview, blockedBySite: true }, commitAllowed: false };
+    }
     if (!isOwnedTile(course, x, y) || markerIndices?.has(index)) {
       finalTiles[index] = course.tiles[index];
     }

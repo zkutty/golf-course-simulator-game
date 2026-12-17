@@ -2,6 +2,7 @@ import { effectiveHoleTemplateFidelity, requiredHoleTemplateAttribution } from "
 import { canonicalJson } from "../../utils/canonical";
 import { economicPressureForWorld, terrainCostMult } from "../balance/experience";
 import { isOwnedTile } from "../estate/estate";
+import { propertyAt } from "../models/siteOccupancy";
 import { buildingTiles } from "../models/buildings";
 import { activeCourseLayout, normalizeCourseLayouts } from "../models/courseLayouts";
 import { canPlaceDecoration, decorationCost, decorationTiles } from "../models/decorations";
@@ -445,6 +446,8 @@ export function planHoleTemplatePlacement(input: PlanHoleTemplatePlacementInput)
   });
 
   const affectedKeys = new Set(affectedInside.map(pointKey));
+  const propertyConflicts = affectedInside.filter(p => propertyAt(course, p.x, p.y));
+  if (propertyConflicts.length) addBlocker(blockers, { code: "building_conflict", message: "The blueprint crosses a facility or an access route.", action: "Move the blueprint clear of the site.", points: propertyConflicts });
   const buildingConflicts = course.buildings.flatMap(buildingTiles).filter((point) => affectedKeys.has(pointKey(point)));
   if (buildingConflicts.length > 0) addBlocker(blockers, { code: "building_conflict", message: "The blueprint overlaps an existing building.", action: "Move the placement or relocate the conflicting building.", points: buildingConflicts });
   const decorationConflicts = (course.decorations ?? []).flatMap(decorationTiles).filter((point) => affectedKeys.has(pointKey(point)));
