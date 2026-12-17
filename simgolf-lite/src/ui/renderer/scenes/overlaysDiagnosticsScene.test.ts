@@ -6,10 +6,12 @@ import type { RenderSnapshot } from "../RenderSnapshot";
 import { SceneSystemHost } from "../SceneSystemHost";
 import { createOverlaysDiagnosticsSceneSystem, playerShotGolferPose, type OverlayTickInput } from "./overlaysDiagnosticsScene";
 import { createRetainedShotMotion } from "../../../game/rules/shotMotion";
-import { resolveObstacleCollision } from "../../../game/rules/obstacleCollision";
-import { playerShotPlaybackFrame } from "../../../game/playerPro/shotPlayback";
+import { ELEVATION_STEP_YARDS, resolveObstacleCollision } from "../../../game/rules/obstacleCollision";
+import { playerShotPlaybackFrame, playerStrokeTimeline } from "../../../game/playerPro/shotPlayback";
 import type { PlayerPlayableRound, PlayerShotTrace } from "../../../game/models/playerProTypes";
 import { ISO_ROTATIONS, worldToIso } from "../../../game/render/iso";
+import { createPlayerShotPlaybackDriver } from "../../playerPro/usePlayerShotPlayback";
+import { createGreenRolloutSurfaceSampler } from "../../../game/greens/greenRollout";
 import type { PlayerShotPreview } from "../../../game/playerPro/playerPro";
 
 function point(x = 0, y = 0) {
@@ -498,4 +500,50 @@ describe("overlay and diagnostics scene ownership", () => {
     scene.system.destroy!();
     scene.sprites.forEach((sprite) => expect(sprite.destroy).toHaveBeenCalledOnce());
   });
+});
+
+
+it.each(ISO_ROTATIONS)("walks both Pro identities with grounded feet and a stationary retained ball at rotation %i", (rotation) => {
+  for (const partner of [false, true]) {
+    const scene = fixture({ atlasReady: () => true });
+    const course = { width: 16, height: 16, yardsPerTile: 5, tiles: Array(256).fill("green"),
+      elevations: Array.from({ length: 256 }, (_, index) => index % 16 / 4 + Math.floor(index / 16) / 8),
+      holes: [], obstacles: [] } as unknown as PlayerPlayableRound["course"];
+    const surface = createGreenRolloutSurfaceSampler({ ...course, holes: [] }, undefined);
+    const at = (x: number) => ({ point: { x, y: 5 }, heightYards: surface({ x, y: 5 }).height * ELEVATION_STEP_YARDS });
+    const putt = (from: number, to: number, holed: boolean) => createRetainedShotMotion({
+      identity: { shotId: `p${from}`, holeId: "h1", shotNumber: from, seed: 1, club: "Putter", style: "putt", modelVersion: "test" },
+      yardsPerTile: 5, from: at(from), landing: at(from), physicalRest: at(to), flight: null, rollPath: [at(from), at(to)], holed,
+    })!;
+    const first = putt(2, 4, false), second = putt(4, 5, true);
+    const shot = { id: "putts", club: "Putter", carryYards: 0, from: first.from.point, aim: second.physicalRest.point,
+      sharedOutcome: { motion: first }, greenPutting: { strokes: [second] } } as unknown as PlayerShotTrace;
+    const round = { id: "r1", phase: "flight", pendingShot: shot, shots: [], ball: shot.from, course,
+      ...(partner && { practicePartner: { status: "playing" } }) } as unknown as PlayerPlayableRound;
+    // Static overlay also accesses the other ball; mark the user's hole complete.
+    if (partner) round.scorecard = [{ complete: true }] as PlayerPlayableRound["scorecard"];
+    scene.system.create!({ ...snapshot(), playerRound: round });
+    const timeline = playerStrokeTimeline(shot, course), span = timeline.spans[1]!;
+    for (const [phase, elapsed] of [["walk", span.elapsedStart + 425],
+      ["turn", timeline.elapsedAt(span.strokeStart) - 250], ["settle", timeline.elapsedAt(span.strokeStart) - 100]] as const) {
+      const progress = timeline.progressAt(elapsed);
+      const frame = createPlayerShotPlaybackDriver(shot, { version: 1, shotId: shot.id, progress }, course).frame();
+      scene.system.tick(tickInput({ rotation, playerShotPlayback: frame }));
+      const diagnostics = scene.system.playerShotPlayback()!;
+      expect(diagnostics.phase).toBe(phase);
+      expect(diagnostics.point).toEqual(second.from.point);
+      expect(diagnostics.ball).toEqual(worldToIso(4.5, 5.5, second.from.heightYards / ELEVATION_STEP_YARDS, rotation));
+      expect(scene.system.tendedHoleId()).toBe("h1");
+      expect(diagnostics.golferFrame).toContain(`golfer${partner ? 1 : 0}_${phase === "walk" ? "walk" : "idle"}_`);
+      const point = diagnostics.golferPoint!;
+      const feet = worldToIso(point.x + .5, point.y + .5, surface(point).height, rotation);
+      for (const sprite of scene.sprites) {
+        expect(sprite.position).toMatchObject({ x: feet.x - 5, y: feet.y });
+        expect(sprite.anchor.y).toBe(69 / 72);
+      }
+      if (phase === "walk") expect(point.x).toBeGreaterThan(2);
+      else expect(point).toEqual(second.from.point);
+    }
+    scene.system.destroy!();
+  }
 });

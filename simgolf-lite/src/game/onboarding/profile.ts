@@ -26,6 +26,7 @@ export interface AppProfile {
     defaultGameSpeed: Exclude<SpeedName, "paused">;
     tickerVisible: boolean;
     momentCamera: boolean;
+    puttCloseUp: boolean;
   };
   graphics: {
     quality: "auto" | "high" | "medium" | "low";
@@ -79,6 +80,7 @@ export const DEFAULT_APP_PROFILE: AppProfile = {
     defaultGameSpeed: "1x",
     tickerVisible: true,
     momentCamera: false,
+    puttCloseUp: false,
   },
   graphics: {
     quality: "auto",
@@ -164,6 +166,7 @@ function normalizeProfile(value: unknown, storage?: StorageLike): AppProfile {
         : oneOf(gameplay.defaultGameSpeed, ["1x", "2x", "4x"], defaults.gameplay.defaultGameSpeed),
       tickerVisible: bool(gameplay.tickerVisible, defaults.gameplay.tickerVisible),
       momentCamera: bool(gameplay.momentCamera, defaults.gameplay.momentCamera),
+      puttCloseUp: bool(gameplay.puttCloseUp, defaults.gameplay.puttCloseUp),
     },
     graphics: {
       quality: oneOf(graphics.quality, ["auto", "high", "medium", "low"], defaults.graphics.quality),

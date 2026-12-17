@@ -26,6 +26,7 @@ import {
   SCENIC_CAMERA_MARGIN_TILES,
   clampScenicCameraCenter,
 } from "../../game/render/scenicSurround";
+export { playerPuttCloseUpFocus } from "./playerPuttCloseUp";
 
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM = 8;
@@ -85,6 +86,12 @@ export interface ViewportScreenRect {
   bottom: number;
 }
 
+export interface ViewportPuttCloseUpFocus {
+  id: string;
+  /** World positions including frozen elevation; ball paths, golfer origins and cup. */
+  points: readonly (Point & { elevation?: number })[];
+}
+
 /** Presentation facts for the live ball; never changes the simulation. */
 export interface ViewportFollowFocus {
   elevation?: number;
@@ -141,6 +148,8 @@ export interface ViewportInputConfig {
   /** Set only after an explicit public-golfer Follow action. */
   followGolferId?: number | null;
   onGolferFollowCanceled?: () => void;
+  puttCloseUp?: boolean;
+  onPuttCloseUpCanceled?: () => void;
   onRotationCommit(rotation: IsoRotation): void;
   onCameraUpdate?: (camera: CameraState) => void;
   /** Receives the initial target center and subsequent coordinate changes. */
@@ -165,6 +174,7 @@ export interface ViewportInputControllerPorts {
   resizeObserver?: typeof ResizeObserver;
   /** Measured overlay bounds in application-screen pixels, when visible. */
   followOcclusion?(): ViewportScreenRect | null;
+  puttCloseUpOcclusion?(): ViewportScreenRect | null;
 }
 
 export interface ViewportInputState {
@@ -370,6 +380,9 @@ export class ViewportInputController {
   private liveFollowFocus: { point: Point; elevation: number; movingBall: boolean; leading: boolean } | null = null;
   private followPreferredZoom: number | null = null;
   private followContextActive = false;
+  private puttReturn: ViewportInputFrame | null = null;
+  private puttCloseUpCanceled = false;
+  private puttFrameSignature: string | null = null;
   private keys = new Set<BindingAction>();
   private edgePointer: Point | null = null;
   private pan: PanState | null = null;
@@ -420,6 +433,11 @@ export class ViewportInputController {
 
   update(config: ViewportInputConfig): void {
     const previousToolRotation = this.config.rotation;
+    if (config.puttCloseUp !== this.config.puttCloseUp) {
+      if (!config.puttCloseUp) this.endPuttCloseUp();
+      this.puttCloseUpCanceled = false;
+    }
+    if (config.cameraState || config.openingWatch || config.openingFollow || config.followGolferId != null) this.endPuttCloseUp();
     if (config.followGolferId !== this.config.followGolferId) {
       this.followedGolferId = null;
       this.liveFollowFocus = null;
@@ -513,7 +531,7 @@ export class ViewportInputController {
   }
 
   autoFit(signature: string, firstFairway = false): void {
-    if (this.config.cameraState || this.lastAutoFitSignature === signature || this.watchReturn) return;
+    if (this.config.cameraState || this.lastAutoFitSignature === signature || this.watchReturn || this.puttReturn) return;
     const arrival = firstFairway && !this.lastAutoFitSignature && !this.config.showGridOverlays && !this.config.course.holes.some(hole => hole.tee || hole.green)
       ? this.config.course.buildings?.find(building => building.type === "clubhouse") : undefined;
     this.lastAutoFitSignature = signature;
@@ -534,6 +552,7 @@ export class ViewportInputController {
 
   applyReferenceCamera(reference: { id: string; center: Point; zoom: number; rotation: 0 | 1 | 2 | 3 } | null): void {
     if (!reference || this.lastReferenceId === reference.id) return;
+    this.endPuttCloseUp();
     this.lastReferenceId = reference.id;
     this.rotation = (reference.rotation * 90) as IsoRotation;
     const center = this.clampCenter(reference.center.x, reference.center.y, reference.zoom);
@@ -560,6 +579,7 @@ export class ViewportInputController {
 
   startFlyover(keys: FlyoverKey[]): void {
     if (keys.length === 0) return;
+    this.endPuttCloseUp();
     this.flyover = {
       keys,
       t0: this.now(),
@@ -578,7 +598,7 @@ export class ViewportInputController {
 
   followTarget(point: Point, options: ViewportFollowFocus = {}): void {
     const id = this.config.followGolferId;
-    if (id == null || this.golferFollowCanceled || this.flyover || this.config.openingWatch || this.config.cameraState) return;
+    if (id == null || this.golferFollowCanceled || this.flyover || this.config.openingWatch || this.config.cameraState || this.puttReturn) return;
     const elevation = options.elevation ?? 0;
     if (![point.x, point.y, elevation].every(Number.isFinite)) return;
     this.liveFollowFocus = { point: { ...point }, elevation, movingBall: options.movingBall === true, leading: !!options.lead };
@@ -669,6 +689,60 @@ export class ViewportInputController {
     const next = this.clampCenter(target.x, target.y);
     this.camera.tcx = next.x;
     this.camera.tcy = next.y;
+  }
+
+  /** A retained putting sequence owns a fixed envelope until it ends or input takes over. */
+  followPutt(focus: ViewportPuttCloseUpFocus | null): void {
+    if (!focus || !this.config.puttCloseUp || this.config.cameraState || this.config.openingWatch
+      || this.config.openingFollow || this.config.followGolferId != null || this.flyover) {
+      this.endPuttCloseUp();
+      return;
+    }
+    if (this.puttCloseUpCanceled || !this.camera.initialized || this.rotationTween || !focus.points.length) return;
+    const { width, height } = this.viewport();
+    const panel = this.ports.puttCloseUpOcclusion?.();
+    // The HUD is docked at bottom right. Reserve its full vertical band so
+    // the same composition works when the phone HUD spans almost all width.
+    const bottom = panel && panel.right > 0 && panel.left < width && panel.top < height && panel.bottom > 0
+      ? Math.min(height - 24, Math.max(80, panel.top - 24)) : height - (width <= 560 ? 176 : 150);
+    const signature = `${focus.id}:${width}:${height}:${bottom}:${this.rotation}`;
+    if (signature === this.puttFrameSignature) return;
+    const projected = focus.points.map(point => worldToIso(point.x, point.y, point.elevation ?? 0, this.rotation));
+    if (!projected.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) return;
+    const left = Math.min(...projected.map(point => point.x));
+    const right = Math.max(...projected.map(point => point.x));
+    const top = Math.min(...projected.map(point => point.y));
+    const base = Math.max(...projected.map(point => point.y));
+    const safe = { left: 28, right: width - 28, top: 66, bottom };
+    // Space above each origin includes the full golfer, putter and pin. World
+    // margins also bound the magnification on tiny tap-ins.
+    const zoom = Math.max(this.minimumZoom(), Math.min(3.2,
+      (safe.right - safe.left) / (right - left + 72),
+      Math.max(40, safe.bottom - safe.top) / (base - top + 94)));
+    const center = isoToWorld((left + right) / 2 - ((safe.left + safe.right) / 2 - width / 2) / zoom,
+      (top + base - 42) / 2 - ((safe.top + safe.bottom) / 2 - height / 2) / zoom, this.rotation);
+    this.puttReturn ??= { center: { x: this.camera.tcx, y: this.camera.tcy }, zoom: this.camera.tzoom };
+    this.puttFrameSignature = signature;
+    this.edgePointer = null;
+    this.setFrame({ center, zoom }, !this.config.cameraSmoothing, true);
+  }
+
+  private endPuttCloseUp(): void {
+    const restore = this.puttReturn;
+    this.puttReturn = null;
+    this.puttFrameSignature = null;
+    if (restore) this.setFrame(restore, true, false);
+  }
+
+  private cancelPuttCloseUp(): void {
+    if (!this.puttReturn) return;
+    this.puttCloseUpCanceled = true;
+    this.puttReturn = null;
+    this.puttFrameSignature = null;
+    this.camera.tcx = this.camera.cx;
+    this.camera.tcy = this.camera.cy;
+    this.camera.tzoom = this.camera.zoom;
+    this.config.onPuttCloseUpCanceled?.();
   }
 
   fitWholeCourse(snap: boolean): void {
@@ -1213,6 +1287,7 @@ export class ViewportInputController {
   }
 
   private cancelGolferFollow(): void {
+    this.cancelPuttCloseUp();
     if (this.config.followGolferId == null || this.golferFollowCanceled) return;
     // Latch immediately: the live renderer may tick before React receives the
     // cancellation, and must not pull a manual pan back to the golfer.

@@ -204,7 +204,7 @@ import {
 import { currentOpeningFingerprint, validHoleCount } from "./game/onboarding/invitedPreview";
 import { advanceOpeningPlaybackPhase, newOpeningDemo, openingPlaybackFrame, openingShots, openingTargetTiles } from "./game/onboarding/openingDemo";
 import { hashCanonicalValue } from "./utils/canonical";
-import { loadAppProfile, saveAppProfile, updateAppProfile, type AppProfile } from "./game/onboarding/profile";
+import { loadAppProfile, saveAppProfile, updateAppProfile, updateProfileTab, type AppProfile } from "./game/onboarding/profile";
 import { advisorMessages, allowsMessage, type AdvisorMessage } from "./game/advisor/advisor";
 import { INITIAL_SCREEN_FLOW, reduceScreenFlow } from "./app/screenFlow";
 // Pause must be available immediately, even when playback timers are suspended.
@@ -1133,6 +1133,10 @@ export default function App() {
   const consumeOperationsFocus = useCallback((nonce: number) => {
     setOperationsFocus((current) => current?.nonce === nonce ? undefined : current);
   }, []);
+  const setPuttCloseUp = useCallback((puttCloseUp: boolean) => {
+    updateProfileTab("gameplay", { puttCloseUp });
+  }, []);
+  const cancelPuttCloseUp = useCallback(() => setPuttCloseUp(false), [setPuttCloseUp]);
   const [followSelected, setFollowSelected] = useState(false);
   const [achievementQueue, setAchievementQueue] = useState<AchievementDefinition[]>([]);
   const [photoMode, setPhotoMode] = useState(false);
@@ -6730,6 +6734,8 @@ export default function App() {
                 playerRound={activePlayerRound}
                 playerShotAim={playerShotAim}
                 playerShotPlaybackRef={playerPlayback.frameRef}
+                puttCloseUp={effectiveAnimations && appProfile.gameplay.puttCloseUp}
+                onPuttCloseUpCanceled={cancelPuttCloseUp}
                 playerShotPreview={playerShotPreview}
                 openingMarker={openingMarker ?? live.localMarker}
                 openingWatch={openingMarker && !openingMarker.complete ? openingWatch : null}
@@ -6894,6 +6900,8 @@ export default function App() {
               onAim={setPlayerShotAim}
               onCommit={commitControlledShot}
               onSkipShot={activePlayerRound.pendingShot?.sharedOutcome?.motion ? playerPlayback.skip : undefined}
+              puttCloseUp={appProfile.gameplay.puttCloseUp}
+              onPuttCloseUpChange={effectiveAnimations ? setPuttCloseUp : undefined}
               onPreview={receivePlayerShotPreview}
               onAdvance={advanceControlledRound}
               onAutoFinish={autoFinishControlledRound}
@@ -6902,7 +6910,7 @@ export default function App() {
             />}
             {playerPro.activeChallengeGroupRound && !showPlayerPro && !activeTutorial && playerShotAim && <ChallengeGroupHud career={playerPro} world={world} day={live.status.dayIndex} aim={playerShotAim} onAim={setPlayerShotAim} onWorld={(source, nextWorld) => { const current = gameSession.getState(); if (current.world === source && nextWorld !== source) void commitChallengeWorld(current, nextWorld); }} />}
             </Suspense>
-            {playerRoundLocksEditing && <div role="status" style={{ position: "absolute", left: "50%", top: 54, transform: "translateX(-50%)", zIndex: 112, padding: "6px 10px", borderRadius: 8, background: "rgba(54,69,48,.92)", color: "white", fontSize: 12 }}>{t("playerPro.round.editLocked")}</div>}
+            {playerRoundLocksEditing && activePlayerRound?.phase !== "flight" && <div role="status" style={{ position: "absolute", left: "50%", top: 54, transform: "translateX(-50%)", zIndex: 112, padding: "6px 10px", borderRadius: 8, background: "rgba(54,69,48,.92)", color: "white", fontSize: 12 }}>{t("playerPro.round.editLocked")}</div>}
             {showProgression && !activeTutorial && <Suspense fallback={null}><ProgressionPanel reputation={world.reputation} onClose={() => setShowProgression(false)} /></Suspense>}
             {showTournaments && !activeTutorial && <Suspense fallback={null}><TournamentPanel course={activeOperatingCourse} world={world} currentDay={live.status.dayIndex} liveTournament={live.status.tournament} operationsFocus={operationsFocus?.system === "tournaments" ? operationsFocus as { system: "tournaments"; nonce: number } : undefined} onSchedule={bookTournament} onClose={() => { setShowTournaments(false); setOperationsFocus(undefined); }} /></Suspense>}
             {showLandOffice && !activeTutorial && <DeferredSurface label={t("land.title")}><LandOfficePanel course={course} world={world} selectedParcelId={selectedParcelId} onSelect={(parcelId) => setSelectedParcelId(parcelId)} onCenter={(center) => setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }))} onPurchase={purchaseParcel} onClose={() => setShowLandOffice(false)} /></DeferredSurface>}

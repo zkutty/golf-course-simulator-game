@@ -104,6 +104,7 @@ function GameplayTab({ profile, change, onProfileChange }: { profile: AppProfile
     <Row label={t("settings.edgeScrollSpeed")}><Range label={t("settings.edgeScrollSpeed")} value={p.edgeScrollSpeed} min={.5} max={2} step={.25} onChange={(edgeScrollSpeed) => change("gameplay", { edgeScrollSpeed })} /></Row>
     <Row label={t("settings.cameraSmoothing")}><Toggle label={t("settings.cameraSmoothing")} checked={p.cameraSmoothing} onChange={(cameraSmoothing) => change("gameplay", { cameraSmoothing })} /></Row>
     <Row label={t("settings.newsTicker")}><Toggle label={t("settings.newsTicker")} checked={p.tickerVisible} onChange={(tickerVisible) => change("gameplay", { tickerVisible })} /></Row>
+    <Row label={t("settings.puttCloseUp")} hint={t("settings.puttCloseUpHint")}><Toggle label={t("settings.puttCloseUp")} checked={p.puttCloseUp} onChange={(puttCloseUp) => change("gameplay", { puttCloseUp })} /></Row>
     <Row label={t("settings.momentCamera")} hint={t("settings.momentCameraHint")}><Toggle label={t("settings.momentCamera")} checked={p.momentCamera} onChange={(momentCamera) => change("gameplay", { momentCamera })} /></Row>
     <Row label={t("settings.confirmBulldoze")}><Toggle label={t("settings.confirmBulldoze")} checked={p.confirmBulldoze} onChange={(confirmBulldoze) => change("gameplay", { confirmBulldoze })} /></Row>
     <Row label={t("settings.confirmSalvage")}><Toggle label={t("settings.confirmSalvage")} checked={p.confirmSalvage} onChange={(confirmSalvage) => change("gameplay", { confirmSalvage })} /></Row>

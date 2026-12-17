@@ -44,7 +44,8 @@ const editableCourse: Course = { ...course, surfaceIntent: {
   }],
 } };
 
-function harness(overrides: Partial<ViewportInputConfig> = {}, followOcclusion?: () => ViewportScreenRect | null) {
+function harness(overrides: Partial<ViewportInputConfig> = {}, followOcclusion?: () => ViewportScreenRect | null,
+  puttCloseUpOcclusion?: () => ViewportScreenRect | null) {
   const element = new FakeEventSurface();
   const windowTarget = new EventTarget();
   vi.stubGlobal("window", windowTarget);
@@ -117,6 +118,7 @@ function harness(overrides: Partial<ViewportInputConfig> = {}, followOcclusion?:
     now: () => now,
     resizeObserver: FakeResizeObserver as unknown as typeof ResizeObserver,
     followOcclusion,
+    puttCloseUpOcclusion,
   });
   return {
     app, config, controller, element, overlay, terrain, windowTarget, world, stageListeners,
@@ -146,6 +148,103 @@ function keyEvent(key: string, code: string): Event {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("ViewportInputController", () => {
+  const puttFocus = { id: "putt-1", points: [
+    { x: 18.5, y: 11.5, elevation: 0 }, { x: 20.5, y: 12.5, elevation: 0 },
+  ] };
+
+  it.each(([0, 90, 180, 270] as const).flatMap(rotation => [[1280, 800], [390, 720], [342, 350]].map(
+    ([width, height]) => ({ rotation, width, height }),
+  )))("fits golfer, cup and putt above the HUD at $rotation in $width×$height", ({ rotation, width, height }) => {
+    const hud = { left: Math.max(14, width - 384), top: height - 144, right: width - 14, bottom: height - 12 };
+    const { controller, config, resize, advance } = harness({ rotation }, undefined, () => hud);
+    controller.initializeDefault();
+    resize(width, height);
+    const before = controller.cameraSnapshot();
+    controller.update({ ...config, puttCloseUp: true });
+    controller.followPutt(puttFocus);
+    advance(16);
+    for (const subject of puttFocus.points) {
+      const screen = controller.worldPointToScreen(subject.x, subject.y, subject.elevation);
+      expect(screen.x).toBeGreaterThan(24);
+      expect(screen.x).toBeLessThan(width - 24);
+      expect(screen.y - controller.cameraSnapshot().zoom * 50).toBeGreaterThan(54);
+      expect(screen.y + controller.cameraSnapshot().zoom * 14).toBeLessThan(hud.top - 12);
+    }
+    const steady = controller.cameraSnapshot();
+    controller.followPutt(puttFocus);
+    advance(16);
+    expect(controller.cameraSnapshot()).toEqual(steady);
+    controller.followPutt(null);
+    expect(controller.cameraSnapshot()).toEqual(before);
+  });
+
+  it("reframes for a late or resized HUD without changing the saved return frame", () => {
+    let hud: ViewportScreenRect | null = null;
+    const { controller, config } = harness({}, undefined, () => hud);
+    controller.initializeDefault();
+    const before = controller.cameraSnapshot();
+    controller.update({ ...config, puttCloseUp: true });
+    controller.followPutt(puttFocus);
+    for (const top of [420, 320]) {
+      hud = { left: 416, right: 786, top, bottom: 586 };
+      controller.followPutt(puttFocus);
+      expect(controller.worldPointToScreen(20.5, 12.5).y).toBeLessThan(top - 24);
+    }
+    controller.followPutt(null);
+    expect(controller.cameraSnapshot()).toEqual(before);
+  });
+
+  it.each(["pan", "wheel", "gesture", "key", "rotate", "jump", "fit"])("latches %s takeover during a smoothed close-up until explicitly reenabled", (input) => {
+    const onPuttCloseUpCanceled = vi.fn();
+    const { controller, config, element, windowTarget, advance } = harness({ cameraSmoothing: true, onPuttCloseUpCanceled });
+    controller.initializeDefault();
+    controller.update({ ...config, puttCloseUp: true });
+    controller.followPutt(puttFocus);
+    advance(16);
+    if (input === "pan") {
+      element.dispatchEvent(pointerEvent("pointerdown", { button: 2 }));
+      element.dispatchEvent(pointerEvent("pointermove", { clientX: 450 }));
+      element.dispatchEvent(pointerEvent("pointerup", { button: 2 }));
+    } else if (input === "wheel") {
+      element.dispatchEvent(Object.assign(new Event("wheel", { cancelable: true }), { deltaY: -20, deltaMode: 0, clientX: 400, clientY: 300 }));
+    } else if (input === "gesture") {
+      element.dispatchEvent(Object.assign(new Event("gesturestart", { cancelable: true }), { scale: 1 }));
+    } else if (input === "key") {
+      windowTarget.dispatchEvent(keyEvent("d", "KeyD"));
+      windowTarget.dispatchEvent(Object.assign(new Event("keyup"), { code: "KeyD" }));
+    } else if (input === "rotate") {
+      windowTarget.dispatchEvent(keyEvent("e", "KeyE"));
+    } else if (input === "jump") controller.jump({ x: 14, y: 6 });
+    else controller.fitWholeCourse(false);
+    const manual = controller.cameraSnapshot();
+    controller.followPutt(puttFocus);
+    controller.followPutt(null);
+    expect(controller.cameraSnapshot()).toEqual(manual);
+    expect(onPuttCloseUpCanceled).toHaveBeenCalledTimes(1);
+    controller.update({ ...config, puttCloseUp: false });
+    expect(controller.cameraSnapshot()).toEqual(manual);
+    controller.update({ ...config, puttCloseUp: true });
+    controller.followPutt(puttFocus);
+    expect(controller.cameraSnapshot().tzoom).not.toBe(manual.tzoom);
+  });
+
+  it("restores on toggle-off/skip and yields to existing camera modes", () => {
+    const { controller, config } = harness();
+    controller.initializeDefault();
+    const before = controller.cameraSnapshot();
+    controller.update({ ...config, puttCloseUp: true });
+    controller.followPutt(puttFocus);
+    controller.update({ ...config, puttCloseUp: false });
+    expect(controller.cameraSnapshot()).toEqual(before);
+    controller.update({ ...config, puttCloseUp: true, followGolferId: 3 });
+    controller.followPutt(puttFocus);
+    expect(controller.cameraSnapshot()).toEqual(before);
+    controller.update({ ...config, puttCloseUp: true, openingWatch: { id: "watch", points: [{ x: 2, y: 2 }] } });
+    const watch = controller.cameraSnapshot();
+    controller.followPutt(puttFocus);
+    expect(controller.cameraSnapshot()).toEqual(watch);
+  });
+
   it.each(["OBSTACLE", "DECOR"] as const)("holds a narrow %s placement still until the mouse reaches the edge", (mode) => {
     const { config, controller, resize, element, advance } = harness({ edgeScroll: true });
     controller.initializeDefault();

@@ -31,7 +31,7 @@ import { PLAYER_SHOT_CONTACT_FRACTION, type PlayerShotPlaybackFrame } from "../.
 import type { PlayerShotPreview } from "../../../game/playerPro/playerPro";
 import type { PlayerRoundCourseSnapshot } from "../../../game/models/playerProTypes";
 import { createGreenRolloutSurfaceSampler } from "../../../game/greens/greenRollout";
-import { GOLFER_DISPLAY_W, GOLFER_FEET_Y, GOLFER_FRAME_H, GOLFER_FRAME_W, PUTT_CONTACT_FRAME, SWING_CONTACT_FRAME, facingOctant, golferFrameName, golferPose } from "../../../game/render/golferSprites";
+import { GOLFER_DISPLAY_W, GOLFER_FEET_Y, GOLFER_FRAME_H, GOLFER_FRAME_W, PUTT_CONTACT_FRAME, SWING_CONTACT_FRAME, WALK_STRIDES_PER_TILE, facingOctant, golferFrameName, golferPose } from "../../../game/render/golferSprites";
 import { getGolferFrame, golfersAtlasReady } from "../../../render/atlas";
 import { buildLandscapeComponents, sampleVisualHeight, type VisualHeightfield } from "../../../game/render/landscapeGeometry";
 import { parklandFairwayPreview } from "../../../game/render/parklandFairwayPreview";
@@ -114,6 +114,7 @@ export interface PlayerShotRenderDiagnostics {
   ball: Point;
   shadow: Point;
   golferFrame: string | null;
+  golferPoint?: Point;
 }
 
 export function playerShotGolferPose(frame: PlayerShotPlaybackFrame, club: string, direction: Point, rotation: IsoRotation) {
@@ -435,13 +436,31 @@ export function createOverlaysDiagnosticsSceneSystem(
     movingBall.visible = movingShadow.visible = pose.phase !== "hole_out";
     movingBall.position.set(ball.x, ball.y); movingShadow.position.set(shadow.x, shadow.y);
     let golferFrame: string | null = null;
+    let golferPoint = motion.from.point;
     if (golferBase && golferTint) {
-      const drop = round?.course ? bunkerDepthAtWorld(round.course, motion.from.point.x + .5, motion.from.point.y + .5) : 0;
-      const origin = worldToIso(motion.from.point.x + .5, motion.from.point.y + .5,
-        motion.from.heightYards / ELEVATION_STEP_YARDS - drop, input.rotation);
       const aim = strokeIndex ? motion.physicalRest.point : pending.aim;
-      const spritePose = playerShotGolferPose(frame, motion.identity.club,
+      let spritePose = playerShotGolferPose(frame, motion.identity.club,
         { x: aim.x - motion.from.point.x, y: aim.y - motion.from.point.y }, input.rotation);
+      const transition = frame.transition;
+      const previous = transition && (transition.fromStrokeIndex
+        ? pending.greenPutting?.strokes?.[transition.fromStrokeIndex - 1] : pending.sharedOutcome?.motion);
+      if (transition && previous && !input.reducedMotion) {
+        const from = previous.from.point, to = motion.from.point;
+        golferPoint = { x: from.x + (to.x - from.x) * transition.walkProgress,
+          y: from.y + (to.y - from.y) * transition.walkProgress };
+        const walkFacing = facingOctant(to.x - from.x, to.y - from.y, input.rotation);
+        const puttFacing = facingOctant(aim.x - to.x, aim.y - to.y, input.rotation);
+        const turn = ((puttFacing - walkFacing + 12) % 8) - 4;
+        const facing = (walkFacing + Math.round(turn * transition.turnProgress) + 8) % 8;
+        spritePose = golferPose({ segKind: transition.phase === "walk" ? "walk" : null, segT: 0,
+          shot: null, facingOct: facing, walkPhase: Math.hypot(to.x - from.x, to.y - from.y)
+            * transition.walkProgress * WALK_STRIDES_PER_TILE, timeSec: 0, reaction: null });
+      }
+      const drop = round?.course ? bunkerDepthAtWorld(round.course, golferPoint.x + .5, golferPoint.y + .5) : 0;
+      // Locomotion follows the frozen green surface, including its fine slopes.
+      const elevation = transition && !input.reducedMotion ? physicalHeightAt(golferPoint)
+        : motion.from.heightYards / ELEVATION_STEP_YARDS - drop;
+      const origin = worldToIso(golferPoint.x + .5, golferPoint.y + .5, elevation, input.rotation);
       const playingPartner = round?.practicePartner?.status === "playing";
       const variant = playingPartner ? 1 : 0;
       golferTint.tint = playingPartner ? 0x236b9a : 0x467449;
@@ -472,8 +491,8 @@ export function createOverlaysDiagnosticsSceneSystem(
       contactEffect.ellipse(at.x, at.y, 5 + (1 - fade) * 8, 2 + (1 - fade) * 3);
       contactEffect.stroke({ color: 0xfff2bf, width: 1.5, alpha: fade * .7 });
     }
-    playerDiagnostics = { shotId: motion.identity.shotId, progress: frame.progress, motionProgress: frame.motionProgress, phase: frame.addressing ? "address" : pose.phase,
-      point: { ...pose.point }, heightYards: pose.heightYards, ball, shadow, golferFrame };
+    playerDiagnostics = { shotId: motion.identity.shotId, progress: frame.progress, motionProgress: frame.motionProgress, phase: frame.transition?.phase ?? (frame.addressing ? "address" : pose.phase),
+      point: { ...pose.point }, heightYards: pose.heightYards, ball, shadow, golferFrame, golferPoint: { ...golferPoint } };
   };
 
   const ensureDynamicDisplays = () => {
@@ -912,7 +931,7 @@ export function createOverlaysDiagnosticsSceneSystem(
     markPerf,
     finishFrame,
     tendedHoleId: () => tendedHole,
-    playerShotPlayback: () => playerDiagnostics ? { ...playerDiagnostics, point: { ...playerDiagnostics.point }, ball: { ...playerDiagnostics.ball }, shadow: { ...playerDiagnostics.shadow } } : null,
+    playerShotPlayback: () => playerDiagnostics ? { ...playerDiagnostics, point: { ...playerDiagnostics.point }, ball: { ...playerDiagnostics.ball }, shadow: { ...playerDiagnostics.shadow }, ...(playerDiagnostics.golferPoint && { golferPoint: { ...playerDiagnostics.golferPoint } }) } : null,
     terrainPreview: () => previewDiagnostics
       ? {
         ...previewDiagnostics,

@@ -763,7 +763,7 @@ function PlayerShotResult({ shot, nextLieYards }: { shot: PlayerShotTrace; nextL
   </section>;
 }
 
-function PracticePairCard({ round }: { round: PlayerPlayableRound }) {
+function PracticePairCard({ round, contacts }: { round: PlayerPlayableRound; contacts: number }) {
   const { t } = useI18n();
   const { opponent, practicePartner } = round;
   if (!opponent) return null;
@@ -771,13 +771,16 @@ function PracticePairCard({ round }: { round: PlayerPlayableRound }) {
   if (!practicePartner) return <strong>{t("practice.with", { name: opponent.name, strokes: opponent.projectedStrokes })}</strong>;
   const partner = partnerCard(practicePartner.shots);
   const player = partnerCard(round.shots);
+  // Only completed traces are on the card. Count visible strikes in the shared
+  // pending shot without disclosing its eventual penalties, result or winner.
+  const partnerPlaying = practicePartner.status === "playing";
   const pickedUp = practicePartner.status === "picked_up";
   const compare = partner.holed && player.holed && round.phase !== "conceded";
   return <section data-testid="practice-pair" data-status={practicePartner.status} aria-live="polite"
     style={{ marginTop: 8, padding: "7px 9px", borderRadius: 7, background: "#fffdf4", display: "grid", gap: 3 }}>
     <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 5 }}>
-      <strong>{t("practice.card", { name: t("practice.you"), score: player.total })}</strong>
-      <strong style={{ color: "#225778" }}>{t("practice.card", { name: opponent.name, score: pickedUp ? "—" : partner.total })}</strong>
+      <strong>{t("practice.card", { name: t("practice.you"), score: player.total + (partnerPlaying ? 0 : contacts) })}</strong>
+      <strong style={{ color: "#225778" }}>{t("practice.card", { name: opponent.name, score: pickedUp ? "—" : partner.total + (partnerPlaying ? contacts : 0) })}</strong>
     </div>
     <small style={{ color: "#225778" }}>{pickedUp ? t("practice.pickup")
       : t("practice.detail", { lie: lieLabel(partner.lie, t), putts: partner.putts, penalties: partner.penalties })}</small>
@@ -797,6 +800,8 @@ export function PlayerShotHud(props: {
   onConcede: () => void;
   onReturnToDesign: () => void;
   onSkipShot?: () => void;
+  puttCloseUp?: boolean;
+  onPuttCloseUpChange?: (enabled: boolean) => void;
   onPreview?: (preview: PlayerShotPreview) => void;
 }) {
   const { t, locale } = useI18n();
@@ -859,8 +864,13 @@ export function PlayerShotHud(props: {
   const yards = Math.round(Math.hypot(hole.pin.x - props.round.ball.x, hole.pin.y - props.round.ball.y) * yardsPerTile);
   const latestShot = props.round.shots.at(-1);
   const pendingShot = props.round.pendingShot;
-  const timeline = pendingShot ? playerStrokeTimeline(pendingShot) : null;
-  const pendingStroke = timeline?.strokes[timeline.indexAt(props.round.shotPresentation?.progress ?? 0)]?.identity ?? pendingShot;
+  const timeline = useMemo(() => pendingShot ? playerStrokeTimeline(pendingShot, props.round.course) : null,
+    [pendingShot, props.round.course]);
+  const progress = props.round.shotPresentation?.progress ?? 0;
+  const pendingStroke = timeline?.strokes[timeline.indexAt(progress)]?.identity ?? pendingShot;
+  const transition = timeline?.transitionAt(progress);
+  const playbackMessage = transition ? (transition.phase === "walk" ? "playerPro.shot.walkToPutt" : "playerPro.shot.lineUpPutt")
+    : pendingStroke?.club === "Putter" ? "playerPro.shot.putting" : "playerPro.shot.animation";
   const previewWindCues = appliedWindCues(newModel ? preview.expectedWind : preview.sharedOutcome?.appliedWind, locale);
 
   const useCaddie = () => {
@@ -910,7 +920,7 @@ export function PlayerShotHud(props: {
     setFlightNotice(null);
   };
 
-  const showFlightStrip = isPractice && props.round.phase === "flight";
+  const showFlightStrip = props.round.phase === "flight" && (isPractice || Boolean(props.puttCloseUp && props.onPuttCloseUpChange));
   return (
     <section role="region" aria-label={t("playerPro.shot.title")} data-testid="player-shot-hud" data-practice-flight={showFlightStrip || undefined} style={{ position: "absolute", zIndex: 215, right: 14, bottom: 78, width: "min(370px,calc(100% - 28px))", maxHeight: "calc(100% - 150px)", overflow: "auto", border: "2px solid #755824", borderRadius: 13, background: "linear-gradient(150deg,#fff9e7,#e9cd8c)", color: "#302819", boxShadow: "0 16px 38px rgba(0,0,0,.4)", padding: 12, boxSizing: "border-box", overflowWrap: "anywhere" }}>
       {!showFlightStrip && <header style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
@@ -918,7 +928,14 @@ export function PlayerShotHud(props: {
         <strong title={t("playerPro.shot.roundScore", { score: props.round.strokes + props.round.penalties })}>{props.round.strokes + props.round.penalties}</strong>
       </header>}
 
-      {isPractice && props.round.opponent && <PracticePairCard round={props.round} />}
+      {isPractice && props.round.opponent && <PracticePairCard round={props.round}
+        contacts={showFlightStrip && timeline ? timeline.spans.filter(span => progress >= span.contact).length : 0} />}
+      {props.onPuttCloseUpChange && (aiming || props.round.phase === "flight") &&
+        <label className="cc-putt-close-up" title={t("settings.puttCloseUpHint")}>
+          <input type="checkbox" data-testid="putt-close-up" checked={!!props.puttCloseUp}
+            onChange={(event) => props.onPuttCloseUpChange?.(event.currentTarget.checked)} />
+          {t("settings.puttCloseUp")}
+        </label>}
       {latestShot && props.round.phase !== "flight" && <PlayerShotResult shot={latestShot} nextLieYards={aiming && latestShot.holeId === hole.id ? yards : null} />}
       {aiming && <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
         <div>
@@ -1001,7 +1018,7 @@ export function PlayerShotHud(props: {
         {props.round.practicePartner?.status === "playing" && props.round.opponent &&
           <div data-testid="practice-partner-turn" style={{ color: "#225778", fontWeight: 800 }}>{t("practice.turn", { name: props.round.opponent.name })}</div>}
         {pendingStroke && <strong>{t("playerPro.shot.committedClub", { shot: pendingStroke.shotNumber, club: pendingStroke.club })}</strong>}
-        <div>{t(pendingStroke?.club === "Putter" ? "playerPro.shot.putting" : "playerPro.shot.animation")}</div>
+        <div data-testid="player-shot-action">{t(playbackMessage)}</div>
         {props.onSkipShot && <button type="button" data-testid="skip-player-shot" onClick={props.onSkipShot} style={{ display: "block", marginTop: 8 }}>{t("playerPro.shot.skipAnimation")}</button>}
       </div>}
       {props.round.phase === "hole_complete" && <button data-testid="next-player-hole" onClick={props.onAdvance} style={{ width: "100%", marginTop: 10 }}>{t(isPractice ? "practice.finish" : "playerPro.shot.next")}</button>}

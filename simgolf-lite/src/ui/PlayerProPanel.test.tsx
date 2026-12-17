@@ -49,15 +49,16 @@ function hudRound(newModel = true): PlayerPlayableRound {
     shots: [], pendingShot: null, rngSeed: 45, rngCursor: 0, autoPlay: false, rewardsApplied: false, startedWeek: 1, startedDay: 0 };
 }
 
-function renderRoundHud(career: PlayerProCareer, round: PlayerPlayableRound, aim: PlayerShotSelection["aim"], locale: Locale = "en", skip = false) {
+function renderRoundHud(career: PlayerProCareer, round: PlayerPlayableRound, aim: PlayerShotSelection["aim"], locale: Locale = "en", skip = false, closeUp?: boolean) {
   return renderToStaticMarkup(<I18nContext.Provider value={{ locale, setLocale: () => undefined, t: (key, params) => translate(locale, key, params) }}>
     <PlayerShotHud career={career} round={round} aim={aim} onAim={() => undefined} onCommit={() => undefined}
       onAdvance={() => undefined} onAutoFinish={() => undefined} onConcede={() => undefined} onReturnToDesign={() => undefined}
+      {...(closeUp !== undefined ? { puttCloseUp: closeUp, onPuttCloseUpChange: () => undefined } : {})}
       {...(skip ? { onSkipShot: () => undefined } : {})} />
   </I18nContext.Provider>);
 }
 
-function renderHud(options: { newModel?: boolean; club?: string; style?: PlayerShotSelection["style"]; locale?: Locale; locked?: boolean; phase?: PlayerPlayableRound["phase"]; skip?: boolean; blocked?: boolean; frozenPower?: number } = {}) {
+function renderHud(options: { newModel?: boolean; club?: string; style?: PlayerShotSelection["style"]; locale?: Locale; locked?: boolean; phase?: PlayerPlayableRound["phase"]; skip?: boolean; blocked?: boolean; frozenPower?: number; closeUp?: boolean } = {}) {
   const career: PlayerProCareer = createDefaultPlayerPro({ seed: 332 });
   career.skills = { power: 80, driving: 80, irons: options.locked ? 20 : 80, shortGame: 80, putting: 80, recovery: 80 };
   const round = hudRound(options.newModel ?? true);
@@ -79,7 +80,7 @@ function renderHud(options: { newModel?: boolean; club?: string; style?: PlayerS
     shotSlope: null };
   vi.spyOn(playerShots, "caddieShotGuidance").mockReturnValue({ selection, preview, shotSlope: null });
   const previewSpy = vi.spyOn(playerShots, "previewPlayableShot").mockReturnValue(preview);
-  const markup = renderRoundHud(career, round, selection.aim, options.locale, options.skip);
+  const markup = renderRoundHud(career, round, selection.aim, options.locale, options.skip, options.closeUp);
   return { markup, previewSpy, round };
 }
 
@@ -153,6 +154,33 @@ describe("Player shot styles and expected preview surface", () => {
     expect(markup).not.toContain("playerPro.shot.style.");
     expect(markup).toMatch(/data-testid="commit-player-shot" disabled=""/);
     expect(markup).toContain('role="alert"');
+  });
+
+  it("offers putt framing before and during play only when camera motion is available", () => {
+    expect(renderHud({ closeUp: false }).markup).toContain("Putt close-up");
+    vi.restoreAllMocks();
+    expect(renderHud({ phase: "flight", closeUp: true }).markup).toMatch(/data-testid="putt-close-up" checked=""/);
+    vi.restoreAllMocks();
+    expect(renderHud({ phase: "flight" }).markup).not.toContain('data-testid="putt-close-up"');
+  });
+
+  it.each(["waiting", "playing"] as const)("credits only the active golfer on contact (%s)", status => {
+    const career = createDefaultPlayerPro({ seed: 332 });
+    const round = playerShots.commitPlayerShot(hudRound(), career.skills,
+      { club: "7 Iron", aim: { x: 15, y: 5 }, power: 1, technique: "normal" });
+    round.kind = "exhibition";
+    round.opponent = { id: "r", name: "Morgan", skill: .7, projectedStrokes: 6, relationshipDelta: 0, wager: 0 };
+    round.practicePartner = { version: 1, status, shots: [] };
+    const card = (progress: number) => {
+      round.shotPresentation = { version: 1, shotId: round.pendingShot!.id, progress };
+      return renderRoundHud(career, round, round.course.holes[0]!.pin);
+    };
+    expect(card(.17)).toContain("You · 0");
+    expect(card(.17)).toContain("Morgan · 0");
+    expect(card(.18)).toContain(status === "waiting" ? "You · 1" : "You · 0");
+    expect(card(.18)).toContain(status === "playing" ? "Morgan · 1" : "Morgan · 0");
+    expect(card(.99)).not.toContain("won this hole");
+    expect(round.shots).toHaveLength(0);
   });
 
   it("exposes Skip animation only when an actual flight callback exists", () => {

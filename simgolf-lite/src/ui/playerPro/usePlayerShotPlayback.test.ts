@@ -88,3 +88,50 @@ it("resumes the actual lag and tap-in and makes exactly one completion claim", (
   expect(durations[1]).toBeGreaterThan(durations[2]);
   expect([completed, cups]).toEqual([1,1]);
 });
+
+import { createRetainedShotMotion } from "../../game/rules/shotMotion";
+import { playerStrokeTimeline } from "../../game/playerPro/shotPlayback";
+import type { PlayerRoundCourseSnapshot } from "../../game/models/playerProTypes";
+
+it("restores every putt transition phase with the ball held, then emits each contact and cup once", () => {
+  const course = { width: 12, height: 12, yardsPerTile: 5, tiles: Array(144).fill("green"), obstacles: [] } as unknown as PlayerRoundCourseSnapshot;
+  const at = (x: number) => ({ point: { x, y: 5 }, heightYards: 0 });
+  const putt = (from: number, to: number, holed: boolean) => createRetainedShotMotion({
+    identity: { shotId: `p${from}`, holeId: "h1", shotNumber: from, seed: 1, club: "Putter", style: "putt", modelVersion: "test" },
+    yardsPerTile: 5, from: at(from), landing: at(from), physicalRest: at(to), flight: null,
+    rollPath: [at(from), at(to)], holed,
+  })!;
+  const sequence = { id: "putts", club: "Putter", carryYards: 0, sharedOutcome: { motion: putt(2, 4, false) },
+    greenPutting: { strokes: [putt(4, 4.2, true)] } } as unknown as PlayerShotTrace;
+  const timeline = playerStrokeTimeline(sequence, course), span = timeline.spans[1]!;
+  for (const [phase, progress] of [["walk", timeline.progressAt(span.elapsedStart + 200)],
+    ["turn", timeline.progressAt(timeline.elapsedAt(span.strokeStart) - 250)], ["settle", timeline.progressAt(timeline.elapsedAt(span.strokeStart) - 100)]] as const) {
+    const saved = { version: 1 as const, shotId: sequence.id, progress };
+    const driver = createPlayerShotPlaybackDriver(sequence, saved, course);
+    const frame = driver.frame();
+    expect(frame).toMatchObject({ strokeIndex: 1, strokeProgress: 0, motionProgress: 0, addressing: true, transition: { phase } });
+    expect(driver.advance(100, true).frame).toEqual(frame);
+    expect(createPlayerShotPlaybackDriver(sequence, JSON.parse(JSON.stringify(driver.cursor())), course).frame()).toEqual(frame);
+    const events: string[] = [];
+    let completed = 0;
+    for (let index = 0; index < 200; index++) {
+      const result = driver.advance(20);
+      events.push(...result.events.map(event => event.kind));
+      if (result.complete) completed++;
+    }
+    expect(events).toEqual(["contact", "hole_out"]);
+    expect(completed).toBe(1);
+  }
+  // V1 saves use the same normalized before/after-contact positions as before locomotion.
+  for (const local of [.17, .19]) {
+    const progress = span.start + (span.end - span.start) * local;
+    const resumed = createPlayerShotPlaybackDriver(sequence, { version: 1, shotId: sequence.id, progress }, course);
+    const kinds: string[] = [];
+    for (let i = 0; i < 120; i++) kinds.push(...resumed.advance(20).events.map(event => event.kind));
+    expect(kinds).toEqual(local < .18 ? ["contact", "hole_out"] : ["hole_out"]);
+  }
+  const skipped = createPlayerShotPlaybackDriver(sequence, { version: 1, shotId: sequence.id, progress: span.start }, course);
+  expect(skipped.advance(0, false, true)).toMatchObject({ events: [], complete: true, frame: { strokeIndex: 1, progress: 1 } });
+  expect(skipped.frame().transition).toBeUndefined();
+  expect(skipped.advance(0, false, true).complete).toBe(false);
+});

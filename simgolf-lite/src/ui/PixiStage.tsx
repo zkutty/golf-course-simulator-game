@@ -592,6 +592,8 @@ export interface PixiStageProps {
   playerRound?: PlayerPlayableRound | null;
   playerShotAim?: PlayerProPoint | null;
   playerShotPlaybackRef?: React.RefObject<PlayerShotPlaybackFrame | null>;
+  puttCloseUp?: boolean;
+  onPuttCloseUpCanceled?: () => void;
   playerShotPreview?: PlayerShotPreview | null;
   openingMarker?: RenderSnapshot["openingMarker"];
   openingTargets?: RenderSnapshot["openingTargets"];
@@ -1511,6 +1513,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
     onOpeningFollowCanceled: props.onOpeningFollowCanceled,
     followGolferId: props.followSelected && !cameraState && !props.referenceCamera ? props.selectedGolferId : null,
     onGolferFollowCanceled: props.onGolferFollowCanceled,
+    puttCloseUp: Boolean(props.puttCloseUp && props.playerRound?.phase === "flight"
+      && !props.reducedMotion && !props.referenceCamera && !showGridOverlays),
+    onPuttCloseUpCanceled: props.onPuttCloseUpCanceled,
     onRotationCommit: setRotation,
     onCameraUpdate: props.onCameraUpdate,
     onCameraCenter,
@@ -1586,6 +1591,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     onPreviewTerrainStroke, onViewChange, onPickGolfer, props.animationsEnabled, props.cameraSmoothing, props.reducedMotion, props.edgeScroll,
     props.edgeScrollSpeed, props.graphicsQuality, props.keybindings, props.onCameraUpdate,
     props.onOpeningFollowCanceled, props.followSelected, props.selectedGolferId, props.referenceCamera, props.onGolferFollowCanceled, onSurfaceFeatureSelectionChange, props.openingWatch, props.openingFollow, props.openingMarker,
+    props.puttCloseUp, props.onPuttCloseUpCanceled, props.playerRound?.phase,
     props.playableShotMode, props.resolutionScale, props.showGolfers, rotation,
     selectedTeeSet, selectedTerrain, showGridOverlays, surfaceHeightAt, terrainTool,
     liveActive, golfersRef, worldCash]);
@@ -1603,10 +1609,34 @@ export function PixiStage(requestedProps: PixiStageProps) {
     let measuredAt = -Infinity;
     let measuredViewport = "";
     let inspectorBounds: { left: number; top: number; right: number; bottom: number } | null = null;
+    let measuredHud: Element | null = null;
+    let measuredHudAt = -Infinity;
+    let measuredHudViewport = "";
+    let hudBounds: { left: number; top: number; right: number; bottom: number } | null = null;
     const controller = new Controller(viewportInputConfigRef.current, {
       app, world, element,
       overlay: () => overlaysDiagnosticsSceneRef.current,
       terrain: () => terrainWaterSceneRef.current,
+      puttCloseUpOcclusion: () => {
+        const hud = element.closest(".cc-course-pane")?.querySelector('[data-testid="player-shot-hud"]') ?? null;
+        if (!hud) return null;
+        const now = performance.now();
+        const viewport = `${app.screen.width}:${app.screen.height}`;
+        if (hud !== measuredHud || viewport !== measuredHudViewport || now - measuredHudAt >= 250) {
+          measuredHud = hud;
+          measuredHudViewport = viewport;
+          measuredHudAt = now;
+          const stage = element.getBoundingClientRect();
+          const bounds = hud.getBoundingClientRect();
+          hudBounds = stage.width > 0 && stage.height > 0 && bounds.width > 0 && bounds.height > 0
+            ? { left: (bounds.left - stage.left) * app.screen.width / stage.width,
+              right: (bounds.right - stage.left) * app.screen.width / stage.width,
+              top: (bounds.top - stage.top) * app.screen.height / stage.height,
+              bottom: (bounds.bottom - stage.top) * app.screen.height / stage.height }
+            : null;
+        }
+        return hudBounds;
+      },
       followOcclusion: () => {
         const inspector = element.closest(".cc-course-pane")?.querySelector(".cc-golfer-inspector") ?? null;
         if (!inspector) return null;
@@ -4133,6 +4163,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
 
       const overlaysDiagnostics = overlaysDiagnosticsSceneRef.current;
       overlaysDiagnostics?.beginFrame(nowMs);
+      const controller = viewportInputControllerRef.current;
+      if (viewportInputConfigRef.current.puttCloseUp) {
+        controller?.followPutt(viewportInputControllerModuleRef.current?.playerPuttCloseUpFocus(
+          currentRenderSnapshotRef.current.playerRound, playerShotPlaybackRef?.current,
+        ) ?? null);
+      }
       const selectedGolfer = tickerSelectedGolferId == null
         ? null
         : golfersRef?.current?.find((golfer) => golfer.id === tickerSelectedGolferId) ?? null;

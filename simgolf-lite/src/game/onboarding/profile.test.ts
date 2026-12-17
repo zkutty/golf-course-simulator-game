@@ -16,6 +16,15 @@ function storage(seed: Record<string, string> = {}): Storage {
 describe("versioned app profile", () => {
   beforeEach(() => vi.stubGlobal("window", { dispatchEvent: vi.fn() }));
 
+  it("keeps putt framing opt-in for existing profiles and independent of moment follow", () => {
+    const store = storage({ coursecraft_app_profile_v5: JSON.stringify({ gameplay: { momentCamera: true } }) });
+    const profile = loadAppProfile(store);
+    expect(profile.gameplay).toMatchObject({ puttCloseUp: false, momentCamera: true });
+    profile.gameplay.puttCloseUp = true;
+    saveAppProfile(profile, store);
+    expect(loadAppProfile(store).gameplay).toMatchObject({ puttCloseUp: true, momentCamera: true });
+  });
+
   it("migrates the M14 profile and scattered audio/ambience keys", () => {
     const store = storage({
       coursecraft_app_profile_v1: JSON.stringify({ tutorialOffered: true, advisorFrequency: "important" }),
