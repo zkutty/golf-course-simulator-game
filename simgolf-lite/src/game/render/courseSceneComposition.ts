@@ -739,11 +739,13 @@ function shapeCandidates(course: Course, labels: ReadonlyMap<number, EvidenceLab
   for (const { label, cells } of [...groups.values()].sort((left, right) => left.label.evidence.ownerId.localeCompare(right.label.evidence.ownerId))) {
     const maxFragments = HABITAT_FRAGMENT_LIMITS[label.family];
     const seed = textSalt(`${label.family}:${label.evidence.ownerId}`);
-    const options = new Map<string, readonly HabitatTileCoordinate[]>();
+    const options = new Map<string, { occupied: readonly HabitatTileCoordinate[]; key: string; rank: number }>();
     const has = (x: number, y: number) => inside(course, { x, y }) && cells.has(cell(course, x, y));
     // The eligible families use 2-cell strips or 2x2 blocks in row-major order.
     const add = (occupied: readonly HabitatTileCoordinate[]) => {
-      options.set(occupied.map(pointKey).join(";"), occupied);
+      const key = occupied.map(pointKey).join(";");
+      const rank = mix32(seed ^ cell(course, occupied[0].x, occupied[0].y));
+      options.set(key, { occupied, key, rank });
     };
     // Only choose shapes already expressible by the reduced topology atlas.
     // We inspect all local source-edge possibilities, but render only a small,
@@ -760,10 +762,9 @@ function shapeCandidates(course: Course, labels: ReadonlyMap<number, EvidenceLab
     }
     const reserved = new Set<number>();
     const selected: (readonly HabitatTileCoordinate[])[] = [];
-    const orderedOptions = [...options.values()].sort((left, right) => right.length - left.length
-      || mix32(seed ^ cell(course, left[0].x, left[0].y)) - mix32(seed ^ cell(course, right[0].x, right[0].y))
-      || left.map(pointKey).join(";").localeCompare(right.map(pointKey).join(";")));
-    for (const occupied of orderedOptions) {
+    const orderedOptions = [...options.values()].sort((left, right) => right.occupied.length - left.occupied.length
+      || left.rank - right.rank || left.key.localeCompare(right.key));
+    for (const { occupied } of orderedOptions) {
       if (selected.length >= maxFragments) break;
       const conflictsWithSelectedFragment = occupied.some((point) => {
         for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {

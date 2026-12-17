@@ -173,13 +173,14 @@ function habitatClusters(obstacles: readonly Obstacle[]): readonly HabitatCluste
     .slice().sort((left, right) => left.y - right.y || left.x - right.x);
   const remaining = new Set(trees.map((_, index) => index));
   const clusters: HabitatCluster[] = [];
-  while (remaining.size > 0) {
-    const first = Math.min(...remaining);
+  // Indices enter in ascending order and are only deleted. A live Set
+  // iterator visits the same surviving trees without copying the forest.
+  for (const first of remaining) {
     remaining.delete(first);
     const members = [first];
     for (let cursor = 0; cursor < members.length; cursor++) {
       const source = trees[members[cursor]];
-      for (const candidate of [...remaining]) {
+      for (const candidate of remaining) {
         const target = trees[candidate];
         const dx = source.x - target.x;
         const dy = source.y - target.y;
@@ -203,11 +204,13 @@ function habitatClusters(obstacles: readonly Obstacle[]): readonly HabitatCluste
 }
 
 function treeDistance(cluster: HabitatCluster, x: number, y: number): number {
-  return Math.sqrt(Math.min(...cluster.trees.map((tree) => {
+  let closest = Infinity;
+  for (const tree of cluster.trees) {
     const dx = tree.x - x;
     const dy = tree.y - y;
-    return dx * dx + dy * dy;
-  })));
+    closest = Math.min(closest, dx * dx + dy * dy);
+  }
+  return Math.sqrt(closest);
 }
 
 function tierFor(distance: number): HabitatCompositionTier | null {
