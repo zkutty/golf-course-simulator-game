@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceNeeds, cartPassDue, initialNeeds, noticeNeeds, relieveNeeds, serviceBudget } from "./golferNeeds";
+import { advanceNeeds, cartPassDue, initialNeeds, noticeNeeds, relieveNeeds, serviceBudget, serviceHint } from "./golferNeeds";
 import { DEFAULT_WORLD } from "../models/defaults";
 import type { Course, Terrain } from "../models/types";
 import { recordLivingClubRound } from "../livingClub/livingClub";
@@ -85,6 +85,17 @@ describe("witnessed play and refreshment stops", () => {
     expect(again.livingClub?.regulars.map(r => r.id)).toEqual(["b"]);
     expect(again.livingClub?.regulars[0].history.map(v => v.day)).toEqual([0, 1]);
   });
+  it("distinguishes a missing shift from a closed route and respects a service limit", () => {
+    const thirsty = { hunger: 12, thirst: 78 };
+    expect(serviceHint(thirsty, beverage, false)).toBe("staff");
+    expect(serviceHint(thirsty, { ...beverage, passes: 0 }, false)).toBe("passes");
+    expect(serviceHint(thirsty, beverage, true, "limit")).toBeUndefined();
+    expect(serviceHint(thirsty, beverage, true, "cost")).toBe("price");
+    expect(serviceHint(thirsty, beverage, true)).toBeUndefined();
+    expect(serviceHint({ hunger: 80, thirst: 10 }, beverage, false)).toBe("food");
+    expect(serviceHint({ hunger: 10, thirst: 10 }, beverage, false)).toBeUndefined();
+  });
+
   it("records a mobile sale once, independently of shops, mood messages and the first fee", () => {
     const { a, live } = stop();
     const fee = structuredClone(live.receipts);

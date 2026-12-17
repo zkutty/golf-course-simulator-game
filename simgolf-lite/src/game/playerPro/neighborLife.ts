@@ -1,5 +1,5 @@
 import { stableGolferSeed } from "../live/capabilities";
-import { advanceNeeds, cartPassDue, initialNeeds, relieveNeeds, serviceBudget, wantsRefreshment, wantsSnack } from "../live/golferNeeds";
+import { advanceNeeds, cartPassDue, initialNeeds, relieveNeeds, serviceBudget, serviceHint, wantsRefreshment, wantsSnack } from "../live/golferNeeds";
 import { groupTimeParMinutes, isStaffOnDuty } from "../live/pace";
 import type { CourseOperations, StaffMember } from "../models/types";
 import { BUILDING_SPECS } from "../models/buildings";
@@ -68,7 +68,11 @@ export function neighborNeeds(group: NeighborGroup, seat: number, frame: Opening
     const fraction = settledCount(group, frame) / group.plan.shots.length;
     needs = advanceNeeds(needs, minutePerHole * fraction, temperatureF);
   }
-  return { needs, stops: stops.slice(-3) };
+  const stop = frame.complete ? stops.at(-1) : undefined;
+  const observed = stop?.hole === group.index + 1 ? stop.kind : undefined;
+  const hint = observed && serviceHint(needs, cart, attendants.some(a => isStaffOnDuty(a, card.length * minutePerHole)),
+    observed === "expensive" ? "cost" : observed === "limit" ? "limit" : undefined);
+  return { needs, stops: stops.slice(-3), hint };
 }
 
 /** Speak only about a visible ball at rest. The waiting partner calls the

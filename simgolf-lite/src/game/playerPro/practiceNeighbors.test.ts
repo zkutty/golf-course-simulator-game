@@ -299,6 +299,7 @@ describe("neighbor service and conversation", () => {
     staff[1]!.shiftStart = 300;
     const closed = read();
     expect(closed.stops[0]?.kind).toBe("thirsty");
+    expect(read().hint).toBe(closed.needs.thirst >= 50 ? "staff" : undefined);
     expect(closed.needs.thirst).toBeGreaterThan(service.needs.thirst);
     staff[1]!.shiftStart = 0;
     cart.price = 80;

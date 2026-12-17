@@ -1,3 +1,4 @@
+import { serviceHint } from "../game/live/golferNeeds";
 import { courseRemark, invitationStatus } from "../game/live/courseEncounters";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Course, CourseOperations, PacePreset, PinRotation, TeeSet, WeekResult, World } from "../game/models/types";
@@ -65,6 +66,7 @@ export function createLivePopulationPublisher() {
 export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> & { beverage?: Partial<CourseOperations["beverage"]> };
 
 export interface SelectedGolferDetail {
+  serviceHint?: ReturnType<typeof serviceHint>;
   needs?: import("../game/live/golferNeeds").GolferNeeds;
   snack?: import("../game/live/golferNeeds").SnackStop;
   remark?: import("../game/live/courseEncounters").CourseRemark;
@@ -213,6 +215,11 @@ function buildSelected(
     mood: g.mood,
     thought: g.thought,
     needs: g.needs,
+    serviceHint: !g.finished && !g.tournamentId && g.courseId ? serviceHint(g.needs,
+      live.operationsByCourse?.[g.courseId]?.beverage,
+      (live.beverageCoverageByCourse?.[g.courseId] ?? 0) > 0,
+      g.refreshment?.hole === g.scoredHoles && (g.refreshment.result === "cost" || g.refreshment.result === "limit")
+        && (g.lastRefreshmentAt ?? -1) < g.refreshment.minute ? g.refreshment.result : undefined) : undefined,
     snack: g.snack,
     remark: courseRemark(g, live.dayMinute),
     refreshment: g.refreshment,

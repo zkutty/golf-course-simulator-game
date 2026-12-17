@@ -48,3 +48,4 @@
 .cc-golfer-inspector .cc-golfer-memories summary:focus-visible { outline: 3px solid #fff; }
 .cc-golfer-inspector .cc-golfer-memories ol { list-style: none; margin: 0; padding: 0; }
 .cc-golfer-memories li + li { padding-top: .375rem; }
+.cc-golfer-hint { margin-top: .4rem; line-height: 1.4; font-style: italic; }

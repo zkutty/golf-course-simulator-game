@@ -113,7 +113,7 @@ export function GolferInspector(props: {
         {props.setupDifficulty != null ? ` · ${translateCurrent("courseSetup.difficultyDelta", { delta: props.setupDifficulty.toFixed(1) })}` : ""}
       </div>
 
-      <GolferNeedsDisplay needs={selected.needs}
+      <GolferNeedsDisplay needs={selected.needs} hint={selected.serviceHint}
         activity={selected.remark && t(`live.remark.${selected.remark}`, { guest: selected.name })} />
 
       {(selected.refreshment || selected.lastDrink || selected.sharedShot || selected.snack) && <section className="cc-golfer-section" data-testid="golfer-encounters">

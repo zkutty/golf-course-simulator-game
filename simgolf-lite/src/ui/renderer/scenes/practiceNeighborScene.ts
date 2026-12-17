@@ -106,7 +106,7 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
           course: group.course, effectiveTiles: group.course.tiles, openingMarker: moving,
           surfaceHeightAt: snapshot.surfaceHeightAt, rotation: snapshot.rotation, reducedMotion: false,
         }, 4, group.cursor.golferIds, marker.complete && display.life ? {
-          progress: (GAP - group.cursor.waitMs - 850) / 2750,
+          progress: (GAP - group.cursor.waitMs - 900) / 2750,
           guests: display.life.members.map(m => m.served),
         } : undefined);
         // Stack captions above both heads at close zoom. A pin can sit well
@@ -128,7 +128,8 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
             const at = screen.toLocal(guest.center, layer);
             const height = at.y - screen.toLocal(guest.head, layer).y;
             const scale = Math.max(.45, height / 19);
-            const side = at.x < panelEdge(at.y) + 28 * scale || at.x < screen.toLocal(project(group.route[group.cursor.card!.length - 1]!.pin), layer).x ? 1 : -1;
+            const towardHand = guest.arms[0]!.shoulder.x < guest.chest.x ? -1 : 1;
+            const side = at.x < panelEdge(at.y) + 20 * scale ? 1 : towardHand;
             drawHandoff(attendant, at, side, scale, handoff, false);
             attendant.alpha = Math.min(1, handoff * 6, (1 - handoff) * 6);
           }

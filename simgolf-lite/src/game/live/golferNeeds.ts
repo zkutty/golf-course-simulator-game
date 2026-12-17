@@ -1,10 +1,23 @@
 import { mulberry32 } from "../../utils/rng";
+import type { CourseOperations } from "../models/types";
 import type { Golfer, LiveState } from "./types";
 
 /** Each gauge measures an unmet need. Zero is full, 100 is very hungry or thirsty. */
 export interface GolferNeeds {
   hunger: number;
   thirst: number;
+}
+
+/** Give the operator a concrete remedy only when the relevant facts are
+ * known. An unavailable pass and an unaffordable offer need different fixes. */
+export function serviceHint(needs?: GolferNeeds, cart?: CourseOperations["beverage"], covered?: boolean,
+  refusal?: "cost" | "limit"): "price" | "food" | "passes" | "staff" | undefined {
+  if (!needs || refusal === "limit") return;
+  if (refusal === "cost") return "price";
+  if (needs.hunger >= 65 && needs.hunger > needs.thirst) return "food";
+  if (!cart || needs.thirst < 50) return;
+  if (cart.menu === "off" || cart.passes === 0) return "passes";
+  if (covered === false) return "staff";
 }
 
 export interface SnackStop {

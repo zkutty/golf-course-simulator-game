@@ -1,8 +1,8 @@
-import type { GolferNeeds } from "../game/live/golferNeeds";
+import type { GolferNeeds, serviceHint } from "../game/live/golferNeeds";
 import { useI18n } from "../i18n/useI18n";
 import "./GolferLife.css";
 
-export function GolferNeedsDisplay({ needs, activity }: { needs?: GolferNeeds; activity?: string }) {
+export function GolferNeedsDisplay({ needs, activity, hint }: { needs?: GolferNeeds; activity?: string; hint?: ReturnType<typeof serviceHint> }) {
   const { t } = useI18n();
   if (!needs && !activity) return null;
   return <div className="cc-golfer-life">
@@ -27,6 +27,7 @@ export function GolferNeedsDisplay({ needs, activity }: { needs?: GolferNeeds; a
     </div>}
     {activity && <div className="cc-golfer-activity" role="status" aria-label={t("golfer.needs.activity")}
       data-testid="golfer-activity">{activity}</div>}
+    {hint && <div className="cc-golfer-hint">{t(`golfer.hint.${hint}`)}</div>}
   </div>;
 }
 

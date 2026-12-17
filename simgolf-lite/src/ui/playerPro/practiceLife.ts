@@ -36,7 +36,7 @@ export function practiceLife(group: NeighborGroup, frame: OpeningPlaybackFrame, 
     if (old) spoken[0] = t("practice.life.reunion", { name: roster[1].name, hole: old.hole });
   }
   const members = roster.map((guest, i) => {
-    const { needs, stops } = neighborNeeds(group, i, frame);
+    const { needs, stops, hint } = neighborNeeds(group, i, frame);
     const last = stops.at(-1);
     const current = frame.complete && last?.hole === index + 1 ? last.kind : undefined;
     const served = current === "snack" || current === "beer" || current === "refreshment";
@@ -46,7 +46,7 @@ export function practiceLife(group: NeighborGroup, frame: OpeningPlaybackFrame, 
       return prefix + " · " + t(`practice.life.${stop.kind}`);
     });
     const memories = [...records, ...events.slice(-3).reverse(), ...golferMemoryLines(guest.regular, roster[1 - i]!.id)];
-    return { needs, memories, current, served };
+    return { needs, memories, current, served, hint };
   });
   if (phase === "first" || phase === "second") {
     const order = members.flatMap((m, i) => m.current ? [i] : []);

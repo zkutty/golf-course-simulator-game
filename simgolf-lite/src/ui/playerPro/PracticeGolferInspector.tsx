@@ -3,7 +3,7 @@ import type { MessageKey } from "../../i18n/catalog";
 import type { Translator } from "../../i18n/context";
 import { useI18n } from "../../i18n/useI18n";
 import { GolferNeedsDisplay, GolferMemories } from "../GolferLife";
-import type { GolferNeeds } from "../../game/live/golferNeeds";
+import type { GolferNeeds, serviceHint } from "../../game/live/golferNeeds";
 import "./PracticeGolferInspector.css";
 
 // The renderer supplies only observed shots and holes. No plan or projected
@@ -33,6 +33,7 @@ export type PracticeGolferDetail = {
   favoriteHole?: number;
   thought?: string;
   needs?: GolferNeeds;
+  hint?: ReturnType<typeof serviceHint>;
   activity?: string;
   memories?: readonly string[];
   color?: string;
@@ -115,7 +116,7 @@ function GolferCard({ golfer: g, following, onFollow }: Pick<Props, "following" 
         <b>{t("practice.people.strokes", { count: g.strokes })}</b></div>
       {action}
     </div>
-    <GolferNeedsDisplay needs={g.needs} activity={g.activity} />
+    <GolferNeedsDisplay needs={g.needs} hint={g.hint} activity={g.activity} />
     {holes.length > 0 && <details data-testid="practice-golfer-scorecard">
       <summary>{t("practice.people.card", { count: holes.length, score: score(holes.reduce((n, h) => n + h.strokes - h.par, 0), t) })}</summary>
       <ol>{holes.map(h => <li key={h.hole}>{t("golfer.scorecard.entry", { ...h, score: score(h.strokes - h.par, t) })}</li>)}</ol>
