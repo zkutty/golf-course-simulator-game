@@ -201,6 +201,10 @@ test("ZK-813 keyboard launch and pointer first-hole workflow stay localized and 
     const state = pixi?.viewportInputState();
     return state?.attached && state.camera.initialized && !!pixi?.normalFrame();
   });
+  // A scene snapshot can precede the first frame presented to the player.
+  // Keep renderer startup separate from the five-second drag geometry check.
+  await page.getByTestId("course-renderer-loading").waitFor({ state: "hidden" });
+  await expect(page.getByTestId("course-renderer-error")).toHaveCount(0);
   await page.evaluate(() => window.__coursecraftPixiTest!.fitWholeCourse());
   const route = await page.evaluate(() => {
     const surface = window.__coursecraftTest!.terrainSurfaceState();
