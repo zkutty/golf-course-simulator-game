@@ -1,3 +1,4 @@
+import { GREEN_FEE_MAX } from "../models/greenFee";
 import type { Course, World } from "../models/types";
 import { updateLayout } from "../models/courseLayouts";
 import { applyPropertyCommand, normalizePropertyCourse, type PropertyCommand } from "../property/property";
@@ -86,8 +87,8 @@ export function applyOperationsCommand(
     return applyPropertyCommand(course, world, command.command);
   }
   if (command.type === "SET_COURSE_GREEN_FEE") {
-    if (!Number.isFinite(command.greenFee) || command.greenFee < 0) {
-      return { ok: false, course, world, message: "Green fee must be a non-negative amount." };
+    if (!Number.isFinite(command.greenFee) || command.greenFee < 0 || command.greenFee > GREEN_FEE_MAX) {
+      return { ok: false, course, world, message: `Green fee must be between $0 and $${GREEN_FEE_MAX}.` };
     }
     const amount = Math.round(command.greenFee);
     if (world.constraints?.fixedGreenFee != null && amount !== world.constraints.fixedGreenFee) {

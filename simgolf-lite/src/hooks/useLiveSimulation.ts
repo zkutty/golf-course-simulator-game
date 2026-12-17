@@ -130,6 +130,7 @@ export interface LiveStatus {
   };
   pace: {
     courseId: string;
+    bookedGreenFee?: number;
     preset: PacePreset;
     teeIntervalMinutes: number;
     maxGroupSize: number;
@@ -166,6 +167,7 @@ function paceStatus(live: LiveState, course: Course, world: World): LiveStatus["
   const active = (live.groups ?? []).filter((group) => group.courseId === layout.id && group.startedAt != null && group.finishedAt == null);
   const coursePace = live.pace?.perCourse[layout.id];
   return {
+    bookedGreenFee: !live.tournament && live.perCourse?.[layout.id]?.arrivals ? live.perCourse[layout.id].bookedGreenFee : undefined,
     courseId: layout.id, preset: operations.preset, teeIntervalMinutes: operations.teeIntervalMinutes,
     maxGroupSize: operations.maxGroupSize, groupsOnCourse: active.length,
     blockedGroups: active.filter((group) => group.blocked).length,

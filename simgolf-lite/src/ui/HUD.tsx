@@ -1,4 +1,6 @@
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
+import { GREEN_FEE_MAX } from "../game/models/greenFee";
+import { GreenFeePolicy } from "./GreenFeePolicy";
 import { formatCurrency, formatNumber, formatWeekLabel } from "../i18n/format";
 import type { TutorialTarget } from "../game/onboarding/tutorial";
 import type { SculptBrush, SculptRadius } from "../game/models/sculpt";
@@ -155,6 +157,7 @@ export function HUD(props: {
   onStartTutorial: () => void;
   tutorialTarget?: TutorialTarget;
   publicThreeHoleOperation?: boolean;
+  bookedFee?: number;
   managementFocus?: { target: "pricing" | "maintenance" | "financing"; nonce: number };
   onManagementFocusHandled?: (nonce: number) => void;
   biomeContext?: BiomeUiTheme;
@@ -1645,8 +1648,8 @@ export function HUD(props: {
                   ref={managementTargetRef("pricing")}
                   data-testid="management-pricing-target"
                   type="range"
-                  min={20}
-                  max={150}
+                  min={0}
+                  max={GREEN_FEE_MAX}
                   value={course.baseGreenFee}
                   disabled={world.constraints?.fixedGreenFee != null}
                   onChange={(e) => setGreenFee(Number(e.target.value))}
@@ -1654,6 +1657,7 @@ export function HUD(props: {
                 />
               </label>
 
+              <GreenFeePolicy course={course} world={world} bookedFee={props.bookedFee} quick />
               <label data-tutorial-target="maintenance" style={{ display: "block" }}>
                 <T id="auto.ui.hud.maintenance.budget" />{world.maintenanceBudget}<T id="auto.ui.hud.wk" /><input
                   ref={managementTargetRef("maintenance")}

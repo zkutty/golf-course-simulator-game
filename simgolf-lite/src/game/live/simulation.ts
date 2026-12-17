@@ -146,6 +146,7 @@ export function createLiveState(
   });
   const perCourse = Object.fromEntries(courseViews.map(({ layout }) => [layout.id, {
     courseName: layout.name,
+    bookedGreenFee: layout.greenFee,
     arrivals: arrivals.filter((arrival) => arrival.courseId === layout.id).length,
     roundsStarted: 0,
     roundsFinished: 0,
@@ -537,7 +538,7 @@ export function stepLive(
     // Hosted-event players are in the contracted field; the sponsor/hosting
     // award is settled after results instead of charging each entrant a fee.
     if (!first.tournament) {
-      const fee = layoutById(course, courseId)?.greenFee ?? course.baseGreenFee;
+      const fee = courseStats?.bookedGreenFee ?? layoutById(course, courseId)?.greenFee ?? course.baseGreenFee;
       cashDelta += fee * golfers.length;
       state.greenFeeCollected += fee * golfers.length;
       golfers.forEach((golfer) => { golfer.spent += fee; });
@@ -736,7 +737,7 @@ export function stepLive(
         g.scoredHoles >= g.holePar.length;
       const courseId = g.courseId ?? activeCourseLayout(course).id;
       const roundCourse = courseForLayout(course, courseId);
-      const greenFee = layoutById(course, courseId)?.greenFee ?? course.baseGreenFee;
+      const greenFee = state.perCourse?.[courseId]?.bookedGreenFee ?? layoutById(course, courseId)?.greenFee ?? course.baseGreenFee;
       if (state.pace) {
         const coursePace = ensureCoursePaceMetrics(state.pace, courseId);
         const duration = Math.max(0, state.dayMinute - (g.groupStartedAt ?? group?.startedAt ?? state.dayMinute));

@@ -1,3 +1,4 @@
+import { GREEN_FEE_MAX } from "../models/greenFee";
 import { validSharedShot, validRefreshment, validReturningPersonality } from "./courseEncounters";
 import { validVisitReceipts } from "./visitReceipts";
 import { normalizeLocalPractice } from "../onboarding/localPractice";
@@ -353,6 +354,8 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
   if (state.nextTeeFreeAtByCourse != null && (!isRecord(state.nextTeeFreeAtByCourse) || Object.values(state.nextTeeFreeAtByCourse).some((value) => !finite(value)))) return null;
   if (state.perCourse != null && (!isRecord(state.perCourse) || Object.values(state.perCourse).some((value) => {
     if (!isRecord(value) || typeof value.courseName !== "string") return true;
+    if (value.bookedGreenFee !== undefined && (!finite(value.bookedGreenFee)
+      || !Number.isInteger(value.bookedGreenFee) || value.bookedGreenFee < 0 || value.bookedGreenFee > GREEN_FEE_MAX)) return true;
     return ["arrivals", "roundsStarted", "roundsFinished", "greenFees", "satisfactionSum", "promoters", "detractors", "willReturnCount"].some((key) => !finite(value[key]));
   }))) return null;
   for (const key of [

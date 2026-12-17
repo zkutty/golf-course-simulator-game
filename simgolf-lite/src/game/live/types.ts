@@ -258,6 +258,8 @@ export interface LiveState {
   nextTeeFreeAtByCourse?: Record<string, number>;
   perCourse?: Record<string, {
     courseName: string;
+    /** Quote frozen when this public sheet was booked. Absent in older saves. */
+    bookedGreenFee?: number;
     arrivals: number;
     roundsStarted: number;
     roundsFinished: number;

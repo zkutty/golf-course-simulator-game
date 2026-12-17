@@ -1,3 +1,5 @@
+import { GREEN_FEE_MAX } from "../game/models/greenFee";
+import { GreenFeePolicy } from "./GreenFeePolicy";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import type { Course, World } from "../game/models/types";
 import {
@@ -21,6 +23,8 @@ import "./CourseManagerPanel.css";
 export function CourseManagerPanel(props: {
   course: Course;
   world: World;
+  bookedFee?: number;
+  onKeepFee?: () => void;
   onChange: (course: Course) => void;
   onSelectHole: (holeId: string) => void;
   onCenter: (point: { x: number; y: number }) => void;
@@ -97,9 +101,10 @@ export function CourseManagerPanel(props: {
           <h3 id={`${instanceId}-details`}>{t("courses.details")}</h3>
           <div className="cc-course-manager__fields">
             <label className="cc-course-manager__field cc-course-manager__field-wide">{t("courses.name")}<input value={active.name} onChange={(event) => change(updateLayout(props.course, active.id, { name: event.target.value }))}/></label>
-            <label className="cc-course-manager__field">{t("courses.greenFee")}<input data-testid="course-green-fee" type="number" min={0} value={active.greenFee} onChange={(event) => change(updateLayout(props.course, active.id, { greenFee: Number(event.target.value) }))}/></label>
+            <label className="cc-course-manager__field">{t("courses.greenFee")}<input data-testid="course-green-fee" type="number" min={0} max={GREEN_FEE_MAX} disabled={props.world.constraints?.fixedGreenFee != null} value={active.greenFee} onChange={(event) => change(updateLayout(props.course, active.id, { greenFee: Number(event.target.value) }))}/></label>
             <label className="cc-course-manager__field">{t("courses.operating")}<select value={active.state} onChange={(event) => change(updateLayout(props.course, active.id, { state: event.target.value === "closed" ? "closed" : "open" }))}><option value="open">{t("courses.openState")}</option><option value="closed">{t("courses.closedState")}</option></select></label>
           </div>
+          <GreenFeePolicy course={props.course} world={props.world} bookedFee={props.bookedFee} onKeep={props.onKeepFee} />
           <p className="cc-course-manager__summary">{t("courses.routeSummary", { draft: active.draftHoleIds.length, published: active.publishedHoleIds.length })}</p>
         </section>
         {metrics && <section data-testid="course-metrics" className="cc-course-manager__section" aria-labelledby={`${instanceId}-metrics`}><h3 id={`${instanceId}-metrics`}>{t("courses.metrics")}</h3><p>{t("courses.metricLine", { rating: metrics.rating ? metrics.rating.toFixed(1) : "—", slope: metrics.slope || "—", quality: Math.round(metrics.quality), demand: metrics.demand.toFixed(2), visitors: metrics.dailyVisitors, capacity: metrics.dailyCapacity })}</p></section>}
