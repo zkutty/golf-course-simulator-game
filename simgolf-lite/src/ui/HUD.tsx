@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import { formatCurrency, formatNumber, formatWeekLabel } from "../i18n/format";
 import type { TutorialTarget } from "../game/onboarding/tutorial";
 import type { SculptBrush, SculptRadius } from "../game/models/sculpt";
@@ -72,7 +72,10 @@ const FINE_GREEN_BRUSH_LABELS: Record<FineGreenBrush, MessageKey> = {
   flatten: "greenSculpt.brush.flatten",
 };
 
+const TerrainReceipt = lazy(() => import("./TerrainReceipt"));
+
 export function HUD(props: {
+  lastPaint?: import("../game/editor/editorHistory").EditorEditSnapshot;
   course: Course;
   world: World;
   last?: WeekResult;
@@ -671,6 +674,9 @@ export function HUD(props: {
       >
         {activeTab === "Editor" && (
           <>
+            {props.lastPaint?.afterPaint?.tiles === course.tiles && props.lastPaint && onEnterHoleEditMode && !paintError && (
+              <Suspense fallback={null}><TerrainReceipt edit={props.lastPaint} onInspect={onEnterHoleEditMode} onUndo={props.onUndoTerrain} /></Suspense>
+            )}
             {(paintError || paintNotice) && (
               <div
                 role={paintError ? "alert" : "status"}

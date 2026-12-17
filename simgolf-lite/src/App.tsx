@@ -6075,7 +6075,10 @@ export default function App() {
   const upcomingMilestone = pendingCourseMilestone(tutorialMilestoneQueue, achievementQueue.some((award) => award.id === "front-nine"), frontNineAcknowledged);
   const normalAchievements = achievementQueue.filter((award) => award.id !== "front-nine");
   const nextAchievement = normalAchievements[0]?.id;
-  const advisorAvailable = advisorMessage && (advisorMessage.holeIndex == null || workspace === "design");
+  const lastPaint = !activeTutorial && !playerRoundLocksEditing && workspace === "design"
+    && editorMode === "PAINT" && holeEditMode !== "hole" ? editorHistoryRef.current.undo.at(-1) : undefined;
+  const advisorAvailable = advisorMessage && (advisorMessage.holeIndex == null || workspace === "design")
+    && (advisorMessage.priority === "warning" || lastPaint?.afterPaint?.tiles !== course.tiles);
   const primaryNotice = courseNotice({
     blocked: screen !== "game" || Boolean(activeTutorial || showTutorialOffer || pendingWeekReport || flow.modal
       || flow.paused || showVictory || showBridgePrompt || activeCampaignScene || pendingMajorStory || pendingTeePlacement || setupPlacement || photoMode),
@@ -7249,6 +7252,7 @@ export default function App() {
         terrainBrushWidth={terrainBrushWidth}
         setTerrainBrushWidth={setTerrainBrushWidth}
         publicThreeHoleOperation={tutorialPublicThreeHoleOperation(tutorialProgress, appProfile.tutorialCompleted, world)}
+        lastPaint={lastPaint}
         onUndoTerrain={undoTerrainEdit}
         onRedoTerrain={redoTerrainEdit}
         setGreenFee={(n) => {
