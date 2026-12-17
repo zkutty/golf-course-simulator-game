@@ -400,7 +400,7 @@ const WorkspaceNav = lazy(() => import("./ui/WorkspaceNav").then(({ WorkspaceNav
 import { DeferredSurface, DeferredSurfaceLoading } from "./app/DeferredSurface";
 import { DeferredHudSurface } from "./app/DeferredHudSurface";
 import { applyManualOperationsCommand } from "./game/operations/commands";
-import { ContentLibraryPanel } from "./ui/ContentLibraryPanel";
+const ContentLibraryPanel = lazy(() => import("./ui/ContentLibraryPanel").then(({ ContentLibraryPanel }) => ({ default: ContentLibraryPanel })));
 import { loadCourseSceneModules } from "./ui/courseSceneModules";
 import { IS_DEMO, saveAvailableInEdition } from "./config/edition";
 import {
@@ -426,6 +426,7 @@ const VisionPage = lazy(async () => {
   const module = await import("./ui/VisionPage");
   return { default: module.VisionPage };
 });
+const BridgeLoanPrompt = lazy(() => import("./ui/BridgeLoanPrompt"));
 const PauseOverlay = lazy(() => import("./ui/appShell/PauseOverlay").then(({ PauseOverlay }) => ({ default: PauseOverlay })));
 const StartMenu = lazy(() => import("./ui/StartMenu").then(({ StartMenu }) => ({ default: StartMenu })));
 const NewGameWizard = lazy(() => import("./ui/NewGameWizard").then(({ NewGameWizard }) => ({ default: NewGameWizard })));
@@ -6646,11 +6647,10 @@ export default function App() {
           </DeferredSurface>
         )}
         {showBridgePrompt && (
-        <BridgeLoanPrompt
-          onAccept={takeBridgeLoan}
-          onDecline={() => setShowBridgePrompt(false)}
-        />
-      )}
+          <DeferredSurface label={t("auto.app.distress.take.a.bridge.loan")}>
+            <BridgeLoanPrompt onAccept={takeBridgeLoan} onDecline={() => setShowBridgePrompt(false)} />
+          </DeferredSurface>
+        )}
         <div
           className="cc-course-frame"
           {...biomeContextAttributes(contextualUiTheme, "course-frame")}
@@ -6880,12 +6880,12 @@ export default function App() {
               </button>
             )}
             {showContentLibrary && !activeTutorial && (
-              <ContentLibraryPanel
+              <DeferredSurface label={t("content.title")}><ContentLibraryPanel
                 course={course}
                 world={world}
                 onTestPlay={startContentTestPlay}
                 onClose={() => setShowContentLibrary(false)}
-              />
+              /></DeferredSurface>
             )}
             <Suspense fallback={null}>
             {showPlayerPro && !activeTutorial && <PlayerProPanel
@@ -7446,55 +7446,3 @@ function PwaUpdateToast(props: { onReload: () => void }) {
   const { t } = useI18n();
   return <aside role="status" className="cc-update-toast"><div style={{ marginBottom: 8 }}>{t("pwa.update")}</div><button onClick={props.onReload}>{t("pwa.reload")}</button></aside>;
 }
-
-function BridgeLoanPrompt(props: { onAccept: () => void; onDecline: () => void }) {
-  return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,0.35)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 99998,
-        padding: 16,
-      }}
-    >
-      <div style={{ width: "min(520px, 100%)", background: "#fff", borderRadius: 14, padding: 16 }}>
-        <div style={{ fontSize: 14, fontWeight: 900, marginBottom: 6 }}><T id="auto.app.distress.take.a.bridge.loan" /></div>
-        <div style={{ fontSize: 12, color: "#6b7280", marginBottom: 12 }}>
-          <T id="auto.app.25.000.18.apr.26.weeks.amortized.weekly.payments.missi" /></div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            onClick={props.onAccept}
-            style={{
-              flex: 1,
-              padding: 12,
-              borderRadius: 12,
-              border: "1px solid #000",
-              background: "#000",
-              color: "#fff",
-              fontWeight: 800,
-            }}
-          >
-            <T id="auto.app.take.loan" /></button>
-          <button
-            onClick={props.onDecline}
-            style={{
-              flex: 1,
-              padding: 12,
-              borderRadius: 12,
-              border: "1px solid #ddd",
-              background: "#fff",
-              fontWeight: 800,
-            }}
-          >
-            <T id="auto.app.decline" /></button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// HoverTooltip removed - now rendered on canvas for performance
