@@ -1,3 +1,5 @@
+import { PublicShotKeepsake } from "./PublicShotKeepsake";
+import type { PublicShot } from "../game/retention/publicShot";
 import { refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
 import { useId, useMemo, useState } from "react";
 import type { Course, StaffRole, World } from "../game/models/types";
@@ -88,6 +90,7 @@ export function ClubFavoriteEntry(props: {
 }
 
 export function LivingClubPanel(props: {
+  publicShot?: PublicShot;
   course: Course;
   world: World;
   profile: AppProfile;
@@ -161,6 +164,8 @@ export function LivingClubPanel(props: {
           </article>}
         </div>}
 
+        {tab === "visits" && props.publicShot && <PublicShotKeepsake key={props.publicShot.shotId}
+          shot={props.publicShot} course={props.course} reduced={props.profile.accessibility.reducedMotion} />}
         {tab === "visits" && !living.clubFavorite && <article className="cc-living-club__visit">
           <h3>{t("livingClub.signature.title")}</h3>
           <p>{t("livingClub.signature.how", { count: MIN_PLEASED, total: CLUB_FAVORITE_SAMPLE_SIZE })}</p>

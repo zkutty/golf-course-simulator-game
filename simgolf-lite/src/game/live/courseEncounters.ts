@@ -18,6 +18,7 @@ export interface Refreshment {
 
 export interface SharedShot {
   encounterId: string;
+  shotId?: string;
   courseId: string;
   holeId: string;
   hole: number;
@@ -38,6 +39,7 @@ const surfaces = new Set<Terrain>(["fairway", "rough", "deep_rough", "sand", "wa
 export function validSharedShot(value: unknown): value is SharedShot {
   const s = value as SharedShot;
   return !!s && [s.encounterId, s.courseId, s.holeId, s.partnerId, s.partner, s.hitterId].every(text)
+    && (s.shotId === undefined || text(s.shotId))
     && [s.x, s.y, s.hole].every(n => Number.isInteger(n) && n >= 0) && s.hole > 0
     && Number.isFinite(s.minute) && surfaces.has(s.surface) && (s.previous === undefined || surfaces.has(s.previous))
     && (s.fairwayExtended === undefined || (s.fairwayExtended === true && (s.previous === "rough" || s.previous === "deep_rough")));
@@ -80,6 +82,7 @@ export function witnessDrive(state: LiveState, course: Course, hitter: Golfer, s
   const changed = repeated && prior.x < course.width && prior.y < course.height && course.tiles[prior.y * course.width + prior.x] === "fairway"
     && (prior.surface === "rough" || prior.surface === "deep_rough");
   const evidence = {
+    shotId: motion.identity.shotId,
     encounterId: [state.seed, state.bookingWeek ?? 0, state.dayIndex, hitter.id, witness.id, holeId].join("-"),
     courseId: hitter.courseId, holeId, hole: segment.holeIndex + 1, hitterId: hitter.personId,
     minute: state.dayMinute, x, y, surface, previous: repeated ? prior.surface : undefined,

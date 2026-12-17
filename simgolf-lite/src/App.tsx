@@ -1447,7 +1447,7 @@ export default function App() {
     onRoundCompleted: (round, dayIndex) => {
       const completed = gameSession.getState();
       publicWeekReviewRef.current = recordPublicWeekReview(publicWeekReviewRef.current, completed.course, completed.world.runSeed, completed.world.week, dayIndex, round);
-      const captured = recordCompletedRound(recordsRef.current, round, completed.world.week);
+      const captured = recordCompletedRound(recordsRef.current, round, completed.world.week, { course: completed.course, day: dayIndex });
       recordsRef.current = captured.records;
       setRecords(captured.records);
       for (const holeIndex of captured.aceHoles) {
@@ -1459,7 +1459,9 @@ export default function App() {
       if (captured.courseRecord) {
         const lastHoleId = lastItem(round.holeIds);
         const lastHole = lastHoleId ? gameSession.getState().course.holes.find((hole) => hole.id === lastHoleId) : lastItem(gameSession.getState().course.holes);
-        publishRetentionEvent({ type: "course-record", category: "play", severity: "major", message: t("retention.courseRecord", { golfer: round.golferName, score: round.scoreToPar > 0 ? `+${round.scoreToPar}` : round.scoreToPar }), week: gameSession.getState().world.week, day: dayIndex, golferId: round.golferId, golferName: round.golferName, courseId: round.courseId, holeId: lastHoleId, point: lastHole?.green ?? undefined });
+        publishRetentionEvent({ type: "course-record", category: "play", severity: "major", message: t(captured.records.publicShot?.golferId === round.golferId
+          && captured.records.publicShot.week === completed.world.week && captured.records.publicShot.day === dayIndex
+          ? "publicShot.record" : "retention.courseRecord", { golfer: round.golferName, score: round.scoreToPar > 0 ? `+${round.scoreToPar}` : round.scoreToPar }), week: gameSession.getState().world.week, day: dayIndex, golferId: round.golferId, golferName: round.golferName, courseId: round.courseId, holeId: lastHoleId, point: lastHole?.green ?? undefined });
       }
       checkAchievements(captured.records, round.mood >= .99);
     },
@@ -6936,6 +6938,7 @@ export default function App() {
               course={course}
               world={world}
               profile={appProfile}
+              publicShot={records.publicShot}
               activeGolferPersonIds={live.golfersRef.current.map((golfer) => ({ id: golfer.id, personId: golfer.personId }))}
               onProfile={handleProfileChange}
               onFollow={(golferId) => {

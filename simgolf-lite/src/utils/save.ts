@@ -29,6 +29,7 @@ import { COURSE_WIDTH, COURSE_HEIGHT } from "../game/models/constants";
 import { withNormalizedElevations } from "../game/models/elevation";
 import { BUILDING_SPECS, normalizedBuilding } from "../game/models/buildings";
 import { normalizeTutorialProgress, type TutorialProgress } from "../game/onboarding/tutorial";
+import { normalizePublicShot } from "../game/retention/publicShot";
 import { emptyCourseRecords, seedRecordsFromHistory } from "../game/retention/records";
 import type { CourseRecords } from "../game/retention/types";
 import { normalizeTournamentCalendar } from "../game/tournaments/tournamentCalendarValidation";
@@ -934,6 +935,7 @@ function normalizeRecords(raw: unknown, history: WeekResult[] | undefined, world
   const normalized: CourseRecords = {
     ...defaults,
     ...candidate,
+    publicShot: normalizePublicShot(candidate.publicShot),
     history: candidate.history.filter((row) => Array.isArray(row) && row.length === 6 && row.every(isFiniteNumber)),
     holes: candidate.holes.filter((hole) => hole && isFiniteNumber(hole.rounds) && isFiniteNumber(hole.strokes) && isFiniteNumber(hole.par)),
     hall: candidate.hall.filter((entry) => entry && typeof entry.golferName === "string" && isFiniteNumber(entry.rounds)),
