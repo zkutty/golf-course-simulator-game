@@ -163,8 +163,12 @@ export interface PlayerRoundOpponent {
   projectedStrokes: number;
 }
 
+export type NeighborStop = "snack" | "refreshment" | "beer" | "expensive" | "thirsty" | "hungry" | "limit";
+
 /** Scores are ordered by the two stable golfer IDs. A pickup is never scored as a hole-out. */
 export interface NeighborScore {
+  /** Written once per guest, at actual arrival. Missing on legacy rounds. */
+  stops?: [NeighborStop | null, NeighborStop | null];
   holeId: string;
   index: number;
   par: number;
@@ -178,6 +182,9 @@ export interface NeighborCursor {
   legacy?: boolean;
   card?: NeighborScore[];
   transferProgress?: number;
+  /** Slot zero owns the shared staff clock. Distances follow the saved path. */
+  patrol?: { elapsed: number; walkers: { id: string; distance: number }[] };
+  detour?: { elapsed: number; vendorId?: string };
   holeId: string;
   visit: number;
   turn: number;

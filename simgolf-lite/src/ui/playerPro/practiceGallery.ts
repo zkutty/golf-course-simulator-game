@@ -77,7 +77,7 @@ export function practiceDetails(group: NeighborGroup, marker: OpeningPlaybackFra
     const events = [...(prior ? log(prior.shots.filter(s => s.golferId === id), prior.index + 1) : []),
       ...log(played, hole)].slice(-3);
     return {
-      hint: life.members[i]!.hint, needs: life.members[i]!.needs, memories: life.members[i]!.memories,
+      trip: life.members[i]!.trip, hint: life.members[i]!.hint, needs: life.members[i]!.needs, memories: life.members[i]!.memories,
       activity: life.speech && life.speech.name + " · " + life.speech.text,
       id, name, status, archetype, skill, hole, par: group.par, partner: roster[1 - i]!.name,
       color: hex(kit.shirt), skin: hex(kit.skin), cap: hex(kit.cap),

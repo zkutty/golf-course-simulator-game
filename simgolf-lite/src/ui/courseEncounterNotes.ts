@@ -1,3 +1,4 @@
+import type { Translator } from "../i18n/context";
 import { translateCurrent as t } from "../i18n/core";
 import { formatCurrency } from "../i18n/format";
 import { lieLabel } from "./playerPro/lieLabel";
@@ -35,4 +36,19 @@ export function golferMemoryLines(regular?: RegularGolfer, partnerId?: string): 
   if (snack) lines.push(t("golfer.needs.prior", { note: snackNote(snack) }));
   if (service) lines.push(t("golfer.needs.prior", { note: refreshmentNote(service) }));
   return lines;
+}
+
+export interface ServiceTrip {
+  kind: "cart" | "snack";
+  phase: "outbound" | "waiting" | "service" | "return";
+  attendant?: string;
+}
+
+export function serviceTripLabel(trip: ServiceTrip, translate: Translator) {
+  if (trip.phase === "outbound") {
+    if (trip.kind === "snack") return translate("golfer.trip.snack");
+    return trip.attendant ? translate("golfer.trip.named", { name: trip.attendant }) : translate("golfer.trip.cart");
+  }
+  if (trip.phase === "service") return translate(trip.kind === "snack" ? "golfer.trip.counter" : "golfer.trip.service");
+  return translate(trip.phase === "return" ? "golfer.trip.return" : "golfer.trip.waiting");
 }

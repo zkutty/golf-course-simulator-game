@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { advanceNeeds, cartPassDue, initialNeeds, noticeNeeds, relieveNeeds, serviceBudget, serviceHint } from "./golferNeeds";
+import { buildingEntrance } from "../models/buildings";
 import { DEFAULT_WORLD } from "../models/defaults";
 import type { Course, Terrain } from "../models/types";
 import { recordLivingClubRound } from "../livingClub/livingClub";
@@ -282,14 +283,16 @@ describe("individual appetite and paid service", () => {
     expect(restored.concessionTransactions.filter(r => r.golferId === a.id)).toHaveLength(1);
   });
 
-  it.each(["open", "gone", "unaffordable", "full"] as const)("requires the actual snack-bar visit and charges once when %s", scenario => {
+  it.each(["open", "gone", "unaffordable", "full", "remote", "repriced", "recent"] as const)("requires the actual snack-bar visit and charges once when %s", scenario => {
     const { a, live, course } = pair();
-    const site = { type: "snack_bar" as const, id: "hut", x: 30, y: 8 };
+    const site = { type: "snack_bar" as const, id: "hut", x: 30, y: 8, price: scenario === "repriced" ? 25 : 7 };
     if (scenario !== "gone") course.buildings.push(site);
     a.wallet = scenario === "unaffordable" ? 6 : 20;
     a.needs = scenario === "full" ? { hunger: 2, thirst: 3 } : { hunger: 91, thirst: 80 };
+    if (scenario === "recent") a.lastRefreshmentAt = live.dayMinute;
+    const door = scenario === "remote" ? a.pos : buildingEntrance(course, site);
     a.segments.splice(a.segIndex, 0, {
-      kind: "pause", dur: 4, from: a.pos, to: a.pos, holeId: a.holeIds![0], holeIndex: 0,
+      kind: "pause", dur: 4, from: door, to: door, holeId: a.holeIds![0], holeIndex: 0,
       concession: { amount: 7, buildingId: site.id, buildingType: site.type, buildingX: site.x, buildingY: site.y, item: "Food & drink" },
     });
     const cash = stepLive(live, course, .25).cashDelta;

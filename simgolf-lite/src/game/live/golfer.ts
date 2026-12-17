@@ -221,6 +221,20 @@ export function advanceGolfer(g: Golfer, dtMin: number, condition: number): void
       return;
     }
     const seg = g.segments[g.segIndex];
+    // A partner may have stopped for a drink. Finish the current hole and
+    // walk to the next tee independently, then honor the shared turn order.
+    if (g.serviceWait && g.scoredHoles >= g.serviceWait.hole && seg.kind === "pause"
+      && !seg.concession && g.segments[g.segIndex + 1]?.kind === "flight") {
+      const waited = Math.min(remaining, g.serviceWait.remaining);
+      g.serviceWait.remaining -= waited;
+      remaining -= waited;
+      if (g.serviceWait.remaining <= 1e-8) delete g.serviceWait;
+      if (remaining <= 0) {
+        g.pos = seg.from;
+        g.ball = null;
+        return;
+      }
+    }
     const left = seg.dur - g.segElapsed;
 
     if (remaining < left) {

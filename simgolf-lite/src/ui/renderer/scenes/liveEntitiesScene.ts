@@ -1,4 +1,4 @@
-import { drawHandoff } from "./refreshmentHandoff";
+import { createVendorScene } from "./refreshmentHandoff";
 import { ballTerrainAt } from "../../../game/render/bunkerContact";
 import { translateCurrent } from "../../../i18n/core";
 import { crossingSurface } from "../../../game/render/crossingSurface";
@@ -135,6 +135,7 @@ export interface LiveEntityCullBounds {
 
 export interface LiveEntityPopulation {
   readonly generation: symbol;
+  readonly vendors?: readonly import("../../../game/live/vendorPatrol").VendorFrame[];
   readonly golfers: readonly GolferRenderData[];
 }
 
@@ -291,7 +292,7 @@ export function createLiveEntitiesSceneSystem(
   // A single display caption. Score/hazard icons have priority, and the
   // speaker always comes from a witnessed action or committed sale.
   let caption: PIXI.Text | undefined;
-  let attendant: PIXI.Graphics | undefined;
+  const vendors = createVendorScene(layers.objects, createGraphics, 1.65);
   let scheduler = createEmoteScheduler();
   let simMovingAt = 0;
   let ripples: Array<{ x: number; y: number; t0: number; e?: number }> = [];
@@ -329,11 +330,7 @@ export function createLiveEntitiesSceneSystem(
       destroySceneSubtree(container);
     }
     bubbles.clear();
-    if (attendant) {
-      attendant.parent?.removeChild(attendant);
-      attendant.destroy();
-      attendant = undefined;
-    }
+    vendors.reset();
     if (caption) {
       caption.parent?.removeChild(caption);
       caption.destroy();
@@ -425,6 +422,13 @@ export function createLiveEntitiesSceneSystem(
     const golfers = population
       ? input.renderGolfers === false ? [] : population.golfers
       : input.golfers;
+    // A shift continues between tee times, even with an empty golfer pool.
+    const frames = input.renderGolfers === false ? [] : population?.vendors ?? [];
+    vendors.tick(frames.map(frame => {
+      const guest = frame.guestId == null ? undefined : golfers.find(g => g.id === frame.guestId);
+      return guest ? { ...frame, dx: guest.x - frame.x, dy: guest.y - frame.y,
+        handoffProgress: guest.handoffProgress, moving: false } : frame;
+    }), authority.rotation, authority.deckHeightAt, authority.reducedMotion || !input.animationsEnabled, input.cullBounds);
     if (golfers.length === 0 && pool.size === 0 && bubbles.size === 0 && scheduler.active.length === 0) {
       input.tickMobilityEntities();
       return;
@@ -570,7 +574,7 @@ export function createLiveEntitiesSceneSystem(
       }
       if (
         golfer.segKind !== "flight"
-        && !golfer.greenExit && !golfer.socialPose && !golfer.groupAttention
+        && !golfer.detour && !golfer.greenExit && !golfer.socialPose && !golfer.groupAttention
         && !golfer.shot
         && nowMs - emote.stillSinceMs > EMOTE_STALL_MS
         && nowMs - simMovingAt < 400
@@ -910,7 +914,6 @@ export function createLiveEntitiesSceneSystem(
       }
     }
     if (caption) caption.visible = false;
-    if (attendant) attendant.visible = false;
     if (speaker?.courseRemark) {
       const world = (g: GolferRenderData) => worldPointToScreen(g.x + .5, g.y + .5, surfaceHeightAt(g.x + .5, g.y + .5));
       const at = world(speaker);
@@ -945,20 +948,6 @@ export function createLiveEntitiesSceneSystem(
         caption.text = speaker.courseRemark === "served" ? line : [speaker.speaker, line].filter(Boolean).join(" · ");
         caption.position.set(Math.round(labelX), Math.round(y));
         caption.visible = true;
-        // A single, clock-driven service pose. Declines, missed coverage,
-        // shots, reduced detail and crowded moments never spawn a second actor.
-        const progress = speaker.handoffProgress;
-        if (progress != null && progress >= 0 && progress < 1 && animationsEnabled
-          && (speaker.courseRemark === "drink" || speaker.courseRemark === "served")) {
-          if (!attendant) {
-            attendant = createGraphics();
-            attendant.label = "refreshment-handoff";
-            attendant.eventMode = "none";
-            layers.screenOverlay.addChild(attendant);
-          }
-          const scale = Math.max(.7, Math.min(1.4, layers.objects.parent!.scale.x));
-          drawHandoff(attendant, at, at.x > left ? -1 : 1, scale, progress, reducedMotion);
-        }
       }
     }
     if (scheduler.active.length > 0) {

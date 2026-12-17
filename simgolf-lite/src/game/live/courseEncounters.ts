@@ -105,12 +105,12 @@ export function witnessDrive(state: LiveState, course: Course, hitter: Golfer, s
 
 /** A pass is an opportunity, not guaranteed revenue. The last pass of a
  * short round can happen at the walk off the green, never after departure. */
-export function offerRefreshment(state: LiveState, g: Golfer, policy: CourseOperations["beverage"]): number {
+export function refreshmentChoice(state: LiveState, g: Golfer, policy: CourseOperations["beverage"]) {
   const hole = g.scoredHoles, total = g.holePar.length;
   const holeId = g.holeIds?.[hole - 1];
   if (!holeId || !g.courseId || g.finished || !hole || !policy.passes || !Number.isFinite(policy.price) || policy.price <= 0 || policy.menu === "off"
-    || g.refreshment?.hole === hole || g.tournamentId) return 0;
-  if (!cartPassDue(hole, total, policy.passes)) return 0;
+    || g.refreshment?.hole === hole || g.tournamentId || g.tournamentEntrantId) return;
+  if (!cartPassDue(hole, total, policy.passes)) return;
   const needs = updateNeeds(state, g);
   const covered = (state.beverageCoverageByCourse?.[g.courseId] ?? 0) > 0;
   const recent = state.dayMinute - (g.lastRefreshmentAt ?? -Infinity) < 28;
@@ -122,7 +122,14 @@ export function offerRefreshment(state: LiveState, g: Golfer, policy: CourseOper
       : !Number.isFinite(g.wallet) || price > g.wallet || price > budget ? "cost"
         : beer && (g.alcoholUnits ?? 0) >= policy.alcoholLimit ? "limit" : "served";
   // Someone who did not want a drink cannot have declined a non-existent cart.
-  if (!covered && result === "satisfied") return 0;
+  if (!covered && result === "satisfied") return;
+  return { result, hole, holeId, price, beer, needs };
+}
+
+export function offerRefreshment(state: LiveState, g: Golfer, policy: CourseOperations["beverage"]): number {
+  const choice = refreshmentChoice(state, g, policy);
+  if (!choice || !g.courseId) return 0;
+  const { result, hole, holeId, price, beer, needs } = choice;
   const id = [state.seed, state.bookingWeek ?? 0, state.dayIndex, g.id, "bev", hole].join("-");
   const record: Refreshment = { id, guestId: g.id, guest: g.name, personId: g.personId, hole, holeId, courseId: g.courseId,
     minute: state.dayMinute, result, item: beer ? "beer" : "refreshment", amount: result === "served" ? price : 0 };
@@ -139,7 +146,7 @@ export function offerRefreshment(state: LiveState, g: Golfer, policy: CourseOper
   g.wallet -= price;
   g.spent += price;
   g.drinksServed = (g.drinksServed ?? 0) + 1;
-  g.hospitalityDelay = (g.hospitalityDelay ?? 0) + 2;
+  if (!g.detour) g.hospitalityDelay = (g.hospitalityDelay ?? 0) + 2;
   if (beer) {
     g.alcoholUnits = (g.alcoholUnits ?? 0) + 1;
     if (state.pace) state.pace.alcoholicDrinks++;

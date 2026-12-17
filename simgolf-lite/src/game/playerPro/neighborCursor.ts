@@ -5,6 +5,8 @@ export const GAP = 5200;
 export const MAX_VISITS = 100000;
 
 const fraction = (v: number) => Number.isFinite(v) && v >= 0 && v <= 1;
+const validClock = (v: number) => Number.isFinite(v) && v >= 0 && v < Number.MAX_SAFE_INTEGER;
+const stops = new Set(["snack", "refreshment", "beer", "expensive", "thirsty", "hungry", "limit"]);
 const validId = (id: string) => typeof id === "string" && id.length > 0 && id.length <= 512;
 
 export function validNeighbor(cursor: NeighborCursor) {
@@ -13,6 +15,13 @@ export function validNeighbor(cursor: NeighborCursor) {
     || !Number.isSafeInteger(cursor.turn) || cursor.turn < 0 || cursor.turn > 256
     || !fraction(cursor.phase) || !Number.isFinite(cursor.waitMs) || cursor.waitMs < 0 || cursor.waitMs > GAP) return false;
   const { slot, golferIds, card, legacy, transferProgress } = cursor;
+  const { patrol, detour } = cursor;
+  if (patrol !== undefined && (!patrol || slot !== 0 || !validClock(patrol.elapsed) || !Array.isArray(patrol.walkers)
+    || patrol.walkers.length > 128 || !patrol.walkers.every(w => w && validId(w.id) && validClock(w.distance))
+    || new Set(patrol.walkers.map(w => w.id)).size !== patrol.walkers.length)) return false;
+  if (detour !== undefined && (!detour || !validClock(detour.elapsed) || detour.elapsed > 60000
+    || (detour.vendorId !== undefined && !validId(detour.vendorId)) || transferProgress !== undefined
+    || !cursor.turn || cursor.phase || cursor.waitMs !== GAP || !card?.length || slot === undefined)) return false;
   // Pre-scorecard saves carry the original visitors' turn and phase only.
   if (slot === undefined) return golferIds === undefined && card === undefined && legacy === undefined && transferProgress === undefined;
   if ((slot !== 0 && slot !== 1) || (legacy !== undefined && legacy !== true)
@@ -21,6 +30,7 @@ export function validNeighbor(cursor: NeighborCursor) {
     || (transferProgress !== undefined && (!fraction(transferProgress) || !card.length || cursor.turn || cursor.phase || cursor.waitMs))) return false;
   return card.every(row => row && validId(row.holeId) && Number.isInteger(row.index) && row.index >= 0 && row.index < MAX_ESTATE_HOLES
     && Number.isInteger(row.par) && row.par > 0 && row.par <= 10
+    && (row.stops === undefined || (Array.isArray(row.stops) && row.stops.length === 2 && row.stops.every(s => s === null || stops.has(s))))
     && Array.isArray(row.strokes) && row.strokes.length === 2
     && row.strokes.every(s => s === null || (Number.isInteger(s) && s > 0 && s <= 256)));
 }

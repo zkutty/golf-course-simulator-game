@@ -4,6 +4,11 @@ import { DEFAULT_STATE } from "../gameState";
 import { applyAction } from "../../core/reducer";
 import type { PlayerPlayableRound } from "../models/playerProTypes";
 import { advanceNeighbors, startNeighbors } from "./practiceNeighbors";
+import { neighborNeeds } from "./neighborLife";
+import { practiceDetours, practiceVendors } from "./neighborDetours";
+import { staffFromLevel } from "../live/pace";
+import { normalizeOperations } from "../models/courseOperations";
+import { walkPathAuthority } from "../live/walkPath";
 import { validNeighbor } from "./neighborCursor";
 import { snapshotNeighbors } from "../../ui/playerPro/usePlayerShotPlayback";
 import type { SavePayload } from "../../utils/save";
@@ -276,43 +281,135 @@ describe("neighbor service and conversation", () => {
     expect(reply.members[0]!.needs).toEqual(call.members[0]!.needs);
   });
 
-  it("checks the actual shift, cart price, snack location and menu without changing a score or cash", async () => {
-    const { neighborNeeds } = await import("./neighborLife");
-    const { staffFromLevel } = await import("../live/pace");
+  function serviceRound(mode: "cart" | "snack" | "closed" | "expensive" | "off" | "far" | "blocked", solo = false) {
     const { course, round, layout } = threeHoles();
     const staff = staffFromLevel(2, layout.id);
+    if (mode === "closed") staff[1]!.shiftStart = 300;
+    layout.operations = normalizeOperations();
+    const counter = mode === "snack" || mode === "far" || mode === "blocked";
+    Object.assign(layout.operations.beverage, { price: mode === "expensive" ? 80 : 4,
+      menu: mode === "off" || counter ? "off" : "refreshments", passes: 2 });
+    if (counter) course.buildings.push({ type: "snack_bar", x: mode === "far" ? 43 : 34, y: 10, price: 4 });
+    if (mode === "blocked") {
+      for (let j = 0; j < course.height; j++) course.tiles[j * course.width + 33] = "water";
+    }
     const groups = startNeighbors(course, round, 995463, [], staff);
-    const group = groups[0]!;
+    const g = groups[0]!;
+    if (solo) {
+      g.service.operations.beverage.price = 10;
+      g.roster[0].personality.spendPropensity = 1;
+      g.roster[1].personality.spendPropensity = 0;
+    }
     const initial = JSON.stringify(round);
-    for (let n = 0; n < 1200 && !group.cursor.card?.length; n++) advanceNeighbors(groups, 100);
+    const first = practiceVendors(groups);
+    if (mode === "cart") expect(first).toHaveLength(1);
+    if (mode !== "expensive" && mode !== "cart") expect(first).toEqual([]);
+    for (let n = 0; n < 1200 && !g.cursor.card?.length; n++) advanceNeighbors(groups, 80);
     const marker = advanceNeighbors(groups, 0)[0]!.marker;
     expect(marker.complete).toBe(true);
-    const receipt = JSON.stringify(group.cursor);
-    const person = group.roster[0];
-    person.personality.spendPropensity = 1;
-    const cart = group.service.operations.beverage;
-    Object.assign(cart, { price: 6, menu: "refreshments", passes: 2 });
-    const read = () => neighborNeeds(group, 0, marker);
-    const service = read();
-    expect(service.stops[0]?.kind).toBe("refreshment");
-    expect(read()).toEqual(service);
-    staff[1]!.shiftStart = 300;
-    const closed = read();
+    return { groups, g, initial, round, staff, course, marker, first };
+  }
+
+  it("checks shift, price, location and menu before authorizing a walk or a sale", () => {
+    const test = (mode: Parameters<typeof serviceRound>[0]) => {
+      const { groups, g, marker, round, initial } = serviceRound(mode);
+      const strokes = [...g.cursor.card![0]!.strokes];
+      const start = neighborNeeds(g, 0, marker);
+      for (let i = 0; i < 260 && g.cursor.detour; i++) advanceNeighbors(groups, 80);
+      const result = neighborNeeds(g, 0, marker);
+      expect(g.cursor.card![0]!.strokes).toEqual(strokes);
+      expect(JSON.stringify(round)).toBe(initial);
+      return { start, result };
+    };
+    const served = test("cart");
+    expect(served.start.stops).toEqual([]);
+    expect(served.result.stops[0]?.kind).toBe("refreshment");
+    expect(served.result.needs.thirst).toBeLessThan(served.start.needs.thirst);
+    const closed = test("closed").result;
     expect(closed.stops[0]?.kind).toBe("thirsty");
-    expect(read().hint).toBe(closed.needs.thirst >= 50 ? "staff" : undefined);
-    expect(closed.needs.thirst).toBeGreaterThan(service.needs.thirst);
-    staff[1]!.shiftStart = 0;
-    cart.price = 80;
-    expect(read().stops[0]?.kind).toBe("expensive");
-    cart.menu = "off";
-    expect(read().needs).toEqual(closed.needs);
-    const pin = group.route[0]!.pin;
-    course.buildings.push({ type: "snack_bar", x: pin.x + 12, y: pin.y, price: 6 });
-    expect(read().needs).toEqual(closed.needs);
-    course.buildings[0]!.x = pin.x + 3;
-    expect(read().stops[0]?.kind).toBe("snack");
-    expect(read().needs.hunger).toBeLessThan(closed.needs.hunger);
-    expect(JSON.stringify(group.cursor)).toBe(receipt);
-    expect(JSON.stringify(round)).toBe(initial);
+    expect(closed.hint).toBe(closed.needs.thirst >= 50 ? "staff" : undefined);
+    expect(test("expensive").result.stops[0]?.kind).toBe("expensive");
+    for (const mode of ["off", "far", "blocked"] as const) expect(test(mode).result.needs).toEqual(closed.needs);
+    const snack = test("snack");
+    expect(snack.result.stops[0]?.kind).toBe("snack");
+    expect(snack.result.needs.hunger).toBeLessThan(snack.start.needs.hunger);
+  });
+
+  it("lets a single shopper leave their partner at the green and rejoin before the transfer", () => {
+    const { groups, g, marker } = serviceRound("cart", true);
+    expect(practiceDetours(g).map(p => p.id)).toEqual([g.roster[0].id]);
+    const partner = neighborNeeds(g, 1, marker);
+    for (let i = 0; i < 250 && g.cursor.detour; i++) {
+      expect(g.cursor.transferProgress).toBeUndefined();
+      advanceNeighbors(groups, 80);
+    }
+    expect(g.cursor.detour).toBeUndefined();
+    expect(neighborNeeds(g, 1, marker)).toEqual(partner);
+    expect(neighborNeeds(g, 0, marker).stops[0]?.kind).toBe("refreshment");
+  });
+
+  it.each(["cart", "snack"] as const)("walks independently to the %s, restores mid-trip and returns to the same feet", mode => {
+    const { groups, g, course, round, staff, marker, first } = serviceRound(mode);
+    const start = practiceDetours(g);
+    expect(start.length).toBeGreaterThan(0);
+    const waiting = practiceVendors(groups);
+    if (mode === "cart") {
+      expect(waiting[0]?.distance).toBeGreaterThan(first[0]!.distance);
+      expect(waiting[0]?.moving).toBe(false);
+    }
+    const { isWalkable } = walkPathAuthority(course);
+    const seen = new Set<string>();
+    const paid = new Set<string>();
+    const previous = new Map(start.map(p => [p.id, p.point]));
+    const quick = groups.map(group => ({ ...group.cursor }));
+    const snapshot = JSON.stringify(quick);
+    for (let n = 0; n < 300 && g.cursor.detour; n++) {
+      const detours = practiceDetours(g);
+      const vendor = practiceVendors(groups)[0];
+      const stops = detours.filter(d => d.phase === "waiting" || d.phase === "service");
+      const x = stops.map(d => d.point.x - d.point.y);
+      if (vendor) x.push(vendor.x - vendor.y);
+      for (let i = 0; i < x.length; i++) {
+        for (const other of x.slice(i + 1)) expect(Math.abs(x[i]! - other)).toBeGreaterThanOrEqual(.7);
+      }
+      if (vendor?.guestId) {
+        const guest = detours.find(d => d.id === vendor.guestId)!;
+        expect(guest.phase).toBe("service");
+        expect(Math.hypot(guest.point.x - vendor.x, guest.point.y - vendor.y)).toBeLessThanOrEqual(1.5);
+      }
+      for (const person of detours) {
+        const { point, id, phase, sip } = person;
+        const prior = previous.get(id)!;
+        expect(Math.hypot(point.x - prior.x, point.y - prior.y)).toBeLessThan(.2);
+        expect(isWalkable(Math.round(point.x), Math.round(point.y))).toBe(true);
+        previous.set(id, point);
+        if (sip !== undefined) paid.add(id);
+        const seat = g.roster.findIndex(p => p.id === id);
+        const history = neighborNeeds(g, seat, marker).stops;
+        expect(history.length).toBe(Number(paid.has(id)));
+        if (!seen.has(phase)) {
+          seen.add(phase);
+          const rows = JSON.parse(JSON.stringify(groups.map(a => a.cursor)));
+          expect(rows.every(validNeighbor)).toBe(true);
+          const restored = startNeighbors(course, { ...round, neighbors: rows.reverse() }, 995463, [], staff);
+          expect(practiceDetours(restored[0]!)).toEqual(detours);
+          expect(practiceVendors(restored)).toEqual(practiceVendors(groups));
+          expect(neighborNeeds(restored[0]!, seat, marker).stops).toEqual(history);
+          advanceNeighbors(groups, 0);
+          expect(practiceDetours(g)).toEqual(detours);
+        }
+      }
+      advanceNeighbors(groups, 80);
+    }
+    expect(g.cursor.detour).toBeUndefined();
+    expect(paid.size).toBe(start.length);
+    for (const p of start) {
+      const end = previous.get(p.id)!;
+      expect(Math.hypot(end.x - p.point.x, end.y - p.point.y)).toBeLessThan(.2);
+    }
+    expect([...seen]).toEqual(expect.arrayContaining(["outbound", "service", "return"]));
+    expect(JSON.stringify(quick)).toBe(snapshot);
+    expect(validNeighbor({ ...quick[0]!, detour: { elapsed: Infinity } })).toBe(false);
+    expect(validNeighbor({ ...quick[0]!, patrol: { elapsed: 10, walkers: [{ id: "bad", distance: -1 }] } })).toBe(false);
   });
 });

@@ -35,6 +35,7 @@ export type PracticeGolferDetail = {
   needs?: GolferNeeds;
   hint?: ReturnType<typeof serviceHint>;
   activity?: string;
+  trip?: string;
   memories?: readonly string[];
   color?: string;
   skin?: string;
@@ -91,9 +92,9 @@ function GolferCard({ golfer: g, following, onFollow }: Pick<Props, "following" 
       : g.mood >= .6 ? "golfer.mood.happy" : g.mood >= .4 ? "golfer.mood.okay"
         : g.mood >= .2 ? "golfer.mood.frustrated" : "golfer.mood.fedUp") }),
   ].filter(Boolean);
-  const action = g.walkingToTee ? t("practice.people.walking") : g.pickedUp ? t("practice.pickup")
+  const action = g.trip ?? (g.walkingToTee ? t("practice.people.walking") : g.pickedUp ? t("practice.pickup")
     : g.finished ? t("practice.people.done")
-    : [g.shot > 0 && t("practice.people.shot", { shot: g.shot }), g.club, g.lie].filter(Boolean).join(" · ");
+    : [g.shot > 0 && t("practice.people.shot", { shot: g.shot }), g.club, g.lie].filter(Boolean).join(" · "));
   const holes = g.finished && !g.pickedUp && !g.completed.some(h => h.hole === g.hole)
     ? [...g.completed, { hole: g.hole, par: g.par, strokes: g.strokes }] : g.completed;
   const recent = g.events?.slice(-3).reverse();

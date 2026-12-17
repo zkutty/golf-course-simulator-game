@@ -1,3 +1,4 @@
+import { advanceExcursion, advanceVendors, beginExcursion, initializeVendors, type PracticeExcursion } from "./neighborDetours";
 import type { NeighborService } from "./neighborLife";
 import { normalizeOperations } from "../models/courseOperations";
 import { GAP, MAX_VISITS, validNeighbor } from "./neighborCursor";
@@ -42,6 +43,7 @@ export interface NeighborGroup {
   route: Stop[];
   cursor: NeighborCursor;
   exhausted?: boolean;
+  excursion?: PracticeExcursion;
   previous?: ReturnType<typeof priorHole>;
   plan: NonNullable<ReturnType<typeof plan>>;
 }
@@ -78,6 +80,7 @@ function createGroup(course: Course, route: Stop[], slot: number, service: Neigh
   const current = original && !pos ? original : plan(course, stop, cursor.visit, roster);
   if (!current || cursor.turn > current.shots.length) return;
   const finished = cursor.turn === current.shots.length;
+  if (cursor.detour && !finished) return;
   if (saved?.slot !== undefined && card.length !== pos + Number(finished)) return;
   if ((cursor.transferProgress !== undefined && !pos) || (cursor.waitMs && !finished && (pos || cursor.turn || cursor.phase))) return;
   cursor.slot = slot;
@@ -93,7 +96,7 @@ function createGroup(course: Course, route: Stop[], slot: number, service: Neigh
     if (prior) group.previous = priorHole(stopBefore.index, prior);
   }
   // Treat rows as immutable so a later score cannot change a prior quicksave.
-  cursor.card = finished ? [...card.slice(0, pos), score(group)] : card;
+  cursor.card = finished ? [...card.slice(0, pos), { ...score(group), ...(card[pos]?.stops ? { stops: card[pos].stops } : {}) }] : card;
   return group;
 }
 
@@ -145,9 +148,11 @@ export function startNeighbors(course: Course, round: PlayerPlayableRound, runSe
   if (Array.isArray(saved) && saved.length === starts.length && saved.every(validNeighbor)
     && new Set(saved.map(c => c.holeId)).size === saved.length) {
     const restored = create(saved);
-    if (restored.length === starts.length) return restored;
+    if (restored.length === starts.length && initializeVendors(restored)) return restored;
   }
-  return create();
+  const playing = create();
+  initializeVendors(playing);
+  return playing;
 }
 
 function transfer(group: NeighborGroup) {
@@ -155,10 +160,11 @@ function transfer(group: NeighborGroup) {
   const progress = cursor.transferProgress;
   if (progress === undefined) return;
   const i = cursor.card!.length;
-  return { from: route[i - 1]!.pin, to: route[i]!.tee, progress };
+  return { from: route[i - 1]!.pin, to: route[i]!.tee, progress, stations: group.previous?.shots.at(-1)?.pair?.end };
 }
 
-function advanceTurn(group: NeighborGroup, dt: number) {
+function advanceTurn(group: NeighborGroup, dt: number, groups: NeighborGroup[]) {
+  if (group.excursion) { advanceExcursion(group, dt); return; }
   const c = group.cursor;
   const trip = transfer(group);
   if (trip) {
@@ -173,6 +179,7 @@ function advanceTurn(group: NeighborGroup, dt: number) {
     if (c.turn === group.plan.shots.length) {
       c.card = [...c.card!, score(group)];
       c.waitMs = GAP;
+      beginExcursion(group, groups);
     }
   } else c.phase = advanceOpeningPlaybackPhase(group.plan.shots, c.turn, c.phase, dt, 1.22);
 }
@@ -220,7 +227,8 @@ function frame(group: NeighborGroup) {
 export function advanceNeighbors(groups: NeighborGroup[], dtMs: number) {
   const dt = Number.isFinite(dtMs) ? Math.max(0, Math.min(100, dtMs)) : 0;
   if (dt) {
-    for (const group of groups) if (!group.exhausted) advanceTurn(group, dt);
+    advanceVendors(groups, dt);
+    for (const group of groups) if (!group.exhausted) advanceTurn(group, dt, groups);
     const ready = groups.filter(g => !g.exhausted && !g.cursor.waitMs && g.cursor.turn === g.plan.shots.length);
     for (const group of ready) {
       const next = group.route[group.cursor.card!.length % group.route.length]!;

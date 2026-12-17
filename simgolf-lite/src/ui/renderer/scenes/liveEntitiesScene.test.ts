@@ -38,17 +38,17 @@ class FakeDisplay {
 }
 
 class FakeGraphics extends FakeDisplay {
-  clear = vi.fn();
-  circle = vi.fn();
-  ellipse = vi.fn();
-  stroke = vi.fn();
-  fill = vi.fn();
-  moveTo = vi.fn();
-  lineTo = vi.fn();
-  roundRect = vi.fn();
-  star = vi.fn();
-  arc = vi.fn();
-  poly = vi.fn();
+  clear = vi.fn().mockReturnThis();
+  circle = vi.fn().mockReturnThis();
+  ellipse = vi.fn().mockReturnThis();
+  stroke = vi.fn().mockReturnThis();
+  fill = vi.fn().mockReturnThis();
+  moveTo = vi.fn().mockReturnThis();
+  lineTo = vi.fn().mockReturnThis();
+  roundRect = vi.fn().mockReturnThis();
+  star = vi.fn().mockReturnThis();
+  arc = vi.fn().mockReturnThis();
+  poly = vi.fn().mockReturnThis();
 }
 
 class FakeSprite extends FakeDisplay {}
@@ -206,6 +206,29 @@ function tick(scene: ReturnType<typeof fixture>, golfers: readonly GolferRenderD
 }
 
 describe("live golfer, ball, emote, and transient scene ownership", () => {
+  it("keeps one roaming vendor between tee times and retires the actor when the shift ends", () => {
+    const vendor = { id: "robin", courseId: "main", x: 6, y: 3, dx: 1, dy: 0, distance: 0 };
+    const population = { generation: Symbol(), golfers: [], vendors: [vendor] };
+    const scene = fixture({ readPopulation: () => population });
+    new SceneSystemHost([scene.system]).sync(snapshot(1));
+    tick(scene, []);
+    const actor = scene.graphics.find(g => g.label === "beverage-vendor-robin")!;
+    expect(actor.parent).toBe(scene.objects);
+    const x = actor.position.x;
+    tick(scene, []);
+    expect(actor.clear).toHaveBeenCalledOnce();
+    vendor.x += .25;
+    vendor.distance += .25;
+    tick(scene, []);
+    expect(actor.position.x).not.toBe(x);
+    expect(actor.clear).toHaveBeenCalledTimes(2);
+    expect(scene.objects.children).toEqual([actor]);
+    population.vendors.length = 0;
+    tick(scene, []);
+    expect(actor.destroy).toHaveBeenCalledOnce();
+    expect(scene.objects.children).toHaveLength(0);
+  });
+
   it("keeps pooled display identity across revision updates and tears down only owned resources", () => {
     const scene = fixture();
     const host = new SceneSystemHost([scene.system]);

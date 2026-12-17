@@ -1,3 +1,4 @@
+import { vendorFrames, type VendorFrame } from "../game/live/vendorPatrol";
 import { serviceHint } from "../game/live/golferNeeds";
 import { courseRemark, invitationStatus } from "../game/live/courseEncounters";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
@@ -52,13 +53,13 @@ const STATUS_THROTTLE_MS = 150;
 /** A borrowed synchronous render view; generation follows authoritative population identity. */
 export function createLivePopulationPublisher() {
   let authority: object | null = null;
-  let population: Readonly<{ generation: symbol; golfers: readonly GolferRenderData[] }> = Object.freeze({ generation: Symbol("live-population"), golfers: [] });
+  let population: Readonly<{ generation: symbol; golfers: readonly GolferRenderData[]; vendors: readonly VendorFrame[] }> = Object.freeze({ generation: Symbol("live-population"), golfers: [], vendors: [] });
   return {
     read: () => population,
-    publish: (nextAuthority: object | null, golfers: readonly GolferRenderData[]) => {
+    publish: (nextAuthority: object | null, golfers: readonly GolferRenderData[], vendors: readonly VendorFrame[] = []) => {
       const generation = nextAuthority === authority ? population.generation : Symbol("live-population");
       authority = nextAuthority;
-      population = Object.freeze({ generation, golfers });
+      population = Object.freeze({ generation, golfers, vendors });
     },
   };
 }
@@ -67,6 +68,7 @@ export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> 
 
 export interface SelectedGolferDetail {
   serviceHint?: ReturnType<typeof serviceHint>;
+  trip?: { kind: "snack" | "cart"; phase: "outbound" | "service" | "return"; attendant?: string };
   needs?: import("../game/live/golferNeeds").GolferNeeds;
   snack?: import("../game/live/golferNeeds").SnackStop;
   remark?: import("../game/live/courseEncounters").CourseRemark;
@@ -215,6 +217,8 @@ function buildSelected(
     mood: g.mood,
     thought: g.thought,
     needs: g.needs,
+    trip: g.detour && { kind: g.detour.kind, phase: g.detour.phase,
+      attendant: live.vendors?.find(v => v.guestId === g.id)?.name },
     serviceHint: !g.finished && !g.tournamentId && g.courseId ? serviceHint(g.needs,
       live.operationsByCourse?.[g.courseId]?.beverage,
       (live.beverageCoverageByCourse?.[g.courseId] ?? 0) > 0,
@@ -379,7 +383,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   }
   const publishRenderPopulation = useCallback((authority: LiveState | null, golfers: GolferRenderData[]) => {
     golfersRef.current = golfers;
-    populationPublisherRef.current!.publish(authority, golfers);
+    populationPublisherRef.current!.publish(authority, golfers, authority ? vendorFrames(authority) : []);
   }, []);
   const readLivePopulation = useCallback(() => populationPublisherRef.current!.read(), []);
 

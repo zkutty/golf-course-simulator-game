@@ -15,6 +15,8 @@ export interface OpeningStation {
 }
 
 export interface OpeningPair {
+  /** The previous green when the next address is on another hole. */
+  startPin?: Point;
   pin: Point;
   start: OpeningStation[];
   end: OpeningStation[];

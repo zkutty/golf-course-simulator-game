@@ -70,6 +70,9 @@ export type GolferArchetypeName =
   | "pro";
 
 export interface Golfer {
+  detour?: import("./refreshmentDetour").RefreshmentDetour;
+  /** A partner may finish the current hole and walk on before waiting at the tee. */
+  serviceWait?: { hole: number; remaining: number };
   needs?: import("./golferNeeds").GolferNeeds;
   needsUpdatedAt?: number;
   needRemark?: { kind: "hungry" | "thirsty"; minute: number };
@@ -236,6 +239,7 @@ export interface CoursePaceDayMetrics {
 }
 
 export interface LiveState {
+  vendors?: import("./vendorPatrol").VendorPatrol[];
   localPractice?: import("../onboarding/localPractice").LocalPractice;
   bookingWeek?: number;
   dayIndex: number; // 0-based day counter within the current week
@@ -311,6 +315,9 @@ export interface RoundReactions {
 // Minimal per-golfer data the renderer needs each frame. Read from a ref so
 // the canvas never triggers React re-renders.
 export interface GolferRenderData {
+  detour?: "outbound" | "service" | "return";
+  detourKind?: "cart" | "snack";
+  vendorId?: string;
   handoffProgress?: number;
   courseRemark?: import("./courseEncounters").CourseRemark;
   speaker?: string;

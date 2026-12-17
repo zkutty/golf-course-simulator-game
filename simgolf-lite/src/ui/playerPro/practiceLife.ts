@@ -1,11 +1,13 @@
+import { practiceDetours, type PracticeVendor } from "../../game/playerPro/neighborDetours";
 import { sharedRound } from "../../game/livingClub/golferMemories";
 import type { OpeningPlaybackFrame, OpeningShotMarker } from "../../game/onboarding/openingDemo";
 import { exchange, lifePhase, neighborNeeds, settledCount } from "../../game/playerPro/neighborLife";
 import type { NeighborGroup } from "../../game/playerPro/practiceNeighbors";
 import type { Translator } from "../../i18n/context";
-import { golferMemoryLines } from "../courseEncounterNotes";
+import { golferMemoryLines, serviceTripLabel } from "../courseEncounterNotes";
 
-export function practiceLife(group: NeighborGroup, frame: OpeningPlaybackFrame, t: Translator) {
+export function practiceLife(group: NeighborGroup, frame: OpeningPlaybackFrame, t: Translator,
+  walks = practiceDetours(group), vendors: PracticeVendor[] = []) {
   const { roster, previous, index, plan } = group;
   const phase = lifePhase(group, frame);
   const spoken: string[] = [];
@@ -46,11 +48,19 @@ export function practiceLife(group: NeighborGroup, frame: OpeningPlaybackFrame, 
       return prefix + " · " + t(`practice.life.${stop.kind}`);
     });
     const memories = [...records, ...events.slice(-3).reverse(), ...golferMemoryLines(guest.regular, roster[1 - i]!.id)];
-    return { needs, memories, current, served, hint };
+    const walk = walks.find(w => w.id === guest.id);
+    const attendant = vendors.find(v => v.id === group.excursion?.vendorId)?.name;
+    const trip = walk ? serviceTripLabel({ phase: walk.phase, kind: walk.item === "snack" ? "snack" : "cart", attendant }, t)
+      : walks.length ? t("golfer.trip.group", { name: roster[1 - i]!.name }) : undefined;
+    return { needs, memories, current, served, hint, trip };
   });
+  if (phase === "detour") {
+    const visitor = walks[0];
+    if (visitor) spoken[Number(visitor.id === roster[1].id)] = t(visitor.item === "snack" ? "golfer.trip.break" : "golfer.trip.order");
+  }
   if (phase === "first" || phase === "second") {
     const order = members.flatMap((m, i) => m.current ? [i] : []);
-    const speaker = order[Number(phase === "second")];
+    const speaker = group.excursion?.walks[Number(phase === "second")]?.seat ?? order[Number(phase === "second")];
     if (speaker !== undefined) {
       const stop = members[speaker]!.current!;
       const same = speaker === 1 && stop === members[0]!.current;

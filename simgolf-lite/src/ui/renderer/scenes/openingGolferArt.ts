@@ -1,3 +1,4 @@
+import type { PracticeDetour } from "../../../game/playerPro/neighborDetours";
 import type { Graphics } from "pixi.js";
 import type { Point } from "../../../game/models/types";
 import { walkPathAuthority } from "../../../game/live/walkPath";
@@ -129,7 +130,7 @@ export function createOpeningGolfers(alternate = false) {
     clear() { cache = undefined; },
     draw(g: Graphics, snapshot: Pick<RenderSnapshot,
       "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion">, ballOffset: number, kitIds?: readonly string[],
-      stop?: { progress: number; guests: boolean[] }) {
+      detours?: readonly PracticeDetour[]) {
       const { openingMarker: marker, course, rotation, surfaceHeightAt, reducedMotion } = snapshot;
       if (!marker) return;
       if (cache?.course !== course || cache.tiles !== snapshot.effectiveTiles) {
@@ -160,9 +161,11 @@ export function createOpeningGolfers(alternate = false) {
         }
         walk = cache.transfer.route;
       }
-      const group = [openingGolferPose(marker, ground, "striker", reducedMotion, ballOffset, walk, routes?.get(marker.golferId))];
+      const group = [openingGolferPose(marker, ground, "striker", reducedMotion, ballOffset, walk, routes?.get(marker.golferId),
+        detours?.find(d => d.id === marker.golferId))];
       if (marker.partner && marker.partner.golferId !== marker.golferId) {
-        group.push(openingGolferPose(marker, ground, "partner", reducedMotion, ballOffset, null, routes?.get(marker.partner.golferId)));
+        group.push(openingGolferPose(marker, ground, "partner", reducedMotion, ballOffset, null, routes?.get(marker.partner.golferId),
+          detours?.find(d => d.id === marker.partner!.golferId)));
       }
       group.sort((a, b) => a.center.y - b.center.y);
       for (const actor of group) {
@@ -171,7 +174,7 @@ export function createOpeningGolfers(alternate = false) {
       }
       for (const actor of group) {
         const seat = kitIds?.indexOf(actor.golferId);
-        const progress = !reducedMotion && stop && seat !== undefined && stop.guests[seat] ? stop.progress - seat * .14 : 0;
+        const progress = reducedMotion ? 0 : detours?.find(d => d.id === actor.golferId)?.sip ?? 0;
         const sip = progress > 0 && progress < 1 ? Math.min(1, Math.sin(progress * Math.PI) * 1.4) : 0;
         drawBody(g, actor, alternate, seat?.toString(), sip);
       }

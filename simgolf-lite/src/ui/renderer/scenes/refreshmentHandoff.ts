@@ -1,11 +1,12 @@
-import type { Graphics } from "pixi.js";
-import type { Point } from "../../../game/models/types";
+import type { Container, Graphics } from "pixi.js";
+import { groundedGolferFrame } from "../../../game/render/golferGrounding";
+import { worldToIso, type IsoRotation } from "../../../game/render/iso";
 
 /** The cup passes to the golfer at full reach, before the return step.
  * Local coordinates face right. Mirror the entire pose for the other side. */
-export function drawHandoff(g: Graphics, at: Point, side: number, scale: number, progress: number, reducedMotion: boolean) {
-  const reach = reducedMotion ? 1 : Math.sin(Math.PI * progress);
-  const stride = reducedMotion ? 0 : Math.cos(progress * Math.PI) * Math.sin(progress * Math.PI * 5);
+function drawVendor(g: Graphics, step: number, away: boolean, progress?: number) {
+  const reach = progress === undefined ? 0 : Math.sin(Math.PI * progress);
+  const stride = step * 1.65;
   const ink = 0x1c3031, skin = 0xce895f, cap = 0xffedc0, polo = 0xe89b39;
   const line = (x: number, y: number, u: number, v: number, width: number, color: number) =>
     g.moveTo(x, y).lineTo(u, v).stroke({ width, color, cap: "round" });
@@ -16,36 +17,108 @@ export function drawHandoff(g: Graphics, at: Point, side: number, scale: number,
   g.clear();
   g.ellipse(0, 0, 4.6, 1.1).fill({ color: 0x192e25, alpha: .32 });
   for (const k of [-1, 1]) {
-    const x = k * (1.65 + stride * 1.5);
-    const y = -.7 - Math.max(0, -k * stride) * 1.4;
+    const x = k * (1.1 + stride);
+    const y = -.7 - Math.max(0, -k * stride) * .9;
     const knee = x * .57 + .45;
     limb(k, -9.4, knee, -5.4, 1.85, 0x344c54);
     limb(knee, -5.4, x, y, 1.6, 0x405661);
     limb(x - .2, y, x + 1.2, y - .08, .92, cap);
   }
-  const lean = reach * .9;
-  limb(1.6, -14.3, 2.8, -9.1, 1.1, skin);
+  const lean = reach * .9 + Math.abs(step) * .3;
+  limb(1.6, -14.3, 2.2 - stride, -9.1, 1.1, skin);
   g.poly([-2, -9.5, -2.2 + lean, -15.2, lean, -16, 2.1 + lean, -15, 2, -9.4])
     .fill(polo).stroke({ color: ink, width: .48, join: "round" });
   line(-1.9, -9.4, 2, -9.4, .8, ink);
   line(lean, -15.55, lean + 1.35, -14.4, .75, cap);
   g.circle(lean, -17.65, 2.05).fill(skin).stroke({ color: ink, width: .5 });
-  g.ellipse(lean - 1.3, -17.72, .91, 1.43).fill(0x563929);
-  g.circle(lean + 1.22, -17.87, .32).fill(ink);
-  line(lean + .9, -16.68, lean + 1.56, -16.82, .3, ink);
+  g.ellipse(lean - (away ? .32 : 1.3), -17.72, away ? 1.84 : .91, 1.43).fill(0x563929);
+  if (!away) {
+    g.circle(lean + 1.22, -17.87, .32).fill(ink);
+    line(lean + .9, -16.68, lean + 1.56, -16.82, .3, ink);
+  }
   g.ellipse(lean, -19.26, 2.26, 1.34).fill(cap).stroke({ color: ink, width: .5 });
   limb(lean - 1, -18.97, lean + 3.19, -18.88, .63, 0x497663);
-  const hand = 3.25 + 4.5 * reach, high = -10.6 - 1.8 * reach;
-  const elbow = -1.25 + 4.1 * reach;
+  // The insulated satchel stays visible between customers.
+  line(lean + .8, -15, -3.3, -10, .75, ink);
+  const pack = -11.6 - .35 * Math.abs(step);
+  g.roundRect(-5.4, pack, 4.6, 4.05, .6).fill(0x327774).stroke({ color: ink, width: .55 });
+  g.roundRect(-5.5, pack - .48, 4.8, 1.14, .28).fill(0xfff3cb).stroke({ color: ink, width: .35 });
+  line(-3.8, pack + 1.54, -2.5, pack + 1.54, .66, cap);
+  const hand = progress === undefined ? 1 + stride : 3.25 + 4.5 * reach;
+  const high = progress === undefined ? -8.8 - Math.abs(stride) * .36 : -10.6 - 1.8 * reach;
+  const elbow = -1.25 + 4.1 * reach + stride * .38;
   limb(lean - 1.25, -14.5, elbow, -10.6, 1.15, skin);
   limb(lean - 1.25, -14.5, (lean - 1.25 + elbow) / 2, -12.45, 1.85, polo);
   limb(elbow, -10.6, hand, high, 1.12, skin);
-  if (progress < .5 || reducedMotion) {
+  if (progress !== undefined && progress < .5) {
     g.roundRect(hand - .77, high - 2, 1.67, 2.53, .26).fill(0x60cbe3).stroke({ color: ink, width: .4 });
     line(hand - .8, high - 2, hand + .8, high - 2, .48, cap);
   }
   g.circle(hand - .4, high, .7).fill(skin);
-  g.scale.set(-side * scale, scale);
-  g.position.set(at.x + side * (19 - 7.8 * reach) * scale, at.y + 1);
-  g.visible = true;
+}
+
+export interface VendorPose {
+  id: string;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  distance: number;
+  moving?: boolean;
+  handoffProgress?: number;
+}
+
+/** One world-space actor per on-duty staff ID. Walking animation follows
+ * distance, so an idle vendor or a paused game holds its last pose. */
+export function createVendorScene(layer: Container, createGraphics: () => Graphics, scale: number) {
+  const staff = new Map<string, { ink: Graphics; pose?: string }>();
+  function hide() {
+    for (const { ink } of staff.values()) ink.visible = false;
+  }
+  function reset() {
+    for (const { ink } of staff.values()) {
+      ink.parent?.removeChild(ink);
+      ink.destroy();
+    }
+    staff.clear();
+  }
+  function tick(frames: readonly VendorPose[], rotation: IsoRotation, height: (x: number, y: number) => number,
+    reduced: boolean, bounds?: { left: number; right: number; top: number; bottom: number }) {
+    for (const [id, actor] of staff) {
+      if (frames.some(frame => frame.id === id)) continue;
+      actor.ink.parent?.removeChild(actor.ink);
+      actor.ink.destroy();
+      staff.delete(id);
+    }
+    for (const f of frames) {
+      const { screen, depth } = groundedGolferFrame(f.x, f.y, rotation, height);
+      let actor = staff.get(f.id);
+      if (bounds && (screen.x < bounds.left || screen.x > bounds.right || screen.y < bounds.top || screen.y > bounds.bottom)) {
+        if (actor) actor.ink.visible = false;
+        continue;
+      }
+      if (!actor) {
+        const ink = createGraphics();
+        ink.label = "beverage-vendor-" + f.id;
+        ink.eventMode = "none";
+        layer.addChild(ink);
+        actor = { ink };
+        staff.set(f.id, actor);
+      }
+      const { ink } = actor;
+      const dir = worldToIso(f.dx, f.dy, 0, rotation);
+      const pass = f.handoffProgress == null ? undefined : reduced ? .46 : Math.round(f.handoffProgress * 24) / 24;
+      const step = reduced || pass !== undefined || f.moving === false ? 0 : Math.round(Math.sin(f.distance * Math.PI * 2 / .74) * 12) / 12;
+      const pose = step + "/" + (dir.y < 0) + "/" + pass;
+      if (actor.pose !== pose) {
+        drawVendor(ink, step, dir.y < 0, pass);
+        actor.pose = pose;
+      }
+      ink.scale.set(dir.x < 0 ? -scale : scale, scale);
+      ink.position.set(screen.x, screen.y);
+      ink.zIndex = depth;
+      ink.visible = true;
+    }
+  }
+  return { tick, reset, hide };
 }

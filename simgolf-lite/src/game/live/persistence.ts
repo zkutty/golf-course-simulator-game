@@ -1,3 +1,5 @@
+import { validVendors } from "./vendorPatrol";
+import { validDetour } from "./refreshmentDetour";
 import { initialNeeds, validNeeds, validSnackStop } from "./golferNeeds";
 import { validSharedShot, validRefreshment, validReturningPersonality } from "./courseEncounters";
 import { validVisitReceipts } from "./visitReceipts";
@@ -352,6 +354,7 @@ export function snapshotLiveSimulation(args: {
 /** A paid memory must have its own guest's sale, even after the short list of
  * recent service offers has rolled over. The transaction log spans the day. */
 function validServiceEvidence(g: Golfer, state: Omit<LiveState, "walkCache">) {
+  if (!validDetour(g, state)) return false;
   if ((g.needsUpdatedAt ?? 0) > state.dayMinute || (g.needRemark?.minute ?? 0) > state.dayMinute) return false;
   const sales = state.concessionTransactions;
   for (const stop of [g.snack, g.lastDrink]) {
@@ -409,6 +412,7 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
   }
 
   const serializable = cloneSerializableState(state as unknown as Omit<LiveState, "walkCache">);
+  if (!validVendors(serializable)) return null;
   if (!serializable.golfers.every(g => validServiceEvidence(g, serializable))) return null;
   if (serializable.localPractice) {
     const restored = normalizeLocalPractice(serializable.localPractice, shotOutcome);

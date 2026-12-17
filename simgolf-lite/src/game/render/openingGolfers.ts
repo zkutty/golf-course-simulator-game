@@ -238,7 +238,7 @@ function pairAddress(lie: Point, aim: Point, pin: Point, ground: OpeningGround) 
   return best;
 }
 
-function stationFeet(stations: OpeningStation[], pin: Point, ground: OpeningGround) {
+export function stationFeet(stations: OpeningStation[], pin: Point, ground: OpeningGround) {
   const active = stations.find(player => player.aim);
   const striker = active && pairAddress(active.lie, active.aim!, pin, ground);
   const waitingSpot = (player: OpeningStation, i: number, avoid: Point[]) => {
@@ -312,7 +312,7 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
   const transfers = new Map<string, OpeningTransfer>();
   const pair = marker.pair;
   if (!pair) return transfers;
-  const from = stationFeet(pair.start, pair.pin, ground);
+  const from = stationFeet(pair.start, pair.startPin ?? pair.pin, ground);
   const to = stationFeet(pair.end, pair.pin, ground);
   const striker = pair.end.find(player => player.aim);
   for (const [i, player] of pair.end.entries()) {
@@ -331,9 +331,16 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
   return transfers;
 }
 
+export interface WalkingPose {
+  point: Point;
+  forward: Point;
+  moving: boolean;
+  distance: number;
+}
+
 export function openingGolferPose(
   marker: OpeningPlaybackFrame, ground: OpeningGround, role: Role, reduced: boolean,
-  ballOffset: number, route?: OpeningWalk | null, paired?: OpeningTransfer,
+  ballOffset: number, route?: OpeningWalk | null, paired?: OpeningTransfer, excursion?: WalkingPose,
 ) {
   const { shot } = marker;
   const waiting = role === "partner";
@@ -345,12 +352,15 @@ export function openingGolferPose(
   const progress = marker.progress;
   const transfer = progress >= 1 && !reduced ? clamp(marker.transferProgress ?? 0) : 0;
   const leg = paired ? clamp((transfer - paired.start) / (paired.end - paired.start)) : 0;
-  const walk = paired?.route && leg > 0
+  const walk = excursion ? {
+    point: excursion.point, forward: excursion.forward, departure: 1, arrival: 0,
+    amount: Number(excursion.moving && !reduced), phase: excursion.distance / .68,
+  } : paired?.route && leg > 0
     ? walkSample(paired.route, .2 + .8 * leg, waiting ? bearing(plant, shot.from) : turn(target))
     : !waiting && marker.walkTo && route && transfer > .2 ? walkSample(route, transfer, turn(target)) : null;
   // No walkable connection (for example, an island with no bridge).
   // Dissolve between supported stances, never stride across the water.
-  const disconnected = paired && !paired.route && Math.hypot(paired.to.x - plant.x, paired.to.y - plant.y) > 1e-6;
+  const disconnected = !excursion && paired && !paired.route && Math.hypot(paired.to.x - plant.x, paired.to.y - plant.y) > 1e-6;
   const opacity = disconnected ? ease((Math.abs(leg - .5) - .1) / .4) : 1;
   const foot = walk?.point ?? (disconnected && leg > .5 ? paired.to : plant);
   const gait = walk?.amount ?? 0;

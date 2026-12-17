@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildingEntrance } from "../models/buildings";
 import { createNewGame } from "../gen/newGame";
 import { visitEvent, withVisitHistory } from "../retention/visitEvents";
 import { createSystemControlState } from "../experience/systemControl";
@@ -144,14 +145,14 @@ describe("visitor receipts", () => {
     expect(day.receipts).toBeUndefined();
     const guest = day.golfers[0];
     const shop = { type: "snack_bar" as const, id: "kiosk", x: 103, y: 77 };
-    const addStop = () => {
-      guest.segments[guest.segIndex].concession = {
-        amount: 9, item: "Lunch", buildingId: shop.id, buildingType: shop.type, buildingX: shop.x, buildingY: shop.y,
-      };
-    };
-    addStop();
-    guest.wallet = 0;
     course.buildings.push(shop);
+    const door = buildingEntrance(course, shop);
+    guest.segElapsed = 0;
+    guest.segments.splice(guest.segIndex, 0, {
+      kind: "pause", from: door, to: door, dur: 4, holeIndex: 0, holeId: guest.holeIds![0],
+      concession: { amount: 9, item: "Lunch", buildingId: shop.id, buildingType: shop.type, buildingX: shop.x, buildingY: shop.y },
+    });
+    guest.wallet = 0;
     expect(stepLive(day, course, 0.05, world).cashDelta).toBe(0);
     expect(day.receipts).toBeUndefined();
     guest.wallet = 30;
