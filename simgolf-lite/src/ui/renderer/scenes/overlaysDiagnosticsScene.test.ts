@@ -556,7 +556,7 @@ it("follows the actual bend by distance, including the last leg's facing at rest
   expect(playerWalkSample(route, 1)).toEqual({ point: route.points[2], dx: 1, dy: 0, distance: 4 });
 });
 
-it.each(ISO_ROTATIONS)("keeps the same waiting golfer and camera subjects through the walk and putt at %i", rotation => {
+it.each(ISO_ROTATIONS)("walks the previous golfer clear, then holds the waiting spot and camera through the putt at %i", rotation => {
   const scene = fixture({ atlasReady: () => true });
   const pin = { x: 8, y: 8 };
   const course = { width: 20, height: 20, yardsPerTile: 10, tiles: Array(400).fill("green"),
@@ -577,24 +577,42 @@ it.each(ISO_ROTATIONS)("keeps the same waiting golfer and camera subjects throug
   const span = timeline.spans[1]!;
   const frameAt = (progress: number) => createPlayerShotPlaybackDriver(round.pendingShot!,
     { version: 1, shotId: shot.id, progress }, round.course).frame();
-  const walking = frameAt(timeline.progressAt(span.elapsedStart + 800));
+  const walking = frameAt(timeline.progressAt(span.elapsedStart + 325));
   expect(walking.transition?.phase).toBe("walk");
   const putting = frameAt(span.contact + .01);
   scene.system.create!({ ...snapshot(), rotation, playerRound: round });
-  scene.system.tick(tickInput({ rotation, playerShotPlayback: walking }));
-  const watch = scene.system.playerShotPlayback()!.watcher!;
+  const sceneAt = (frame: typeof walking) => {
+    scene.system.tick(tickInput({ rotation, playerShotPlayback: frame }));
+    return scene.system.playerShotPlayback()!;
+  };
+  const previous = sceneAt(frameAt(0)).watcher!;
+  expect(previous.point).toEqual(at(7).point);
+  expect(previous.walking).toBe(false);
+  const crossing = sceneAt(walking).watcher!;
+  expect(crossing.walking).toBe(true);
+  expect(crossing.frame).toContain("golfer1_walk_");
+  expect(crossing.point).not.toEqual(previous.point);
+  expect(sceneAt(frameAt(walking.progress)).watcher).toEqual(crossing);
+  const watch = sceneAt(putting).watcher!;
   expect(watch.frame).toContain("golfer1_idle_");
+  expect(watch.point).not.toEqual(crossing.point);
   const subject = { x: watch.point.x + .5, y: watch.point.y + .5, elevation: 2 };
   const wide = playerPuttCloseUpFocus(round, walking, rotation)!;
   const close = playerPuttCloseUpFocus(round, putting, rotation)!;
   expect(wide.points).toContainEqual(subject);
+  expect(wide.points).toContainEqual({ x: 7.5, y: 8.5, elevation: 2 });
   expect(wide.points).toContainEqual({ x: 14.5, y: 8.5, elevation: 2 });
   expect(close.points).toContainEqual(subject);
   expect(close.id).not.toBe(wide.id);
   expect(close.points).not.toContainEqual({ x: 14.5, y: 8.5, elevation: 2 });
-  for (const frame of [walking, putting, putting]) {
-    scene.system.tick(tickInput({ rotation, playerShotPlayback: frame }));
-    expect(scene.system.playerShotPlayback()!.watcher?.point).toEqual(watch.point);
+  const result = frameAt((span.motionEnd + span.end) / 2);
+  expect(result.outcome?.kind).toBe("holed");
+  expect(sceneAt(result).golferFrame).toContain("golfer0_ack_");
+  expect(sceneAt(result).watcher?.frame).toContain("golfer1_idle_");
+  scene.system.tick(tickInput({ rotation, playerShotPlayback: result, reducedMotion: true }));
+  expect(scene.system.playerShotPlayback()?.golferFrame).not.toContain("_ack_");
+  for (const frame of [putting, result, result]) {
+    expect(sceneAt(frame).watcher?.point).toEqual(watch.point);
     const shadows = scene.graphics.filter(item => item.label === "player-pro-contact-shadow");
     expect(shadows).toHaveLength(2);
     expect(scene.sprites).toHaveLength(4);

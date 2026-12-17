@@ -1,4 +1,6 @@
 import type { GreenTreeHighlight } from "../../greenTreeReviewModel";
+import { playerPuttReaction } from "../../../game/playerPro/playerPuttReaction";
+import { practiceWatcherExit } from "../practiceWatcher";
 import { playerGreenStage } from "../playerPuttCloseUp";
 import { GOLFER_CONTACT_SHADOW } from "../../../game/render/golferGrounding";
 import type { PlayerWalkRoute } from "../../../game/playerPro/playerWalkRoute";
@@ -118,7 +120,8 @@ export interface PlayerShotRenderDiagnostics {
   shadow: Point;
   golferFrame: string | null;
   golferPoint?: Point;
-  watcher?: { point: Point; frame: string };
+  watcher?: { point: Point; frame: string; walking: boolean };
+  outcome?: "holed" | "near_miss";
 }
 
 /** Travel by arc length, so a turn never shortcuts an obstacle or resets the feet. */
@@ -497,6 +500,11 @@ export function createOverlaysDiagnosticsSceneSystem(
       const aim = strokeIndex ? motion.physicalRest.point : pending.aim;
       let spritePose = playerShotGolferPose(frame, motion.identity.club,
         { x: aim.x - motion.from.point.x, y: aim.y - motion.from.point.y }, input.rotation);
+      const reaction = playerPuttReaction(frame.outcome, { reducedMotion: input.reducedMotion, complete: frame.complete });
+      if (reaction) {
+        spritePose = golferPose({ segKind: null, segT: 0, shot: null, walkPhase: 0, timeSec: 0,
+          facingOct: facingOctant(aim.x - golferPoint.x, aim.y - golferPoint.y, input.rotation), ...reaction });
+      }
       const transition = frame.transition;
       const previous = transition && (transition.fromStrokeIndex
         ? pending.greenPutting?.strokes?.[transition.fromStrokeIndex - 1] : pending.sharedOutcome?.motion);
@@ -521,19 +529,24 @@ export function createOverlaysDiagnosticsSceneSystem(
       const playingPartner = round?.practicePartner?.status === "playing";
       golferFrame = poseGolfer(striker, playingPartner, spritePose, origin);
 
-      if (round?.practicePartner && motion.identity.club === "Putter" && !frame.complete) {
+      if (round?.practicePartner && !frame.complete) {
         const stage = playerGreenStage(round, pending, input.rotation);
-        if (stage.watcher) {
-          const { point, elevation, partner } = stage.watcher;
+        // Keep the previous putter at the real last stance during the approach.
+        // If no continuous exit is safe, use only the proven stationary spot on the green.
+        const exit = stage.watcher && practiceWatcherExit(round, input.rotation, stage.timeline, frame.progress, input.reducedMotion);
+        const other = exit ?? (motion.identity.club === "Putter" ? stage.watcher : null);
+        if (other) {
+          const { point, elevation, partner } = other;
           waiting ??= createGolfer(movingOverlay);
-          // Watch the live ball. The saved presentation clock freezes on pause
-          // and restores the same quiet idle pose on reload.
-          const idle = golferPose({ segKind: null, segT: 0, shot: null, reaction: null, walkPhase: 0,
-            facingOct: facingOctant(pose.point.x - point.x, pose.point.y - point.y, input.rotation),
-            watchingPartner: true, timeSec: input.reducedMotion ? 0 : stage.timeline.elapsedAt(frame.progress) / 1000 });
-          const watchFrame = poseGolfer(waiting, partner, idle,
+          const walking = exit?.walking === true;
+          const direction = walking ? exit.direction : { x: pose.point.x - point.x, y: pose.point.y - point.y };
+          const watching = golferPose({ segKind: walking ? "walk" : null, segT: 0, shot: null, reaction: null,
+            walkPhase: walking ? exit.distance * WALK_STRIDES_PER_TILE : 0,
+            facingOct: facingOctant(direction.x, direction.y, input.rotation),
+            watchingPartner: !walking, timeSec: input.reducedMotion ? 0 : stage.timeline.elapsedAt(frame.progress) / 1000 });
+          const watchFrame = poseGolfer(waiting, partner, watching,
             worldToIso(point.x + .5, point.y + .5, elevation, input.rotation));
-          watcher = { point, frame: watchFrame };
+          watcher = { point, frame: watchFrame, walking };
         }
       }
     }
@@ -551,6 +564,7 @@ export function createOverlaysDiagnosticsSceneSystem(
       contactEffect.stroke({ color: 0xfff2bf, width: 1.5, alpha: fade * .7 });
     }
     playerDiagnostics = { shotId: motion.identity.shotId, progress: frame.progress, motionProgress: frame.motionProgress, phase: frame.transition?.phase ?? (frame.addressing ? "address" : pose.phase),
+      ...(frame.outcome && { outcome: frame.outcome.kind }),
       point: { ...pose.point }, heightYards: pose.heightYards, ball, shadow, golferFrame, golferPoint: { ...golferPoint }, ...(watcher && { watcher }) };
   };
 

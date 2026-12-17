@@ -83,6 +83,7 @@
     "test:stability:contract": "node --test scripts/zk682-stability-producer.test.mjs scripts/zk682-stability-contract.test.mjs scripts/zk682-certification-contract.test.mjs",
     "test:stability": "npm run test:stability:contract && node scripts/zk682-run-stability.mjs",
     "test:zk764:perf": "ZK764_ISOLATED_BENCHMARK=1 vitest run src/game/architecture/reviewPerformance.test.ts --maxWorkers=1",
+    "pretest:pwa": "node --test scripts/launch-recovery.test.mjs",
     "test:pwa": "node scripts/pwa-smoke.mjs",
     "test:pwa:persistence:contract": "node --test scripts/pwa-save-evidence.test.mjs",
     "test:pwa:certification": "node scripts/pwa-smoke.mjs --output artifacts/zk682/raw/pwa-indexeddb.json",

@@ -58,9 +58,48 @@ it("gives a real consecutive putt a walk, turn, settle and an unchanged local st
   expect(timeline.transitionAt(next.strokeStart)).toBeUndefined();
   const legacy = playerStrokeTimeline(shot);
   expect(timeline.spans.map(({ start, end }) => ({ start, end }))).toEqual(legacy.spans.map(({ start, end }) => ({ start, end })));
-  expect(timeline.elapsedAt(next.end) - timeline.elapsedAt(next.strokeStart)).toBeCloseTo(1800 * .88);
+  expect(timeline.elapsedAt(next.motionEnd) - timeline.elapsedAt(next.strokeStart)).toBeCloseTo(1800 * .88);
+  expect(timeline.elapsedAt(next.end) - timeline.elapsedAt(next.motionEnd)).toBeCloseTo(700);
   for (const progress of [0, .1, .5, .51, .56, .59, .9, 1]) expect(timeline.progressAt(timeline.elapsedAt(progress))).toBeCloseTo(progress);
   expect(timeline.indexAt(next.start)).toBe(1);
+});
+
+it("holds a verified final sink at physical rest before completion without moving contacts or save boundaries", () => {
+  const { shot, course } = retainedPutts();
+  const saved = JSON.stringify(shot), timeline = playerStrokeTimeline(shot, course);
+  const span = timeline.spans[1]!;
+  const noSink = structuredClone(shot);
+  noSink.greenPutting!.strokes![0]!.events.at(-1)!.kind = "rest";
+  const legacy = playerStrokeTimeline(noSink, course);
+  expect(timeline.spans.map(({ start, contact, end }) => ({ start, contact, end })))
+    .toEqual(legacy.spans.map(({ start, contact, end }) => ({ start, contact, end })));
+  expect(timeline.elapsedAt(span.contact)).toBeCloseTo(legacy.elapsedAt(span.contact));
+  expect(timeline.totalMs - legacy.totalMs).toBeCloseTo(700);
+  expect(timeline.outcomeAt(span.motionEnd - .00001)).toBeUndefined();
+  expect(timeline.outcomeAt(span.motionEnd)).toMatchObject({ kind: "holed", make: "normal", strokeIndex: 1, progress: 0,
+    rest: shot.greenPutting!.strokes![0]!.physicalRest });
+  const middle = timeline.progressAt(timeline.elapsedAt(span.motionEnd) + 350);
+  expect(middle).toBeLessThan(1);
+  expect(timeline.strokeProgressAt(middle)).toBe(1);
+  expect(timeline.outcomeAt(middle)?.progress).toBeCloseTo(.5);
+  expect(timeline.outcomeAt(1)).toBeUndefined();
+  expect(timeline.progressAt(timeline.totalMs)).toBe(1);
+  expect(JSON.stringify(shot)).toBe(saved);
+});
+
+it("restores the same result beat with a V1 cursor and skips straight to an unanimated final state", () => {
+  const { shot, course } = retainedPutts(), timeline = playerStrokeTimeline(shot, course);
+  const span = timeline.spans[1]!;
+  const progress = timeline.progressAt(timeline.elapsedAt(span.motionEnd) + 400);
+  const cursor = { version: 1 as const, shotId: shot.id, progress };
+  const restored = JSON.parse(JSON.stringify(cursor));
+  expect(isPlayerShotPresentation(restored, shot.id)).toBe(true);
+  const rebuilt = playerStrokeTimeline(shot, course);
+  expect(rebuilt.outcomeAt(restored.progress)).toEqual(timeline.outcomeAt(progress));
+  expect(rebuilt.strokeProgressAt(restored.progress)).toBe(1);
+  expect(rebuilt.progressAt(rebuilt.elapsedAt(restored.progress))).toBeCloseTo(progress);
+  expect(playerShotPlaybackFrame(shot.id, rebuilt.strokeProgressAt(1))).toMatchObject({ complete: true, motionProgress: 1 });
+  expect(rebuilt.outcomeAt(1)).toBeUndefined();
 });
 
 it("routes around local hazards and omits long or discontinuous putts and unknown terrain", () => {

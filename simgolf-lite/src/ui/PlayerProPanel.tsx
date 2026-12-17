@@ -869,7 +869,10 @@ export function PlayerShotHud(props: {
   const progress = props.round.shotPresentation?.progress ?? 0;
   const pendingStroke = timeline?.strokes[timeline.indexAt(progress)]?.identity ?? pendingShot;
   const transition = timeline?.transitionAt(progress);
-  const playbackMessage = transition ? (transition.phase === "walk" ? "playerPro.shot.walkToPutt" : "playerPro.shot.lineUpPutt")
+  const outcome = timeline?.outcomeAt(progress);
+  const playbackMessage = outcome?.kind === "holed" ? "playerPro.shot.ruling.holed"
+    : outcome?.kind === "near_miss" ? "playerPro.shot.nearMiss"
+    : transition ? (transition.phase === "walk" ? "playerPro.shot.walkToPutt" : "playerPro.shot.lineUpPutt")
     : pendingStroke?.club === "Putter" ? "playerPro.shot.putting" : "playerPro.shot.animation";
   const previewWindCues = appliedWindCues(newModel ? preview.expectedWind : preview.sharedOutcome?.appliedWind, locale);
 

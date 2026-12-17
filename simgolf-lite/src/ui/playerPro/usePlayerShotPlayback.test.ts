@@ -135,3 +135,40 @@ it("restores every putt transition phase with the ball held, then emits each con
   expect(skipped.frame().transition).toBeUndefined();
   expect(skipped.advance(0, false, true).complete).toBe(false);
 });
+
+it("holds an observed near miss and a make once each, including a save mid-reaction", () => {
+  const at = (x: number) => ({ point: { x, y: 4 }, heightYards: 0 });
+  const putt = (n: number, from: number, to: number, holed: boolean) => createRetainedShotMotion({
+    identity: { shotId: "putt-" + n, holeId: "h1", shotNumber: n, seed: 2, club: "Putter", style: "putt", modelVersion: "test" },
+    yardsPerTile: 5, from: at(from), landing: at(from), physicalRest: at(to), flight: null,
+    rollPath: [at(from), at(to)], holed,
+  })!;
+  const sequence = { id: "putt-1", holeId: "h1", club: "Putter", carryYards: 0,
+    sharedOutcome: { motion: putt(1, 2, 4.94, false) },
+    greenPutting: { cup: at(5).point, strokes: [putt(2, 4.94, 5, true)] } } as unknown as PlayerShotTrace;
+  const timeline = playerStrokeTimeline(sequence);
+  let driver = createPlayerShotPlaybackDriver(sequence);
+  const cues: string[] = [];
+  let finishes = 0;
+  for (let i = 0; i < 600; i++) {
+    const step = driver.advance(17);
+    cues.push(...step.events.map(event => event.kind));
+    const beat = step.frame.outcome;
+    const span = timeline.spans[step.frame.strokeIndex!]!;
+    if (step.frame.progress < span.motionEnd) expect(beat).toBeUndefined();
+    if (beat && !cues.includes(beat.kind)) {
+      expect(step.frame.motionProgress).toBe(1);
+      expect(step.complete).toBe(false);
+      cues.push(beat.kind);
+      driver = createPlayerShotPlaybackDriver(sequence, structuredClone(driver.cursor()));
+      expect(driver.advance(75, true).frame).toEqual(step.frame);
+      const skipped = createPlayerShotPlaybackDriver(sequence, driver.cursor()).advance(0, false, true);
+      expect(skipped.events).toEqual([]);
+      expect(skipped.frame.outcome).toBeUndefined();
+      expect(skipped.complete).toBe(true);
+    }
+    if (step.complete) finishes++;
+  }
+  expect(cues).toEqual(["contact", "near_miss", "contact", "hole_out", "holed"]);
+  expect(finishes).toBe(1);
+});

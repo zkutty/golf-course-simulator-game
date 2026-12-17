@@ -3,7 +3,7 @@ import { playerStrokeTimeline, type PlayerShotPlaybackFrame } from "../../game/p
 import { ELEVATION_STEP_YARDS } from "../../game/rules/obstacleCollision";
 import { isValidRetainedShotMotionV1, type RetainedShotMotionV1 } from "../../game/rules/shotMotion";
 import type { ViewportPuttCloseUpFocus } from "./viewportInputController";
-import { practiceWatcher } from "./practiceWatcher";
+import { practiceWatcher, practiceWatcherExit } from "./practiceWatcher";
 import type { IsoRotation } from "../../game/render/iso";
 
 const stages = new WeakMap<PlayerShotTrace, {
@@ -71,7 +71,9 @@ export function playerPuttCloseUpFocus(
   // or change framing in the middle of a lag putt or the following tap-in.
   const course = round!.course;
   const path = shot.club !== "Putter" ? stage.timeline.routes[1]?.points : undefined;
-  const arrival = path ? { id: shot.id + "/arrival", points: [...points, ...path.map(point => ({
+  const exit = path && stage.watcher ? practiceWatcherExit(round!, rotation, stage.timeline, 0) : null;
+  const route = path && exit ? [...path, ...exit.points] : path;
+  const arrival = route ? { id: shot.id + "/arrival", points: [...points, ...route.map(point => ({
     x: point.x + .5, y: point.y + .5,
     elevation: course.elevations[Math.floor(point.y) * course.width + Math.floor(point.x)] ?? 0,
   }))] } : focus;
