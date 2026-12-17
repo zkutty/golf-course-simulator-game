@@ -1061,7 +1061,15 @@ function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: Pla
   // cup has neighboring green cells; the bank can occupy the approach side.
   const bunker = lie === "sand" && yards <= 8
     && !green(Math.floor(from.x), Math.floor(from.y));
-  if (!stalled && !bunker && !exposed && !seam && !narrow && !edge && (green(x - 1, y) || green(x + 1, y) || green(x, y - 1) || green(x, y + 1))) return null;
+  // An apron approach can roll through a multi-cell green into its bank.
+  // Neighboring green turf does not provide rollout room on the sand side.
+  const bunkerApproach = lie === "fairway" && yards <= 15
+    && [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dx, dy]) => {
+      const i = x + dx, j = y + dy;
+      return i >= 0 && i < snapshot.width && j >= 0 && j < snapshot.height
+        && snapshot.tiles[j * snapshot.width + i] === "sand";
+    });
+  if (!stalled && !bunkerApproach && !bunker && !exposed && !seam && !narrow && !edge && (green(x - 1, y) || green(x + 1, y) || green(x, y - 1) || green(x, y + 1))) return null;
   const center = { x: x + .5, y: y + .5 };
   const line = unit(from, center);
   // Reserve about half the chip’s full rollout for a partial shot. The
@@ -1396,6 +1404,16 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
   const simulate = (intent: ShotIntent, seed: number) => resolveLivePlanningShot({
     snapshot, capabilities, holeId, shotNumber, from, lie, intent, seed,
   });
+  // A bank can stop a ball next to a tree without blocking a lofted
+  // exit. Keep the wedge when the full flight clears both the trunk and
+  // the rise across independent strikes, before trying a sideways chip.
+  if (slope && ordinary.flightProfile === "high" && ordinary.previewRest
+    && distance(ordinary.previewRest, pin) < distance(from, pin) - 1
+    && Array.from({ length: 12 }, (_, i) => stableHash(`${capabilities.seed}:bank-clear:${i}`)).every(seed => {
+      const shot = simulate(ordinary, seed);
+      return !shot.penaltyStrokes && shot.sharedOutcome?.collision.kind === "none"
+        && distance(shot.rest, pin) < distance(from, pin) - 1;
+    })) return null;
   // A canopy replay may already have prompted a useful new lane. Preserve
   // that ordinary choice when independent samples all clear the obstruction.
   if (remoteTree && [0, 1, 2].every(index => {
@@ -1539,11 +1557,14 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
     || distance(latest.rest, from) >= .1 || distance(latest.from, from) < .4
     || distance(latest.from, prior.rest) >= .1 || args.lie === "green" || !playable.has(args.lie)) return null;
   const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
-  const seeds = [0, 1, 2, 3, 4].map(i => stableHash(`${capabilities.seed}:tree-return:${i}`));
+  // Return swings launch beside a crown and can contact it only on a
+  // dispersed strike. Validate the same bounded strike set when deciding
+  // whether to intervene and when accepting a replacement lane.
+  const seeds = Array.from({ length: 12 }, (_, i) => stableHash(`${capabilities.seed}:tree-return:${i}`));
   const simulate = (intent: ShotIntent, seed: number) => resolveLivePlanningShot({
     snapshot, capabilities, holeId, shotNumber: args.shotNumber, from, lie: args.lie, intent, seed,
   });
-  if (!seeds.slice(0, 3).some(seed => simulate(ordinary, seed).sharedOutcome?.collision.kind === "obstacle")) return null;
+  if (!seeds.some(seed => simulate(ordinary, seed).sharedOutcome?.collision.kind === "obstacle")) return null;
   const leave = distance(from, pin);
   const profile = profileFor(capabilities, args.course, snapshot);
   const candidates = generateRecoveryCandidates({ ...args, sampleCount: 1 });
@@ -1576,12 +1597,18 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
     .reduce((nearest, tree) => Math.min(nearest, distance(point, tree)), Infinity);
   const initialClearance = clearance(from);
   for (const intent of candidates) {
-    const samples = [...seeds, ...(intent.previewSeed == null ? [] : [intent.previewSeed])].map(seed => simulate(intent, seed));
-    if (samples.some(outcome => outcome.penaltyStrokes || outcome.sharedOutcome?.collision.kind !== "none"
-      || !playable.has(outcome.lieAfter) && !outcome.holed
-      || !outcome.holed && outcome.lieAfter !== "green" && (distance(outcome.rest, from) < .6
-        || distance(outcome.rest, pin) >= leave - .4 && (distance(outcome.rest, pin) > leave + 3
-          || clearance(outcome.rest) < initialClearance + .6)))) continue;
+    const checks = intent.previewSeed == null ? seeds : [...seeds, intent.previewSeed];
+    const samples: LiveShotOutcome[] = [];
+    for (const seed of checks) {
+      const outcome = simulate(intent, seed);
+      if (outcome.penaltyStrokes || outcome.sharedOutcome?.collision.kind !== "none"
+        || !playable.has(outcome.lieAfter) && !outcome.holed
+        || !outcome.holed && outcome.lieAfter !== "green" && (distance(outcome.rest, from) < .6
+          || distance(outcome.rest, pin) >= leave - .4 && (distance(outcome.rest, pin) > leave + 3
+            || clearance(outcome.rest) < initialClearance + .6))) break;
+      samples.push(outcome);
+    }
+    if (samples.length !== checks.length) continue;
     // A few extra tiles on grass beat escaping one hazard straight into another.
     const cost = samples.reduce((sum, outcome) => {
       const lieCost = outcome.lieAfter === "sand" ? 6 : 1 - lieQuality(outcome.lieAfter);
@@ -1605,21 +1632,26 @@ function bunkerReturn(args: FollowUpArgs, selected: ShotIntent): ShotIntent | nu
   const profile = profileFor(capabilities, course, snapshot);
   const seeds = Array.from({ length: 12 }, (_, i) => stableHash(`${capabilities.seed}:bunker-return:${i}`));
   const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
-  const holds = (intent: ShotIntent, sample: number[]) => sample.every(seed => {
-    const result = resolveLivePlanningShot({ snapshot, capabilities, holeId, shotNumber: args.shotNumber,
-      from, lie: args.lie, intent, seed });
-    return !result.penaltyStrokes && result.sharedOutcome?.collision.kind === "none"
-      && (result.holed || result.lieAfter === "green" && distance(result.rest, target) * snapshot.yardsPerTile <= 5);
-  });
-  // Keep the first viable shot as a fallback on a narrow green. Prefer
-  // a lane that holds through wider dispersion when the bank allows it.
-  const first = seeds.slice(0, 3);
-  const extra = seeds.slice(3);
-  let fallback: ShotIntent | undefined;
-  if (terrainAt(course, selected.previewRest) === "green" && holds(selected, first)) {
-    if (holds(selected, extra)) return null;
-    fallback = selected;
-  }
+  const assess = (intent: ShotIntent, ceiling = Infinity) => {
+    let misses = 0, cost = 0;
+    for (const seed of seeds) {
+      const result = resolveLivePlanningShot({ snapshot, capabilities, holeId, shotNumber: args.shotNumber,
+        from, lie: args.lie, intent, seed });
+      const clear = !result.penaltyStrokes && result.sharedOutcome?.collision.kind === "none";
+      const holds = clear && (result.holed || result.lieAfter === "green");
+      misses += Number(!holds);
+      cost += (holds ? 0 : result.lieAfter === "sand" ? 4 : 2)
+        + (clear ? 0 : 3) + result.penaltyStrokes * 8
+        + Math.min(10, distance(result.rest, target) * snapshot.yardsPerTile) / 20;
+      if (misses > 0 && cost >= ceiling) break;
+    }
+    return { misses, cost };
+  };
+  // An all-or-nothing gate can reject every lane on a small green, leaving
+  // the first fortunate three-strike sample in charge. Compare the whole
+  // independent spread so a reliable exit survives an occasional fringe miss.
+  let best = { intent: selected, ...assess(selected) };
+  if (best.misses === 0) return null;
   // Keep the minimum-power search first. Quarter-cell aims and a little
   // more carry cover a sidehill return whose bank falls between those
   // coarse directions; every candidate still has to clear the actual face.
@@ -1631,12 +1663,12 @@ function bunkerReturn(args: FollowUpArgs, selected: ShotIntent): ShotIntent | nu
       if (!inBounds(course, aim) || !playable.has(terrainAt(course, aim)) || routeObstacle(course, from, aim)) continue;
       const option = evaluateIntent({ ...args, kind: "recovery", profile }, from, aim, { name: "Chip", power }, "normal");
       const intent: ShotIntent = { ...option, id: `${holeId}-follow-${args.shotNumber}-chip`, style, flightProfile };
-      if (!holds(intent, first)) continue;
-      if (holds(intent, extra)) return withSelectedPreview({ ...args, intent });
-      fallback ??= intent;
+      const result = assess(intent, best.cost);
+      if (result.misses === 0) return withSelectedPreview({ ...args, intent });
+      if (result.cost < best.cost) best = { intent, ...result };
     }
   }
-  return fallback && fallback !== selected ? withSelectedPreview({ ...args, intent: fallback }) : null;
+  return best.intent !== selected ? withSelectedPreview({ ...args, intent: best.intent }) : null;
 }
 
 export function followUpIntent(args: FollowUpArgs): ShotIntent {
@@ -1661,13 +1693,16 @@ function bankEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent | null
   // that short contact instead of treating any movement as a clear exit.
   const advance = distance(ordinary.previewRest, from);
   if (advance >= .1) {
-    if (advance * snapshot.yardsPerTile > 12) return null;
-    const blocked = [0, 1, 2].filter(i => {
+    // A long preview can be the one favorable strike after a short
+    // scrape. Check the spread at that lie before committing to a wood.
+    if (advance * snapshot.yardsPerTile > 12 && distance(last.from, from) * snapshot.yardsPerTile > 6) return null;
+    let blocked = 0;
+    for (let i = 0; i < 8 && blocked < 2; i++) {
       const shot = resolveLivePlanningShot({ snapshot, capabilities, holeId, shotNumber: args.shotNumber,
         from, lie: lie as ShotLie, intent: ordinary, seed: stableHash(`${capabilities.seed}:bank-stall:${i}`) });
-      return shot.sharedOutcome?.collision.kind === "terrain"
-        && distance(shot.rest, from) * snapshot.yardsPerTile <= 12;
-    }).length;
+      if (shot.sharedOutcome?.collision.kind === "terrain"
+        && distance(shot.rest, from) * snapshot.yardsPerTile <= 12) blocked++;
+    }
     if (blocked < 2) return null;
   }
   const profile = profileFor(capabilities, course, snapshot);

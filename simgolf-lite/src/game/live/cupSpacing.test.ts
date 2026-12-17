@@ -5,6 +5,7 @@ import { createRetainedShotMotion } from "../rules/shotMotion";
 import { ISO_ROTATIONS, worldToIso } from "../render/iso";
 import { companyPath } from "./companyGround";
 import { spacePuttingPartners } from "./sharedWalkers";
+import { stagedCupPutt } from "./cupSpacing";
 import { createLiveState, liveRenderData } from "./simulation";
 import type { Golfer, Segment } from "./types";
 
@@ -68,6 +69,33 @@ describe("cup companions", () => {
     for (const [i, row] of f.sample().entries()) expect(row).toMatchObject({ ...f.players[i].pos, shot: "swing" });
     for (const g of f.players) { g.segIndex = 2; g.segElapsed = 0; }
     for (const [i, row] of f.sample().entries()) expect(row).toMatchObject({ ...f.players[i].pos, shot: "swing" });
+  });
+
+  it("stages a fringe chip beyond tap-in distance and returns to its retained address", () => {
+    const f = fixture(), g = f.players[0], origin = { x: 13.2, y: 10 };
+    f.players.splice(1);
+    g.pos = origin; g.ball = { ...origin };
+    g.segments = g.segments.map(s => ({ ...s, from: origin, to: s.kind === "flight" ? cup : origin }));
+    const stroke = g.segments[2], from = { point: origin, heightYards: 0 }, to = { point: cup, heightYards: 0 };
+    stroke.shot = "swing";
+    stroke.motion = createRetainedShotMotion({
+      identity: { ...stroke.motion!.identity, club: "Chip" }, yardsPerTile: 10,
+      from, landing: from, physicalRest: to, flight: null, rollPath: [from, to], holed: true,
+    })!;
+    const before = JSON.stringify(f.state);
+    expect(stagedCupPutt(g, 0)).toBe(stroke);
+    const row = f.sample()[0];
+    expect(distance(row, origin)).toBeGreaterThan(.5);
+    expect(companyPath(f.course, origin, row, true)).toBe(true);
+    readable(row, origin);
+    expect(JSON.stringify(f.state)).toBe(before);
+    g.segIndex = 1; g.segElapsed = 0;
+    expect(f.sample()[0]).toMatchObject({ ...origin, shot: "swing" });
+    stroke.motion = { ...stroke.motion, identity: { ...stroke.motion.identity, club: "Putter" } };
+    expect(stagedCupPutt(g, 0)).toBeUndefined();
+    stroke.motion = { ...stroke.motion, identity: { ...stroke.motion.identity, club: "Chip" } };
+    stroke.to = { x: 8, y: 10 };
+    expect(stagedCupPutt(g, 0)).toBeUndefined();
   });
 
   it("plans the same positions in any order and keeps them when partners finish or leave", () => {

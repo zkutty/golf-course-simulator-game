@@ -12,7 +12,7 @@ export function stagedCupPutt(g: Golfer, index: number): Segment | undefined {
   if (wait?.kind !== "pause" || wait.concession || wait.dur < minimum || address?.kind !== "pause"
     || address.concession || putt?.kind !== "flight" || !["Putter", "Chip"].includes(putt.motion?.identity.club ?? "")
     || putt.holeIndex !== wait.holeIndex || separation(putt.from, wait.from) > .01
-    || separation(putt.to, wait.from) > 2.5) return;
+    || separation(putt.to, wait.from) > (putt.motion?.identity.club === "Chip" ? 4 : 2.5)) return;
   return putt;
 }
 
@@ -87,6 +87,18 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
             const afterArrival = !!bookedJoin || !safeCupApproach(course, g.segments[i - 1], candidate);
             if (afterArrival && (segment.dur < .7 || distance > 2)) continue;
             const candidateStart = start + (afterArrival ? .45 : 0);
+            // A fringe chip can require a wider approach than a tap-in. Keep
+            // that extra trip clear of a partner already addressing their ball.
+            if (!afterArrival && approach?.kind === "walk" && separation(stroke.to, segment.from) > 2.5) {
+              let blocked = false;
+              for (let sample = 1; sample <= 24 && !blocked; sample++) {
+                const t = sample / 24, time = start + .45 - approach.dur * (1 - t);
+                const body = cupApproach(approach, candidate, t);
+                blocked = origins.some(origin => origin.start <= time && origin.end >= time
+                  && !clear(body, origin.segment.from));
+              }
+              if (blocked) continue;
+            }
             if (reserved.some(r => r.id !== g.id && r.start <= end
               && candidateStart <= r.end && !clear(candidate, r.point))) continue;
             // A spectator must leave the real putt's approach and ball corridor
