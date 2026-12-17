@@ -70,6 +70,9 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
       const bookedJoin = approach?.kind === "walk" && separation(approach.to, segment.from) <= .6
         && !companyGround(course, segment.from, true) && companyGround(course, approach.to, true)
         ? approach.to : undefined;
+      // Longer incoming walks have room to choose a clear shoulder early.
+      // Keep short retrievals local so an alternate slot cannot force a sharp turn.
+      const crossingCost = approach?.kind === "walk" && approach.dur >= .7 ? 4 : .25;
       let best = Infinity, fallbackCost = Infinity;
       let fallback: WaitingSpot | undefined;
       for (const lanes of [32, 64, 128]) {
@@ -131,7 +134,7 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
                 y: segment.from.y + (candidate.y - segment.from.y) * amount };
               const time = end - returnStep * t;
               if (origins.some(o => o.segment !== stroke && o.segment.shot === "putt"
-                && o.start <= time && o.end >= time && !clear(body, o.segment.from))) cost += .25;
+                && o.start <= time && o.end >= time && !clear(body, o.segment.from))) cost += crossingCost;
               if (reserved.some(r => r.id !== g.id && r.start <= time && r.end >= time
                 && !clear(body, r.point))) cost += .25;
               if (afterArrival) {
@@ -139,7 +142,7 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
                   y: segment.from.y + (candidate.y - segment.from.y) * smooth(t) };
                 const time = candidateStart + Math.min(Math.max(.24, distance * .14), segment.dur / 2) * t;
                 if (origins.some(o => o.segment !== stroke && o.segment.shot === "putt"
-                  && o.start <= time && o.end >= time && !clear(body, o.segment.from))) cost += .25;
+                  && o.start <= time && o.end >= time && !clear(body, o.segment.from))) cost += crossingCost;
                 if (reserved.some(r => r.id !== g.id && r.start <= time && r.end >= time
                   && !clear(body, r.point))) cost += .25;
               }
@@ -147,7 +150,7 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
                 const time = start + .45 - approach.dur * (1 - t);
                 const body = cupApproach(approach, candidate, t);
                 if (origins.some(o => o.segment !== stroke && o.segment.shot === "putt"
-                  && o.start <= time && o.end >= time && !clear(body, o.segment.from))) cost += .25;
+                  && o.start <= time && o.end >= time && !clear(body, o.segment.from))) cost += crossingCost;
                 if (reserved.some(r => r.id !== g.id && r.start <= time && r.end >= time
                   && !clear(body, r.point))) cost += .25;
                 if (travel.some(w => {

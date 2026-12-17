@@ -18,7 +18,9 @@ function fixture() {
   const snapshot = liveCourseSnapshot({ course, capabilities, weather, modernShotModel: true,
     teeSet: "championship", pinRotation: "A" });
   const hole = { ...course.holes[6], tee: { x: 6, y: 23 } };
-  const plan = generateStrategicHolePlan({ course, hole, par: 4, personality, capabilities, snapshot });
+  // Keep the recorded trapped lie even when the opening planner finds an exit.
+  const plan = generateStrategicHolePlan({ course, hole, par: 4, personality, capabilities, snapshot,
+    includeSelectedPreview: false });
   const first = resolveLiveShot({ snapshot, capabilities, holeId: hole.id!, shotNumber: 1, from: hole.tee,
     lie: "tee", seed: 2012442290, intent: plan.chosen });
   expect(first.sharedOutcome?.collision).toMatchObject({ kind: "obstacle", obstacleType: "tree" });
