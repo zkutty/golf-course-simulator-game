@@ -1,4 +1,4 @@
-import { ballTerrainAt } from "../render/bunkerContact";
+import { ballTerrainAt } from "../geometry/bunkerContact";
 import type { ObstacleType, Point, Terrain } from "../models/types";
 import type { ShotClearanceEvidence, ShotCollision, ShotFlightProfile } from "./contracts";
 

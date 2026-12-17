@@ -1,4 +1,4 @@
-import { ballTerrainAt } from "../render/bunkerContact";
+import { ballTerrainAt } from "../geometry/bunkerContact";
 import { nextPracticeTurn, validPracticePartner } from "./practicePartner";
 import { CUP_RADIUS_YARDS } from "../greens/cup";
 import { isPlayerShotPresentation } from "./shotPlayback";

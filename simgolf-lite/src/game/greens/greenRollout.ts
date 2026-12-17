@@ -1,4 +1,4 @@
-import { ballTerrainAt } from "../render/bunkerContact";
+import { ballTerrainAt } from "../geometry/bunkerContact";
 import { capturesPutt } from "./cup";
 import type { AuthoritativeFlightGeometryV1, RetainedFlightResolutionV1 } from "../rules/obstacleCollision";
 import type { ClubImpactV1 } from "../rules/shotStyles";

@@ -6,7 +6,7 @@ import type { Course, Point, Terrain } from "../models/types";
 import { ballTerrainAt, bunkerContactRings, bunkerDepthAtWorld } from "./bunkerContact";
 import { classifyBunkerVisualType } from "./bunkerShapes";
 import { ISO_ROTATIONS, tileCenterIso, worldToIso } from "./iso";
-import { pointInLandscapeRing } from "./componentRings";
+import { pointInLandscapeRing } from "../geometry/componentRings";
 
 const sand = [[84, 56], [85, 55], [84, 55], [85, 56], [86, 55]];
 function fixture(): Course {

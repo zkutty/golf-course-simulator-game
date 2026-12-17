@@ -1,5 +1,5 @@
-import { fnv1a, pointInLandscapeRing, pointToSegmentDistance, ringSignedArea, roundLandscapeRing, traceComponentRings } from "./componentRings";
-export { pointInLandscapeRing, ringSignedArea, roundLandscapeRing, traceComponentRings } from "./componentRings";
+import { fnv1a, pointInLandscapeRing, pointToSegmentDistance, ringSignedArea, roundLandscapeRing, traceComponentRings } from "../geometry/componentRings";
+export { pointInLandscapeRing, ringSignedArea, roundLandscapeRing, traceComponentRings } from "../geometry/componentRings";
 import { buildingTiles } from "../models/buildings";
 import type { Course, LandTheme, SurfacePoint, Terrain } from "../models/types";
 import { getBiomeDefinition } from "../models/biomes";

@@ -1,4 +1,4 @@
-import { ballTerrainAt } from "../render/bunkerContact";
+import { ballTerrainAt } from "../geometry/bunkerContact";
 import { calculateShotStyleEffects, defaultShotStyle, isShotStyleId, shotStyleForTechnique, SHOT_STYLES } from "../rules/shotStyles";
 import { dispersionClub, dispersionClubIdForLabel } from "../rules/dispersionRegistry";
 import type { ShotLie } from "../rules/contracts";
