@@ -153,6 +153,45 @@ const browser = await chromium.launch({
   headless: true,
   ...(execCandidate ? { executablePath: execCandidate } : {}),
 });
+// A stalled module or entry stylesheet must not strand a new player on a
+// blank document. Test the built HTML under the real CSP without a warm cache.
+async function checkLaunchRecovery(browser, baseURL) {
+  for (const resource of ["script", "stylesheet"]) {
+    const probe = await browser.newPage({ serviceWorkers: "block" });
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    let intercepted = false;
+    const target = new URL("?launch-check=1", baseURL).href;
+    try {
+      await probe.route("**/assets/*", async route => {
+        if (!intercepted && route.request().resourceType() === resource) {
+          intercepted = true;
+          if (resource === "stylesheet") return route.abort();
+          await held;
+        }
+        await route.continue().catch(() => {}); // Retry cancels the held request.
+      });
+      await probe.goto(target, { waitUntil: "commit" });
+      const loading = probe.locator("#course-loading");
+      const retry = loading.getByRole("link", { name: "Try again" });
+      await loading.waitFor({ timeout: 4_000 });
+      if (await retry.isVisible()) throw new Error("Launch retry appeared before the slow-load threshold");
+      if (resource === "stylesheet") {
+        await loading.getByText("The course couldn’t finish loading.").waitFor({ timeout: 4_000 });
+      }
+      await retry.waitFor({ timeout: 12_000 });
+      if (!intercepted) throw new Error("Missing launch test request: " + resource);
+      await retry.click();
+      release();
+      await probe.getByRole("button", { name: "Quick Start", exact: true }).first().waitFor({ timeout: 15_000 });
+      if (probe.url() !== target || await loading.count()) throw new Error("Retry did not restore the original launch");
+    } finally {
+      release();
+      await probe.close();
+    }
+  }
+}
+
 const context = await browser.newContext();
 // Keep this fresh smoke profile deterministic without deleting storage later:
 // no tutorial completion autosave and no time-based autosave during the run.
@@ -177,6 +216,7 @@ page.on("request", (request) => {
   }
 });
 try {
+  if (preview) await checkLaunchRecovery(browser, baseURL);
   await page.goto(baseURL, { waitUntil: "domcontentloaded" });
   await page.evaluate(async () => { await Promise.race([navigator.serviceWorker.ready, new Promise((_, reject) => setTimeout(() => reject(new Error("service-worker ready timeout")), 15_000))]); });
   await page.reload({ waitUntil: "domcontentloaded" });

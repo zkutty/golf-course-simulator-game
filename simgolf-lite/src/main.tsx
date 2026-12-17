@@ -27,6 +27,11 @@ if (fixture === "zk681-analysis-worker") {
   void import("./game/analysis/benchmark").then(({ installZk682DesktopPersistenceCertificationFixture }) => {
     installZk682DesktopPersistenceCertificationFixture()
   })
+} else if (import.meta.env.PROD && !getComputedStyle(document.documentElement).getPropertyValue('--course-entry-ready')) {
+  // Module scripts wait for the entry styles. A failed sheet leaves the
+  // document-level recovery link usable instead of mounting an unstyled game.
+  const status = document.querySelector('#course-loading [role="status"]')
+  if (status) status.textContent = 'The course couldn’t finish loading.'
 } else {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

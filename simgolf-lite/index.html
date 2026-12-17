@@ -14,10 +14,34 @@
     <meta property="og:image" content="/icons/coursecraft-512.svg" />
     <meta name="twitter:card" content="summary_large_image" />
     <!-- Merriweather and Nunito are self-hosted; see @font-face in src/index.css (ZK-501). -->
+    <style>
+      #course-loading {
+        position: fixed; inset: 0; display: grid; place-content: center;
+        text-align: center; padding: 1.5rem; background: #f7f4e9;
+        color: #214b36; font: 1rem/1.5 system-ui, sans-serif;
+      }
+      #course-loading img { margin: 0 auto 1rem }
+      #course-loading strong { font: bold 2rem/1.15 Georgia, serif }
+      #course-loading [role="status"] { margin-top: .55rem }
+      #course-loading a { color: inherit; text-decoration: underline; padding: .5rem .25rem }
+      #course-loading .retry { margin-top: 1.5rem; visibility: hidden; animation: course-retry 0s 8s forwards }
+      @keyframes course-retry { to { visibility: visible } }
+    </style>
     <title>CourseCraft — Design &amp; Run Your Course</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Use only document styles and a normal link until the module graph is ready.
+           React replaces this entire fallback on its first commit. -->
+      <div id="course-loading">
+        <img src="/icons/coursecraft-192.svg" width="72" height="72" alt="" />
+        <strong>CourseCraft</strong>
+        <span role="status">Loading the course…</span>
+        <div class="retry">
+          Taking a while? <a href="">Try again</a>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
