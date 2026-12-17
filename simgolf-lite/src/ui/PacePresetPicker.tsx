@@ -29,7 +29,7 @@ const COMPENSATION: Record<CourseOperations["compensationPolicy"], MessageKey> =
 const MENU: Record<CourseOperations["beverage"]["menu"], MessageKey> = {
   off: "common.off", refreshments: "live.pace.refreshments", beer_wine: "live.pace.beerWine",
 };
-type Setting = Exclude<keyof CourseOperations, "beverage"> | `beverage.${keyof CourseOperations["beverage"]}`;
+type Setting = Exclude<keyof CourseOperations, "beverage" | "starterSpacing"> | `beverage.${keyof CourseOperations["beverage"]}`;
 type PreviewRow = { label: MessageKey; value: string | number };
 
 function previewRows(operations: CourseOperations): Record<Setting, PreviewRow> {

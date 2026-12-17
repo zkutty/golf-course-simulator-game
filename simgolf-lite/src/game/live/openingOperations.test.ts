@@ -53,6 +53,19 @@ describe("automated starter tee sheet", () => {
     }
   });
 
+  it("adapts the Relaxed preset while respecting explicit and legacy manual spacing", () => {
+    const { course, world } = opening();
+    const initial = planDay(course, world, 995463).slice(0, 36);
+    const sheet = (operations: typeof PACE_PRESETS.relaxed) =>
+      spaceStarterSheet(initial, { ...course, layouts: [{ ...course.layouts[0], operations }] }, world);
+    const relaxed = PACE_PRESETS.relaxed;
+    expect(sheet(relaxed).at(-1)!.atMinute).toBeGreaterThan(initial.at(-1)!.atMinute);
+    expect(sheet({ ...relaxed, starterSpacing: "manual" })).toBe(initial);
+    expect(sheet({ ...relaxed, teeIntervalMinutes: 15 })).toBe(initial);
+    expect(sheet({ ...PACE_PRESETS.balanced, starterSpacing: "manual" })).toBe(initial);
+    expect(sheet({ ...relaxed, teeIntervalMinutes: 15, starterSpacing: "adaptive" })).not.toBe(initial);
+  });
+
   it("keeps manual controls, other profiles, long courses and single groups intact", () => {
     const { course, world } = opening();
     const initial = planDay(course, world, 995458);

@@ -912,7 +912,8 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const updatePaceOperations = useCallback((patch: CourseOperationsPatch) => {
     const courseId = activeCourseLayout(courseRef.current).id;
     const current = courseOperations(courseRef.current, courseId);
-    setCourse((course) => updateLayout(course, courseId, { operations: { ...current, ...patch, beverage: { ...current.beverage, ...patch.beverage } } }));
+    const starterSpacing = patch.starterSpacing ?? (patch.teeIntervalMinutes != null ? "manual" : current.starterSpacing);
+    setCourse((course) => updateLayout(course, courseId, { operations: { ...current, ...patch, starterSpacing, beverage: { ...current.beverage, ...patch.beverage } } }));
   }, [setCourse]);
 
   return {

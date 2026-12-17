@@ -54,6 +54,34 @@ export function planDay(course: Course, world: World, seed: number, dayIndex = 0
   return arrivals;
 }
 
+/** A preset selects defaults. Explicit control of Pace or of this sheet wins. */
+export function starterSheetPolicy(course: Course, world: World) {
+  const layout = activeCourseLayout(course);
+  const built = course.holes.filter(hole => hole.tee && hole.green).length;
+  const policy = resolveSystemControlPolicy(world);
+  const operations = courseOperations(course, layout.id);
+  const defaults = PACE_PRESETS[operations.preset];
+  const eligible = policy.profile === "relaxed" && !layout.legacyPartial && built >= 3 && built < 9;
+  const automated = policy.systems.some(system => system.id === "pace" && system.mode === "automated");
+  const presetSheet = operations.preset !== "brisk"
+    && operations.teeIntervalMinutes === defaults.teeIntervalMinutes
+    && operations.starterGapEveryGroups === defaults.starterGapEveryGroups
+    && operations.maxGroupSize === defaults.maxGroupSize
+    && operations.lastTeeMinute === defaults.lastTeeMinute
+    && operations.daylightPolicy === defaults.daylightPolicy;
+  const adaptive = eligible && automated && (operations.starterSpacing === "adaptive"
+    || (operations.starterSpacing == null && presetSheet));
+  const history = world.paceOperations?.courses[layout.id]?.samples;
+  const previous = history?.[history.length - 1];
+  // Do not feed yesterday's queue back into tomorrow's service time.
+  const clearances = previous?.holes.filter(h => h.visits >= 3)
+    .map(h => (h.occupancyMinutes - h.queueMinutes) / h.visits) ?? [];
+  // Occupancy does not include the whole approach from the clubhouse. Keep
+  // the observed starter-route floor and extend it for slower bottlenecks.
+  const clearance = Math.min(45, Math.max(33, ...clearances));
+  return { adaptive, eligible, automated, clearance, previous, built, operations };
+}
+
 /**
  * Respace only the admitted guests. Group draws, order, fees and the first
  * opening start stay intact. A three-hole starter route clears one group
@@ -62,17 +90,8 @@ export function planDay(course: Course, world: World, seed: number, dayIndex = 0
  */
 export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: World): Arrival[] {
   if (world.experienceProfile !== "relaxed" || arrivals.length < 2) return arrivals;
-  const layout = activeCourseLayout(course);
-  const built = course.holes.filter(hole => hole.tee && hole.green).length;
-  if (layout.legacyPartial || built < 3 || built >= 9) return arrivals;
-  const policy = resolveSystemControlPolicy(world);
-  if (policy.profile !== "relaxed" || !policy.systems.some(system => system.id === "pace" && system.mode === "automated")) return arrivals;
-  const ops = courseOperations(course, layout.id);
-  const defaults = PACE_PRESETS.balanced;
-  if (ops.preset !== defaults.preset || ops.teeIntervalMinutes !== defaults.teeIntervalMinutes
-    || ops.starterGapEveryGroups !== defaults.starterGapEveryGroups || ops.maxGroupSize !== defaults.maxGroupSize
-    || ops.lastTeeMinute !== defaults.lastTeeMinute || ops.daylightPolicy !== defaults.daylightPolicy) return arrivals;
-
+  const { adaptive, clearance, operations: ops } = starterSheetPolicy(course, world);
+  if (!adaptive) return arrivals;
   const groups = new Map<string, Arrival[]>();
   for (const guest of arrivals) {
     if (!guest.groupId || guest.tournament) return arrivals;
@@ -86,14 +105,6 @@ export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: Wo
   const last = Math.min(ops.lastTeeMinute, LIVE.day.lastArrivalMinute) - 1;
   const slack = last - bookings[bookings.length - 1][0].atMinute;
   if (slack <= 0) return arrivals;
-  const history = world.paceOperations?.courses[layout.id]?.samples;
-  const previous = history?.[history.length - 1];
-  // Do not feed yesterday's queue back into tomorrow's service time.
-  const clearances = previous?.holes.filter(h => h.visits >= 3)
-    .map(h => (h.occupancyMinutes - h.queueMinutes) / h.visits) ?? [];
-  // Occupancy does not include the whole approach from the clubhouse. Keep
-  // the observed starter-route floor and extend it for slower bottlenecks.
-  const clearance = Math.min(45, Math.max(33, ...clearances));
   // Staged larger parties need more time, but all groups share walking and
   // setup overhead. Compress only the extra spacing when daylight runs out.
   const extras = bookings.slice(0, -1).map(group =>
