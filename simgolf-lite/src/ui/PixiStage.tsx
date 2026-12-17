@@ -4166,7 +4166,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const controller = viewportInputControllerRef.current;
       if (viewportInputConfigRef.current.puttCloseUp) {
         controller?.followPutt(viewportInputControllerModuleRef.current?.playerPuttCloseUpFocus(
-          currentRenderSnapshotRef.current.playerRound, playerShotPlaybackRef?.current,
+          currentRenderSnapshotRef.current.playerRound, playerShotPlaybackRef?.current, rotation,
         ) ?? null);
       }
       const selectedGolfer = tickerSelectedGolferId == null

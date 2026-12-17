@@ -1,5 +1,6 @@
 import type { PlayerRoundCourseSnapshot, PlayerShotTrace } from "../models/playerProTypes";
 import { isValidRetainedShotMotionV1, type RetainedShotMotionV1 } from "../rules/shotMotion";
+import { playerWalkRoute, type PlayerWalkRoute } from "./playerWalkRoute";
 /** Presentation-only cursor. Scores, shot outcomes and RNG never depend on it. */
 export interface PlayerShotPresentationV1 {
   version: 1;
@@ -12,6 +13,7 @@ export interface PlayerPuttTransition {
   fromStrokeIndex: number;
   walkProgress: number;
   turnProgress: number;
+  route?: PlayerWalkRoute;
 }
 export interface PlayerShotPlaybackFrame {
   /** Locomotion before the indexed putt; the ball remains at that putt's from. */
@@ -49,40 +51,35 @@ export function advancePlayerShotPresentation(cursor: PlayerShotPresentationV1, 
   return { ...cursor, progress: Math.min(1, cursor.progress + Math.min(elapsedMs, 100) / durationMs) };
 }
 
-/** Only short, continuous retained putts on verified green/fringe get locomotion. */
-function puttWalkMs(previous: RetainedShotMotionV1 | undefined, next: RetainedShotMotionV1 | undefined,
-  course?: PlayerRoundCourseSnapshot): number {
-  if (!course || !isValidRetainedShotMotionV1(previous) || !isValidRetainedShotMotionV1(next)
-    || previous.identity.club !== "Putter" || next.identity.club !== "Putter"
-    || previous.identity.holeId !== next.identity.holeId || previous.flight || next.flight
+/** Only actual continuous retained rests can authorize presentation travel. */
+function transitionRoute(previous: RetainedShotMotionV1 | undefined, next: RetainedShotMotionV1 | undefined,
+  course: PlayerRoundCourseSnapshot): PlayerWalkRoute | undefined {
+  if (!isValidRetainedShotMotionV1(previous) || !isValidRetainedShotMotionV1(next)
+    || next.identity.club !== "Putter" || previous.identity.holeId !== next.identity.holeId || next.flight
+    || (previous.identity.club === "Putter" && previous.flight)
+    || Math.abs(previous.units.yardsPerTile - course.yardsPerTile) > 1e-6
+    || Math.abs(next.units.yardsPerTile - course.yardsPerTile) > 1e-6
     || previous.reliefPosition || next.reliefPosition || previous.events.some(event => event.kind === "hole_out")
     || Math.hypot(previous.physicalRest.point.x - next.from.point.x, previous.physicalRest.point.y - next.from.point.y) > 1e-6
-    || Math.abs(previous.physicalRest.heightYards - next.from.heightYards) > 1e-6) return 0;
-  const from = previous.from.point, to = next.from.point;
-  const distance = Math.hypot(to.x - from.x, to.y - from.y);
-  const yards = distance * course.yardsPerTile;
-  if (distance < .025 || distance > 4 || !Number.isFinite(yards) || yards > 24) return 0;
-  // Check every crossed tile, including a short diagonal clip at a corner.
-  const cuts = [0, 1];
-  for (const axis of ["x", "y"] as const) {
-    const delta = to[axis] - from[axis];
-    if (!delta) continue;
-    for (let boundary = Math.floor(Math.min(from[axis], to[axis])) + 1;
-      boundary <= Math.max(from[axis], to[axis]); boundary++) cuts.push((boundary - from[axis]) / delta);
-  }
-  cuts.sort((a, b) => a - b);
-  const samples = [...cuts, ...cuts.slice(1).map((cut, index) => (cuts[index]! + cut) / 2)];
-  for (const t of samples) {
-    const tx = Math.floor(from.x + (to.x - from.x) * t), ty = Math.floor(from.y + (to.y - from.y) * t);
-    if (tx < 0 || ty < 0 || tx >= course.width || ty >= course.height
-      || !["green", "fairway"].includes(course.tiles[ty * course.width + tx]!)) return 0;
-  }
-  for (const obstacle of course.obstacles) {
-    const t = Math.max(0, Math.min(1, ((obstacle.x - from.x) * (to.x - from.x)
-      + (obstacle.y - from.y) * (to.y - from.y)) / (distance * distance)));
-    if (Math.hypot(obstacle.x - from.x - (to.x - from.x) * t, obstacle.y - from.y - (to.y - from.y) * t) < .45) return 0;
-  }
-  return Math.round(Math.max(650, Math.min(1900, yards * 85)));
+    || Math.abs(previous.physicalRest.heightYards - next.from.heightYards) > 1e-6) return undefined;
+  return playerWalkRoute(course, previous.from.point, next.from.point, previous.identity.club === "Putter" ? 40 : 80);
+}
+
+// Frozen shot/course identities live no longer than the displayed round. No save fields are added.
+const routeCache = new WeakMap<PlayerShotTrace, WeakMap<PlayerRoundCourseSnapshot, Array<PlayerWalkRoute | undefined>>>();
+function strokeRoutes(shot: PlayerShotTrace, strokes: Array<RetainedShotMotionV1 | undefined>, course?: PlayerRoundCourseSnapshot) {
+  if (!course) return strokes.map(() => undefined);
+  let courses = routeCache.get(shot);
+  if (!courses) { courses = new WeakMap(); routeCache.set(shot, courses); }
+  const cached = courses.get(course);
+  if (cached) return cached;
+  const parentRelief = shot.relief ?? shot.sharedOutcome?.relief;
+  const relocated = (shot.penaltyStrokes ?? 0) > 0 || (shot.ruling ?? shot.sharedOutcome?.ruling)?.status === "penalty"
+    || (parentRelief && parentRelief.status !== "not_required" && parentRelief.type !== "play_as_it_lies");
+  const routes = strokes.map((motion, index) => !index || (index === 1 && relocated)
+    ? undefined : transitionRoute(strokes[index - 1], motion, course));
+  courses.set(course, routes);
+  return routes;
 }
 
 /** One normalized save cursor, with independent stroke clocks and contacts. */
@@ -90,7 +87,8 @@ export function playerStrokeTimeline(shot: PlayerShotTrace, course?: PlayerRound
   const strokes = [shot.sharedOutcome?.motion, ...(shot.greenPutting?.strokes ?? [])];
   const durations = strokes.map((motion, index) => index === 0 ? playerShotDurationMs(shot.club, shot.carryYards)
     : puttPresentationMs(motion?.groundTiming?.steps.at(-1)));
-  const walks = strokes.map((motion, index) => index ? puttWalkMs(strokes[index - 1], motion, course) : 0);
+  const routes = strokeRoutes(shot, strokes, course);
+  const walks = routes.map(route => route ? Math.round(Math.max(650, Math.min(4000, route.distance * course!.yardsPerTile * 85))) : 0);
   const transitionDurations = walks.map(walk => walk ? walk + 220 + 180 : 0);
   // V1 progress keeps its original stroke boundaries and event positions. Only
   // elapsed time through the first part of the next address is stretched.
@@ -131,7 +129,7 @@ export function playerStrokeTimeline(shot: PlayerShotTrace, course?: PlayerRound
     const phase = elapsed < walk ? "walk" : elapsed < walk + 220 ? "turn" : "settle";
     const t = Math.max(0, Math.min(1, elapsed / walk));
     return { phase, progress: elapsed / duration, fromStrokeIndex: index - 1,
-      walkProgress: t * t * (3 - 2 * t), turnProgress: Math.max(0, Math.min(1, (elapsed - walk) / 220)) };
+      route: routes[index], walkProgress: t * t * (3 - 2 * t), turnProgress: Math.max(0, Math.min(1, (elapsed - walk) / 220)) };
   };
-  return { strokes, spans, totalMs, indexAt, transitionAt, elapsedAt, progressAt };
+  return { strokes, routes, spans, totalMs, indexAt, transitionAt, elapsedAt, progressAt };
 }

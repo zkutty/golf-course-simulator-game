@@ -1,10 +1,11 @@
+import { playerPuttCloseUpFocus } from "../playerPuttCloseUp";
 import { describe, expect, it, vi } from "vitest";
 import type * as PIXI from "pixi.js";
 import { DEFAULT_COURSE } from "../../../game/models/defaults";
 import type { TerrainStrokePreview } from "../../../game/models/terrainStroke";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import { SceneSystemHost } from "../SceneSystemHost";
-import { createOverlaysDiagnosticsSceneSystem, playerShotGolferPose, type OverlayTickInput } from "./overlaysDiagnosticsScene";
+import { createOverlaysDiagnosticsSceneSystem, playerShotGolferPose, playerWalkSample, type OverlayTickInput } from "./overlaysDiagnosticsScene";
 import { createRetainedShotMotion } from "../../../game/rules/shotMotion";
 import { ELEVATION_STEP_YARDS, resolveObstacleCollision } from "../../../game/rules/obstacleCollision";
 import { playerShotPlaybackFrame, playerStrokeTimeline } from "../../../game/playerPro/shotPlayback";
@@ -546,4 +547,69 @@ it.each(ISO_ROTATIONS)("walks both Pro identities with grounded feet and a stati
     }
     scene.system.destroy!();
   }
+});
+
+it("follows the actual bend by distance, including the last leg's facing at rest", () => {
+  const route = { points: [{ x: 2, y: 3 }, { x: 2, y: 6 }, { x: 3, y: 6 }], distance: 4 };
+  expect(playerWalkSample(route, .5)).toEqual({ point: { x: 2, y: 5 }, dx: 0, dy: 3, distance: 2 });
+  expect(playerWalkSample(route, .875)).toEqual({ point: { x: 2.5, y: 6 }, dx: 1, dy: 0, distance: 3.5 });
+  expect(playerWalkSample(route, 1)).toEqual({ point: route.points[2], dx: 1, dy: 0, distance: 4 });
+});
+
+it.each(ISO_ROTATIONS)("keeps the same waiting golfer and camera subjects through the walk and putt at %i", rotation => {
+  const scene = fixture({ atlasReady: () => true });
+  const pin = { x: 8, y: 8 };
+  const course = { width: 20, height: 20, yardsPerTile: 10, tiles: Array(400).fill("green"),
+    elevations: Array(400).fill(2), obstacles: [], holes: [{ id: "h1", tee: { x: 14, y: 8 }, pin }] };
+  const at = (x: number) => ({ point: { x, y: 8 }, heightYards: 5 });
+  const stroke = (id: string, x: number, to: number, holed: boolean, club = "Putter") => createRetainedShotMotion({
+    identity: { shotId: id, holeId: "h1", shotNumber: 1, seed: 1, club, style: "putt", modelVersion: "test" },
+    yardsPerTile: 10, from: at(x), landing: at(x), physicalRest: at(to), flight: null,
+    rollPath: [at(x), at(to)], holed,
+  })!;
+  const shot = { id: "s1", club: "Chip", carryYards: 0, holeId: "h1", from: at(14).point, aim: pin,
+    sharedOutcome: { motion: stroke("s1", 14, 10, false, "Chip") }, greenPutting: { strokes: [stroke("tap", 10, 8, true)] } };
+  const round = { id: "practice-first", kind: "exhibition", phase: "flight", currentHoleIndex: 0, course,
+    pendingShot: shot, shots: [], ball: shot.from, opponent: { id: "other" }, scorecard: [{ complete: false }],
+    practicePartner: { version: 1, status: "holed", shots: [{ id: "partner-shot-1", holeId: "h1",
+      sharedOutcome: { motion: stroke("partner-shot-1", 7, 8, true) } }] } } as unknown as PlayerPlayableRound;
+  const timeline = playerStrokeTimeline(round.pendingShot!, round.course);
+  const span = timeline.spans[1]!;
+  const frameAt = (progress: number) => createPlayerShotPlaybackDriver(round.pendingShot!,
+    { version: 1, shotId: shot.id, progress }, round.course).frame();
+  const walking = frameAt(timeline.progressAt(span.elapsedStart + 800));
+  expect(walking.transition?.phase).toBe("walk");
+  const putting = frameAt(span.contact + .01);
+  scene.system.create!({ ...snapshot(), rotation, playerRound: round });
+  scene.system.tick(tickInput({ rotation, playerShotPlayback: walking }));
+  const watch = scene.system.playerShotPlayback()!.watcher!;
+  expect(watch.frame).toContain("golfer1_idle_");
+  const subject = { x: watch.point.x + .5, y: watch.point.y + .5, elevation: 2 };
+  const wide = playerPuttCloseUpFocus(round, walking, rotation)!;
+  const close = playerPuttCloseUpFocus(round, putting, rotation)!;
+  expect(wide.points).toContainEqual(subject);
+  expect(wide.points).toContainEqual({ x: 14.5, y: 8.5, elevation: 2 });
+  expect(close.points).toContainEqual(subject);
+  expect(close.id).not.toBe(wide.id);
+  expect(close.points).not.toContainEqual({ x: 14.5, y: 8.5, elevation: 2 });
+  for (const frame of [walking, putting, putting]) {
+    scene.system.tick(tickInput({ rotation, playerShotPlayback: frame }));
+    expect(scene.system.playerShotPlayback()!.watcher?.point).toEqual(watch.point);
+    const shadows = scene.graphics.filter(item => item.label === "player-pro-contact-shadow");
+    expect(shadows).toHaveLength(2);
+    expect(scene.sprites).toHaveLength(4);
+    for (const [i, shadow] of shadows.entries()) {
+      expect(shadow.visible).toBe(true);
+      expect(shadow.position.x).toBe(scene.sprites[2 * i]!.position.x);
+      expect(shadow.position.y).toBe(scene.sprites[2 * i]!.position.y);
+    }
+  }
+  const solo = { ...round, practicePartner: undefined };
+  scene.system.update!({ ...snapshot(2), rotation, playerRound: solo });
+  scene.system.tick(tickInput({ rotation, playerShotPlayback: putting }));
+  expect(scene.system.playerShotPlayback()!.watcher).toBeUndefined();
+  expect(playerPuttCloseUpFocus(solo, putting, rotation)?.points).not.toContainEqual(subject);
+  expect(scene.sprites[2]!.visible).toBe(false);
+  scene.system.destroy!();
+  for (const sprite of scene.sprites) expect(sprite.destroy).toHaveBeenCalledOnce();
 });

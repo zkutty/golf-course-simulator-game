@@ -94,7 +94,7 @@ import { playerStrokeTimeline } from "../../game/playerPro/shotPlayback";
 import type { PlayerRoundCourseSnapshot } from "../../game/models/playerProTypes";
 
 it("restores every putt transition phase with the ball held, then emits each contact and cup once", () => {
-  const course = { width: 12, height: 12, yardsPerTile: 5, tiles: Array(144).fill("green"), obstacles: [] } as unknown as PlayerRoundCourseSnapshot;
+  const course = { width: 12, height: 12, yardsPerTile: 5, tiles: Array(144).fill("green"), elevations: Array(144).fill(0), obstacles: [] } as unknown as PlayerRoundCourseSnapshot;
   const at = (x: number) => ({ point: { x, y: 5 }, heightYards: 0 });
   const putt = (from: number, to: number, holed: boolean) => createRetainedShotMotion({
     identity: { shotId: `p${from}`, holeId: "h1", shotNumber: from, seed: 1, club: "Putter", style: "putt", modelVersion: "test" },

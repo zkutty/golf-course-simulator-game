@@ -31,10 +31,11 @@ describe("Player Pro presentation cursor", () => {
 
 import type { PlayerRoundCourseSnapshot, PlayerShotTrace } from "../models/playerProTypes";
 import { createRetainedShotMotion } from "../rules/shotMotion";
+import { resolveObstacleCollision } from "../rules/obstacleCollision";
 import { playerStrokeTimeline } from "./shotPlayback";
 
 function retainedPutts() {
-  const course = { width: 12, height: 12, yardsPerTile: 5, tiles: Array(144).fill("green"), obstacles: [] } as unknown as PlayerRoundCourseSnapshot;
+  const course = { width: 12, height: 12, yardsPerTile: 5, tiles: Array(144).fill("green"), elevations: Array(144).fill(0), obstacles: [] } as unknown as PlayerRoundCourseSnapshot;
   const at = (x: number) => ({ point: { x, y: 5 }, heightYards: 0 });
   const putt = (from: number, to: number, holed: boolean) => createRetainedShotMotion({
     identity: { shotId: `p${from}`, holeId: "h1", shotNumber: from, seed: 1, club: "Putter", style: "putt", modelVersion: "test" },
@@ -62,7 +63,7 @@ it("gives a real consecutive putt a walk, turn, settle and an unchanged local st
   expect(timeline.indexAt(next.start)).toBe(1);
 });
 
-it("omits travel for approaches, hazards, long or discontinuous putts, and unknown terrain", () => {
+it("routes around local hazards and omits long or discontinuous putts and unknown terrain", () => {
   const { shot, course } = retainedPutts();
   const walks = (trace = shot, surface: PlayerRoundCourseSnapshot | undefined = course) => {
     const { spans } = playerStrokeTimeline(trace, surface);
@@ -75,7 +76,7 @@ it("omits travel for approaches, hazards, long or discontinuous putts, and unkno
   expect(playerStrokeTimeline(shot).transitionAt(.6)).toBeUndefined();
   const approach = structuredClone(shot);
   approach.sharedOutcome!.motion!.identity.club = "7 Iron";
-  expect(walks(approach)).toBe(false);
+  expect(walks(approach)).toBe(true);
   const discontinuous = structuredClone(shot);
   discontinuous.greenPutting!.strokes![0]!.from.point.x += .01;
   expect(walks(discontinuous)).toBe(false);
@@ -96,5 +97,71 @@ it("walks between retained automatic putts while leaving the approach handoff un
   expect(timeline.transitionAt(timeline.spans[1]!.start)).toBeUndefined();
   expect(timeline.transitionAt(timeline.spans[2]!.start)).toMatchObject({ phase: "walk", fromStrokeIndex: 1 });
   const blocked = { ...course, obstacles: [{ x: 3, y: 5, type: "tree" }] };
-  expect(playerStrokeTimeline(sequence, blocked).transitionAt(timeline.spans[2]!.start)).toBeUndefined();
+  expect(playerStrokeTimeline(sequence, blocked).routes[2]!.points.length).toBeGreaterThan(2);
+});
+
+it("exports the same cached route to locomotion and camera without changing saved contacts", () => {
+  const { shot, course } = retainedPutts();
+  const before = JSON.stringify(shot);
+  const timeline = playerStrokeTimeline(shot, course), legacy = playerStrokeTimeline(shot);
+  expect(timeline.routes[0]).toBeUndefined();
+  expect(timeline.routes[1]).toEqual({ points: [{ x: 2, y: 5 }, { x: 4, y: 5 }], distance: 2 });
+  expect(timeline.transitionAt(timeline.spans[1]!.start)!.route).toBe(timeline.routes[1]);
+  expect(playerStrokeTimeline(shot, course).routes).toBe(timeline.routes);
+  expect(timeline.spans.map(span => span.contact)).toEqual(legacy.spans.map(span => span.contact));
+  expect(JSON.stringify(shot)).toBe(before);
+});
+
+it("cuts discontinuous heights, wrong holes, invalid motion, hole-outs, penalties and relief", () => {
+  const { shot, course } = retainedPutts();
+  const variants = [
+    (trace: PlayerShotTrace) => { trace.greenPutting!.strokes![0]!.from.heightYards = 1; },
+    (trace: PlayerShotTrace) => { trace.greenPutting!.strokes![0]!.identity.holeId = "other"; },
+    (trace: PlayerShotTrace) => { trace.sharedOutcome!.motion!.version = 2 as 1; },
+    (trace: PlayerShotTrace) => { trace.sharedOutcome!.motion!.events.at(-1)!.kind = "hole_out"; },
+    (trace: PlayerShotTrace) => { trace.penaltyStrokes = 1; },
+    (trace: PlayerShotTrace) => { trace.relief = { status: "resolved", type: "path_drop", candidates: [], selectedCandidateId: null, finalPosition: { x: 4, y: 5 } }; },
+  ];
+  for (const edit of variants) {
+    const trace = structuredClone(shot);
+    edit(trace);
+    const timeline = playerStrokeTimeline(trace, course);
+    expect(timeline.routes[1]).toBeUndefined();
+    expect(timeline.transitionAt(timeline.spans[1]!.start)).toBeUndefined();
+  }
+});
+
+it("walks an actual retained 71-yard approach into the first putt within the bounded clock", () => {
+  const { shot, course: base } = retainedPutts();
+  const course = { ...base, width: 24, height: 12, yardsPerTile: 10, tiles: Array(288).fill("fairway"), elevations: Array(288).fill(0) };
+  const at = (x: number) => ({ point: { x, y: 5.5 }, heightYards: 0 });
+  const make = (yards: number, club = "7 Iron") => {
+    const from = at(2.5), rest = at(2.5 + yards / 10);
+    const flight = club === "Putter" ? null : resolveObstacleCollision({
+      from: from.point, to: rest.point, flight: { profile: "standard", apexHeightYards: 4 },
+      width: course.width, height: course.height, yardsPerTile: 10, elevations: course.elevations,
+      obstacles: [], retainGeometry: true,
+    }).retained!;
+    const approach = createRetainedShotMotion({
+      identity: { ...shot.sharedOutcome!.motion!.identity, club }, yardsPerTile: 10,
+      from, landing: flight ? rest : from, physicalRest: rest, flight, rollPath: flight ? [rest] : [from, rest], holed: false,
+    })!;
+    const putt = createRetainedShotMotion({
+      identity: { ...approach.identity, shotId: "next", club: "Putter" }, yardsPerTile: 10,
+      from: rest, landing: rest, physicalRest: at(rest.point.x + .1), flight: null,
+      rollPath: [rest, at(rest.point.x + .1)], holed: true,
+    })!;
+    return { ...shot, club, carryYards: yards, sharedOutcome: { motion: approach }, greenPutting: { strokes: [putt] } } as unknown as PlayerShotTrace;
+  };
+  const trace = make(71), saved = JSON.stringify(trace), timeline = playerStrokeTimeline(trace, course);
+  expect(timeline.routes[1]!.distance).toBeCloseTo(7.1);
+  expect(timeline.routes[1]!.points).toEqual([trace.sharedOutcome!.motion!.from.point, trace.greenPutting!.strokes![0]!.from.point]);
+  expect(timeline.elapsedAt(timeline.spans[1]!.strokeStart) - timeline.spans[1]!.elapsedStart).toBeCloseTo(4400);
+  expect(timeline.spans.map(({ start, contact, end }) => ({ start, contact, end })))
+    .toEqual(playerStrokeTimeline(trace).spans.map(({ start, contact, end }) => ({ start, contact, end })));
+  expect(JSON.stringify(trace)).toBe(saved);
+  expect(playerStrokeTimeline(make(80), course).routes[1]).toBeDefined();
+  expect(playerStrokeTimeline(make(81), course).routes[1]).toBeUndefined();
+  expect(playerStrokeTimeline(make(35, "Putter"), course).routes[1]).toBeDefined();
+  expect(playerStrokeTimeline(make(41, "Putter"), course).routes[1]).toBeUndefined();
 });
