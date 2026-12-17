@@ -58,7 +58,8 @@ import { normalizeGreenProgram } from "./game/greens/greenSurface";
 import { greenKeepingOverview } from "./game/greens/greenMaintenance";
 import { holePlacement, markerSiteIssue } from "./game/editor/holePlacement";
 import { localHoleEligibility } from "./game/onboarding/localHole";
-import { LocalHoleControls, LocalScore } from "./ui/LocalHoleControls";
+const LocalHoleControls = lazy(() => import("./ui/LocalHoleControls").then(({ LocalHoleControls }) => ({ default: LocalHoleControls })));
+const LocalScore = lazy(() => import("./ui/LocalHoleControls").then(({ LocalScore }) => ({ default: LocalScore })));
 import type { ObstacleType } from "./game/models/types";
 import { scoreCourseHoles, scoreSelectedCourseHole } from "./game/sim/holes";
 import { qualifyingCourseRating, computeCourseRatingAndSlope, computeRatingForSetup, computeRatingsByTee } from "./game/sim/courseRating";
@@ -6276,13 +6277,16 @@ export default function App() {
     exitHoleEditMode();
     prepareTutorialPaintCorridor();
   };
-  const localControls = live.canOpenLocalHole || live.localPlay?.playing ? <LocalHoleControls index={activeHoleIndex} admission={admission}
-    session={live.localPlay} onClose={live.closeLocalHole}
-    onOpen={() => {
-      if (live.openLocalHole(activeHoleIndex)) finishPlacement();
-      else setPaintFeedback(t("localHole.unavailable"));
-    }}
-    onBuild={finishPlacement} /> : <button onClick={finishPlacement}>{t("localHole.build")}</button>;
+  const localControls = live.canOpenLocalHole || live.localPlay?.playing ?
+    <Suspense fallback={<span role="status">{t("deferredSurface.loading", { surface: t("localHole.practice") })}</span>}>
+      <LocalHoleControls index={activeHoleIndex} admission={admission}
+        session={live.localPlay} onClose={live.closeLocalHole}
+        onOpen={() => {
+          if (live.openLocalHole(activeHoleIndex)) finishPlacement();
+          else setPaintFeedback(t("localHole.unavailable"));
+        }}
+        onBuild={finishPlacement} />
+    </Suspense> : <button onClick={finishPlacement}>{t("localHole.build")}</button>;
 
   if (
     import.meta.env.MODE === "e2e" &&
@@ -7113,15 +7117,17 @@ export default function App() {
             {live.localPlay && (live.canOpenLocalHole || live.localPlay.playing) && !activeTutorial && !photoMode && !showLiveOverview && !showLandOffice
               && !live.status.selected && !showLivingClub && !pendingWeekReport && !activePlayerRound
               && editorMode !== "HOLE_WIZARD" && holeEditMode !== "hole" && workspace === "design" &&
-              <LocalScore session={live.localPlay} onClose={live.closeLocalHole}
-                onReview={() => enterHoleEditMode(live.localPlay!.holeIndex, "member")}
-                onInvite={tutorialProgress?.completion === "skipped" && !tutorialProgress.receipts.preview.rewardReceipt
-                  && localHoleEligibility(course, live.localPlay.holeIndex).canOpen ? () => {
-                    setActiveHoleIndex(live.localPlay!.holeIndex);
-                    const next = { ...tutorialProgress, active: true, completion: "none" as const, stage: "invite-group" as const };
-                    setTutorialProgress(next);
-                    saveTutorialProgress(next);
-                  } : undefined} />}
+              <Suspense fallback={null}>
+                <LocalScore session={live.localPlay} onClose={live.closeLocalHole}
+                  onReview={() => enterHoleEditMode(live.localPlay!.holeIndex, "member")}
+                  onInvite={tutorialProgress?.completion === "skipped" && !tutorialProgress.receipts.preview.rewardReceipt
+                    && localHoleEligibility(course, live.localPlay.holeIndex).canOpen ? () => {
+                      setActiveHoleIndex(live.localPlay!.holeIndex);
+                      const next = { ...tutorialProgress, active: true, completion: "none" as const, stage: "invite-group" as const };
+                      setTutorialProgress(next);
+                      saveTutorialProgress(next);
+                    } : undefined} />
+              </Suspense>}
         </div>
 
         <div className="cc-sidebar-frame">

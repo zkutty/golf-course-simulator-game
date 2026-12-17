@@ -1473,9 +1473,40 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
   return best?.intent ?? null;
 }
 
+// At a short bunker lip, a chip can clear the face and still roll through
+// a narrow green. Check the physical result before spending another shot.
+function bunkerReturn(args: FollowUpArgs, selected: ShotIntent): ShotIntent | null {
+  const { snapshot, course, from, capabilities } = args;
+  const target = args.hole.green;
+  if (!target || args.lie !== "sand" || !snapshot || !usesClubShotModel(snapshot.shotModel)
+    || args.obstacleRecoveryContext || distance(from, target) * snapshot.yardsPerTile > 8
+    || !selected.previewRest || terrainAt(course, selected.previewRest) === "green"
+    || routeObstacle(course, from, target)) return null;
+  const profile = profileFor(capabilities, course, snapshot);
+  const seeds = [0, 1, 2].map(i => stableHash(`${capabilities.seed}:bunker-return:${i}`));
+  const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
+  for (const flightProfile of ["high", "low"] as const) {
+    const style = flightProfile === "high" ? "straight_run" : "chip";
+    for (const dx of [0, -.5, .5]) for (const dy of [0, -.5, .5]) {
+      const aim = { x: target.x + dx, y: target.y + dy };
+      if (!inBounds(course, aim) || !playable.has(terrainAt(course, aim)) || routeObstacle(course, from, aim)) continue;
+      const option = evaluateIntent({ ...args, kind: "recovery", profile }, from, aim, { name: "Chip", power: .25 }, "normal");
+      const intent: ShotIntent = { ...option, id: `${holeId}-follow-${args.shotNumber}-chip`, style, flightProfile };
+      const holds = seeds.every(seed => {
+        const result = resolveLivePlanningShot({ snapshot, capabilities, holeId, shotNumber: args.shotNumber,
+          from, lie: args.lie, intent, seed });
+        return !result.penaltyStrokes && result.sharedOutcome?.collision.kind === "none"
+          && (result.holed || result.lieAfter === "green" && distance(result.rest, target) * snapshot.yardsPerTile <= 5);
+      });
+      if (holds) return withSelectedPreview({ ...args, intent });
+    }
+  }
+  return null;
+}
+
 export function followUpIntent(args: FollowUpArgs): ShotIntent {
   const ordinary = ordinaryFollowUp(args);
-  return pinnedEscape(ordinary, args) ?? bankEscape(ordinary, args) ?? ordinary;
+  return pinnedEscape(ordinary, args) ?? bunkerReturn(args, ordinary) ?? bankEscape(ordinary, args) ?? ordinary;
 }
 
 // A shallow punch can scrape the same rising face even when a lofted
@@ -1534,27 +1565,6 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
   intent.style = chip.style;
   const direct = open && !routeObstacle(args.course, from, chip.target);
   const selected = withSelectedPreview({ ...args, intent });
-  // On a short bunker shot the first bounce can carry over a narrow
-  // tongue of green. If the preview misses, try the other side of the
-  // pin and accept only a shot that holds across independent strikes.
-  if (args.lie === "sand" && direct && distance(from, target) * snapshot.yardsPerTile <= 8
-    && selected.previewRest && terrainAt(args.course, selected.previewRest) !== "green") {
-    const seeds = [0, 1, 2].map(i => stableHash(`${args.capabilities.seed}:bunker-return:${i}`));
-    for (const dx of [0, -.5, .5]) for (const dy of [0, -.5, .5]) {
-      const aim = { x: target.x + dx, y: target.y + dy };
-      if (!inBounds(args.course, aim) || routeObstacle(args.course, from, aim)) continue;
-      const option = evaluateIntent({ ...args, kind, profile }, from, aim, club, "normal");
-      const alternative = { ...option, id: intent.id, style: chip.style, flightProfile: chip.flightProfile };
-      const holds = seeds.every(seed => {
-        const result = resolveLivePlanningShot({ snapshot, capabilities: args.capabilities,
-          holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1", shotNumber: args.shotNumber,
-          from, lie: args.lie, intent: alternative, seed });
-        return !result.penaltyStrokes && result.sharedOutcome?.collision.kind === "none"
-          && (result.holed || result.lieAfter === "green" && distance(result.rest, target) * snapshot.yardsPerTile <= 5);
-      });
-      if (holds) return withSelectedPreview({ ...args, intent: alternative });
-    }
-  }
   // A landing search does not model airborne contact with a raised face.
   // Independently verify chips climbing out of a cut bank before accepting
   // the otherwise open line; recovery selection can then use wedge loft.
