@@ -6,7 +6,7 @@
   "releasedBase": "946838ef070b4cb300bf55328a3b81fd68a5080e",
   "verdict": "machine-pass/HOLD_FOR_HUMAN_VALIDATION",
   "sourceBindings": {
-    "e2e/zk813-profile-certification.e2e.ts": "f48596d520e5a8d8141f12a4ab151d8d23873994f425f9ade675d2a59fdb6fb2",
+    "e2e/zk813-profile-certification.e2e.ts": "581f5069bbd0565a2047be7352bbd871cbec1ea80eb51fb4ec2fccf544cb1889",
     "src/game/testing/zk813ProfileCertification.test.ts": "b88be33c39224d21056c054039cb48209b78133e0eacbb96259c03caa36aab23",
     "src/game/testing/zk813ProfileCertification.ts": "d4d395da2e6f44abe6db4dac5f846f527a96dd8c0e13b95ad68a04fd0868deb7"
   },
@@ -18,7 +18,7 @@
       "sources": [
         {
           "path": "e2e/zk813-profile-certification.e2e.ts",
-          "sha256": "f48596d520e5a8d8141f12a4ab151d8d23873994f425f9ade675d2a59fdb6fb2"
+          "sha256": "581f5069bbd0565a2047be7352bbd871cbec1ea80eb51fb4ec2fccf544cb1889"
         }
       ],
       "observed": {
@@ -83,7 +83,7 @@
       "sources": [
         {
           "path": "e2e/zk813-profile-certification.e2e.ts",
-          "sha256": "f48596d520e5a8d8141f12a4ab151d8d23873994f425f9ade675d2a59fdb6fb2"
+          "sha256": "581f5069bbd0565a2047be7352bbd871cbec1ea80eb51fb4ec2fccf544cb1889"
         }
       ],
       "observed": {
@@ -183,5 +183,5 @@
     "Campaign fixture assignments and receipt persistence are structural evidence; they are not fabricated proof of real phase mastery, finale completion, or a 12–18 hour player journey.",
     "Browser automation and native-shaped in-memory canonical-hash equality do not replace packaged-desktop or real filesystem validation."
   ],
-  "reportDigest": "d2466e3c451c812cfa8e93274e650c071d212ba252a16a51a41d7eea49b9c5af"
+  "reportDigest": "2cbff47cc29bf3dd3e40ce95e642b24e157a5d8379696486f5d921183bcbb04a"
 }
