@@ -178,7 +178,7 @@ import { constructionMilestone, courseNotice, pendingCourseMilestone, type Cours
 import { directTreeYards, recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview, type WeekCloseHoleReview } from "./game/m49/weekCloseReview";
 const TutorialOverlay = lazy(() => import("./ui/onboarding/TutorialOverlay").then((module) => ({ default: module.TutorialOverlay })));
 const OpeningKeepsakeAction = lazy(() => import("./ui/onboarding/OpeningKeepsakeAction").then(({ OpeningKeepsakeAction }) => ({ default: OpeningKeepsakeAction })));
-const TutorialOffer = lazy(() => import("./ui/onboarding/TutorialOffer").then(({ TutorialOffer }) => ({ default: TutorialOffer })));
+import { TutorialOffer } from "./ui/onboarding/TutorialOffer";
 import {
   advanceTutorialProgress,
   canWatchClassicInvitation,
@@ -6619,14 +6619,14 @@ export default function App() {
         </Suspense>
       )}
       {showTutorialOffer && !flow.paused && (
-        <Suspense fallback={null}><TutorialOffer
+        <TutorialOffer
           profile={world.experienceProfile ?? "classic"}
           onAccept={() => beginTutorial()}
           onSkip={() => {
             updateAppProfile({ tutorialOffered: true });
             setShowTutorialOffer(false);
           }}
-        /></Suspense>
+        />
       )}
       {primaryNotice === "advisor" && advisorMessage && (
         <Suspense fallback={null}><AdvisorCard

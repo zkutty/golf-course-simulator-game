@@ -13,13 +13,18 @@ export function publishRetentionEvent(input: Omit<RetentionEvent, "id" | "create
   const cooldown = input.severity === "routine" ? 8_000 : 1_000;
   const last = lastByType.get(input.type) ?? 0;
   if (!input.receiptId && now - last < cooldown) {
-    const existing = recent.find((event) => event.type === input.type && event.week === input.week && event.day === input.day);
-    if (existing) {
-      existing.count = (existing.count ?? 1) + 1;
-      existing.message = input.message;
-      for (const listener of listeners) listener(existing);
+    const index = recent.findIndex((event) => event.type === input.type && event.week === input.week && event.day === input.day);
+    if (index >= 0) {
+      // Finish Day can produce several records inside one cooldown. Keep
+      // the newest message and its navigation target together, including
+      // removal of optional fields that only belonged to the first event.
+      const { id, createdAt, count } = recent[index];
+      const latest = { ...input, id, createdAt, count: (count ?? 1) + 1 };
+      recent[index] = latest;
+      for (const listener of listeners) listener(latest);
+      return latest;
     }
-    return existing ?? null;
+    // A new day may start within the cooldown of the previous day.
   }
   const dayKey = `${input.week}:${input.day}`;
   const dayCount = perDay.get(dayKey) ?? 0;
