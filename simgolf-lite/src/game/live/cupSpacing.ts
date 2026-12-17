@@ -72,7 +72,7 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
         ? approach.to : undefined;
       // Longer incoming walks have room to choose a clear shoulder early.
       // Keep short retrievals local so an alternate slot cannot force a sharp turn.
-      const crossingCost = approach?.kind === "walk" && approach.dur >= .7 ? 4 : .25;
+      const crossingCost = approach?.kind === "walk" && approach.dur >= .7 ? 20 : 4;
       let best = Infinity, fallbackCost = Infinity;
       let fallback: WaitingSpot | undefined;
       for (const lanes of [32, 64, 128]) {
@@ -84,6 +84,8 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
             const angle = (lane * 2 / lanes + g.id / 2) * Math.PI + .12;
             const candidate = { x: stroke.to.x + Math.cos(angle) * radius, y: stroke.to.y + Math.sin(angle) * radius };
             const distance = separation(candidate, segment.from);
+            // Bound the final sideways detour so a clear slot cannot require a rush.
+            if (approach?.kind === "walk" && distance > 3) continue;
             // The last leg back to the ball is time-limited by address.
             // Give it more weight than the walk into the waiting spot.
             let cost = 2 * distance + separation(candidate, incoming);
@@ -133,32 +135,32 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
               const body = { x: segment.from.x + (candidate.x - segment.from.x) * amount,
                 y: segment.from.y + (candidate.y - segment.from.y) * amount };
               const time = end - returnStep * t;
-              if (origins.some(o => o.segment !== stroke && o.segment.shot === "putt"
+              if (origins.some(o => o.segment !== stroke
                 && o.start <= time && o.end >= time && !clear(body, o.segment.from))) cost += crossingCost;
               if (reserved.some(r => r.id !== g.id && r.start <= time && r.end >= time
-                && !clear(body, r.point))) cost += .25;
+                && !clear(body, r.point))) cost += 4;
               if (afterArrival) {
                 const body = { x: segment.from.x + (candidate.x - segment.from.x) * smooth(t),
                   y: segment.from.y + (candidate.y - segment.from.y) * smooth(t) };
                 const time = candidateStart + Math.min(Math.max(.24, distance * .14), segment.dur / 2) * t;
-                if (origins.some(o => o.segment !== stroke && o.segment.shot === "putt"
+                if (origins.some(o => o.segment !== stroke
                   && o.start <= time && o.end >= time && !clear(body, o.segment.from))) cost += crossingCost;
                 if (reserved.some(r => r.id !== g.id && r.start <= time && r.end >= time
-                  && !clear(body, r.point))) cost += .25;
+                  && !clear(body, r.point))) cost += 4;
               }
               if (!afterArrival && approach?.kind === "walk") {
                 const time = start + .45 - approach.dur * (1 - t);
                 const body = cupApproach(approach, candidate, t);
-                if (origins.some(o => o.segment !== stroke && o.segment.shot === "putt"
+                if (origins.some(o => o.segment !== stroke
                   && o.start <= time && o.end >= time && !clear(body, o.segment.from))) cost += crossingCost;
                 if (reserved.some(r => r.id !== g.id && r.start <= time && r.end >= time
-                  && !clear(body, r.point))) cost += .25;
+                  && !clear(body, r.point))) cost += 4;
                 if (travel.some(w => {
                   if (w.g === g || time < w.start || time > w.end) return false;
                   const t = (time - w.start) / w.segment.dur;
                   return !clear(body, { x: w.segment.from.x + (w.segment.to.x - w.segment.from.x) * t,
                     y: w.segment.from.y + (w.segment.to.y - w.segment.from.y) * t });
-                })) cost += .25;
+                })) cost += 4;
               }
             }
             if (cost >= best) continue;
