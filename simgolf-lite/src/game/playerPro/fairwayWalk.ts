@@ -77,9 +77,17 @@ function planWalk(round: PlayerPlayableRound, shot: PlayerShotTrace, other: Play
   if (length < 1 || distance(to, target) < 1.15) return;
   // Give the other resting ball the same clearance as a small on-course
   // obstruction. Include it in route search so a direct line can bend around it.
-  const routeTo = (start: Point, end: Point, avoid: Point) =>
-    playerWalkRoute({ ...course, obstacles: [...course.obstacles, { ...avoid, type: "bush" }] }, start, end, 340, "fairway");
-  const route = routeTo(from, to, target);
+  const routeTo = (start: Point, end: Point, avoid: Point, trace: PlayerShotTrace) => {
+    const ground = { ...course, obstacles: [...course.obstacles, { ...avoid, type: "bush" as const }] };
+    const exact = playerWalkRoute(ground, start, end, 340, "fairway");
+    if (exact || !trace.penaltyStrokes) return exact;
+    // A legal drop can sit exactly on a water boundary. Keep the ball there
+    // and test a stance just inside the dry cell with the same route checks.
+    const inset = (v: number) => Number.isInteger(v) ? v + .05 : v;
+    const stance = { x: inset(end.x), y: inset(end.y) };
+    if (distance(stance, end)) return playerWalkRoute(ground, start, stance, 340, "fairway");
+  };
+  const route = routeTo(from, to, target, shot);
   if (!route) return;
   // A shared tee needs a waiting stance beside the striker, never two bodies
   // occupying the tee marker. On later turns keep each actual starting lie.
@@ -88,7 +96,7 @@ function planWalk(round: PlayerPlayableRound, shot: PlayerShotTrace, other: Play
   const starts = stance ? [stance] : [];
   const duration = (path: PlayerWalkRoute) => Math.round(Math.max(950, path.distance * course.yardsPerTile * 20));
   for (const start of starts) {
-    const path = routeTo(start, target, to);
+    const path = routeTo(start, target, to, other);
     if (!path) continue;
     for (const [first, second] of [[0, 360], [0, 720], [0, 1050], [480, 0]]) {
       const striker = { route, delay: first, duration: duration(route) };

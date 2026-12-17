@@ -178,7 +178,7 @@ import { courseNotice, pendingCourseMilestone } from "./game/onboarding/courseNo
 import { directTreeYards, recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview, type WeekCloseHoleReview } from "./game/m49/weekCloseReview";
 const TutorialOverlay = lazy(() => import("./ui/onboarding/TutorialOverlay").then((module) => ({ default: module.TutorialOverlay })));
 const OpeningKeepsakeAction = lazy(() => import("./ui/onboarding/OpeningKeepsakeAction").then(({ OpeningKeepsakeAction }) => ({ default: OpeningKeepsakeAction })));
-import { TutorialOffer } from "./ui/onboarding/TutorialOffer";
+const TutorialOffer = lazy(() => import("./ui/onboarding/TutorialOffer").then(({ TutorialOffer }) => ({ default: TutorialOffer })));
 import {
   advanceTutorialProgress,
   canWatchClassicInvitation,
@@ -6538,14 +6538,16 @@ export default function App() {
         </Suspense>
       )}
       {showTutorialOffer && !flow.paused && (
-        <TutorialOffer
-          profile={world.experienceProfile ?? "classic"}
-          onAccept={() => beginTutorial()}
-          onSkip={() => {
-            updateAppProfile({ tutorialOffered: true });
-            setShowTutorialOffer(false);
-          }}
-        />
+        <Suspense fallback={<LoadingCard label={t("tutorial.offer.title")} context={contextualUiTheme} />}>
+          <TutorialOffer
+            profile={world.experienceProfile ?? "classic"}
+            onAccept={() => beginTutorial()}
+            onSkip={() => {
+              updateAppProfile({ tutorialOffered: true });
+              setShowTutorialOffer(false);
+            }}
+          />
+        </Suspense>
       )}
       {primaryNotice === "advisor" && advisorMessage && (
         <Suspense fallback={null}><AdvisorCard

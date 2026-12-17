@@ -176,6 +176,10 @@ it("walks to confirmed dry relief and keeps the cut if the bank is unreachable",
   const play = (trace = resolved) => fairwayWalk({ ...round, shots: [trace] }, shot);
   const plan = play()!;
   expect(fairwayPose(plan, plan.durationMs).companion.point).toEqual(drop);
+  course.tiles[8 * course.width + 11] = "water";
+  const bank = play({ ...resolved })!;
+  expect(fairwayPose(bank, bank.durationMs).companion.point).toEqual({ x: 12.05, y: 8.05 });
+  expect(resolved.rest).toEqual(drop);
   expect(play({ ...resolved, ruling: player.ruling })).toBeUndefined();
   expect(play({ ...resolved, finalPosition: player.rest })).toBeUndefined();
   for (let y = 0; y < course.height; y++) course.tiles[y * course.width + 15] = "water";
