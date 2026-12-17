@@ -1575,7 +1575,7 @@ function bunkerReturn(args: FollowUpArgs, selected: ShotIntent): ShotIntent | nu
     return !result.penaltyStrokes && result.sharedOutcome?.collision.kind === "none"
       && (result.holed || result.lieAfter === "green" && distance(result.rest, target) * snapshot.yardsPerTile <= 5);
   });
-  if (holds(selected)) return null;
+  if (terrainAt(course, selected.previewRest) === "green" && holds(selected)) return null;
   // Keep the minimum-power search first. Quarter-cell aims and a little
   // more carry cover a sidehill return whose bank falls between those
   // coarse directions; every candidate still has to clear the actual face.
