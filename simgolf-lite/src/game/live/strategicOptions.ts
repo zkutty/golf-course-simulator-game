@@ -1418,7 +1418,11 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
   // A tree beside that tee may block even a short pitch back to the pin.
   const nearGreenTee = lie === "tee" && !teePreview && distance(from, pin) * snapshot.yardsPerTile <= 35;
   const longRoughContact = realizedTree && lie === "rough" && distance(from, pin) * snapshot.yardsPerTile > 80;
-  const blocker = snapshot.obstacles.find(o => o.type === "tree" && (overlapsTreeTrunk(from, o) || slope && distance(from, o) <= 1.05))
+  // A drop can straddle a shrub and a tree canopy. After contact,
+  // measure the exit from the shrub that physically stopped the ball.
+  const struckShrub = nearGreenTee && contact?.kind === "obstacle" && contact.obstacleType === "bush"
+    ? snapshot.obstacles.find(o => o.type === "bush" && overlapsGroundObstacle(from, o, o.type)) : undefined;
+  const blocker = struckShrub ?? snapshot.obstacles.find(o => o.type === "tree" && (overlapsTreeTrunk(from, o) || slope && distance(from, o) <= 1.05))
     ?? (nearGreenTee ? snapshot.obstacles.filter(o => o.type === "tree" && distance(o, from) <= 3)
       .sort((a, b) => distance(a, from) - distance(b, from))[0] : undefined)
     ?? (longRoughContact ? snapshot.obstacles.filter(o => o.type === "tree" && distance(o, contact.point) <= 1.05
@@ -1523,7 +1527,7 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
           || longRoughContact && outcome.lieAfter === "sand"
           // Before an actual collision, only replace a pitch back from
           // a neighbouring tee if the exit reliably gains ground.
-          || nearGreenTee && !realizedTree && distance(outcome.rest, pin) >= distance(from, pin)
+          || nearGreenTee && !realizedTree && !struckShrub && distance(outcome.rest, pin) >= distance(from, pin)
           || outcome.sharedOutcome?.collision.kind !== "none" || distance(outcome.rest, from) < .4
           || distance(outcome.rest, blocker) - distance(from, blocker) < .6) {
           blocked = true;

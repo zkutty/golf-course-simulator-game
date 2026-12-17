@@ -32,3 +32,27 @@ it("finds an exit after penalty relief on a neighbouring wooded tee", () => {
     .toBeGreaterThanOrEqual(30);
   expect(exits.filter(shot => shot.penaltyStrokes)).toHaveLength(0);
 });
+
+it("plays away from the shrub that stopped the pitch beside a tree", () => {
+  const course = normalizeCourseLayouts(createTournamentStandardsCourse());
+  const personality = { skill: .6923893303005024, consistency: .7696414869092405, patience: .591590510327369,
+    spendPropensity: .4879686801508069, pacePreference: .748212565947324,
+    prefs: { difficulty: .37327923508360983, scenery: .2790174384042621, price: .1509507360123098 } };
+  const capabilities = createGolferCapabilities({ personality, seed: 1133987093 });
+  const snapshot = liveCourseSnapshot({ course, capabilities, teeSet: "championship", pinRotation: "A",
+    modernShotModel: true, weather: { kind: "clear", temperatureF: 62, windMph: 23, rainInches: 0,
+      carryMultiplier: .96, dispersionMultiplier: 1.192, paceMultiplier: 1,
+      environment: { version: 1, mode: "directional", speedMph: 23, bearingDegrees: 359 } } });
+  const from = { x: 6, y: 5.257991 };
+  const hole = { ...course.holes[1], tee: from };
+  const args = { course, hole, holeId: hole.id!, snapshot, capabilities, personality, from, lie: "tee", shotNumber: 3 };
+  const hit = resolveLiveShot({ ...args, intent: followUpIntent(args), shotNumber: 4, seed: 2193385995 });
+  expect(hit.sharedOutcome?.collision).toMatchObject({ kind: "obstacle", obstacleType: "bush" });
+  const next = { ...args, hole: { ...hole, tee: hit.rest }, from: hit.rest, lie: hit.lieAfter,
+    obstacleRecoveryContext: true, recentOutcomes: [hit], shotNumber: 4 };
+  const intent = followUpIntent(next);
+  const result = resolveLiveShot({ ...next, intent, shotNumber: 5, seed: 2482345290 });
+  expect(result.sharedOutcome?.collision.kind).toBe("none");
+  expect(result.penaltyStrokes).toBe(0);
+  expect(result.lieAfter).not.toBe("tee");
+});
