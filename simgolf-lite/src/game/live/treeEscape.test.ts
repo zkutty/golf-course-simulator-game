@@ -7,6 +7,8 @@ import { buildStrategicGolferRound } from "./m47Round";
 import type { ShotIntent } from "./m47Types";
 import { rollPersonality } from "./personality";
 import { liveCourseSnapshot, resolveLivePlanningShot, resolveLiveShot } from "./livePhysics";
+import { normalizeCourseLayouts } from "../models/courseLayouts";
+import { createTournamentStandardsCourse } from "../testing/referenceCourse";
 import { followUpIntent } from "./strategicOptions";
 
 // North-facing crop of Parkland 424242. Preserve the original coordinates
@@ -405,6 +407,37 @@ describe("tree escape in public rounds", () => {
       lie = shot.lieAfter;
     }
     expect(from.x).toBeGreaterThan(15);
+  });
+
+  it("finds a clear route after two tee shots strike neighboring trees", () => {
+    const course = normalizeCourseLayouts(createTournamentStandardsCourse());
+    course.activePinRotation = "A";
+    const hole = { ...course.holes[6], tee: { x: 6, y: 23 } };
+    const personality = { skill: .8450572847900912, consistency: .62, patience: .48955740765668454,
+      spendPropensity: .7191582737863064,
+      prefs: { difficulty: -.2976771833561361, scenery: .3594728532899171, price: -.18673190786503258 },
+      pacePreference: .6309446228574962 };
+    const capabilities = createGolferCapabilities({ personality, seed: 2486382328 });
+    const weather = { kind: "clear" as const, temperatureF: 60, windMph: 19, rainInches: 0,
+      carryMultiplier: .97, dispersionMultiplier: 1.1440000000000001, paceMultiplier: 1,
+      environment: { version: 1 as const, mode: "directional" as const, speedMph: 19, bearingDegrees: 273 } };
+    const snapshot = liveCourseSnapshot({ course, teeSet: "championship", pinRotation: "A", capabilities, modernShotModel: true, weather });
+    const args = { course, hole, holeId: hole.id!, snapshot, capabilities, personality, lie: "tee" };
+    const first = resolveLiveShot({ ...args, from: hole.tee!, shotNumber: 1, seed: 2354047458,
+      intent: { id: "drive", from: hole.tee!, target: { x: 60, y: 27 }, kind: "positional", club: "5 Iron",
+        power: .98, technique: "normal", flightProfile: "standard", style: "straight_run",
+        expectedStrokes: 1, variance: 0, hazardRisk: 0, nextShotQuality: 0, facts: [] } });
+    expect(first.sharedOutcome?.collision.kind).toBe("obstacle");
+    const next = { ...args, from: first.rest, obstacleRecoveryContext: true, recentOutcomes: [first], shotNumber: 1 };
+    const second = resolveLiveShot({ ...next, intent: followUpIntent(next), shotNumber: 2, seed: 706282453 });
+    expect(second.sharedOutcome?.collision.kind).toBe("obstacle");
+    expect(second.rest).toEqual({ x: 6.215004, y: 23.893641 });
+    const retry = { ...next, from: second.rest, recentOutcomes: [first, second], shotNumber: 2 };
+    const shot = resolveLiveShot({ ...retry, intent: followUpIntent(retry), shotNumber: 3, seed: 741951452 });
+    expect(shot.penaltyStrokes).toBe(0);
+    expect(shot.sharedOutcome?.collision.kind).toBe("none");
+    expect(shot.lieAfter).toBe("fairway");
+    expect(shot.rest).toEqual(shot.sharedOutcome?.physicalRest);
   });
 
   it.each(["legacy", "open"] as const)("preserves %s follow-up selection when the prior shot stalls", (mode) => {

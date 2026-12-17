@@ -3,6 +3,7 @@ import type { Course, Point } from "../models/types";
 import type { Golfer, GolferRenderData, LiveState, Segment } from "./types";
 import { companyGround, companyPath } from "./companyGround";
 import { clubhouseProgress } from "./clubhouseProgress";
+import { cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 
 type Leg = { start: number; end: number; minute: number; duration: number; length: number; hole: number; key: string };
 type Route = { prefix: number[]; legs: Leg[] };
@@ -41,7 +42,7 @@ function straight(a: Segment, b: Segment): boolean {
   const bx = b.to.x - b.from.x, by = b.to.y - b.from.y;
   return distance(a.to, b.from) < .001 && Math.abs(ax * by - ay * bx) < .001 && ax * bx + ay * by > 0;
 }
-function sample(member: Member, progress: number, lane: number): Point {
+function sample(member: Member, progress: number, lane: number, entrance = .65): Point {
   const { g, leg } = member;
   let elapsed = Math.max(0, Math.min(1, progress)) * leg.duration;
   for (let i = leg.start; i <= leg.end; i++) {
@@ -53,7 +54,7 @@ function sample(member: Member, progress: number, lane: number): Point {
     const before = i > leg.start && straight(g.segments[i - 1], s);
     const after = i < leg.end && straight(s, g.segments[i + 1]);
     const close = i === leg.end && s.holeIndex < 0 ? 1.4 : .65;
-    const offset = lane * ease(Math.min(before ? 1 : length * t / .65, after ? 1 : length * (1 - t) / close));
+    const offset = lane * ease(Math.min(before ? 1 : length * t / entrance, after ? 1 : length * (1 - t) / close));
     return { x: s.from.x + dx * t - dy / length * offset, y: s.from.y + dy * t + dx / length * offset };
   }
   return g.segments[leg.end].to;
@@ -258,14 +259,30 @@ function clearUnpairedDepartures(state: LiveState, renders: Map<number, GolferRe
     const progress = (own.prefix[g.segIndex] + g.segElapsed - leg.minute) / leg.duration;
     const travel = progress * leg.length;
     if (travel >= 5) continue;
+    // Open the wider shoulder over a full stride to keep the departure smooth.
     const pointAt = (t: number, lane: number) => sample(member, t,
-      lane * (1 - ease((t * leg.length - 2) / 3)));
+      lane * (1 - ease((t * leg.length - 2) / 3)), .8);
     const segment = g.segments[leg.start];
     let cached = departureLanes.get(segment);
     if (cached?.course !== course) {
       const peers = state.golfers.filter(p => p.id !== g.id && p.groupId === g.groupId && p.courseId === g.courseId);
       const origins = peers.flatMap(p => p.segments.filter(s => s.kind === "flight" && s.holeIndex === leg.hole
         && (s.shot === "putt" || s.motion?.identity.club === "Putter")).map(s => s.from));
+      // Reserve spectators as well as retained balls: the next putter may be
+      // standing at the fringe while the first finisher clears the cup.
+      const departAt = (g.groupStartedAt ?? 0) + leg.minute;
+      for (const peer of peers) {
+        let minute = peer.groupStartedAt ?? 0;
+        for (const [index, wait] of peer.segments.entries()) {
+          const end = minute + wait.dur;
+          if (wait.holeIndex === leg.hole && end >= departAt && minute <= departAt + leg.duration
+            && stagedCupPutt(peer, index)) {
+            const slot = cupWaitingSlot(state.golfers, peer, course, index);
+            if (slot) origins.push(slot);
+          }
+          minute = end;
+        }
+      }
       if (!origins.length) continue;
       const overlap = (p: Point, q: Point) => {
         const a = Math.abs(p.x - q.x + p.y - q.y), b = Math.abs(p.x - q.x - p.y + q.y);
@@ -275,7 +292,7 @@ function clearUnpairedDepartures(state: LiveState, renders: Map<number, GolferRe
       const cost = (lane: number) => [.8, 1.4, 2.2].reduce((sum, at) =>
         sum + origins.reduce((n, p) => n + overlap(pointAt(Math.min(1, at / leg.length), lane), p), 0), 0);
       let lane = 0, best = cost(0);
-      for (const candidate of [-1.15, 1.15]) {
+      for (const candidate of [-1.15, 1.15, -1.6, 1.6]) {
         const value = cost(candidate);
         if (value >= best) continue;
         let previous = pointAt(0, candidate), safe = true;

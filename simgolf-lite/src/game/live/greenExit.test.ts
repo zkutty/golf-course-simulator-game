@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as cupSpacing from "./cupSpacing";
+import { createRetainedShotMotion } from "../rules/shotMotion";
 import { DEFAULT_WORLD } from "../models/defaults";
 import type { Course, Point } from "../models/types";
 import { companyGround } from "./companyGround";
@@ -107,6 +109,36 @@ describe("party company after the green", () => {
     expect(Math.abs(handoff[0].x - normal)).toBeLessThan(.01);
     f.course.tiles.fill("water");
     expect(f.sample(.66)[0]).toMatchObject({ x: 24, y: 24 + .16 / 1.782 * 11 });
+  });
+
+  it("clears a reserved spectator on the held-out 27001 westbound departure", () => {
+    // Layout 506, frame 334: the waiting partner is west of the cup, while
+    // the first finisher's booked route also leaves west toward the gate.
+    const f = fixture(), ball = { x: 24.287182, y: 24.056309 };
+    const spectator = { x: 22.472711069672307, y: 24.117612097674403 };
+    const motion = createRetainedShotMotion({
+      identity: { shotId: "held-out", holeId: "one", shotNumber: 5, seed: 27001, club: "Putter", style: "stock", modelVersion: "test" },
+      yardsPerTile: 10, from: { point: ball, heightYards: 0 }, landing: { point: ball, heightYards: 0 },
+      physicalRest: { point: f.from, heightYards: 0 }, flight: null,
+      rollPath: [{ point: ball, heightYards: 0 }, { point: f.from, heightYards: 0 }], holed: true,
+    })!;
+    for (const g of f.state.golfers.slice(1)) {
+      const wait: Segment = { kind: "pause", from: ball, to: ball, holeIndex: 0, dur: 2.5 };
+      g.segments = [wait, { ...wait, dur: .3 },
+        { kind: "flight", from: ball, to: f.from, holeIndex: 0, dur: .3, shot: "putt", motion }];
+    }
+    const reservation = vi.spyOn(cupSpacing, "cupWaitingSlot").mockReturnValue(spectator);
+    try {
+      const row = f.sample(.6518783088422724)[0];
+      for (const sign of [-1, 1]) {
+        const x = Math.abs(row.x - spectator.x + sign * (row.y - spectator.y));
+        const y = Math.abs(row.x - spectator.x - sign * (row.y - spectator.y));
+        expect(Math.max(0, 26 - x * 32) * Math.max(0, 39 - y * 16)).toBeLessThan(26 * 39 * .35);
+      }
+      expect(reservation).toHaveBeenCalled();
+    } finally {
+      reservation.mockRestore();
+    }
   });
 
   it("walks a longer transfer as a full four, then rejoins each real next action continuously", () => {

@@ -43,3 +43,32 @@ describe("short bunker landing beside a multi-cell green", () => {
     },
   );
 });
+
+describe("bank recoveries on a coarse green tile", () => {
+  it("uses the physical sand lie to hold the landing", () => {
+    const args = { ...bunkerFixture(), from: { x: 16.668271, y: 10.34697 } };
+    // The fine bank occupies part of this coarse green tile. The actual
+    // sand lie must still trigger a conservative landing.
+    expect(args.snapshot.tiles[10 * args.snapshot.width + 16]).toBe("green");
+    const contact = resolveLiveShot({ ...args, holeId: args.hole.id!, intent: followUpIntent(args), seed: 6100 });
+    const recentOutcomes = [
+      { ...contact, club: "Sand Wedge", from: { x: 16.644591, y: 10.426699 },
+        rest: { x: 16.760508, y: 9.590715 }, lieAfter: "sand" as const },
+      { ...contact, club: "Chip", from: { x: 16.760508, y: 9.590715 },
+        rest: args.from, lieAfter: "sand" as const },
+    ];
+    const intent = followUpIntent({ ...args, recentOutcomes });
+    let arrivals = 0, bunkerReturns = 0;
+    for (let seed = 6100; seed < 6180; seed++) {
+      const outcome = resolveLiveShot({ ...args, holeId: args.hole.id!, intent, seed });
+      arrivals += Number(outcome.lieAfter === "green" || outcome.holed);
+      bunkerReturns += Number(outcome.lieAfter === "sand");
+      expect(outcome.penaltyStrokes).toBe(0);
+    }
+    // The cup-directed wedge held 10/80 strikes and returned 53 to sand.
+    expect(arrivals).toBeGreaterThanOrEqual(65);
+    expect(bunkerReturns).toBeLessThanOrEqual(12);
+    expect(resolveLiveShot({ ...args, holeId: args.hole.id!, intent, seed: intent.previewSeed! }).rest)
+      .toEqual(intent.previewRest);
+  });
+});
