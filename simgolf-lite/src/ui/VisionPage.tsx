@@ -1,11 +1,32 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { MessageKey } from "../i18n/catalog";
 import { useI18n } from "../i18n/useI18n";
-import { AdvisorPortrait } from "./onboarding/AdvisorPresenter";
 import { registerVisionIntroCatalog } from "../i18n/visionIntroCatalog";
 import "./VisionPage.css";
 
 registerVisionIntroCatalog();
+
+const AdvisorPortrait = lazy(() => import("./onboarding/AdvisorPresenter").then(({ AdvisorPortrait }) => ({ default: AdvisorPortrait })));
+
+// The portrait sheet is shared with the tutorial and sits below the biome
+// gallery. Reserve its space, then request it as the reader approaches.
+function VisionCaddiePortrait() {
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (near || !box.current) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setNear(true);
+    }, { rootMargin: "600px" });
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, [near]);
+  return (
+    <div className="cc-vision-caddie-portrait" ref={box} style={{ minHeight: 190 }}>
+      {near && <Suspense fallback={null}><AdvisorPortrait expression="excited" size={190} /></Suspense>}
+    </div>
+  );
+}
 
 type Feature = {
   icon: string;
@@ -297,7 +318,7 @@ export function VisionPage({ onClose }: { onClose: () => void }) {
       </section>
 
       <section className="cc-vision-caddie">
-        <div className="cc-vision-caddie-portrait"><AdvisorPortrait expression="excited" size={190} /></div>
+        <VisionCaddiePortrait />
         <div className="cc-vision-caddie-card">
           <p className="cc-vision-kicker">{t("vision.caddie.kicker")}</p>
           <blockquote>{t("vision.caddie.quote")}</blockquote>
