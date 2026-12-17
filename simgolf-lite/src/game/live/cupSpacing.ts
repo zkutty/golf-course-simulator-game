@@ -231,9 +231,10 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
 
 export function cupApproachBlend(segment: Segment, t: number): number {
   const length = separation(segment.to, segment.from);
-  // Keep the first stride on a short retrieval, then settle at the slot.
-  if (length < 2.8) return t * (1 + t * (1 - t));
-  return smooth(1 - (1 - t) * Math.max(1, length / 2.8));
+  // Keep a short retrieval moving into its shoulder from the first stride.
+  // Longer approaches open the lane before reaching a partner at address.
+  if (length < 4) return t * (1 + t * (1 - t));
+  return smooth(1 - (1 - t) * Math.max(1, length / 4));
 }
 export function cupApproach(segment: Segment, point: WaitingSpot, t: number): Point {
   const blend = cupApproachBlend(segment, t);

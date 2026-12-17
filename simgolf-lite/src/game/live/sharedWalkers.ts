@@ -204,9 +204,9 @@ export function spacePuttingPartners(
       const curve = cupApproach(segment, point, r.segT);
       const blend = cupApproachBlend(segment, r.segT);
       // A wide lane can clip a tree even when the reserved approach is
-      // clear. Fold toward that curve before giving up the full detour.
+      // clear. Fold in small steps so a tree cannot close half a lane at once.
       const target = { ...curve };
-      const width = [1, .5, 0].find(scale => {
+      const width = [1, .875, .75, .625, .5, .375, .25, .125, 0].find(scale => {
         target.x = curve.x + (r.x - g.pos.x) * (1 - blend) * scale;
         target.y = curve.y + (r.y - g.pos.y) * (1 - blend) * scale;
         // The planner validates the full-length curve itself. The cross-cut

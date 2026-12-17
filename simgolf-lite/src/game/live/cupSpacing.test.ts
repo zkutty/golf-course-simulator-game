@@ -5,7 +5,7 @@ import { createRetainedShotMotion } from "../rules/shotMotion";
 import { ISO_ROTATIONS, worldToIso } from "../render/iso";
 import { companyPath } from "./companyGround";
 import { spacePuttingPartners } from "./sharedWalkers";
-import { cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
+import { cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 import { createLiveState, liveRenderData } from "./simulation";
 import type { Golfer, Segment } from "./types";
 
@@ -42,6 +42,27 @@ function readable(a: Point, b: Point) {
 }
 
 describe("cup companions", () => {
+  it("opens a long approach shoulder before passing a partner's address", () => {
+    const walk: Segment = { kind: "walk", from: { x: 24, y: 10 }, to: { x: 8, y: 10 }, dur: 2.6, holeIndex: 0 };
+    const slot = { x: 6.6, y: 9.47 }, putter = { x: 10.82, y: 10.46 };
+    const t = (16 - 2.85) / 16, blend = cupApproachBlend(walk, t);
+    const body = cupApproach(walk, slot, t);
+    // The walking lane folds into the planned shoulder on the same curve.
+    body.x -= .44 * (1 - blend); body.y += .46 * (1 - blend);
+    for (const rotation of ISO_ROTATIONS) {
+      const p = worldToIso(body.x, body.y, 0, rotation), q = worldToIso(putter.x, putter.y, 0, rotation);
+      expect(Math.max(0, 26 - Math.abs(p.x - q.x)) * Math.max(0, 39 - Math.abs(p.y - q.y)) / (26 * 39)).toBeLessThan(.35);
+    }
+    expect(cupApproach(walk, slot, 0)).toEqual(walk.from);
+    expect(cupApproach(walk, slot, 1)).toEqual(slot);
+    let previous = walk.from;
+    for (let tick = 1; tick <= 260; tick++) {
+      const body = cupApproach(walk, slot, tick / 260);
+      expect(distance(body, previous)).toBeLessThan(.1);
+      previous = body;
+    }
+  });
+
   it("keeps a waiting golfer off a partner's passing route only while they share the green", () => {
     const plan = (start: number, via?: Point) => {
       const { players, course } = fixture();
@@ -467,7 +488,13 @@ describe("continuous cup traffic", () => {
     expect(companyPath(f.course, g.pos, rows[0], true)).toBe(false);
     spacePuttingPartners(f.players, rows, f.course);
     expect(companyPath(f.course, g.pos, rows[0], true)).toBe(true);
-    expect(g.pos.y - rows[0].y).toBeCloseTo(.6);
+    // Keep the widest safe eighth of the original lane while the
+    // approach starts curving toward its waiting spot.
+    const slot = cupWaitingSlot(f.players, g, f.course, 1)!;
+    const curve = cupApproach(g.segments[0], slot, .5);
+    const offset = 1.2 * (1 - cupApproachBlend(g.segments[0], .5));
+    expect(rows[0].y).toBeCloseTo(curve.y - offset * .625);
+    expect(companyPath(f.course, g.pos, { x: curve.x, y: curve.y - offset * .75 }, true)).toBe(false);
     expect(rows[0].steppingAside).toBe(true);
   });
 
