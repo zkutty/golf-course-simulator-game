@@ -69,6 +69,7 @@ export function createLivePopulationPublisher() {
 export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> & { beverage?: Partial<CourseOperations["beverage"]> };
 
 export interface SelectedGolferDetail {
+  arrival?: GolferRenderData["arrival"];
   refreshment?: import("../game/live/courseEncounters").Refreshment;
   sharedShot?: import("../game/live/courseEncounters").SharedShot;
   id: number;
@@ -200,7 +201,8 @@ function paceStatus(live: LiveState, course: Course, world: World): LiveStatus["
 
 function buildSelected(
   live: LiveState | null,
-  id: number | null
+  id: number | null,
+  display: readonly GolferRenderData[],
 ): SelectedGolferDetail | null {
   if (live == null || id == null) return null;
   const g = live.golfers.find((x) => x.id === id);
@@ -218,6 +220,7 @@ function buildSelected(
     thought: g.thought,
     refreshment: g.refreshment,
     sharedShot: g.sharedShot,
+    arrival: display.find(row => row.id === id)?.arrival,
     holePar: g.holePar,
     holeStrokes: g.holeStrokes,
     scoredHoles: g.scoredHoles,
@@ -523,7 +526,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   }, [setWorld]);
 
   const publishStatus = useCallback((live: LiveState) => {
-    const selected = buildSelected(live, selectedIdRef.current);
+    const selected = buildSelected(live, selectedIdRef.current, golfersRef.current);
     // The selected golfer finished/left the course — drop the selection.
     if (selectedIdRef.current != null && selected == null) {
       selectedIdRef.current = null;
@@ -579,7 +582,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     statusDirtyRef.current = true;
     selectedIdRef.current = id;
     setSelectedId(id);
-    setStatus((s) => ({ ...s, selected: buildSelected(liveRef.current, id) }));
+    setStatus((s) => ({ ...s, selected: buildSelected(liveRef.current, id, golfersRef.current) }));
   }, []);
 
   // Commit a finished day: apply costs/rep/condition as deltas (green fees were
@@ -953,7 +956,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       : restored.weekLedger;
     speedRef.current = restored.speed;
     setSpeedState(restored.speed);
-    const selected = buildSelected(restored.state, restored.selectedGolferId);
+    const selected = buildSelected(restored.state, restored.selectedGolferId, golfersRef.current);
     selectedIdRef.current = selected?.id ?? null;
     setSelectedId(selected?.id ?? null);
     skipNextReconcileRef.current = true;

@@ -1,4 +1,4 @@
-import { refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
+import { arrivalNote, refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
 import type { SelectedGolferDetail } from "../hooks/useLiveSimulation";
 import { formatCurrency } from "../i18n/format";
 import { ARCHETYPES } from "../game/live/archetypes";
@@ -106,6 +106,13 @@ export function GolferInspector(props: {
         {translateCurrent("courseSetup.golfer", { tee: translateCurrent(`playerPro.play.tee.${selected.teeSet}`), pin: selected.pinRotation })}
         {props.setupDifficulty != null ? ` · ${translateCurrent("courseSetup.difficultyDelta", { delta: props.setupDifficulty.toFixed(1) })}` : ""}
       </div>
+
+      {selected.arrival && <section className="cc-golfer-section" data-testid="golfer-arrival" data-stage={selected.arrival.stage}>
+        <b>{arrivalNote(selected.arrival)}</b>
+        <div>{translateCurrent("live.arrival.summary", { count: selected.arrival.partySize,
+          total: formatCurrency(selected.arrival.total, "en", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) })}</div>
+        {selected.arrival.stage === "direct" && <small>{translateCurrent("live.arrival.fallback")}</small>}
+      </section>}
 
       {(selected.refreshment || selected.sharedShot) && <section className="cc-golfer-section" data-testid="golfer-encounters">
         {selected.refreshment && <div>{refreshmentNote(selected.refreshment)}</div>}

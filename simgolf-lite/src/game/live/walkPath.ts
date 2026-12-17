@@ -56,6 +56,7 @@ export function findWalkPathCells(
   from: Point,
   to: Point,
   maxExpansions = 12_000,
+  allowCell?: (x: number, y: number) => boolean,
 ): Point[] | null {
   const sx = Math.round(from.x);
   const sy = Math.round(from.y);
@@ -63,8 +64,9 @@ export function findWalkPathCells(
   const ty = Math.round(to.y);
   const authority = walkPathAuthority(course);
 
+  const open = allowCell ? (x: number, y: number) => authority.isWalkable(x, y) && allowCell(x, y) : authority.isWalkable;
   // If endpoints sit on water/out-of-bounds we can't route; caller falls back.
-  if (!authority.isWalkable(sx, sy) || !authority.isWalkable(tx, ty)) return null;
+  if (!open(sx, sy) || !open(tx, ty)) return null;
   if (sx === tx && sy === ty) return [{ x: to.x, y: to.y }];
 
   const W = course.width;
@@ -86,9 +88,9 @@ export function findWalkPathCells(
       for (const [dx, dy] of DIRS) {
         const nx = cx + dx;
         const ny = cy + dy;
-        if (!authority.isWalkable(nx, ny)) continue;
+        if (!open(nx, ny)) continue;
         // Prevent squeezing diagonally through a water pinch.
-        if (dx !== 0 && dy !== 0 && (!authority.isWalkable(cx + dx, cy) || !authority.isWalkable(cx, cy + dy))) continue;
+        if (dx !== 0 && dy !== 0 && (!open(cx + dx, cy) || !open(cx, cy + dy))) continue;
         const nk = ny * W + nx;
         if (seen.has(nk)) continue;
         seen.add(nk);

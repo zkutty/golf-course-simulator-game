@@ -1,6 +1,12 @@
 import { translateCurrent as t } from "../i18n/core";
 import { formatCurrency } from "../i18n/format";
+import type { PaidArrival } from "../game/live/paidArrival";
 import type { Refreshment, SharedShot } from "../game/live/courseEncounters";
+
+export function arrivalNote(visit: PaidArrival): string {
+  const party = visit.partySize > 1 ? visit.lead + " +" + (visit.partySize - 1) : visit.lead;
+  return t(`live.arrival.${visit.stage}`, { party, total: formatCurrency(visit.total, "en", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) });
+}
 
 export function refreshmentNote(stop: Refreshment): string {
   return t(`live.cart.${stop.result}`, {

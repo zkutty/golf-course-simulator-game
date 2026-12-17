@@ -46,6 +46,7 @@ import { shotEnvironmentFromWeather } from "../rules/shotEnvironment";
 import { applyBridgeYield } from "./bridgeYield";
 import { applyRentalCompany, mobilityPresentation } from "./mixedCompany";
 import { applyGreenExit } from "./greenExit";
+import { applyPaidArrival } from "./paidArrival";
 import { applyPartnerMoments } from "./partnerMoments";
 import { applyPreShotPoses } from "./preShotPose";
 import { applyGroupAttention } from "./groupAttention";
@@ -1051,6 +1052,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
   }
   out.length = outIndex;
   separateSharedWalkers(state.golfers, out, course);
+  applyPaidArrival(state, out, course);
   applyTeeCompany(state, out, course);
   spacePuttingPartners(state.golfers, out, course);
   applyRentalCompany(state, out, course);

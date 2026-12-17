@@ -208,7 +208,8 @@ export function applyTeeCompany(state: LiveState, out: GolferRenderData[], cours
       // ends. The authoritative walk still finishes at the booked tee.
       if (walkBlend(segment, t, true) === 0) continue;
       from = { x: render.x, y: render.y };
-      to = { x: golfer.pos.x + waiting.x - window.origin.x, y: golfer.pos.y + waiting.y - window.origin.y };
+      const walker = render.arrival?.entrance ? from : golfer.pos;
+      to = { x: walker.x + waiting.x - window.origin.x, y: walker.y + waiting.y - window.origin.y };
       progress = walkBlend(segment, t, true); role = "approaching";
     } else if (golfer.segIndex === window.waiting) {
       const approach = Math.min(segment.dur * .45, Math.max(.2, Math.hypot(onDeck.x - waiting.x, onDeck.y - waiting.y) * LIVE.pace.walkPerTile));

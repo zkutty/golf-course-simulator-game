@@ -310,6 +310,7 @@ export interface RoundReactions {
 // Minimal per-golfer data the renderer needs each frame. Read from a ref so
 // the canvas never triggers React re-renders.
 export interface GolferRenderData {
+  arrival?: import("./paidArrival").PaidArrival;
   handoffProgress?: number;
   courseRemark?: import("./courseEncounters").CourseRemark;
   speaker?: string;
