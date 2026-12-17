@@ -154,6 +154,15 @@ describe("shipping service-worker offline media", () => {
     expect(h.caches.match).toHaveBeenCalledWith(request.input, { ignoreVary: true, cacheName: version });
     expect(h.fetch).not.toHaveBeenCalled();
   });
+  it("keeps viewed Vision revisions distinct from old art and rejects additional parameters", async () => {
+    const h = handler(new Response("current"));
+    const path = "/vision/parkland.jpg";
+    h.store(version).set(origin + path, new Response("old"));
+    const revised = path + "?v=0123456789ab";
+    expect(await (await h.request(revised).promise)!.text()).toBe("current");
+    expect(h.store(version).has(origin + revised)).toBe(true);
+    expect(h.request(revised + "&token=private").promise).toBeUndefined();
+  });
   it("never reads a previous release cache", async () => {
     const h = handler(new Response("current")); h.store("coursecraft-old").set(origin + "/atlases/art.png", new Response("stale"));
     expect(await (await h.request("/atlases/art.png").promise)!.text()).toBe("current");

@@ -47,6 +47,13 @@ describe("first-visit media request replay", () => {
     replayRequestedMedia();
     expect(b.controller.postMessage).toHaveBeenCalledExactlyOnceWith({ type: "CACHE_REQUESTED_MEDIA", urls: [origin + "/atlases/selected.png"] });
   });
+  it("replays versioned Vision art without permitting extra parameters", () => {
+    const b = browser(true);
+    const art = "/vision/parkland.jpg?v=123456abc789";
+    b.entries.push(entry(art), entry(art + "&token=private"), entry("/audio/track.mp3?v=123456abc789"));
+    replayRequestedMedia();
+    expect(b.controller.postMessage).toHaveBeenCalledExactlyOnceWith({ type: "CACHE_REQUESTED_MEDIA", urls: [origin + art] });
+  });
   it("does not request any media that the page has not requested", () => {
     const b = browser(true); replayRequestedMedia(); b.complete([]);
     expect(b.controller.postMessage).not.toHaveBeenCalled();

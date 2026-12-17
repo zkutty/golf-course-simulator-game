@@ -7,7 +7,12 @@ const pending = new Map();
 const pathInScope = (url) => url.origin === scopeUrl.origin && url.pathname.startsWith(scopeUrl.pathname) ? url.pathname.slice(scopeUrl.pathname.length) : null;
 const isMedia = (relativePath) => relativePath.startsWith("atlases/") || relativePath.startsWith("audio/") || relativePath.startsWith("vision/");
 const isStatic = (path) => isMedia(path) || /^(assets|icons)\//.test(path) || path === "manifest.webmanifest";
-const isPublic = (request, url) => request.method === "GET" && pathInScope(url) !== null && !url.search && !request.headers.has("Authorization") && request.cache !== "no-store";
+const isPublic = (request, url) => {
+  const path = pathInScope(url);
+  if (request.method !== "GET" || path === null || request.headers.has("Authorization") || request.cache === "no-store") return false;
+  // VisionPage keys static artwork by build revision. Retain the full URL.
+  return !url.search || (path.startsWith("vision/") && /^\?v=(?:[a-f0-9]{12}|local)$/.test(url.search));
+};
 const isComplete = (response) => response.status === 200 && !response.headers.has("Content-Range") && !/\b(no-store|private)\b/i.test(response.headers.get("Cache-Control") || "") && response.headers.get("Vary") !== "*";
 
 // Keep media Vary-sensitive. Only hashed Vite chunks have one representation

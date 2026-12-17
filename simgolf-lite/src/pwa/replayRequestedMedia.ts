@@ -9,7 +9,10 @@ export function replayRequestedMedia(): () => void {
     for (const entry of entries) {
       if ((claimedAt !== undefined && entry.startTime > claimedAt) || sent.has(entry.name)) continue;
       const url = new URL(entry.name, scope);
-      if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname) || url.search || !/^(audio|atlases|vision)\//.test(url.pathname.slice(scope.pathname.length))) continue;
+      if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) continue;
+      const path = url.pathname.slice(scope.pathname.length);
+      if (!/^(audio|atlases|vision)\//.test(path)) continue;
+      if (url.search && !(path.startsWith("vision/") && /^\?v=(?:[a-f0-9]{12}|local)$/.test(url.search))) continue;
       requested.set(url.href, entry.startTime);
     }
     const controller = workers.controller;
