@@ -96,10 +96,10 @@ export function continuousPathGroundHeight(
   return null;
 }
 
-const CONTACT_STRIPS = 16;
+const MIN_CONTACT_STRIPS = 16;
 
-function contactStrip(x: number, column: number): number {
-  return Math.max(0, Math.min(CONTACT_STRIPS - 1, Math.floor((x - column) * CONTACT_STRIPS)));
+function contactStrip(x: number, column: number, stripCount: number): number {
+  return Math.max(0, Math.min(stripCount - 1, Math.floor((x - column) * stripCount)));
 }
 
 /** Index dense cells by x so narrow sweep triangles can be skipped together. */
@@ -115,17 +115,20 @@ function indexContactStrips(
   for (let cell = 0; cell + 1 < offsets.length; cell++) {
     const first = offsets[cell], end = offsets[cell + 1];
     const count = end - first;
-    if (count < CONTACT_STRIPS) continue;
+    if (count < MIN_CONTACT_STRIPS) continue;
+    // Tight bends have many narrow sweep triangles. Subdivide denser
+    // cells more finely, still capping references at four per triangle.
+    const stripCount = count >= 128 ? 64 : count >= 64 ? 32 : MIN_CONTACT_STRIPS;
     const column = cell % width;
-    const lists = Array.from({ length: CONTACT_STRIPS }, (): number[] => []);
+    const lists = Array.from({ length: stripCount }, (): number[] => []);
     let references = 0;
     for (let index = first; index < end; index++) {
       const triangle = triangles[index];
       const a = positions[indices[triangle] * 2];
       const b = positions[indices[triangle + 1] * 2];
       const c = positions[indices[triangle + 2] * 2];
-      const low = contactStrip(Math.min(a, b, c) - epsilon, column);
-      const high = contactStrip(Math.max(a, b, c) + epsilon, column);
+      const low = contactStrip(Math.min(a, b, c) - epsilon, column, stripCount);
+      const high = contactStrip(Math.max(a, b, c) + epsilon, column, stripCount);
       references += high - low + 1;
       // Wide triangles use the original cell index instead of multiplying
       // storage for little query benefit.
@@ -134,8 +137,8 @@ function indexContactStrips(
     }
     if (references > count * 4) continue;
     const packed = new Uint32Array(references);
-    const boundaries = new Uint32Array(CONTACT_STRIPS + 1);
-    for (let strip = 0; strip < CONTACT_STRIPS; strip++) {
+    const boundaries = new Uint32Array(stripCount + 1);
+    for (let strip = 0; strip < stripCount; strip++) {
       packed.set(lists[strip], boundaries[strip]);
       boundaries[strip + 1] = boundaries[strip] + lists[strip].length;
     }
@@ -206,7 +209,7 @@ export function createContinuousPathContactSampler(
       for (let cx = Math.max(0, Math.floor(x - clipEpsilon)); cx <= Math.min(width - 1, Math.floor(x + clipEpsilon)); cx++) {
         const cell = cy * width + cx;
         const strips = stripsByCell.get(cell);
-        const strip = strips ? contactStrip(x, cx) : cell;
+        const strip = strips ? contactStrip(x, cx, strips.offsets.length - 1) : cell;
         const candidates = strips?.triangles ?? triangles;
         const bounds = strips?.offsets ?? offsets;
         // Each strip keeps the original CSR order and includes the same

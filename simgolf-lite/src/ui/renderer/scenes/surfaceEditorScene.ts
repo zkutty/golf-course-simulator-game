@@ -113,14 +113,30 @@ function projectPathPreview(
 ): PIXI.GraphicsPath {
   const path = new PIXI.GraphicsPath();
   const { projectedByX } = projection;
+  let previous: readonly Point[] | undefined;
+  let lastPositions: number[] | undefined;
+  let column: number | undefined;
+  let projectedByY: Map<number, Point> | undefined;
   for (const polygon of polygons) {
     const positions = new Array<number>(polygon.length * 2);
-    for (let index = 0; index < polygon.length; index++) {
+    // Each sweep quad emits [A,B,C] and [A,C,D]. The clipper shares the
+    // actual objects only for intact triangles, so no coordinate tolerance
+    // or assumptions about the terrain are needed to reuse the diagonal.
+    let first = 0;
+    if (previous && lastPositions && polygon[0] === previous[0] && polygon[1] === previous[2]) {
+      positions[0] = lastPositions[0]; positions[1] = lastPositions[1];
+      positions[2] = lastPositions[4]; positions[3] = lastPositions[5];
+      first = 2;
+    }
+    for (let index = first; index < polygon.length; index++) {
       const point = polygon[index];
-      let projectedByY = projectedByX.get(point.x);
-      if (!projectedByY) {
-        projectedByY = new Map();
-        projectedByX.set(point.x, projectedByY);
+      if (!projectedByY || column !== point.x) {
+        column = point.x;
+        projectedByY = projectedByX.get(column);
+        if (!projectedByY) {
+          projectedByY = new Map();
+          projectedByX.set(column, projectedByY);
+        }
       }
       let projected = projectedByY.get(point.y);
       if (!projected) {
@@ -132,6 +148,8 @@ function projectPathPreview(
       positions[index * 2 + 1] = projected.y;
     }
     path.poly(positions);
+    previous = polygon;
+    lastPositions = positions;
   }
   return path;
 }

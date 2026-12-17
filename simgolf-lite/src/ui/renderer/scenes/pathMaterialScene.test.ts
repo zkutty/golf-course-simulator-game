@@ -131,9 +131,9 @@ describe("accepted core triangle contact lookup", () => {
     expect(createContinuousPathContactSampler(corePlan([0, 0, .5, 0, 1, 0], [0, 1, 2]), 1, 1, a)(.5, 0)).toBeNull();
   });
 
-  it("finds contact after excluding triangles in another strip of the same cell", () => {
+  it.each([16, 64, 128])("finds contact across strips in a cell with %i narrow triangles", (count) => {
     const positions = [0, 0, .03125, 0, 0, .03125, .75, .75, 1, .75, 1, 1];
-    const indices = Array.from({ length: 16 }, () => [0, 1, 2]).flat().concat([3, 4, 5]);
+    const indices = Array.from({ length: count }, () => [0, 1, 2]).flat().concat([3, 4, 5]);
     const height = createContinuousPathContactSampler(corePlan(positions, indices), 1, 1, (x, y) => x + y);
     expect(height(.015625, .015625)).toBe(.03125);
     expect(height(.875, .75)).toBe(1.625);

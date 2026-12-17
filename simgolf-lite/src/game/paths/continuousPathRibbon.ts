@@ -7,7 +7,7 @@ const POINT_SCALE = 1e7;
 const TILE_POINT_STRIDE = POINT_SCALE + 3;
 type Polygon = Point[];
 interface Line { a: Point; dx: number; dy: number; left: number; right: number; top: number; bottom: number; order: number; }
-interface SweepPolygon { left: number; right: number; lines: Line[]; }
+interface SweepPolygon { left: number; right: number; lines: Line[]; interval: Interval | undefined; }
 interface IntervalBounds { low: Line; high: Line; }
 interface Interval extends IntervalBounds { lowY: number; highY: number; }
 interface CellShapes { levels: [Polygon[], Polygon[], Polygon[]]; }
@@ -22,22 +22,30 @@ function area(points: readonly Point[]): number {
   return sum / 2;
 }
 
-/** Convex clipping is applied to the primitive, not just its vertices. */
-function clipToTile(polygon: Polygon, x: number, y: number): Polygon {
-  let points = polygon;
-  for (const [axis, boundary, direction] of [['x', x, 1], ['x', x + 1, -1], ['y', y, 1], ['y', y + 1, -1]] as const) {
-    const clipped: Point[] = [];
-    for (let i = 0; i < points.length; i++) {
-      const a = points[i]; const b = points[(i + 1) % points.length];
-      const da = (a[axis] - boundary) * direction; const db = (b[axis] - boundary) * direction;
-      if (da >= -EPS) clipped.push(a);
-      if ((da > EPS && db < -EPS) || (da < -EPS && db > EPS)) {
-        const t = (boundary - a[axis]) / (b[axis] - a[axis]); clipped.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-      }
+function clipPlane(points: Polygon, horizontal: boolean, boundary: number, direction: number): Polygon {
+  const clipped: Point[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i]; const b = points[(i + 1) % points.length];
+    const start = horizontal ? a.x : a.y;
+    const end = horizontal ? b.x : b.y;
+    const da = (start - boundary) * direction; const db = (end - boundary) * direction;
+    if (da >= -EPS) clipped.push(a);
+    if ((da > EPS && db < -EPS) || (da < -EPS && db > EPS)) {
+      const t = (boundary - start) / (end - start);
+      clipped.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
     }
-    points = clipped; if (points.length < 3) return [];
   }
-  return Math.abs(area(points)) > 1e-12 ? points : [];
+  return clipped;
+}
+
+/** Convex clipping only shrinks the original bounds. Skip planes that
+ * already contain the entire primitive, retaining the original clip order. */
+function clipToTile(points: Polygon, x: number, y: number, left: number, right: number, top: number, bottom: number): Polygon {
+  if (left < x) points = clipPlane(points, true, x, 1);
+  if (right > x + 1 && points.length >= 3) points = clipPlane(points, true, x + 1, -1);
+  if (top < y && points.length >= 3) points = clipPlane(points, false, y, 1);
+  if (bottom > y + 1 && points.length >= 3) points = clipPlane(points, false, y + 1, -1);
+  return points.length >= 3 && Math.abs(area(points)) > 1e-12 ? points : [];
 }
 
 function circle(center: Point, radius: number): Polygon {
@@ -69,8 +77,8 @@ function strokePrimitives(chain: PathChain, radius: number): Polygon[] {
   return primitives;
 }
 
-function intervalsAt(polygons: readonly SweepPolygon[], x: number): Interval[] {
-  const intervals: Interval[] = [];
+function intervalsAt(polygons: readonly SweepPolygon[], x: number, intervals: Interval[]): void {
+  intervals.length = 0;
   for (const polygon of polygons) {
     if (x <= polygon.left || x >= polygon.right) continue;
     let low: Line | undefined;
@@ -86,8 +94,16 @@ function intervalsAt(polygons: readonly SweepPolygon[], x: number): Interval[] {
       if (y >= highY) { high = line; highY = y; }
       crossings++;
     }
-    if (crossings >= 2 && low && high) intervals.push({ low, high, lowY, highY });
+    if (crossings >= 2 && low && high) {
+      // The next slab recomputes all four fields before union mutates them.
+      // One private interval per primitive avoids allocating at every cut.
+      const interval = polygon.interval ??= { low, high, lowY, highY };
+      interval.low = low; interval.high = high;
+      interval.lowY = lowY; interval.highY = highY;
+      intervals.push(interval);
+    }
   }
+  if (intervals.length < 2) return;
   intervals.sort((a, b) => a.lowY - b.lowY || a.highY - b.highY);
   let count = 0;
   for (const interval of intervals) {
@@ -97,7 +113,6 @@ function intervalsAt(polygons: readonly SweepPolygon[], x: number): Interval[] {
     } else intervals[count++] = interval;
   }
   intervals.length = count;
-  return intervals;
 }
 
 function appendDifference(buffer: RibbonBuffer, outer: readonly Interval[], inner: readonly Interval[], left: number, right: number): void {
@@ -137,7 +152,7 @@ function prepareSweep(levels: CellShapes['levels'], x: number, y: number): { lev
     return id;
   };
   const prepared = levels.map(polygons => polygons.map(polygon => {
-    const sweep: SweepPolygon = { left: Infinity, right: -Infinity, lines: [] };
+    const sweep: SweepPolygon = { left: Infinity, right: -Infinity, lines: [], interval: undefined };
     const startId = vertexId(polygon[0]);
     let id = startId;
     for (let i = 0; i < polygon.length; i++) {
@@ -382,11 +397,12 @@ function appendTrapezoid(buffer: RibbonBuffer, low: Line, high: Line, left: numb
 
 function tessellateCell(cell: CellShapes, x: number, y: number, buffers: RibbonBuffers): void {
   const { cuts, levels: [core, edge, shoulder] } = prepareSweep(cell.levels, x, y);
+  const coreUnion: Interval[] = []; const edgeUnion: Interval[] = []; const shoulderUnion: Interval[] = [];
   for (let i = 1; i < cuts.length; i++) {
     const x0 = cuts[i - 1]; const x1 = cuts[i]; if (x1 - x0 < EPS) continue; const middle = (x0 + x1) / 2;
-    const coreUnion = intervalsAt(core, middle);
-    const edgeUnion = intervalsAt(edge, middle);
-    const shoulderUnion = intervalsAt(shoulder, middle);
+    intervalsAt(core, middle, coreUnion);
+    intervalsAt(edge, middle, edgeUnion);
+    intervalsAt(shoulder, middle, shoulderUnion);
     for (const interval of coreUnion) appendTrapezoid(buffers.core, interval.low, interval.high, x0, x1);
     appendDifference(buffers.edge, edgeUnion, coreUnion, x0, x1);
     appendDifference(buffers.shoulder, shoulderUnion, edgeUnion, x0, x1);
@@ -422,7 +438,7 @@ function buildRibbon(
         const cell = y * width + x;
         if (!active.has(cell) || !allowed.has(cell)) continue;
         const contained = left >= x && right <= x + 1 && top >= y && bottom <= y + 1;
-        const clipped = contained ? primitive : clipToTile(primitive, x, y);
+        const clipped = contained ? primitive : clipToTile(primitive, x, y, left, right, top, bottom);
         if (!clipped.length || contained && !(Math.abs(area(primitive)) > 1e-12)) continue;
         let shapes = cells.get(cell); if (!shapes) { shapes = { levels: [[], [], []] }; cells.set(cell, shapes); } shapes.levels[level].push(clipped);
       }
