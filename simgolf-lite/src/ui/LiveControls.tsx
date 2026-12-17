@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { LIVE, type SpeedName } from "../game/live/liveConfig";
 import { formatCurrency, formatDayLabel, formatWeekLabel } from "../i18n/format";
-import type { LiveStatus } from "../hooks/useLiveSimulation";
+import type { DayAction, LiveStatus } from "../hooks/useLiveSimulation";
 import { translateCurrent } from "../i18n/core";
 import type { Hole, PinRotation } from "../game/models/types";
 import { dailyPinFallbacks, PIN_ROTATIONS } from "../game/models/courseSetup";
@@ -23,6 +23,12 @@ function money(n: number): string {
 export function LiveControls(props: {
   status: LiveStatus;
   practicing?: boolean;
+  onWatchFirstGroup?: () => void;
+  onDismissWatch?: () => void;
+  advancing?: DayAction | null;
+  onAdvance?: (goal: DayAction) => void;
+  onCancelAdvance?: () => void;
+  controlledRound?: boolean;
   speed: SpeedName;
   onSetSpeed: (s: SpeedName) => void;
   cash: number;
@@ -37,6 +43,9 @@ export function LiveControls(props: {
 }) {
   const { status, speed, onSetSpeed, cash, reputation } = props;
   const last = status.lastDay;
+  const blocked = props.controlledRound ? translateCurrent("live.advanceControlled")
+    : props.practicing ? translateCurrent("live.advancePractice")
+    : status.unopened ? translateCurrent("live.advanceUnopened") : undefined;
   const pinFallbacks = dailyPinFallbacks(props.holes ?? [], props.activePinRotation ?? "A");
   const controlsRef = useRef<HTMLDivElement | null>(null);
 
@@ -59,7 +68,12 @@ export function LiveControls(props: {
     };
   }, []);
 
-  return (
+  return (<>
+    {props.onWatchFirstGroup && <aside className="cc-watch-invite" aria-label={translateCurrent("live.watchFirstGroup")}>
+      <span>{translateCurrent(status.firstPublicTee?.golferId == null ? "live.firstTeeSoon" : "live.firstTee")}</span>
+      <button type="button" data-testid="watch-first-group" onClick={props.onWatchFirstGroup}>{translateCurrent("live.watchFirstGroup")}</button>
+      <button type="button" data-testid="dismiss-watch-group" aria-label={translateCurrent("live.dismissWatch")} onClick={props.onDismissWatch}>×</button>
+    </aside>}
     <div
       ref={controlsRef}
       className="cc-live-controls"
@@ -128,6 +142,17 @@ export function LiveControls(props: {
         })}
       </div>
 
+      {props.onAdvance && <div className="cc-day-actions" title={blocked}>
+        {props.advancing ? <button type="button" data-testid="cancel-day-advance" onClick={props.onCancelAdvance}>
+          {translateCurrent("live.cancelAdvance")}
+        </button> : <>
+          <button type="button" data-testid="next-event" disabled={!!blocked} title={blocked}
+            onClick={() => props.onAdvance?.("next-event")}>{translateCurrent("live.nextEvent")}</button>
+          <button type="button" data-testid="finish-day" disabled={!!blocked} title={blocked}
+            onClick={() => props.onAdvance?.("finish-day")}>{translateCurrent("live.finishDay")}</button>
+        </>}
+      </div>}
+
       {props.onOpenPauseMenu && (
         <button onClick={props.onOpenPauseMenu} title={translateCurrent("auto.ui.livecontrols.pause.menu")} aria-label={translateCurrent("auto.ui.livecontrols.open.pause.menu")} style={{ minWidth: 34, padding: "5px 8px", borderRadius: 8, border: "1px solid rgba(255,255,255,.3)", background: "rgba(255,255,255,.1)", color: "white", cursor: "pointer", fontWeight: 800 }}>☰</button>
       )}
@@ -156,7 +181,7 @@ export function LiveControls(props: {
         </>
       )}
     </div>
-  );
+  </>);
 }
 
 function Stat(props: { label: string; value: string; accent?: string; testId?: string }) {

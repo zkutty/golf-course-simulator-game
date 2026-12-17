@@ -1151,6 +1151,8 @@ export default function App() {
   }, []);
   const cancelPuttCloseUp = useCallback(() => setPuttCloseUp(false), [setPuttCloseUp]);
   const [followSelected, setFollowSelected] = useState(false);
+  const [firstWatch, setFirstWatch] = useState<"offer" | "waiting" | "watching" | "dismissed">("offer");
+  const beforeWatchSpeed = useRef<SpeedName | null>(null);
   const [achievementQueue, setAchievementQueue] = useState<AchievementDefinition[]>([]);
   const [photoMode, setPhotoMode] = useState(false);
   const [photoGolfers, setPhotoGolfers] = useState(true);
@@ -1397,6 +1399,10 @@ export default function App() {
 
   // Real-time "living course" simulation: golfers arrive, play, and pay live.
   const live = useLiveSimulation({
+    followSelected,
+    reducedMotion: appProfile.accessibility.reducedMotion || !effectiveAnimations,
+    controlledRound: playerRoundLocksEditing,
+    presentationPaused: flow.paused || Boolean(pendingWeekReport),
     enabled: screen === "game" && !world.isBankrupt && !activeTutorial?.opening,
     course,
     world,
@@ -3060,6 +3066,9 @@ export default function App() {
   }
 
   function startRun(newCourse: typeof course, newWorld: typeof world) {
+    beforeWatchSpeed.current = null;
+    setFirstWatch("offer");
+    setFollowSelected(false);
     trainingCommandRef.current = null;
     publicWeekReviewRef.current = null;
     setWatchGroup(null);
@@ -3262,14 +3271,19 @@ export default function App() {
     editorHistoryRef.current = emptyEditorEditHistory();
     const restored = gameSession.restore(loaded);
     live.restoreSnapshot(loaded.live, restored.world.week);
+    beforeWatchSpeed.current = null;
+    setFirstWatch(loaded.live?.focusedShot ? "dismissed" : "offer");
+    setFollowSelected(Boolean(loaded.live?.focusedShot));
     const loadedHistory = loaded.history ?? [];
     historyRef.current = loadedHistory;
     setHistory(loadedHistory);
     const lastReport = loadedHistory.at(-1);
     setLast(lastReport);
     const trainingTime = loaded.live?.trainingTime;
-    setPendingWeekReport(trainingTime && lastReport
-      ? { week: trainingTime.completedWeek, result: lastReport, resumeSpeed: loaded.world.isBankrupt ? "paused" : trainingTime.resumeSpeed }
+    const report = loaded.live?.weekReportPending ?? (trainingTime
+      ? { week: trainingTime.completedWeek, resumeSpeed: trainingTime.resumeSpeed } : undefined);
+    setPendingWeekReport(report && lastReport
+      ? { week: report.week, result: lastReport, resumeSpeed: loaded.world.isBankrupt ? "paused" : report.resumeSpeed }
       : null);
     const loadedRecords = loaded.records ?? emptyCourseRecords(loaded.course.holes.length);
     recordsRef.current = loadedRecords;
@@ -3591,7 +3605,7 @@ export default function App() {
           expectedRotation: m52ReferenceCamera.rotation * 90,
         } : null,
       },
-      simulation: { speed: live.speed, dayMinute: live.status.dayMinute, clock: live.status.clockLabel, onCourse: live.status.onCourse, roundsToday: live.status.roundsToday, arrivalsRemaining: live.status.arrivalsRemaining, weekReport: pendingWeekReport ? { week: pendingWeekReport.week, profit: pendingWeekReport.result.profit, weather: pendingWeekReport.result.weatherSummary ?? null } : null, overviewOpen: showLiveOverview, following: followSelected ? live.selectedId : null, pace: live.status.pace, golfers: live.status.golfers.map((golfer) => ({ id: golfer.id, courseId: golfer.courseId, currentHoleId: golfer.currentHoleId, scoreToPar: golfer.scoreToPar })) },
+      simulation: { watchedShot: live.getWatchedShot(), advancing: live.advancing, speed: live.speed, dayMinute: live.status.dayMinute, clock: live.status.clockLabel, onCourse: live.status.onCourse, roundsToday: live.status.roundsToday, arrivalsRemaining: live.status.arrivalsRemaining, weekReport: pendingWeekReport ? { week: pendingWeekReport.week, profit: pendingWeekReport.result.profit, weather: pendingWeekReport.result.weatherSummary ?? null } : null, overviewOpen: showLiveOverview, following: followSelected ? live.selectedId : null, pace: live.status.pace, golfers: live.status.golfers.map((golfer) => ({ id: golfer.id, courseId: golfer.courseId, currentHoleId: golfer.currentHoleId, scoreToPar: golfer.scoreToPar })) },
       seasons: (() => {
         const state = seasonalState(world, course, live.status.dayIndex);
         return {
@@ -3883,6 +3897,7 @@ export default function App() {
       }
     };
     window.__coursecraftTest = {
+      getWatchedShot: live.getWatchedShot,
       stabilityRuntime: () => ({
         dev: import.meta.env.DEV,
         prod: import.meta.env.PROD,
@@ -6141,6 +6156,34 @@ export default function App() {
   const liveGolfersRef = live.golfersRef;
   const selectLiveGolfer = live.selectGolfer;
   const reviewedStarterId = live.reviewedStarterId;
+  const setLiveSpeed = live.setSpeed;
+  const exitWatch = useCallback(() => {
+    setFollowSelected(false);
+    if (beforeWatchSpeed.current == null) return;
+    setFirstWatch("dismissed");
+    setLiveSpeed(beforeWatchSpeed.current);
+    beforeWatchSpeed.current = null;
+  }, [setLiveSpeed]);
+  const firstGolfer = live.status.firstPublicTee?.golferId;
+  useEffect(() => {
+    if (firstWatch === "waiting" && firstGolfer != null) {
+      selectLiveGolfer(firstGolfer);
+      setFollowSelected(true);
+      setFirstWatch("watching");
+    } else if ((firstWatch === "watching" && live.selectedId == null)
+      || (firstWatch === "waiting" && !live.status.firstPublicTee)) exitWatch();
+  }, [exitWatch, firstGolfer, firstWatch, live.selectedId, live.status.firstPublicTee, selectLiveGolfer]);
+
+  const offerFirstWatch = world.experienceProfile === "relaxed" && firstWatch === "offer"
+    && live.status.firstPublicTee && !live.status.selected && !activeTutorial && !watchGroup
+    && !flow.paused && !flow.modal && !photoMode && !playerRoundLocksEditing && !live.advancing
+    && !pendingWeekReport && !showLiveOverview && !live.localPlay?.playing;
+  const watchFirstGroup = () => {
+    beforeWatchSpeed.current = live.speed;
+    if (live.speed === "paused") setLiveSpeed("1x");
+    setFirstWatch("waiting");
+    if (firstGolfer == null) live.startDayAdvance("next-event");
+  };
   useEffect(() => {
     if (watchGroup === null) return;
     const { week, target } = watchGroup;
@@ -6755,7 +6798,7 @@ export default function App() {
                 onPickGolfer={live.selectGolfer}
                 selectedGolferId={live.selectedId}
                 followSelected={followSelected}
-                onGolferFollowCanceled={() => setFollowSelected(false)}
+                onGolferFollowCanceled={exitWatch}
                 showGolfers={!photoMode || photoGolfers}
                 showMarkers={!photoMode || photoMarkers}
                 dayMinute={live.status.dayMinute}
@@ -7098,6 +7141,18 @@ export default function App() {
             /></Suspense>}
             <Suspense fallback={null}><LiveControls
               practicing={live.localPlay?.playing}
+              onWatchFirstGroup={offerFirstWatch ? watchFirstGroup : undefined}
+              onDismissWatch={() => setFirstWatch("dismissed")}
+              advancing={live.advancing}
+              controlledRound={playerRoundLocksEditing}
+              onAdvance={!activeTutorial && !pendingWeekReport ? (goal) => {
+                exitWatch();
+                live.startDayAdvance(goal);
+              } : undefined}
+              onCancelAdvance={() => {
+                live.cancelDayAdvance();
+                if (firstWatch === "waiting") exitWatch();
+              }}
               status={live.status}
               speed={live.speed}
               onSetSpeed={(next) => {
@@ -7126,8 +7181,11 @@ export default function App() {
               selected={live.status.selected}
               setupDifficulty={computeRatingForSetup(course, live.status.selected.teeSet, live.status.selected.pinRotation).pinDifficultyDelta}
               following={followSelected}
-              onToggleFollow={() => setFollowSelected((following) => !following)}
-              onClose={() => { live.selectGolfer(null); setFollowSelected(false); }}
+              onToggleFollow={() => followSelected ? exitWatch() : setFollowSelected(true)}
+              onSkipShot={live.watchingShot ? () => { live.skipWatchedShot(); exitWatch(); } : undefined}
+              onToggleFastShots={effectiveAnimations ? live.toggleFastShots : undefined}
+              fastShots={live.fastShots}
+              onClose={() => { live.selectGolfer(null); exitWatch(); }}
             /></Suspense>}
           </div>
             {watchGroup?.target && workspace === "operate" && <aside className="cc-practice" role="status">
@@ -7413,6 +7471,7 @@ export default function App() {
           canWatch={!activeTutorial && (live.status.golfers.length > 0 || live.status.arrivalsRemaining > 0)}
           onContinue={(action) => {
             if (pendingWeekReportRef.current !== pendingWeekReport) return;
+            live.acknowledgeWeekReport(pendingWeekReport.week);
             const trainingAcknowledged = live.acknowledgeTrainingWeek(pendingWeekReport.week);
             if (pendingWeekReportRef.current === pendingWeekReport) setPendingWeekReport(null);
             if (trainingAcknowledged) markDirty();

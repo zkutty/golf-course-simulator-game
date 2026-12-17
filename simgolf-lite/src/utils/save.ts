@@ -1321,6 +1321,11 @@ export function normalizeLoadedSaveResult(input: unknown): SaveLoadResult {
       if (!restored) {
         return fail("INVALID_LIVE_STATE", "The saved live simulation state is malformed.");
       }
+      const pendingReport = restored.weekReportPending;
+      if (pendingReport && (world.week !== pendingReport.week + 1 || !history?.length
+        || history.at(-1)?.profit !== world.lastWeekProfit)) {
+        return fail("INVALID_LIVE_STATE", "The saved week report does not match the completed week.");
+      }
       const trainingTime = restored.trainingTime;
       if (trainingTime) {
         const lastReport = history?.at(-1);
@@ -1334,10 +1339,12 @@ export function normalizeLoadedSaveResult(input: unknown): SaveLoadResult {
       }
       const snapshot = translatedLive as LiveSimulationSnapshotV1;
       const liveExperience = normalizeExperienceAxes(snapshot.state);
+      const { focusedShot: _unvalidatedFocus, ...baseSnapshot } = snapshot;
       const { difficulty: _legacyLiveDifficulty, ...liveState } = snapshot.state;
       void _legacyLiveDifficulty;
       live = {
-        ...snapshot,
+        ...baseSnapshot,
+        ...(restored.focusedShot && { focusedShot: restored.focusedShot }),
         ...(trainingTime && { trainingTime }),
         state: {
           ...liveState,

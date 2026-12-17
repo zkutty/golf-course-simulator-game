@@ -1,3 +1,6 @@
+import { createDayAdvanceRequest, runDayAdvanceChunk, type DayAdvanceRequest } from "../game/live/dayAdvance";
+import { acquireFocusedShot, focusedShotAudioEvents, focusedShotMatches, projectFocusedShot, restoreFocusedShot, snapshotFocusedShot, type FocusedShotOwner } from "../game/live/focusedShot";
+import { advanceShotPacingCursor, shotPacingFrame } from "../game/live/shotPacing";
 import { invitationStatus } from "../game/live/courseEncounters";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Course, CourseOperations, PacePreset, PinRotation, TeeSet, WeekResult, World } from "../game/models/types";
@@ -20,6 +23,7 @@ import {
   restoreLiveSimulation,
   snapshotLiveSimulation,
   type LiveSimulationSnapshotV1,
+  type WeekReportPendingV1,
 } from "../game/live/persistence";
 import { deriveLiveAudioEvents, type LiveAudioEvent } from "../audio/liveEvents";
 import { visitEvent } from "../game/retention/visitEvents";
@@ -108,6 +112,8 @@ export interface LiveStatus {
   onCourse: number;
   roundsToday: number;
   paidStartsToday?: number;
+  firstPublicTee?: { golferId: number | null };
+  unopened?: boolean;
   completedToday?: number;
   receipts?: LiveState["receipts"];
   invitation?: ReturnType<typeof invitationStatus>;
@@ -245,7 +251,15 @@ function clockLabel(dayMinute: number): string {
   return `${hour12}:${minute.toString().padStart(2, "0")} ${period}`;
 }
 
-interface LiveSimulationInputs {
+export type DayAction = "next-event" | "finish-day";
+interface PlaybackSettings {
+  followSelected?: boolean;
+  reducedMotion?: boolean;
+  controlledRound?: boolean;
+  presentationPaused?: boolean;
+}
+
+interface LiveSimulationInputs extends PlaybackSettings {
   enabled: boolean;
   course: Course;
   world: World;
@@ -265,7 +279,16 @@ interface LiveSimulationInputs {
 }
 
 function receiptStatus(live: LiveState, week: number) {
+  const fee = live.receipts?.find(r => r.kind === "fee");
+  // Older saves and free public rounds may have no first-fee receipt.
+  const first = fee
+    ? fee.day === live.dayIndex && fee.week === week
+      ? live.golfers.find(g => g.id === fee.golferId && g.name === fee.golferName && !g.scoredHoles) : undefined
+    : live.golfers.find(g => !g.tournamentId && !g.scoredHoles
+      && (g.groupId ? g.groupId === live.arrivals[0]?.groupId : g.id === 1));
+  const waiting = !fee && !live.roundsStarted && live.arrivals.length > 0 && !live.arrivals[0].tournament;
   return {
+    firstPublicTee: first || waiting ? { golferId: first?.id ?? null } : undefined,
     invitation: invitationStatus(live),
     paidStartsToday: live.paidStarts,
     completedToday: Object.values(live.perCourse ?? {}).reduce((sum, stats) => sum + stats.roundsFinished, 0),
@@ -389,6 +412,38 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const onAudioRef = useRef(args.onAudioEvent);
   const onRoundRef = useRef(args.onRoundCompleted);
   const skipNextReconcileRef = useRef(false);
+  const settingsRef = useRef<PlaybackSettings>({
+    followSelected: args.followSelected, reducedMotion: args.reducedMotion,
+    controlledRound: args.controlledRound, presentationPaused: args.presentationPaused,
+  });
+  const focusRef = useRef<FocusedShotOwner | null>(null);
+  const [watchingShot, setWatchingShot] = useState(false);
+  const [fastShots, setFastShots] = useState(false);
+  const rateRef = useRef<1 | 2>(1);
+  const toggleFastShots = useCallback(() => {
+    rateRef.current = rateRef.current === 1 ? 2 : 1;
+    setFastShots(rateRef.current === 2);
+  }, []);
+  const requestRef = useRef<DayAdvanceRequest | null>(null);
+  const [advancing, setAdvancing] = useState<DayAction | null>(null);
+  const pendingReportRef = useRef<WeekReportPendingV1 | undefined>(undefined);
+  const clearRequest = useCallback(() => {
+    requestRef.current = null;
+    setAdvancing(null);
+  }, []);
+  const clearFocus = useCallback(() => {
+    focusRef.current = null;
+    setWatchingShot(false);
+  }, []);
+  const getWatchedShot = useCallback(() => {
+    const owner = focusRef.current;
+    if (!owner) return null;
+    const frame = shotPacingFrame(owner.plan, owner.cursor)!;
+    const pose = golfersRef.current.find(g => g.id === owner.golferId)?.ballMotion?.pose;
+    return { ...frame, elapsedMs: owner.cursor.elapsedMs, golferId: owner.golferId, club: owner.plan.identity.club,
+      x: pose?.point.x, y: pose?.point.y, heightYards: pose?.heightYards, dayMinute: owner.live.dayMinute,
+      airMs: owner.plan.airMs, contactMs: owner.plan.contactMs, rollMs: owner.plan.rollMs };
+  }, []);
   const operationPolicyRef = useRef({ tutorialThreeHolePreview: publicThreeHoleOperation });
   const courseCanReceiveArrivalsRef = useRef<boolean | null>(null);
   const canReceiveArrivals = useCallback(() => {
@@ -438,12 +493,24 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     const skipGolferReconcile = skipNextReconcileRef.current;
     skipNextReconcileRef.current = false;
     if (skipGolferReconcile) return;
+    clearRequest();
+    clearFocus();
     if (enabled && live && live.golfers.length > 0) {
       statusDirtyRef.current = true;
       reconcileGolfers(live, course, pinChanged ? "daily-pin" : "geometry");
       publishRenderPopulation(live, buildRenderData(live));
     }
-  }, [buildRenderData, enabled, course, publicThreeHoleOperation, publishRenderPopulation]);
+  }, [buildRenderData, clearFocus, clearRequest, enabled, course, publicThreeHoleOperation, publishRenderPopulation]);
+
+  const { followSelected, reducedMotion, controlledRound, presentationPaused } = args;
+  useEffect(() => {
+    settingsRef.current = { followSelected, reducedMotion, controlledRound, presentationPaused };
+    if (!enabled || controlledRound || presentationPaused) clearRequest();
+    if (!followSelected) {
+      rateRef.current = 1;
+      setFastShots(false);
+    }
+  }, [clearRequest, controlledRound, enabled, followSelected, presentationPaused, reducedMotion]);
 
   const flushCash = useCallback(() => {
     const d = pendingCashRef.current;
@@ -470,6 +537,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       onCourse: live.golfers.length,
       roundsToday: live.roundsStarted,
       ...receiptStatus(live, worldRef.current.week),
+      unopened: !live.roundsStarted && !live.arrivals.length && courseCanReceiveArrivalsRef.current === false,
       greenFeesToday: live.greenFeeCollected,
       concessionsToday: live.concessionCollected,
       refreshments: live.refreshments,
@@ -517,6 +585,9 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   // Commit a finished day: apply costs/rep/condition as deltas (green fees were
   // already banked live), then roll the calendar and start the next day.
   const finishDay = useCallback((live: LiveState) => {
+    if (live !== liveRef.current || !live.dayOver) return;
+    clearFocus();
+    clearRequest();
     statusDirtyRef.current = true;
     flushCash();
     const tournament = completeTournament(worldRef.current, live);
@@ -546,8 +617,9 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     const closesWeek = live.dayIndex + 1 >= DAYS_PER_WEEK;
     const completedWeek = closesWeek ? weekResultFromLedger(weekLedgerRef.current) : undefined;
     const completedWeekNumber = weekLedgerRef.current.week;
-    const resumeSpeed = speedRef.current === "paused" ? "1x" : speedRef.current;
+    const resumeSpeed = speedRef.current;
     if (closesWeek) {
+      if (!trainingTimeRef.current) pendingReportRef.current = { version: 1, week: completedWeekNumber, resumeSpeed };
       speedRef.current = "paused";
       setSpeedState("paused");
     }
@@ -585,6 +657,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       clockRemainderMinutes: clockRemainderRef.current,
       weekLedger: weekLedgerRef.current,
       trainingTime: trainingTimeRef.current,
+      weekReportPending: pendingReportRef.current,
     });
     onDayRef.current?.(result, snapshot, completedWeek ? {
       week: completedWeekNumber,
@@ -595,6 +668,8 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     } : undefined);
     setStatus((s) => ({
       ...s,
+      speed: speedRef.current,
+      selected: null,
       dayIndex: next.dayIndex,
       dayMinute: next.dayMinute,
       clockLabel: clockLabel(next.dayMinute),
@@ -617,44 +692,129 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
         standings: sortedStandings(next.tournament.standings),
       } : null,
     }));
-  }, [flushCash, setCourse, setWorld, publishRenderPopulation]);
+  }, [clearFocus, clearRequest, flushCash, setCourse, setWorld, publishRenderPopulation]);
 
-  const advanceSteps = useCallback((live: LiveState, steps: number): number => {
-    if (steps === 0) return 0;
-    statusDirtyRef.current = true;
-    const previousRender = golfersRef.current;
-    let consumed = 0;
-    for (; consumed < steps && !live.dayOver; consumed++) {
-      const receiptCount = live.receipts?.length ?? 0;
-      const ev = stepLive(live, courseRef.current, FIXED_GAME_STEP_MINUTES, worldRef.current);
-      for (const round of ev.completedRounds) {
-        const recordedWorld = recordLivingClubRound(worldRef.current, courseRef.current, round, live.dayIndex);
-        worldRef.current = recordedWorld;
-        setWorld(() => recordedWorld);
-        onRoundRef.current?.(round, live.dayIndex);
-      }
-      if (ev.cashDelta > 0) {
-        pendingCashRef.current += ev.cashDelta;
-        // Publish only newly settled charges. Restoring a snapshot never replays these.
-        if (live.receipts && live.receipts.length > receiptCount) {
-          for (const receipt of live.receipts.slice(0, live.receipts.length - receiptCount).reverse()) {
-            publishRetentionEvent(visitEvent(receipt));
-          }
+  // Every path (ordinary clock, watch completion, training and day actions)
+  // uses this same quantum, including synchronous round and payment callbacks.
+  const step = useCallback((live: LiveState) => {
+    const receiptCount = live.receipts?.length ?? 0;
+    const ev = stepLive(live, courseRef.current, FIXED_GAME_STEP_MINUTES, worldRef.current);
+    for (const round of ev.completedRounds) {
+      const recordedWorld = recordLivingClubRound(worldRef.current, courseRef.current, round, live.dayIndex);
+      worldRef.current = recordedWorld;
+      setWorld(() => recordedWorld);
+      onRoundRef.current?.(round, live.dayIndex);
+    }
+    if (ev.cashDelta > 0) {
+      pendingCashRef.current += ev.cashDelta;
+      // Publish only newly settled charges. Restoring a snapshot never replays these.
+      if (live.receipts && live.receipts.length > receiptCount) {
+        for (const receipt of live.receipts.slice(0, live.receipts.length - receiptCount).reverse()) {
+          publishRetentionEvent(visitEvent(receipt));
         }
-        onCashRef.current?.();
+      }
+      onCashRef.current?.();
+    }
+    statusDirtyRef.current = true;
+    return ev;
+  }, [setWorld]);
+
+  const advanceSteps = useCallback((live: LiveState, steps: number, watchId?: number): number => {
+    if (steps === 0) return 0;
+    const previousRender = golfersRef.current;
+    // A user can select Follow halfway through an ordinary shot. Never wind
+    // that shot back to contact or repeat its launch event.
+    const watching = watchId == null ? undefined : live.golfers.find(g => g.id === watchId);
+    const priorSegment = watching?.segments[watching.segIndex];
+    let consumed = 0;
+    while (consumed < steps && !live.dayOver) {
+      step(live);
+      consumed++;
+      if (!watching || watching.segments[watching.segIndex] === priorSegment) continue;
+      const owner = acquireFocusedShot(live, worldRef.current, watchId);
+      if (owner) {
+        focusRef.current = owner;
+        setWatchingShot(true);
+        break;
       }
     }
     const nextRender = buildRenderData(live);
+    if (focusRef.current) projectFocusedShot(focusRef.current, nextRender);
     publishRenderPopulation(live, nextRender);
     const eventCap = speedRef.current === "4x" ? 2 : speedRef.current === "2x" ? 3 : 6;
     for (const audioEvent of deriveLiveAudioEvents(previousRender, nextRender, courseRef.current).slice(0, eventCap)) {
-      onAudioRef.current?.(audioEvent);
+      if (audioEvent.golferId !== focusRef.current?.golferId) onAudioRef.current?.(audioEvent);
     }
     return consumed;
-  }, [buildRenderData, setWorld, publishRenderPopulation]);
+  }, [buildRenderData, step, publishRenderPopulation]);
+
+  const cancelDayAdvance = useCallback(() => {
+    if (!requestRef.current) return;
+    clearRequest();
+    flushCash();
+    if (liveRef.current) publishStatus(liveRef.current);
+  }, [clearRequest, flushCash, publishStatus]);
+
+  const startDayAdvance = useCallback((goal: DayAction) => {
+    const live = liveRef.current;
+    const settings = settingsRef.current;
+    if (!enabled || !live || live.dayOver || requestRef.current || live.localPractice?.pair
+      || settings.controlledRound || settings.presentationPaused || trainingTimeRef.current || pendingReportRef.current
+      || (goal !== "next-event" && goal !== "finish-day") || shouldHoldUnopenedLiveDay(live, canReceiveArrivals)) return false;
+    clearFocus();
+    requestRef.current = createDayAdvanceRequest(live, goal);
+    setAdvancing(goal);
+    return true;
+  }, [canReceiveArrivals, clearFocus, enabled]);
+
+  const skipWatchedShot = useCallback(() => {
+    const owner = focusRef.current;
+    if (!owner) return;
+    owner.cursor = advanceShotPacingCursor(owner.plan, owner.cursor, 0, { skip: true })!;
+    projectFocusedShot(owner, golfersRef.current);
+  }, []);
 
   const advanceSimulation = useCallback((live: LiveState, realMs: number) => {
-    if (trainingTimeRef.current) return;
+    if (trainingTimeRef.current || pendingReportRef.current) return;
+    const settings = settingsRef.current;
+    if (settings.controlledRound || settings.presentationPaused) return;
+    const request = requestRef.current;
+    if (request) {
+      const result = runDayAdvanceChunk({ request, live, canReceiveArrivals: canReceiveArrivals(),
+        step: () => step(live), maxSteps: 256, maxWallMs: 7 });
+      publishRenderPopulation(live, buildRenderData(live));
+      if (result.status !== "running") cancelDayAdvance();
+      return;
+    }
+    const watchId = settings.followSelected && !settings.reducedMotion ? selectedIdRef.current ?? undefined : undefined;
+    const owner = focusRef.current;
+    if (owner) {
+      if (!focusedShotMatches(owner, live, worldRef.current, owner.golferId, owner.cursor.elapsedMs === owner.plan.durationMs)) {
+        clearFocus();
+        publishRenderPopulation(live, buildRenderData(live));
+        return;
+      }
+      const previous = owner.cursor;
+      const skip = owner.golferId !== watchId;
+      if (!skip && speedRef.current === "paused" && previous.elapsedMs < owner.plan.durationMs) return;
+      owner.cursor = advanceShotPacingCursor(owner.plan, previous, realMs,
+        { paused: speedRef.current === "paused", rate: rateRef.current, skip })!;
+      for (const event of focusedShotAudioEvents(owner, previous, courseRef.current, skip)) onAudioRef.current?.(event);
+      // Sample only the selected golfer. Never rebuild the population or
+      // publish a React state change on each frame of a retained trajectory.
+      projectFocusedShot(owner, golfersRef.current);
+      if (owner.cursor.elapsedMs === owner.plan.durationMs) {
+        const result = runDayAdvanceChunk({ request: createDayAdvanceRequest(live, "until"), live,
+          canReceiveArrivals: true, step: () => step(live),
+          isComplete: state => state.golfers.find(g => g.id === owner.golferId)?.segIndex !== owner.segmentIndex });
+        if (result.status !== "running") {
+          clearFocus();
+          publishRenderPopulation(live, buildRenderData(live));
+          publishStatus(live);
+        }
+      }
+      return;
+    }
     // Free practice advances with the user's clock, including while the
     // public day is held. Let the pair clear before the first paid start.
     if (live.localPractice?.pair && speedRef.current !== "paused" && realMs > 0) {
@@ -674,8 +834,8 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     }
     const clock = consumeClock(realMs, speedRef.current, clockRemainderRef.current);
     clockRemainderRef.current = clock.remainderMinutes;
-    advanceSteps(live, clock.steps);
-  }, [advanceSteps, canReceiveArrivals]);
+    advanceSteps(live, clock.steps, watchId);
+  }, [advanceSteps, buildRenderData, cancelDayAdvance, canReceiveArrivals, clearFocus, publishRenderPopulation, publishStatus, step]);
 
   // Main clock loop.
   useEffect(() => {
@@ -700,7 +860,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       const realDtSec = Math.min(0.1, (ts - last) / 1000); // clamp big gaps
       lastTsRef.current = ts;
 
-      advanceSimulation(live, realDtSec * 1000);
+      if (!document.hidden) advanceSimulation(live, realDtSec * 1000);
 
       // Keep the original cadence for changed state and the selected inspector,
       // which also reads renderer-owned emotes outside LiveStatus.
@@ -716,13 +876,19 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       rafRef.current = requestAnimationFrame(tick);
     };
 
+    const resetClock = () => {
+      lastTsRef.current = null;
+      if (document.hidden) cancelDayAdvance();
+    };
+    document.addEventListener("visibilitychange", resetClock);
     rafRef.current = requestAnimationFrame(tick);
     return () => {
+      document.removeEventListener("visibilitychange", resetClock);
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
       lastTsRef.current = null;
     };
-  }, [advanceSimulation, enabled, flushCash, publishStatus, finishDay, publishRenderPopulation, setWorld]);
+  }, [advanceSimulation, cancelDayAdvance, enabled, flushCash, publishStatus, finishDay, publishRenderPopulation, setWorld]);
 
   const liveActive = speed !== "paused" || status.onCourse > 0;
 
@@ -737,9 +903,11 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       pendingCash: pendingCashRef.current,
       speed: speedRef.current,
       selectedGolferId: selectedIdRef.current,
+      focusedShot: focusRef.current ? snapshotFocusedShot(focusRef.current) : undefined,
       clockRemainderMinutes: clockRemainderRef.current,
       weekLedger: weekLedgerRef.current,
       trainingTime: trainingTimeRef.current,
+      weekReportPending: pendingReportRef.current,
     });
   }, []);
 
@@ -748,6 +916,9 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     worldWeek = worldRef.current.week,
   ): boolean => {
     if (!snapshot) {
+      clearRequest();
+      clearFocus();
+      pendingReportRef.current = undefined;
       statusDirtyRef.current = true;
       liveRef.current = null;
       publishRenderPopulation(null, []);
@@ -765,9 +936,14 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     }
     const restored = restoreLiveSimulation(snapshot);
     if (!restored) return false;
+    clearRequest();
+    pendingReportRef.current = restored.weekReportPending;
+    focusRef.current = restoreFocusedShot(restored.focusedShot, restored.state);
+    setWatchingShot(Boolean(focusRef.current));
     statusDirtyRef.current = true;
     liveRef.current = restored.state;
     publishRenderPopulation(restored.state, buildRenderData(restored.state));
+    if (focusRef.current) projectFocusedShot(focusRef.current, golfersRef.current);
     setPractice(localPracticeView(restored.state.localPractice));
     pendingCashRef.current = restored.pendingCash;
     clockRemainderRef.current = restored.clockRemainderMinutes;
@@ -818,7 +994,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       mobility: buildMobilityOperationsReports({ course: courseRef.current, world: worldRef.current, live: restored.state.m51, week: worldRef.current.week, dayIndex: restored.state.dayIndex }),
     });
     return true;
-  }, [buildRenderData, publishRenderPopulation]);
+  }, [buildRenderData, clearFocus, clearRequest, publishRenderPopulation]);
 
   const getOrCreateLiveState = useCallback(() => {
     const live = liveRef.current ?? createLiveState(courseRef.current, worldRef.current, 0, operationPolicyRef.current);
@@ -839,13 +1015,18 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   }, [advanceSimulation, enabled, finishDay, flushCash, getOrCreateLiveState, publishStatus]);
 
   const setSpeed = useCallback((next: SpeedName) => {
-    if (trainingTimeRef.current) return;
+    if (trainingTimeRef.current || pendingReportRef.current) return;
+    cancelDayAdvance();
     // Update the loop's ref synchronously. App-shell pause must freeze the
     // mutable live store before React gets a chance to paint the overlay.
     if (speedRef.current !== next) statusDirtyRef.current = true;
     speedRef.current = next;
     setSpeedState(next);
     setStatus((current) => ({ ...current, speed: next }));
+  }, [cancelDayAdvance]);
+
+  const acknowledgeWeekReport = useCallback((week: number) => {
+    if (pendingReportRef.current?.week === week) pendingReportRef.current = undefined;
   }, []);
 
   const openLocalHole = useCallback((holeIndex: number) => {
@@ -890,10 +1071,11 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
 
   const startTrainingTime = useCallback((minutes: number, settlementId: string): boolean => {
     const steps = Math.round(minutes / FIXED_GAME_STEP_MINUTES);
-    if (!enabled || trainingTimeRef.current || !Number.isFinite(steps) || steps <= 0 || steps > MAX_TRAINING_STEPS) return false;
+    if (!enabled || trainingTimeRef.current || pendingReportRef.current || !Number.isFinite(steps) || steps <= 0 || steps > MAX_TRAINING_STEPS) return false;
+    clearFocus();
     spendTrainingTime(steps, speedRef.current, settlementId);
     return true;
-  }, [enabled, spendTrainingTime]);
+  }, [clearFocus, enabled, spendTrainingTime]);
 
   const acknowledgeTrainingWeek = useCallback((week: number): boolean => {
     const trainingTime = trainingTimeRef.current;
@@ -937,6 +1119,15 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     advanceTime,
     startTrainingTime,
     acknowledgeTrainingWeek,
+    acknowledgeWeekReport,
+    getWatchedShot,
+    watchingShot,
+    skipWatchedShot,
+    fastShots,
+    toggleFastShots,
+    advancing,
+    startDayAdvance,
+    cancelDayAdvance,
     setPacePreset,
     updatePaceOperations,
   };

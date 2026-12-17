@@ -374,6 +374,7 @@ export class ViewportInputController {
   private flyover: { keys: FlyoverKey[]; t0: number; saved: { cx: number; cy: number; zoom: number } } | null = null;
   private watchId?: string;
   private watchReturn?: ViewportInputFrame;
+  private followReturn: ViewportInputFrame | null = null;
   private openingSaved: { cx: number; cy: number; zoom: number } | null = null;
   private followedGolferId: number | null = null;
   private golferFollowCanceled = false;
@@ -439,6 +440,10 @@ export class ViewportInputController {
     }
     if (config.cameraState || config.openingWatch || config.openingFollow || config.followGolferId != null) this.endPuttCloseUp();
     if (config.followGolferId !== this.config.followGolferId) {
+      if (config.followGolferId == null && this.followReturn) {
+        if (!config.cameraState && !config.openingWatch) this.setFrame(this.followReturn, !config.cameraSmoothing, false);
+        this.followReturn = null;
+      }
       this.followedGolferId = null;
       this.liveFollowFocus = null;
       this.followPreferredZoom = null;
@@ -603,6 +608,7 @@ export class ViewportInputController {
     if (![point.x, point.y, elevation].every(Number.isFinite)) return;
     this.liveFollowFocus = { point: { ...point }, elevation, movingBall: options.movingBall === true, leading: !!options.lead };
     if (this.followedGolferId !== id) {
+      this.followReturn ??= { center: { x: this.camera.tcx, y: this.camera.tcy }, zoom: this.camera.tzoom };
       this.followedGolferId = id;
       // A whole-course fit leaves golfers too small to watch. Raise the zoom
       // once per explicit Follow; retain a closer view the player chose.
@@ -1292,6 +1298,7 @@ export class ViewportInputController {
     // Latch immediately: the live renderer may tick before React receives the
     // cancellation, and must not pull a manual pan back to the golfer.
     this.golferFollowCanceled = true;
+    this.followReturn = null;
     this.followedGolferId = null;
     this.liveFollowFocus = null;
     this.followPreferredZoom = null;

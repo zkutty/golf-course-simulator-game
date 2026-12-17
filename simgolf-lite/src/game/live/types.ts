@@ -12,6 +12,8 @@ import type { ShotEnvironmentV1 } from "../rules/shotEnvironment";
 import type { RetainedShotMotionV1, RetainedShotMotionPoseV1, ShotMotionEventV1, ShotMotionIdentityV1 } from "../rules/shotMotion";
 
 export interface LiveBallMotionV1 {
+  /** A watched golfer completes their swing well before a long shot lands. */
+  followThroughT?: number;
   identity: ShotMotionIdentityV1;
   pose: RetainedShotMotionPoseV1;
   events: readonly ShotMotionEventV1[];

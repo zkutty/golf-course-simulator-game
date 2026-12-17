@@ -193,6 +193,7 @@ interface Window {
     } | null;
   };
   __coursecraftTest?: {
+    getWatchedShot: ReturnType<typeof import("./hooks/useLiveSimulation").useLiveSimulation>["getWatchedShot"];
     stabilityRuntime(): {
       dev: boolean; prod: boolean; mode: string; commit: string; buildId: string; privatePerfFixture: boolean;
       fixture: { id: string; theme: string; width: number; height: number; holes: number } | null;
