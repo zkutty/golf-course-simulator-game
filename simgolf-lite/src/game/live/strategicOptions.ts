@@ -1001,7 +1001,7 @@ export function generateStrategicHolePlan(args: {
 
 // A one-tile green is only one chip rollout wide. The cup sits at its
 // corner under the floor-based rules. Aim inside it and leave room to roll.
-function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: PlayerRoundCourseSnapshot, lie?: ShotLie): Point | null {
+function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: PlayerRoundCourseSnapshot, lie?: ShotLie, stalled = false): Point | null {
   if (!usesClubShotModel(snapshot.shotModel) || distance(from, pin) * course.yardsPerTile > 30) return null;
   const x = Math.floor(pin.x), y = Math.floor(pin.y);
   const green = (i: number, j: number) => i >= 0 && i < snapshot.width && j >= 0 && j < snapshot.height
@@ -1011,7 +1011,7 @@ function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: Pla
   // meets both sides of the cup. Keep normal approaches to interior pins.
   const exposed = (lie === "rough" || lie === "deep_rough") && distance(from, pin) * course.yardsPerTile <= 15
     && !green(x - 1, y) && !green(x, y - 1);
-  if (!exposed && (green(x - 1, y) || green(x + 1, y) || green(x, y - 1) || green(x, y + 1))) return null;
+  if (!stalled && !exposed && (green(x - 1, y) || green(x + 1, y) || green(x, y - 1) || green(x, y + 1))) return null;
   const center = { x: x + .5, y: y + .5 };
   const line = unit(from, center);
   // Reserve about half the chip’s full rollout for a partial shot. The
@@ -1048,9 +1048,9 @@ function hasFlatChipCorridor(snapshot: PlayerRoundCourseSnapshot, from: Point, c
 /** Centerline landing search; no preview or committed outcome RNG is consulted. */
 function physicalShortGreenChip(args: {
   course: Course; pin: Point; from: Point; snapshot: PlayerRoundCourseSnapshot;
-  lie: ShotLie; capabilities: GolferCapabilities;
+  lie: ShotLie; capabilities: GolferCapabilities; stalled?: boolean;
 }): ShortGreenChip | null {
-  const inset = shortGreenTarget(args.course, args.pin, args.from, args.snapshot, args.lie);
+  const inset = shortGreenTarget(args.course, args.pin, args.from, args.snapshot, args.lie, args.stalled);
   if (!inset) return null;
   // From just off the surface, the center of a single tile can be
   // farther away than the original lie. Keep room on both sides of the cup.
@@ -1202,7 +1202,7 @@ interface FollowUpArgs {
   shotNumber: number;
   snapshot?: PlayerRoundCourseSnapshot;
   obstacleRecoveryContext?: boolean;
-  recentOutcomes?: readonly (Pick<LiveShotOutcome, "from" | "rest" | "sharedOutcome"> & Partial<Pick<LiveShotOutcome, "aim">>)[];
+  recentOutcomes?: readonly (Pick<LiveShotOutcome, "from" | "rest" | "sharedOutcome"> & Partial<Pick<LiveShotOutcome, "aim" | "club" | "penaltyStrokes">>)[];
 }
 
 // A ball can stop inside the trunk volume. The physical resolver permits
@@ -1279,7 +1279,15 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
   const last = args.recentOutcomes?.at(-1)?.sharedOutcome?.collision;
   if (args.obstacleRecoveryContext && !(last?.kind === "obstacle" && last.obstacleType === "tree")) return null;
   const open = !args.obstacleRecoveryContext && !routeObstacle(args.course, from, target);
-  const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie });
+  // Repeating the same tiny chip can send a ball back and forth across the
+  // apron. After two clean misses, search for a landing inside the green.
+  const recent = args.recentOutcomes;
+  const stalled = recent?.length === 2 && recent.every(shot =>
+    shot.club === "Chip" && !shot.penaltyStrokes && shot.sharedOutcome?.collision.kind === "none"
+    && shot.aim && recent[0].aim && distance(shot.aim, recent[0].aim) < .05
+    && distance(shot.from, target) * snapshot.yardsPerTile <= 30
+    && distance(shot.from, shot.rest) * snapshot.yardsPerTile <= 12);
+  const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie, stalled });
   if (!chip) return null;
   const club = { name: "Chip", power: chip.power };
   const profile = profileFor(args.capabilities, args.course, snapshot);
