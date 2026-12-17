@@ -1234,6 +1234,7 @@ export function resolvePlayableShot(args: {
     && rawRest.x < args.snapshot.width && rawRest.y < args.snapshot.height
     && Math.hypot(rawRest.x - hole.pin.x, rawRest.y - hole.pin.y) <= cupRadius;
   const rules = resolveSharedRules({
+    holes: newModel ? args.snapshot.holes : undefined,
     tiles: args.snapshot.tiles, yardsPerTile: args.snapshot.yardsPerTile,
     rulesSnapshot: args.rulesSnapshot ?? args.snapshot.rulesSnapshot,
     holeId: args.holeId,
@@ -1307,7 +1308,11 @@ export function resolvePlayableShot(args: {
   // played putt, without changing the rules lie or gifting a hole-out.
   const fringe = individual && isShortFringePutt(trace.lieAfter, leaveDistanceYards, lieAt(args.snapshot, hole.pin), trace.penaltyStrokes,
     { snapshot: args.snapshot, rest: trace.rest, pin: hole.pin });
-  if (!trace.holed && (trace.lieAfter === "green" || fringe)) {
+  // A legacy penalty can also report unavailable relief. Preserve its
+  // recorded count-only finish. Only a blocked free drop stops play here.
+  const blockedDrop = rules.ruling.status === "in_play" && rules.relief.status === "unavailable"
+    && newModel && args.snapshot.holes.length > 1;
+  if (!trace.holed && !blockedDrop && (trace.lieAfter === "green" || fringe)) {
     const automaticPuttingPerformance = resolvePerformanceModifiers(args.performanceLoadout, { clubId: "putter", lie: "green", flightProfile: "standard", leaveDistanceYards });
     trace.greenPutting = resolveAutomaticPutts({
       ...(individual ? { owner: { shotId: trace.id, shotNumber: trace.shotNumber } } : {}),

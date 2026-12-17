@@ -88,6 +88,7 @@ export interface ShotRuling {
 
 export type ReliefType =
   | "none"
+  | "wrong_green_drop"
   | "path_drop"
   | "play_as_it_lies"
   | "stroke_and_distance"
@@ -322,7 +323,7 @@ function validReliefCandidate(value: unknown): value is ReliefCandidate {
     && typeof value.id === "string"
     && value.id.length > 0
     && value.id.length <= 128
-    && ["path_drop", "play_as_it_lies", "stroke_and_distance", "back_on_line", "lateral"].includes(String(value.type))
+    && ["wrong_green_drop", "path_drop", "play_as_it_lies", "stroke_and_distance", "back_on_line", "lateral"].includes(String(value.type))
     && validPoint(value.position)
     && Number.isSafeInteger(value.order)
     && (value.order as number) >= 0
@@ -335,7 +336,7 @@ export function isValidReliefResolution(value: unknown): value is ReliefResoluti
   if (
     !record(value)
     || !["not_required", "resolved", "unavailable"].includes(String(value.status))
-    || !["none", "path_drop", "play_as_it_lies", "stroke_and_distance", "back_on_line", "lateral"].includes(String(value.type))
+    || !["none", "wrong_green_drop", "path_drop", "play_as_it_lies", "stroke_and_distance", "back_on_line", "lateral"].includes(String(value.type))
     || !Array.isArray(value.candidates)
     || value.candidates.length > SHARED_OUTCOME_MAX_RELIEF_CANDIDATES
     || !value.candidates.every(validReliefCandidate)

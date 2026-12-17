@@ -1,3 +1,69 @@
+.cc-contextual-inspector button {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.cc-inspector-metric {
+  background: #f2f6ed;
+  border: 1px solid #c4d4bd;
+}
+
+.cc-inspector-metric-label,
+.cc-inspector-eyebrow {
+  color: var(--ui-text-muted);
+}
+
+.cc-inspector-muted {
+  color: var(--ui-text-muted);
+}
+
+.cc-inspector-icon-button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  min-height: 32px;
+}
+
+.cc-inspector-tab[data-active="true"],
+.cc-inspector-primary-action {
+  border-color: var(--ui-action-selected);
+  background: var(--ui-action-selected) !important;
+  color: var(--ui-action-selected-text) !important;
+}
+
+.cc-contextual-inspector button:not(:disabled):hover {
+  border-color: var(--ui-action-selected);
+  background: var(--ui-action-hover);
+}
+
+.cc-contextual-inspector button:disabled {
+  background: var(--ui-disabled-surface) !important;
+  border-color: var(--ui-state-border);
+  color: var(--ui-disabled-text) !important;
+  cursor: not-allowed;
+}
+
+.cc-inspector-recommendation[data-tone="advisory"] {
+  background: var(--ui-advisory-surface);
+  border: 1px solid var(--ui-advisory-border);
+  color: var(--ui-advisory-text);
+}
+
+.cc-inspector-recommendation[data-tone="positive"] {
+  background: var(--ui-positive-surface);
+  border: 1px solid var(--ui-positive-border);
+}
+
+.cc-inspector-recommendation-copy {
+  color: inherit;
+}
+
+/* Reserved for destructive inspector actions; no current inspector action is destructive. */
+.cc-contextual-inspector .cc-inspector-action--destructive {
+  background: var(--ui-danger-surface);
+  border-color: var(--ui-danger-border);
+  color: var(--ui-danger-text);
+}
+
 .cc-contextual-inspector,
 .cc-contextual-inspector * {
   box-sizing: border-box;

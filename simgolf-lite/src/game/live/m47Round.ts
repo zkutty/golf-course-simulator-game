@@ -237,7 +237,7 @@ export function buildStrategicGolferRound(args: {
       shotNumber++;
       // A malformed layout may have no legal drop. Retain this stroke
       // and the unavailable ruling instead of previewing an illegal club.
-      if (outcome.relief?.status === "unavailable" && !isPlayableShotLie(lie)) break;
+      if (outcome.relief?.status === "unavailable" && (lie === "green" || !isPlayableShotLie(lie))) break;
     }
 
     holePlans[holePlans.length - 1] = plan;

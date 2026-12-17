@@ -98,3 +98,106 @@ describe("quiet attention to staged playing partners", () => {
     expect(display[1].groupAttention).toBeUndefined();
   });
 });
+
+describe("finishing out in a live group", () => {
+  function putter(id: number, leaves: number[], terrain = "green", yardsPerTile = 8) {
+    const golfer = player(id);
+    const cup = { x: 0, y: 0 };
+    const points = [10, ...leaves, 0].map(feet => ({
+      point: { x: feet / (3 * yardsPerTile), y: 0 }, heightYards: 0,
+    }));
+    const strokes = points.slice(1).map((to, i) => createRetainedShotMotion({
+      identity: { shotId: `putt-${id}-${i}`, holeId: "first", shotNumber: i + 2, seed: id,
+        club: "Putter", style: "putt", modelVersion: "test" },
+      yardsPerTile, from: points[i], landing: points[i], physicalRest: to, flight: null,
+      rollPath: [points[i], to], rollTiming: { version: 1, steps: [0, 4] },
+      groundRestTerrain: i ? "green" : terrain, holed: i === leaves.length,
+    })!);
+    const start = points[0].point;
+    golfer.shotOutcomes = [{
+      version: 1, id: "approach", holeId: "first", shotNumber: 1, intentId: "a", intent: "approach",
+      club: "5 Iron", technique: "normal", from: golfer.pos, aim: cup, landing: start, rest: start,
+      lieBefore: "tee", lieAfter: "green", carryYards: 80, rollYards: 0, penaltyStrokes: 0, holed: false,
+      seed: id, facts: [], greenPutting: { version: 1, seed: id, putts: strokes.length, strokes, cup,
+        leaveDistanceYards: 10 / 3, breakTiles: 0, pinDifficulty: 0, realizedSpeedFeet: 10,
+        effectiveMoisture: .5, wear: 0, puttingSkill: .5, consistency: .5 },
+    }];
+    golfer.holeStrokes = [1 + strokes.length];
+    golfer.segments = [];
+    for (const [i, motion] of strokes.entries()) {
+      const from = points[i].point, to = points[i + 1].point;
+      const hole = { holeIndex: 0, holeId: "first" };
+      golfer.segments.push({ ...hole, kind: "pause", from, to: from, dur: .3 },
+        { ...hole, kind: "flight", from, to, dur: .3, shot: "putt", motion },
+        { ...hole, kind: "walk", from, to, dur: .05 });
+    }
+    return golfer;
+  }
+
+  function schedule(first: Golfer) {
+    const group = [first, putter(2, [])];
+    stageGroupTurns(group);
+    return group.flatMap(g => {
+      let t = 0;
+      return g.segments.flatMap((s, i) => {
+        t += s.dur;
+        return s.motion ? [{ id: g.id, start: t - s.dur - g.segments[i - 1].dur, end: t }] : [];
+      });
+    }).sort((a, b) => a.start - b.start);
+  }
+
+  it("gives a nearby partner time to clear a first-putt finish without delaying a distant ball", () => {
+    const first = putter(1, []);
+    const turns = schedule(first);
+    expect(turns[1].start - turns[0].end).toBeCloseTo(.35);
+    const distant = putter(2, [], "green", 1);
+    stageGroupTurns([putter(1, []), distant]);
+    // Only the original address and the wait for the first stroke.
+    expect(distant.segments[0].dur).toBeCloseTo(turns[0].end);
+    expect(distant.segments[1].dur).toBeCloseTo(.3);
+  });
+
+  it("lets a player step away from a short miss when the turn changes", () => {
+    const turns = schedule(putter(1, [5]));
+    expect(turns.map(turn => turn.id)).toEqual([1, 2, 1]);
+    expect(turns[1].start - turns[0].end).toBeCloseTo(.15);
+    expect(turns[2].start - turns[1].end).toBeCloseTo(.35);
+  });
+
+  it("lets a player finish repeated close misses, preserving every stroke and clearing the cup", () => {
+    const golfer = putter(1, [4, 1]);
+    const original = structuredClone(golfer);
+    const turns = schedule(golfer);
+    expect(turns.map(t => t.id)).toEqual([1, 1, 1, 2]);
+    for (let i = 1; i < turns.length; i++) expect(turns[i].start).toBeGreaterThan(turns[i - 1].end);
+    expect(golfer.shotOutcomes).toEqual(original.shotOutcomes);
+    expect(golfer.holeStrokes).toEqual(original.holeStrokes);
+    expect(golfer.segments.filter(s => s.motion)).toEqual(original.segments.filter(s => s.motion));
+  });
+
+  it.each(["long", "fringe", "tournament", "detour", "stop", "legacy"])("returns to ready golf for %s", reason => {
+    const golfer = putter(1, [reason === "long" ? 4.01 : 2], reason === "fringe" ? "rough" : "green", 15);
+    if (reason === "tournament") golfer.tournamentId = "open";
+    if (reason === "detour") golfer.segments[2].dur = 1;
+    if (reason === "stop") golfer.segments[2].kind = "pause";
+    if (reason === "legacy") delete golfer.shotOutcomes![0].greenPutting!.strokes;
+    expect(schedule(golfer).map(t => t.id)).toEqual([1, 2, 1]);
+  });
+});
+
+it("keeps the next tee free until the last partner finishes the previous green", () => {
+  const first = player(1), last = player(2);
+  const [address, shot] = last.segments;
+  last.segments.push({ ...address }, { ...shot, shot: "putt", motion: {
+    ...shot.motion!, identity: { ...shot.motion!.identity, shotNumber: 2 },
+  } });
+  first.segments[2].dur = .1;
+  for (const g of [first, last]) {
+    g.segments.push({ ...address, holeIndex: 1 }, { ...shot, holeIndex: 1 });
+  }
+  stageGroupTurns([first, last]);
+  const elapsed = (g: Golfer, index: number) => g.segments.slice(0, index).reduce((t, s) => t + s.dur, 0);
+  const rest = elapsed(last, last.segments.findIndex(s => s.shot === "putt") + 1);
+  const nextAddress = first.segments.findIndex(s => s.holeIndex === 1 && s.motion) - 1;
+  expect(elapsed(first, nextAddress)).toBeGreaterThanOrEqual(rest);
+});
