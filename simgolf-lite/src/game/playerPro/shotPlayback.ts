@@ -96,6 +96,13 @@ export function playerStrokeTimeline(shot: PlayerShotTrace, course?: PlayerRound
   const routes = strokeRoutes(shot, strokes, course);
   const outcomes = strokes.map((motion, i) => i === 0 && shot.club !== "Putter"
     ? fieldOutcome(shot, course) : playerPuttOutcome(shot, motion, course));
+  // Leave enough time to see the observer respond after the striker. Keep
+  // solo rounds and normal tap-ins at their original pace.
+  if (round?.kind === "exhibition" && round.practicePartner && round.opponent && round.course === course) {
+    for (const beat of outcomes) {
+      if (beat && (beat.kind !== "holed" || beat.make === "long")) beat.durationMs = 1450;
+    }
+  }
   // A short green arrival already owns travel to this lie. Never walk it twice.
   const pair = !routes[1] && round?.course === course ? fairwayWalk(round, shot) : undefined;
   const tails = outcomes.map((outcome, i) => (outcome?.durationMs ?? 0) + (i === 0 && pair ? pair.durationMs : 0));

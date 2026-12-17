@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PlayerPlayableRound, PlayerRoundCourseSnapshot, PlayerShotTrace } from "../models/playerProTypes";
 import { resolveObstacleCollision } from "../rules/obstacleCollision";
 import { createRetainedShotMotion } from "../rules/shotMotion";
-import { fairwayPose, fairwayWalk, waitingFairwayPair } from "./fairwayWalk";
+import { fairwayPose, fairwayWalk, practiceTeeStance, waitingFairwayPair } from "./fairwayWalk";
 import { fieldOutcome } from "./fieldOutcome";
 import { playerStrokeTimeline } from "./shotPlayback";
 import { playerPuttReaction } from "./playerPuttReaction";
@@ -137,4 +137,29 @@ describe("field reactions", () => {
     expect(t.outcomeAt(1)).toBeUndefined();
     expect(fieldOutcome({ ...trace, ruling: shot.ruling }, course)).toBeUndefined();
   });
+});
+
+
+it("chooses a safe tee-side stance before the result is known and keeps it for the handoff", () => {
+  const { round, shot, player, course } = pair();
+  const stance = practiceTeeStance(round)!;
+  expect(practiceTeeStance({ ...round, shots: [], pendingShot: player })).toEqual(stance);
+  expect(fairwayPose(fairwayWalk(round, shot)!, 0).companion.point).toEqual(stance);
+  expect(practiceTeeStance({ ...round, pendingShot: { ...shot, rest: { x: 12, y: 10 } } })).toEqual(stance);
+  course.tiles.fill("water");
+  expect(practiceTeeStance(round)).toBeUndefined();
+});
+
+it("uses a verified drop as the next stance without routing a golfer into the hazard", () => {
+  const { round, shot, player } = pair();
+  const drop = { x: 12, y: 8 };
+  const resolved = { ...player, penaltyStrokes: 1, finalPosition: drop, rest: drop,
+    sharedOutcome: { ...player.sharedOutcome!, ruling: { ...player.ruling!, status: "penalty", penaltyStrokes: 1 },
+      relief: { status: "resolved", finalPosition: drop }, motion: { ...player.sharedOutcome!.motion, reliefPosition: drop } },
+  } as PlayerShotTrace;
+  const waiting = { ...round, phase: "awaiting_shot" as const, pendingShot: null, ball: drop, shots: [resolved],
+    practicePartner: { ...round.practicePartner!, status: "waiting" as const, shots: [shot] } };
+  expect(waitingFairwayPair(waiting)?.player).toEqual(drop);
+  expect(fairwayWalk({ ...round, shots: [resolved] }, shot)).toBeUndefined();
+  expect(waitingFairwayPair({ ...waiting, shots: [{ ...resolved, rest: shot.rest }] })).toBeUndefined();
 });

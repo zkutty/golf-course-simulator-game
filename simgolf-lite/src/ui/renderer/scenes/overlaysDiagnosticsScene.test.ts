@@ -441,7 +441,15 @@ describe("overlay and diagnostics scene ownership", () => {
     const relief = worldToIso(2.5, 2.5, 2, 0);
     expect(graphics.circle).toHaveBeenCalledWith(rest.x, rest.y - 2, 3);
     expect(graphics.circle).toHaveBeenCalledWith(relief.x, relief.y - 2, 9);
+    expect(graphics.circle).toHaveBeenCalledWith(relief.x, relief.y - 2, 3);
+    expect(graphics.fill).toHaveBeenCalledTimes(1);
     expect(graphics.lineTo).not.toHaveBeenCalledWith(relief.x, relief.y - 2);
+    scene.system.update!({ ...snapshot(2), surfaceHeightAt: () => 2, playerShotAim: { x: 9, y: 2 },
+      playerRound: { ...round, phase: "awaiting_shot", pendingShot: null, shots: [shot], ball: { x: 2, y: 2 } } });
+    const aiming = scene.graphics.at(-1)!;
+    expect(aiming.moveTo).toHaveBeenCalledWith(relief.x, relief.y - 7);
+    expect(aiming.moveTo).not.toHaveBeenCalledWith(rest.x, rest.y - 7);
+    expect(aiming.lineTo).toHaveBeenCalledWith(rest.x, rest.y - 5);
   });
 
   it("reaches the existing swing/putt contact frames exactly when retained motion starts", () => {
@@ -630,4 +638,52 @@ it.each(ISO_ROTATIONS)("walks the previous golfer clear, then holds the waiting 
   expect(scene.sprites[2]!.visible).toBe(false);
   scene.system.destroy!();
   for (const sprite of scene.sprites) expect(sprite.destroy).toHaveBeenCalledOnce();
+});
+
+it("keeps path walkers moving through cloned checkpoints and yields to live play", () => {
+  const scene = fixture({ atlasReady: () => true });
+  const { round, shot } = playerShot();
+  const tiles = Array(256).fill("rough");
+  for (let x = 1; x <= 14; x++) tiles[x + 10 * 16] = "path";
+  const practiceRound = { ...round, kind: "exhibition", currentHoleIndex: 0, scorecard: [{ complete: false }],
+    course: { width: 16, height: 16, tiles, elevations: Array(256).fill(2), obstacles: [], yardsPerTile: 10,
+      holes: [{ id: "h1", tee: shot.from, pin: { x: 14, y: 5 } }] },
+    practicePartner: { status: "waiting", shots: [] }, opponent: { id: "other" },
+  } as unknown as PlayerPlayableRound;
+  const sample = (dtMs: number, passers = true, reducedMotion = false) => {
+    scene.system.tick(tickInput({ playerShotPlayback: playerShotPlaybackFrame(shot.id, .5),
+      practice: { dtMs, passers, t: key => key, zoom: 1 }, reducedMotion }));
+    return scene.system.playerShotPlayback()?.passers;
+  };
+  scene.system.create!({ ...snapshot(), playerRound: practiceRound });
+  const initial = sample(100)!;
+  for (let n = 0; n < 15; n++) {
+    scene.system.update!({ ...snapshot(n + 2), playerRound: structuredClone(practiceRound) });
+    sample(100);
+  }
+  const advanced = sample(0)!;
+  expect(advanced[0]!.x).toBeGreaterThan(initial[0]!.x + 1);
+  expect(sample(0)).toEqual(advanced);
+  expect(sample(100, false)).toBeUndefined();
+  expect(sample(100, true, true)).toBeUndefined();
+  expect(sample(0)).toEqual(advanced);
+  scene.system.destroy!();
+  expect(scene.fx.children).toHaveLength(0);
+});
+
+it("reveals a resolved drop only after physical rest and clears it on the next flight", () => {
+  const scene = fixture({ atlasReady: () => true });
+  const { shot, round, motion } = playerShot();
+  const pending = { ...shot, sharedOutcome: { ...shot.sharedOutcome, relief: { status: "resolved", finalPosition: motion.reliefPosition } } } as PlayerShotTrace;
+  scene.system.create!({ ...snapshot(), playerRound: { ...round, pendingShot: pending } });
+  const sample = (progress?: number) => {
+    scene.system.tick(tickInput({ playerShotPlayback: { ...playerShotPlaybackFrame(shot.id, progress == null ? .4 : .98),
+      ...(progress != null && { motionProgress: 1, outcome: { kind: "penalty_area" as const,
+        rest: motion.physicalRest, durationMs: 850, strokeIndex: 0, progress } }) } }));
+    return scene.system.playerShotPlayback()!;
+  };
+  expect(sample().relief).toBeUndefined();
+  expect(sample(.1).relief).toBeUndefined();
+  expect(sample(.7)).toMatchObject({ point: motion.physicalRest.point, relief: motion.reliefPosition });
+  expect(sample().relief).toBeUndefined();
 });

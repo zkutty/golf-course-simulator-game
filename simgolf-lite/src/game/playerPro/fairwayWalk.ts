@@ -48,6 +48,25 @@ export function fairwayWalk(round: PlayerPlayableRound | undefined, shot: Player
   return plan;
 }
 
+/** Wait clear of the tee before either player swings, even when relief
+ * will prevent a joint walk. Never use the eventual landing to choose a side. */
+export function practiceTeeStance(round: PlayerPlayableRound) {
+  const hole = round.course.holes?.[round.currentHoleIndex];
+  const shot = round.pendingShot;
+  if (round.kind !== "exhibition" || !round.opponent || !hole?.tee || !hole.pin || !round.practicePartner
+    || round.practicePartner.shots.length || !shot?.from || shot.holeId !== hole.id || shot.lieBefore !== "tee"
+    || distance(shot.from, hole.tee) > .01 || round.shots.length > 1 || !round.course.tiles) return;
+  const from = hole.tee, length = distance(from, hole.pin);
+  if (!(length > 1)) return;
+  const dx = (hole.pin.x - from.x) / length, dy = (hole.pin.y - from.y) / length;
+  for (const side of [1, -1]) {
+    const point = { x: from.x - .5 * dx - side * 1.7 * dy, y: from.y - .5 * dy + side * 1.7 * dx };
+    const terrain = round.course.tiles[Math.floor(point.y) * round.course.width + Math.floor(point.x)];
+    if (terrain && ["tee", "rough", "fairway", "path"].includes(terrain)
+      && playerWalkRoute(round.course, from, point, 45)) return point;
+  }
+}
+
 function planWalk(round: PlayerPlayableRound, shot: PlayerShotTrace, other: PlayerShotTrace): FairwayWalk | undefined {
   const a = playable(shot, round), b = playable(other, round);
   if (!a || !b || !Array.isArray(round.course.obstacles) || !Array.isArray(round.course.tiles)) return;
@@ -63,10 +82,9 @@ function planWalk(round: PlayerPlayableRound, shot: PlayerShotTrace, other: Play
   if (!route) return;
   // A shared tee needs a waiting stance beside the striker, never two bodies
   // occupying the tee marker. On later turns keep each actual starting lie.
-  const dx = (to.x - from.x) / length, dy = (to.y - from.y) / length;
-  const starts = distance(from, b.from.point) < .01 && !round.practicePartner!.shots.length
-    ? [1, -1].map(side => ({ x: from.x - .5 * dx - side * 1.7 * dy, y: from.y - .5 * dy + side * 1.7 * dx }))
-    : [b.from.point];
+  const shared = distance(from, b.from.point) < .01 && !round.practicePartner!.shots.length;
+  const stance = shared ? practiceTeeStance(round) : b.from.point;
+  const starts = stance ? [stance] : [];
   const duration = (path: PlayerWalkRoute) => Math.round(Math.max(950, path.distance * course.yardsPerTile * 20));
   for (const start of starts) {
     const path = routeTo(start, target, to);
@@ -93,6 +111,25 @@ function planWalk(round: PlayerPlayableRound, shot: PlayerShotTrace, other: Play
   }
 }
 
+/** After a drop, the golfers can reappear at their legal lies. This never
+ * authorizes routing across the hazard or back to the physical resting point. */
+function waitingLie(shot: PlayerShotTrace, round: PlayerPlayableRound) {
+  const ordinary = playable(shot, round);
+  if (ordinary) return ordinary.physicalRest.point;
+  const result = shot.sharedOutcome, motion = result?.motion;
+  if (!isValidRetainedShotMotionV1(motion) || !motion.reliefPosition || motion.identity.shotId !== shot.id
+    || motion.identity.holeId !== shot.holeId || motion.identity.club !== shot.club || shot.holed
+    || motion.units.yardsPerTile !== round.course.yardsPerTile || motion.events.at(-1)?.kind !== "rest"
+    || result?.relief?.status !== "resolved" || !result.relief.finalPosition || !shot.finalPosition
+    || result.ruling?.penaltyStrokes !== shot.penaltyStrokes || !shot.rest) return;
+  const drop = motion.reliefPosition;
+  if (![shot.rest, shot.finalPosition, result.relief.finalPosition].every(p => distance(p, drop) < .001)) return;
+  const { width, height, tiles } = round.course;
+  if (drop.x < 0 || drop.y < 0 || drop.x >= width || drop.y >= height) return;
+  const lie = tiles[Math.floor(drop.y) * width + Math.floor(drop.x)];
+  if (lie && ["fairway", "rough", "deep_rough", "tee", "sand", "waste_area"].includes(lie)) return drop;
+}
+
 /** Once both have arrived, keep them at their actual lies while the player
  * chooses a club and the partner waits for the next turn. */
 export function waitingFairwayPair(round: PlayerPlayableRound) {
@@ -102,7 +139,7 @@ export function waitingFairwayPair(round: PlayerPlayableRound) {
   const a = round.shots.at(-1), b = pair.shots.at(-1);
   if (!a || !b || a.holeId !== b.holeId || a.greenPutting || b.greenPutting
     || a.holeId !== round.course.holes[round.currentHoleIndex]?.id) return;
-  const player = playable(a, round)?.physicalRest.point, partner = playable(b, round)?.physicalRest.point;
+  const player = waitingLie(a, round), partner = waitingLie(b, round);
   if (player && partner && distance(player, partner) >= 1.15 && distance(player, round.ball) < .001) {
     return { player, partner };
   }

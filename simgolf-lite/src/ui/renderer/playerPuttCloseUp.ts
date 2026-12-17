@@ -1,4 +1,4 @@
-import { fairwayPose } from "../../game/playerPro/fairwayWalk";
+import { fairwayPose, practiceTeeStance } from "../../game/playerPro/fairwayWalk";
 import type { PlayerPlayableRound, PlayerShotTrace } from "../../game/models/playerProTypes";
 import { playerStrokeTimeline, type PlayerShotPlaybackFrame } from "../../game/playerPro/shotPlayback";
 import { ELEVATION_STEP_YARDS } from "../../game/rules/obstacleCollision";
@@ -12,6 +12,7 @@ const stages = new WeakMap<PlayerShotTrace, {
   rotation: IsoRotation;
   timeline: ReturnType<typeof playerStrokeTimeline>;
   watcher: ReturnType<typeof practiceWatcher>;
+  tee: ReturnType<typeof practiceTeeStance>;
 }>();
 
 /** The camera and sprite layer must resolve the same place to wait. */
@@ -21,7 +22,7 @@ export function playerGreenStage(round: PlayerPlayableRound, shot: PlayerShotTra
   const watcher = round.practicePartner && round.course?.tiles
     ? practiceWatcher(round, rotation, timeline.routes) : null;
   if (existing?.timeline === timeline && existing.rotation === rotation && existing.watcher === watcher) return existing;
-  const stage = { course: round.course, rotation, timeline, watcher };
+  const stage = { course: round.course, rotation, timeline, watcher, tee: practiceTeeStance(round) };
   stages.set(shot, stage);
   return stage;
 }

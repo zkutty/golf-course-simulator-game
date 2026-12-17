@@ -1,3 +1,6 @@
+import type { Translator } from "../../../i18n/context";
+import { passingPair, practicePath } from "../practicePassers";
+import { practiceResponse } from "../practiceConversation";
 import type { GreenTreeHighlight } from "../../greenTreeReviewModel";
 import { playerPuttReaction } from "../../../game/playerPro/playerPuttReaction";
 import { practiceWatcherExit } from "../practiceWatcher";
@@ -77,6 +80,7 @@ export interface TerrainPreviewRenderDiagnostics {
 }
 
 export interface OverlayTickInput {
+  readonly practice?: { dtMs: number; zoom: number; passers: boolean; t: Translator };
   readonly viewportSize?: { width: number; height: number };
   reviewedTree?: GreenTreeHighlight | null;
   firstFairway?: boolean;
@@ -122,6 +126,9 @@ export interface PlayerShotRenderDiagnostics {
   shadow: Point;
   golferFrame: string | null;
   golferPoint?: Point;
+  passers?: Point[];
+  response?: string;
+  relief?: Point;
   watcher?: { point: Point; frame: string; walking: boolean };
   outcome?: NonNullable<PlayerShotPlaybackFrame["outcome"]>["kind"];
 }
@@ -203,6 +210,12 @@ export function createOverlaysDiagnosticsSceneSystem(
   let expectedOverlay: PIXI.Graphics | null = null;
   type GolferDisplay = { base: PIXI.Sprite; tint: PIXI.Sprite; shadow: PIXI.Graphics; frame: string };
   let striker: GolferDisplay | undefined;
+  let company: PIXI.Container | undefined;
+  let passers: GolferDisplay[] = [];
+  let path: ReturnType<typeof practicePath>;
+  let pathKey: string | undefined;
+  let pathSeconds = 0;
+  let speech: PIXI.Text | undefined;
   let waiting: GolferDisplay | undefined;
   let lastExpected: PlayerShotPreview | null | undefined;
   let lastExpectedRotation: IsoRotation | null = null;
@@ -236,6 +249,15 @@ export function createOverlaysDiagnosticsSceneSystem(
     clearPlayerShot();
     const round = snapshot.playerRound;
     restingPair = round?.practicePartner?.status === "waiting" ? waitingFairwayPair(round) : undefined;
+    // Gameplay checkpoints clone the course. Its identity changes several
+    // times per swing, but a path belongs to the whole frozen round.
+    const key = round?.practicePartner && round.course
+      ? JSON.stringify([round.id, round.course.courseId, round.course.geometryVersion, round.currentHoleIndex]) : undefined;
+    if (key !== pathKey) {
+      pathKey = key;
+      pathSeconds = 0;
+      path = key && round ? practicePath(round.course, round.currentHoleIndex) : undefined;
+    }
     if (!round) return;
     if (round.course && frozenCourse !== round.course) {
       frozenCourse = round.course;
@@ -259,11 +281,14 @@ export function createOverlaysDiagnosticsSceneSystem(
       : snapshot.surfaceHeightAt(ballPoint.x + 0.5, ballPoint.y + 0.5);
     const ball = worldToIso(ballPoint.x + 0.5, ballPoint.y + 0.5, ballElevation, snapshot.rotation);
     if (!moving) {
-    graphics.circle(ball.x, ball.y - 2, retained ? 3 : 7);
-    graphics.fill({ color: retained ? 0xffffff : 0xffd25b, alpha: 0.95 });
-    graphics.stroke({ width: 2.5, color: 0x253c2b, alpha: 1 });
-    graphics.circle(ball.x, ball.y - 2, retained ? 7 : 11);
-    graphics.stroke({ width: 2, color: 0xfff0a0, alpha: 0.75 });
+      // A hollow mark records the original stop. The solid ball belongs at
+      // the playable position once the ruling has been applied.
+      const relocated = settled && retained?.reliefPosition;
+      graphics.circle(ball.x, ball.y - 2, retained ? 3 : 7);
+      if (!relocated) graphics.fill({ color: retained ? 0xffffff : 0xffd25b, alpha: 0.95 });
+      graphics.stroke({ width: 2.5, color: 0x253c2b, alpha: relocated ? .5 : 1 });
+      graphics.circle(ball.x, ball.y - 2, retained ? 7 : 11);
+      graphics.stroke({ width: 2, color: 0xfff0a0, alpha: relocated ? .28 : .75 });
     }
 
     // Keep the other ball visible when a practice partner takes their turn.
@@ -281,19 +306,22 @@ export function createOverlaysDiagnosticsSceneSystem(
       }
     }
 
+    let playableBall = ball;
     if (retained?.reliefPosition && round.phase !== "flight") {
       const p = retained.reliefPosition;
       const relief = worldToIso(p.x + .5, p.y + .5, frozenHeightAt?.(p) ?? snapshot.surfaceHeightAt(p.x + .5, p.y + .5), snapshot.rotation);
+      playableBall = relief;
+      graphics.circle(relief.x, relief.y - 2, 3);
+      graphics.fill({ color: 0xffffff, alpha: 1 });
+      graphics.stroke({ color: 0x253c2b, width: 2, alpha: 1 });
       graphics.circle(relief.x, relief.y - 2, 9);
       graphics.stroke({ color: 0xffcf67, width: 2, alpha: .9 });
-      graphics.moveTo(relief.x - 4, relief.y - 2); graphics.lineTo(relief.x + 4, relief.y - 2);
-      graphics.stroke({ color: 0xffcf67, width: 1.5, alpha: .9 });
     }
 
     if (snapshot.playerShotAim && round.phase === "awaiting_shot") {
       const aimElevation = snapshot.surfaceHeightAt(snapshot.playerShotAim.x + 0.5, snapshot.playerShotAim.y + 0.5);
       const aim = worldToIso(snapshot.playerShotAim.x + 0.5, snapshot.playerShotAim.y + 0.5, aimElevation, snapshot.rotation);
-      graphics.moveTo(ball.x, ball.y - 7);
+      graphics.moveTo(playableBall.x, playableBall.y - 7);
       graphics.lineTo(aim.x, aim.y - 5);
       graphics.stroke({ width: 2.2, color: 0xffe27a, alpha: 0.9 });
       graphics.ellipse(aim.x, aim.y - 5, TILE_W * 1.4, TILE_H * 1.1);
@@ -347,8 +375,10 @@ export function createOverlaysDiagnosticsSceneSystem(
         graphics.lineTo(rest.x, rest.y - 5);
       }
       graphics.stroke({ width: 2.5, color: trace.penaltyStrokes > 0 ? 0xc84a37 : 0xf7f0c2, alpha: 0.78 });
-      graphics.circle(rest.x, rest.y - 5, 5);
-      graphics.fill({ color: trace.penaltyStrokes > 0 ? 0xd34b39 : 0xffffff, alpha: 0.95 });
+      if (!retained?.reliefPosition) {
+        graphics.circle(rest.x, rest.y - 5, 5);
+        graphics.fill({ color: trace.penaltyStrokes > 0 ? 0xd34b39 : 0xffffff, alpha: 0.95 });
+      }
     }
     next.addChild(graphics);
     layers.fx.addChild(next);
@@ -369,7 +399,7 @@ export function createOverlaysDiagnosticsSceneSystem(
       sprite.scale.set(GOLFER_DISPLAY_W / GOLFER_FRAME_W);
       container.addChild(sprite);
     }
-    if (movingBall) container.addChild(movingBall);
+    if (movingBall && container === movingOverlay) container.addChild(movingBall);
     return { base: pair[0], tint: pair[1], shadow, frame: "" };
   };
 
@@ -378,12 +408,12 @@ export function createOverlaysDiagnosticsSceneSystem(
     striker = createGolfer(movingOverlay);
   };
 
-  const poseGolfer = (display: GolferDisplay, partner: boolean, pose: ReturnType<typeof golferPose>, origin: Point) => {
+  const poseGolfer = (display: GolferDisplay, partner: boolean, pose: ReturnType<typeof golferPose>, origin: Point, size = 1, visitor?: number) => {
     const { base, tint, shadow } = display;
     shadow.visible = true;
     shadow.position.set(origin.x - 5, origin.y);
-    const variant = partner ? 1 : 0;
-    tint.tint = partner ? 0x236b9a : 0x467449;
+    const variant = visitor === undefined ? (partner ? 1 : 0) : visitor === 0 ? 2 : 1;
+    tint.tint = visitor === undefined ? (partner ? 0x236b9a : 0x467449) : visitor === 0 ? 0xb34d37 : 0xc69739;
     const frameName = golferFrameName(variant, pose, false);
     if (frameName !== display.frame) {
       display.frame = frameName;
@@ -395,7 +425,8 @@ export function createOverlaysDiagnosticsSceneSystem(
     for (const sprite of [base, tint]) {
       sprite.visible = true;
       sprite.position.set(origin.x - 5, origin.y);
-      sprite.scale.x = Math.abs(sprite.scale.x) * (pose.mirror ? -1 : 1);
+      sprite.scale.y = size * GOLFER_DISPLAY_W / GOLFER_FRAME_W;
+      sprite.scale.x = sprite.scale.y * (pose.mirror ? -1 : 1);
     }
     return frameName;
   };
@@ -417,9 +448,38 @@ export function createOverlaysDiagnosticsSceneSystem(
     layers.fx.addChild(expectedOverlay);
   };
 
+  function tickPath(input: OverlayTickInput) {
+    if (company) company.visible = false;
+    const round = authority?.playerRound, practice = input.practice;
+    if (!practice?.passers || input.reducedMotion || input.animationsEnabled === false
+      || round?.kind !== "exhibition" || !round.practicePartner || !round.opponent
+      || (round.phase !== "flight" && round.phase !== "awaiting_shot")
+      || !(dependencies.atlasReady ?? golfersAtlasReady)()) return;
+    if (!path) return;
+    if (!company) {
+      company = createContainer();
+      company.label = "practice-path-walkers";
+      layers.fx.addChild(company);
+      passers = [createGolfer(company), createGolfer(company)];
+    }
+    company.visible = true;
+    pathSeconds += Math.max(0, Math.min(100, practice.dtMs)) / 1000;
+    const pair = passingPair(path, pathSeconds);
+    return pair.map(({ point, walking, dx, dy, distance }, index) => {
+      const height = input.surfaceHeightAt(point.x + .5, point.y + .5);
+      const pose = golferPose({ segKind: walking ? "walk" : null, segT: 0, shot: null, reaction: null,
+        facingOct: facingOctant(dx, dy, input.rotation), walkPhase: distance * WALK_STRIDES_PER_TILE, timeSec: pathSeconds + index });
+      poseGolfer(passers[index]!, false, pose, worldToIso(point.x + .5, point.y + .5, height, input.rotation), .94, index);
+      return point;
+    });
+  }
+
   let tendedHole: string | undefined;
   const tickPlayerMotion = (input: OverlayTickInput) => {
     tendedHole = undefined;
+    if (speech) speech.visible = false;
+    const background = tickPath(input);
+    const size = input.practice ? Math.min(1.4, Math.max(1, .94 / input.practice.zoom)) : 1;
     const round = authority?.playerRound;
     const pending = round?.phase === "flight" ? round.pendingShot : null;
     const frame = input.playerShotPlayback;
@@ -478,7 +538,7 @@ export function createOverlaysDiagnosticsSceneSystem(
           const facingOct = facingOctant(pin.x - point.x, pin.y - point.y, input.rotation);
           poseGolfer(display, partner, golferPose({ segKind: null, segT: 0, shot: null, reaction: null,
             walkPhase: 0, facingOct, watchingPartner: partner, timeSec: 0 }),
-          worldToIso(point.x + .5, point.y + .5, physicalHeightAt(point), input.rotation));
+          worldToIso(point.x + .5, point.y + .5, physicalHeightAt(point), input.rotation), size);
         }
       }
       return;
@@ -497,6 +557,7 @@ export function createOverlaysDiagnosticsSceneSystem(
     movingBall.visible = movingShadow.visible = pose.phase !== "hole_out";
     movingBall.position.set(ball.x, ball.y); movingShadow.position.set(shadow.x, shadow.y);
     let golferFrame: string | null = null;
+    let response: string | undefined;
     let watcher: PlayerShotRenderDiagnostics["watcher"];
     let golferPoint = motion.from.point;
     if (striker) {
@@ -539,15 +600,15 @@ export function createOverlaysDiagnosticsSceneSystem(
         : motion.from.heightYards / ELEVATION_STEP_YARDS - drop;
       const origin = worldToIso(golferPoint.x + .5, golferPoint.y + .5, elevation, input.rotation);
       const playingPartner = round?.practicePartner?.status === "playing";
-      golferFrame = poseGolfer(striker, playingPartner, spritePose, origin);
+      golferFrame = poseGolfer(striker, playingPartner, spritePose, origin, size);
 
       if (round?.practicePartner && stage && !frame.complete) {
         // Keep the previous putter at the real last stance during the approach.
         // If no continuous exit is safe, use only the proven stationary spot on the green.
         const exit = stage.watcher && practiceWatcherExit(round, input.rotation, stage.timeline, frame.progress, input.reducedMotion);
         const walker = travel?.companion;
-        const waitingPoint = !strokeIndex && restingPair?.partner;
-        const other = waitingPoint ? { point: waitingPoint, elevation: physicalHeightAt(waitingPoint), partner: true }
+        const waitingPoint = !strokeIndex && (restingPair?.partner ?? (!walker && stage.tee));
+        const other = waitingPoint ? { point: waitingPoint, elevation: physicalHeightAt(waitingPoint), partner: !playingPartner }
           : walker ? {
           point: walker.point, elevation: physicalHeightAt(walker.point), partner: false,
         } : exit ?? (motion.identity.club === "Putter" ? stage.watcher : null);
@@ -557,12 +618,26 @@ export function createOverlaysDiagnosticsSceneSystem(
           const walking = walker?.walking ?? (exit?.walking === true);
           const direction = walker?.walking ? { x: walker.dx, y: walker.dy } : exit?.walking ? exit.direction
             : { x: pose.point.x - point.x, y: pose.point.y - point.y };
-          const watching = golferPose({ segKind: walking ? "walk" : null, segT: 0, shot: null, reaction: null,
+          const previousLie = playingPartner ? round.shots.at(-1) : round.practicePartner.shots.at(-1);
+          const reply = !walking && !input.reducedMotion && input.practice && practiceResponse(frame.outcome,
+            previousLie?.holeId === pending.holeId && previousLie?.lieAfter === "sand");
+          if (reply && input.practice && input.viewportSize) {
+            response = input.practice.t(reply.line);
+            speech ??= layers.screenOverlay.addChild(createText({ style: { fontFamily: "Georgia, serif",
+              fontSize: 16, fontWeight: "bold", fill: 0xfff5cc, stroke: { color: 0x163a30, width: 4, join: "round" } } }));
+            speech.text = response;
+            const screen = input.worldPointToScreen(point.x + .5, point.y + .5, elevation);
+            const top = screen.y - 42 * size * input.practice.zoom - 26;
+            speech.visible = top > 45 && screen.x > 0 && screen.x < input.viewportSize.width && screen.y < input.viewportSize.height;
+            speech.position.set(Math.max(6, Math.min(input.viewportSize.width - speech.width - 6, screen.x - speech.width / 2)), top);
+          }
+          const watching = golferPose({ ...(reply && reply.pose), segKind: walking ? "walk" : null, segT: 0, shot: null, reaction: null,
             walkPhase: walking ? (walker?.distance ?? exit!.distance) * WALK_STRIDES_PER_TILE : 0,
-            facingOct: facingOctant(direction.x, direction.y, input.rotation),
+            facingOct: reply ? facingOctant(golferPoint.x - point.x, golferPoint.y - point.y, input.rotation)
+              : facingOctant(direction.x, direction.y, input.rotation),
             watchingPartner: !walking, timeSec: input.reducedMotion ? 0 : stage.timeline.elapsedAt(frame.progress) / 1000 });
           const watchFrame = poseGolfer(waiting, partner, watching,
-            worldToIso(point.x + .5, point.y + .5, elevation, input.rotation));
+            worldToIso(point.x + .5, point.y + .5, elevation, input.rotation), size);
           watcher = { point, frame: watchFrame, walking };
         }
       }
@@ -580,7 +655,27 @@ export function createOverlaysDiagnosticsSceneSystem(
       contactEffect.ellipse(at.x, at.y, 5 + (1 - fade) * 8, 2 + (1 - fade) * 3);
       contactEffect.stroke({ color: 0xfff2bf, width: 1.5, alpha: fade * .7 });
     }
-    playerDiagnostics = { shotId: motion.identity.shotId, progress: frame.progress, motionProgress: frame.motionProgress, phase: frame.fairway ? "fairway_walk" : frame.transition?.phase ?? (frame.addressing ? "address" : pose.phase),
+    // Show the ruling separately from the physical stop. Never draw a
+    // second flight, and do not disclose a drop until after the ball rests.
+    const beat = frame.outcome;
+    const ruling = pending.sharedOutcome?.relief;
+    const relief = ruling?.status === "resolved" && ruling.finalPosition && motion.reliefPosition
+      && Math.hypot(ruling.finalPosition.x - motion.reliefPosition.x, ruling.finalPosition.y - motion.reliefPosition.y) < .001
+      ? motion.reliefPosition : null;
+    const showRelief = relief && beat && (beat.kind === "penalty_area" || beat.kind === "out_of_bounds")
+      && beat.progress >= .32;
+    if (showRelief) {
+      const spot = worldToIso(relief.x + .5, relief.y + .5, physicalHeightAt(relief), input.rotation);
+      const fade = Math.min(1, (beat.progress - .32) * 4);
+      movingBall.alpha = movingShadow.alpha = 1 - fade;
+      contactEffect.circle(spot.x, spot.y - 2, 10 + 6 * (1 - fade));
+      contactEffect.stroke({ color: 0xffcf67, width: 2, alpha: fade });
+      contactEffect.circle(spot.x, spot.y - 2, 3);
+      contactEffect.fill({ color: 0xffffff, alpha: fade });
+      contactEffect.stroke({ color: 0x253c2b, width: 2, alpha: fade });
+    } else movingBall.alpha = movingShadow.alpha = 1;
+    playerDiagnostics = { ...(background && { passers: background.map(p => ({ ...p })) }), ...(response && { response }),
+      ...(showRelief && { relief: { ...relief } }), shotId: motion.identity.shotId, progress: frame.progress, motionProgress: frame.motionProgress, phase: frame.fairway ? "fairway_walk" : frame.transition?.phase ?? (frame.addressing ? "address" : pose.phase),
       ...(frame.outcome && { outcome: frame.outcome.kind }),
       point: { ...pose.point }, heightYards: pose.heightYards, ball, shadow, golferFrame, golferPoint: { ...golferPoint }, ...(watcher && { watcher }) };
   };
@@ -971,6 +1066,11 @@ export function createOverlaysDiagnosticsSceneSystem(
 
   const destroy = () => {
     clearPlayerShot();
+    company?.parent?.removeChild(company);
+    destroySceneSubtree(company ?? null);
+    company = undefined; passers = []; path = undefined; pathKey = undefined; pathSeconds = 0;
+    speech?.parent?.removeChild(speech);
+    speech?.destroy(); speech = undefined;
     movingOverlay?.parent?.removeChild(movingOverlay); destroySceneSubtree(movingOverlay);
     expectedOverlay?.parent?.removeChild(expectedOverlay); expectedOverlay?.destroy();
     movingOverlay = null; movingBall = null; movingShadow = null; contactEffect = null;
