@@ -388,6 +388,22 @@ describe("overlay and diagnostics scene ownership", () => {
     expect(scene.screenOverlay.children).toEqual([]);
   });
 
+  it("uses the active stroke to tend the Pro flag, including automatic putts, and clears stale playback", () => {
+    const scene = fixture();
+    const { round, shot, motion } = playerShot();
+    const putt = { ...motion, identity: { ...motion.identity, club: "Putter" } };
+    const approach = { ...shot, greenPutting: { strokes: [putt] } } as unknown as PlayerShotTrace;
+    scene.system.create!({ ...snapshot(), playerRound: { ...round, pendingShot: approach } });
+    const frame = playerShotPlaybackFrame("s1", .1);
+    scene.system.tick(tickInput({ playerShotPlayback: frame }));
+    expect(scene.system.tendedHoleId()).toBeUndefined();
+    scene.system.tick(tickInput({ playerShotPlayback: { ...frame, strokeIndex: 1 } }));
+    expect(scene.system.tendedHoleId()).toBe("h1");
+    scene.system.tick(tickInput({ playerShotPlayback: { ...frame, shotId: "stale", strokeIndex: 1 } }));
+    expect(scene.system.tendedHoleId()).toBeUndefined();
+    scene.system.destroy!();
+  });
+
   it("moves the light ball through frozen XYZ geometry while preserving pooled displays and hiding the future trace", () => {
     const scene = fixture();
     const { round } = playerShot();

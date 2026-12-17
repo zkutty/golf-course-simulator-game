@@ -110,7 +110,7 @@ import {
 import { createWasteAreaFieldCache } from "../game/render/wasteAreaField";
 import { createBankRamp, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
 import { bunkerContactRings, bunkerDepthAtWorld } from "../game/render/bunkerContact";
-import { BANK_RAMP_SIZE, bankExposure, parklandBunkerRamp } from "../game/render/parklandBankFinish";
+import { BANK_RAMP_SIZE, bankExposure, parklandBunkerRamp, sunlitBunkerFloor } from "../game/render/parklandBankFinish";
 import { buildHazardBankFacePlan, hazardChunkUnderlay, hazardDepthProfile, isInteriorBankFacingViewer } from "../game/render/hazardDepth";
 import { buildLandscapeBoundaryRuns } from "../game/render/landscapeEdges";
 import { buildSignedContourRibbons, shouldProjectContourRibbon } from "../game/render/contourRibbons";
@@ -951,7 +951,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
     draftTee,
     draftGreen,
     cameraState,
-    showShotPlan,
     showFixOverlay,
     failingCorridorSegments,
     golfersRef,
@@ -963,6 +962,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
     showGridOverlays,
     worldSeed,
   } = props;
+  // Builder destinations cover the cup during playback. Restore the plan for the next decision.
+  const playingStroke = props.playerRound?.phase === "flight";
+  const showShotPlan = props.showShotPlan && !playingStroke;
+  const paceBottlenecks = playingStroke ? undefined : props.paceBottlenecks;
   const courseSceneComposition = courseSceneCompositionEntry?.[0] === course
     && courseSceneCompositionEntry[1] === worldSeed
     ? courseSceneCompositionEntry[2]
@@ -1301,7 +1304,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       architectureOverlay: props.architectureOverlay,
       onArchitectureHoleSelect: props.onArchitectureHoleSelect,
       architectureWarnings: props.architectureWarnings,
-      paceBottlenecks: props.paceBottlenecks,
+      paceBottlenecks,
       showMarkers: props.showMarkers,
       showFixOverlay,
       showShotPlan,
@@ -1351,7 +1354,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     architectureWarnings: props.architectureWarnings,
     architectureOverlay: props.architectureOverlay,
     onArchitectureHoleSelect: props.onArchitectureHoleSelect,
-    paceBottlenecks: props.paceBottlenecks,
+    paceBottlenecks,
     showFixOverlay,
     failingCorridorSegments,
     showShotPlan,
@@ -1398,7 +1401,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     props.architectureWarnings,
     props.architectureOverlay,
     props.onArchitectureHoleSelect,
-    props.paceBottlenecks,
+    paceBottlenecks,
     showFixOverlay,
     failingCorridorSegments,
     showShotPlan,
@@ -3119,11 +3122,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
 
     const textureFor = (terrain: Terrain, finePathCore = false) => {
       const parklandPath = finePathCore && course.theme === "parkland" && props.colorVision === "standard" && !props.terrainPatterns;
-      const baseColor = parklandPath ? PARKLAND_PATH_COLOR : themedColors[terrain];
+      const sunlitSand = terrain === "sand" && course.theme === "parkland" && props.colorVision === "standard" && !props.terrainPatterns;
+      const baseColor = parklandPath ? PARKLAND_PATH_COLOR : sunlitSand ? 0xefe1b7 : themedColors[terrain];
       const authored = quality !== "low" && !finePathCore && props.colorVision === "standard" && !props.terrainPatterns
         ? getLandscapeMaterialField(course.theme, terrain, quality)
         : null;
-      if (authored && !authored.destroyed) return terrainScene.borrowTexture(authored);
+      if (authored && !authored.destroyed && !sunlitSand) return terrainScene.borrowTexture(authored);
       const key = [
         getBiomeDefinition(course.theme).key,
         terrain,
@@ -3132,12 +3136,15 @@ export function PixiStage(requestedProps: PixiStageProps) {
         props.terrainPatterns ? "pattern" : "plain",
         finePathCore ? "fine-compacted-core" : "standard",
         baseColor.toString(16),
+        sunlitSand ? authored?.uid : "",
       ].join(":");
       let texture = terrainScene.landscapeMaterialTextures.get(key);
       if (!texture || texture.destroyed) {
-        texture = finePathCore
-          ? createCompactedPathCoreTexture(baseColor, quality)
-          : createLandscapeMaterialTexture(terrain, baseColor, quality, props.terrainPatterns);
+        const sand = sunlitSand && authored && !authored.destroyed
+          ? sunlitBunkerFloor(authored.source.resource as CanvasImageSource, authored.width, authored.height) : null;
+        texture = sand ? new PIXI.Texture({ source: new PIXI.CanvasSource({ resource: sand, addressMode: "repeat", scaleMode: "linear" }) })
+          : finePathCore ? createCompactedPathCoreTexture(baseColor, quality)
+            : createLandscapeMaterialTexture(terrain, baseColor, quality, props.terrainPatterns);
         terrainScene.ownGeneratedTexture(texture);
         terrainScene.landscapeMaterialTextures.set(key, texture);
       }
@@ -3655,8 +3662,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
           recessedLayer.addChild(lip);
           {
             floorSeam.stroke({
-              width: isSand ? 1.8 : 1.1,
-              color: sculptedSand ? 0x654829 : isSand ? shade(bankDark, 0.55) : shade(bankDark, 0.75),
+              width: sculptedSand ? .85 : isSand ? 1.8 : 1.1,
+              color: sculptedSand ? 0xb69a67 : isSand ? shade(bankDark, 0.55) : shade(bankDark, 0.75),
               alpha: 0.7,
               cap: "round",
               join: "round",
@@ -4177,7 +4184,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const perfMark = (name: string) => overlaysDiagnostics?.markPerf(name);
 
       const list = liveActive && tickerShowGolfers !== false ? golfersRef?.current ?? [] : [];
-      holeMarkersSceneRef.current?.tick(nowMs, list);
+      holeMarkersSceneRef.current?.tick(nowMs, list, overlaysDiagnostics?.tendedHoleId());
 
       perfMark("hover+flags");
       terrainWaterSceneRef.current?.tickWater(

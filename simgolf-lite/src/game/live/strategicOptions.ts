@@ -312,7 +312,7 @@ function modernShortRecoverySpecs(course: Course, hole: Hole, from: Point, snaps
   return specs;
 }
 
-function recoverySpecs(course: Course, hole: Hole, from: Point): RecoveryCandidateSpec[] {
+function recoverySpecs(course: Course, hole: Hole, from: Point, modern = false): RecoveryCandidateSpec[] {
   const green = { ...hole.green! };
   const route = routeObstacle(course, from, green);
   const obstacle = route?.obstacle ?? null;
@@ -340,6 +340,11 @@ function recoverySpecs(course: Course, hole: Hole, from: Point): RecoveryCandida
     : lieQuality(terrainAt(course, safeRight)) > lieQuality(terrainAt(course, safeLeft))
       ? 1
       : safeLeft.y < safeRight.y ? -1 : 1;
+  const safeSide = saferSide === -1 ? safeLeft : safeRight;
+  // An open line needs no detour unless the side route offers a better lie.
+  const straight = modern && !route
+    ? targetNear(course, pointAt(from, green, Math.min(1, distance(from, safeSide) / remaining)), true)
+    : null;
   const advanceAround = saferAroundTarget(course, from, green, obstacle, positionalAdvance, saferSide);
   const directAdvance = targetNear(course, {
     x: from.x + unit(from, green).x * positionalAdvance,
@@ -349,7 +354,8 @@ function recoverySpecs(course: Course, hole: Hole, from: Point): RecoveryCandida
     {
       route: "safe",
       shape: "around",
-      target: saferSide === -1 ? safeLeft : safeRight,
+      target: straight && lieQuality(terrainAt(course, straight)) >= lieQuality(terrainAt(course, safeSide))
+        ? straight : safeSide,
       technique: "normal",
       flightProfile: "standard",
     },
@@ -637,7 +643,7 @@ export function generateRecoveryCandidates(args: {
   const modernShortRecovery = hasModernShortObstacleRecovery(args.course, args.from, args.hole.green, snapshot);
   const specs = modernShortRecovery
     ? modernShortRecoverySpecs(args.course, args.hole, args.from, snapshot, lie, args.capabilities)
-    : recoverySpecs(args.course, args.hole, args.from);
+    : recoverySpecs(args.course, args.hole, args.from, usesClubShotModel(snapshot.shotModel));
   const candidates = specs
     .filter(spec => inBounds(args.course, spec.target))
     .map((spec) => recoveryCandidate({

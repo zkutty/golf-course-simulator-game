@@ -12,6 +12,12 @@ describe("connected terrain finishes", () => {
       expect(pixel(x, 22)[0]).toBeGreaterThan(pixel(x, 22)[2]);
     }
     expect(pixel(31, 22)[0]).toBeGreaterThan(pixel(0, 22)[0]);
+    // The washed toe must meet the light floor, with no dark drawn inner ring.
+    for (const x of [0, 12, 31]) {
+      expect(pixel(x, 31)[0]).toBeGreaterThanOrEqual(pixel(x, 27)[0]);
+      expect(pixel(x, 31)[2]).toBeGreaterThan(140);
+    }
+    expect(pixel(31, 31).slice(0, 3)).toEqual([243, 229, 189]);
     expect(bankExposure(1, 0)).toBeGreaterThan(bankExposure(-1, 0));
     expect(bankExposure(0, 0)).toBe(.5);
     expect(bankExposure(.8, -.6)).toBeCloseTo(1);
