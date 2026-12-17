@@ -2121,17 +2121,23 @@ function postReliefApproach(args: FollowUpArgs, ordinary: ShotIntent): ShotInten
 
 // A sideways chip can leave another plausible chip all the way along a
 // wooded boundary. After two, look for a clean carry back onto fairway.
+// A very short tee exit already spent a stroke escaping that boundary.
 function repeatedRoughChip(args: FollowUpArgs, selected: ShotIntent): ShotIntent | null {
   const { snapshot, capabilities, course, from, recentOutcomes } = args;
   const pin = args.hole.green;
   if (selected.club !== "Chip" || args.lie !== "rough" || !snapshot || !pin
     || !usesClubShotModel(snapshot.shotModel) || recentOutcomes?.length !== 2
-    || !recentOutcomes.every(s => s.club === "Chip" && !s.penaltyStrokes
-      && s.sharedOutcome?.collision.kind === "none" && distance(s.from, s.rest) * snapshot.yardsPerTile < 24)
+    || !recentOutcomes.every(s => !s.penaltyStrokes
+      && s.sharedOutcome?.collision.kind === "none")
     || distance(recentOutcomes[0].rest, recentOutcomes[1].from) >= .1
     || distance(recentOutcomes[1].rest, from) >= .1) return null;
+  const [prior, last] = recentOutcomes;
+  const yards = (shot: LiveShotOutcome) => distance(shot.from, shot.rest) * snapshot.yardsPerTile;
   const leave = distance(from, pin);
-  if (leave * snapshot.yardsPerTile < 100) return null;
+  if (last.club !== "Chip" || yards(last) >= 24 || leave * snapshot.yardsPerTile < 100) return null;
+  const shortTeeExit = prior.lieBefore === "tee" && prior.lieAfter === "rough"
+    && yards(prior) < 30 && leave * snapshot.yardsPerTile >= 150;
+  if (!shortTeeExit && (prior.club !== "Chip" || yards(prior) >= 24)) return null;
   const profile = profileFor(capabilities, course, snapshot);
   const seeds = Array.from({ length: 16 }, (_, i) => stableHash(`${capabilities.seed}:rough-carry:${i}`));
   // Try the straightest lane first. Bound the lateral miss too, so the
@@ -2212,6 +2218,9 @@ function bankEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent | null
   const afterTree = !hitBank && args.recentOutcomes?.at(-2)?.sharedOutcome?.collision.kind === "obstacle";
   let fallback: ShotIntent | undefined;
   for (const forward of [2, 0, -2]) for (const offset of [-2, 2, -4, 4]) {
+    // A sideways lane that already cleared the initial sample is safer
+    // than retreating deeper into the grove to avoid a rare miss.
+    if (fallback && forward < 0) return fallback;
     const target = pointAt(from, pin, forward / leave, offset);
     if (!inBounds(course, target) || !playable.has(terrainAt(course, target))) continue;
     const exit = recoveryCandidate({ ...args, snapshot, profile, lie: lie as ShotLie, sampleCount: 3,
