@@ -465,8 +465,8 @@ export function scoreHole(
   const searchDomain = preparedDomain ?? prepareShotSearchDomain(course, hole);
   const projection = searchDomain.eligible ? mode : undefined;
   const elevations = course.elevations ?? [];
-  const elevationToken = searchDomain.eligible ? elevationTokenFor(elevations) : null;
-  const holeGeometry = searchDomain.eligible ? holeScoringGeometry(hole) : null;
+  const elevationToken = searchDomain.config ? elevationTokenFor(elevations) : null;
+  const holeGeometry = searchDomain.config ? holeScoringGeometry(hole) : null;
   const readCached = (key: Hole | undefined) => {
     const entry = key && holeScoreCache.get(key);
     if (entry
@@ -501,10 +501,10 @@ export function scoreHole(
   };
   // Each normalized tile is stable for this synchronous score. Record its
   // first direct read once, keeping the ordered dependency map for cache checks.
-  const recordedTerrain = searchDomain.eligible && course.tiles.length <= COURSE_WIDTH * COURSE_HEIGHT
+  const recordedTerrain = searchDomain.config && course.tiles.length <= COURSE_WIDTH * COURSE_HEIGHT
     ? new Uint8Array(course.tiles.length)
     : null;
-  const grid = searchDomain.eligible ? {
+  const grid = searchDomain.config ? {
     terrain(index: number) {
       const terrain = course.tiles[index];
       if ((recordedTerrain === null || !recordedTerrain[index]) && Number.isInteger(index) && index >= 0) {
@@ -593,7 +593,7 @@ export function scoreCourseHoles(course: Course, mode?: ScoreProjection, options
       scoreHole(effectiveCourse, hole, index, searchDomain, "rating", options?.matchingSourceHoles?.[index])
     )) };
   }
-  const everOptimized = !!cached?.everOptimized || searchDomain.eligible;
+  const everOptimized = !!cached?.everOptimized || searchDomain.config !== null;
   if (mode === "overview" && searchDomain.eligible) {
     const holes = effectiveCourse.holes.map((hole, index) => scoreHole(effectiveCourse, hole, index, searchDomain, "overview"));
     const result = summarizeCourseHoles(effectiveCourse, holes);

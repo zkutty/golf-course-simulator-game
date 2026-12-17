@@ -6,7 +6,7 @@ import { evalShotExpectedCost } from "./evalShotExpectedCost";
 import { BALANCE } from "../../balance/balanceConfig";
 import { courseWithEffectiveSurfaces } from "../../conditions/surfaceCare";
 import { elevationAtFrozenPoint, type ShotSlopeContext } from "../../models/shotSlope";
-import { scoringSlopeReads, scoringShotFloor } from "./shotSearchDomain";
+import { scoringSlopeReads, scoringShotFloor, scoringUsesHeuristic } from "./shotSearchDomain";
 
 export interface ShotPlanStep {
   from: Point;
@@ -175,7 +175,7 @@ export function solveShotsToGreen(args: {
   // differences telescope and route length cannot beat the straight line.
   // No lie can carry farther than the golfer's longest full shot.
   // Custom bags have no stable registry order. Keep their existing heap tie breaks.
-  const reach = golfer.clubs.every(c => LEGACY_SOLVER_CLUB_PROFILES[golfer.name]?.some(entry => entry.name === c.name))
+  const reach = scoringUsesHeuristic(course) && golfer.clubs.every(c => LEGACY_SOLVER_CLUB_PROFILES[golfer.name]?.some(entry => entry.name === c.name))
     ? Math.max(...golfer.clubs.map(c => c.carryYards)) * 1.05 : 0;
   const readHeight = scoringSlopeReads(course)?.elevation;
   const estimate = (p: Point) => {

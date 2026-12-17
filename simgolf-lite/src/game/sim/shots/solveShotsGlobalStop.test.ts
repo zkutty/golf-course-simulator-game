@@ -318,3 +318,32 @@ it("requires three strokes over 590 yards and keeps the designer's manual par", 
   expect(score.autoPar).toBe(5);
   expect(score.par).toBe(4);
 });
+
+it("keeps unnormalized hole records on the original route ordering and declines accessors", () => {
+  const course = { ...fixture(38, 9), yardsPerTile: 10 };
+  const hole = course.holes[0];
+  Object.setPrototypeOf(hole, { displayName: "practice" });
+  const search = actualPrepare(course);
+  expect(search.eligible).toBe(false);
+  expect(search.config).not.toBeNull();
+  const args = argsFor(course);
+  const oracle = actualSolve(args);
+  expect(oracle.plan.length).toBeGreaterThan(1);
+  domain.withShotSearchDomain(course, search, () => {
+    expect(domain.scoringUsesHeuristic(course)).toBe(false);
+    expect(domain.scoringShotFloor(course, args.tee, args.green, args.golfer)).toBe(1);
+    expect(actualSolve(args)).toStrictEqual(oracle);
+  });
+  expect(actualScore(course)).toStrictEqual(originalScore(course));
+  const cold = holes.__getHoleScoreCacheStatsForTests().misses;
+  const edited = { ...course, elevations: course.elevations.slice() };
+  edited.elevations[0]++;
+  expect(holes.scoreSelectedCourseHole(edited, 0)).toStrictEqual(actualScore(course).holes[0]);
+  expect(holes.__getHoleScoreCacheStatsForTests().misses).toBe(cold + 1);
+  const trap = () => { throw new Error("must not invoke a hole getter"); };
+  Object.setPrototypeOf(hole, Object.defineProperty({}, "parManual", { get: trap }));
+  expect(actualPrepare(course)).toEqual({ eligible: false, config: null });
+  Object.setPrototypeOf(hole, null);
+  getter(hole, "tee", trap);
+  expect(actualPrepare(course)).toEqual({ eligible: false, config: null });
+});

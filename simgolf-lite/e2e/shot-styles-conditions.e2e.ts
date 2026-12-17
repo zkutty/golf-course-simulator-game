@@ -166,12 +166,12 @@ async function setup(page: Page, scenario: "obstacle" | "water" | "slopes", rota
   if (!origin || !bounds) throw new Error("Missing camera projection.");
   await page.mouse.move(bounds.x + origin.x, bounds.y + origin.y);
   for (let step = 0; step < 8; step++) {
-    if (scenario === "water") {
-      await page.waitForFunction(() => {
-        const camera = window.__coursecraftPixiTest!.cameraTransform()?.camera;
-        return camera && Math.abs(camera.zoom - camera.targetZoom) < .0001;
-      });
-    }
+    // Measure settled zoom before deciding on another wheel step. A second
+    // step during the tween can put the sidehill target behind the shot HUD.
+    await page.waitForFunction(() => {
+      const camera = window.__coursecraftPixiTest!.cameraTransform()?.camera;
+      return camera && Math.abs(camera.zoom - camera.targetZoom) < .0001;
+    });
     const zoom = await page.evaluate(() => window.__coursecraftPixiTest!.cameraTransform()?.camera.zoom ?? 0);
     if (zoom >= .65) break;
     await page.mouse.wheel(0, -120);
@@ -237,10 +237,9 @@ async function commit(page: Page, club: string, target: { x: number; y: number }
     "aim pointer exit must land on uncovered interior canvas").toBe(true);
   const screen = await page.evaluate((target) => window.__coursecraftPixiTest!.tileToScreen(target.x, target.y), target);
   if (!screen) throw new Error("Missing aim projection.");
-  if (requireWaterAim) {
-    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y) === document.querySelector(".cc-pixi-stage canvas"),
-      { x: bounds.x + screen.x, y: bounds.y + screen.y }), "water aim must hit uncovered canvas").toBe(true);
-  }
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y) === document.querySelector(".cc-pixi-stage canvas"),
+    { x: bounds.x + screen.x, y: bounds.y + screen.y }),
+  requireWaterAim ? "water aim must hit uncovered canvas" : "aim must hit uncovered canvas").toBe(true);
   await page.locator(".cc-pixi-stage").click({ position: screen });
   await page.mouse.move(pointerExit.x, pointerExit.y);
   await expect.poll(async () => Math.hypot((await round(page)).aim.x - target.x, (await round(page)).aim.y - target.y)).toBeLessThan(1);

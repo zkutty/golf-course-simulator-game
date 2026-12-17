@@ -8,6 +8,7 @@ import type { GolferProfile } from "../golferProfiles";
 type Scalar = string | number;
 export interface ShotSearchDomain {
   readonly eligible: boolean;
+  /** A validated cost floor can still be used when whole-course projections decline. */
   readonly config: readonly Scalar[] | null;
 }
 
@@ -110,7 +111,7 @@ export function sameShotSearchDomain(a: ShotSearchDomain, b: ShotSearchDomain): 
 export function shotSearchConfigUnchanged(domain: ShotSearchDomain, everOptimized = false): boolean {
   // A declined-from-start summary keeps its original identity-cache policy.
   // A downgraded optimized summary must miss when support is restored.
-  if (!domain.eligible) return !everOptimized || searchConfig() === null;
+  if (!domain.config) return !everOptimized || searchConfig() === null;
   return sameConfig(domain.config, searchConfig());
 }
 
@@ -129,14 +130,28 @@ export function prepareShotSearchDomain(course: Course, selectedHole?: Hole): Sh
     || !dataArray(course.obstacles, (value) => dataRecord(value) && finite(value.x) && finite(value.y)
       && (value.type === "tree" || value.type === "bush" || value.type === "rock"))) return declined;
   const holes = selectedHole ? [selectedHole] : course.holes;
-  if (!dataArray(holes, (value) => dataRecord(value) && (value.tee === null || point(value.tee))
-    && (value.green === null || point(value.green)))) return declined;
-  return { eligible: true, config };
+  // A record with its own data endpoints can use the proven stroke floor
+  // even with a custom prototype. Keep whole-course projection, cache
+  // identity and heuristic ordering distinct from a normalized course.
+  let eligible = true;
+  if (!dataArray(holes, (value) => {
+    if (!dataRecord(value)) {
+      if (value === null || typeof value !== "object") return false;
+      const prototype = Object.getPrototypeOf(value);
+      if ((prototype !== null && !dataRecord(prototype))
+        || !Object.hasOwn(value, "tee") || !Object.hasOwn(value, "green")
+        || !Reflect.ownKeys(value).every(key => "value" in Object.getOwnPropertyDescriptor(value, key)!)) return false;
+      eligible = false;
+    }
+    const hole = value as Hole;
+    return (hole.tee === null || point(hole.tee)) && (hole.green === null || point(hole.green));
+  })) return declined;
+  return { eligible, config };
 }
 
 /** Only holes.ts binds its newly owned trackedCourse, for this synchronous call. */
 export function withShotSearchDomain<T>(course: Course, domain: ShotSearchDomain, operation: () => T, grid?: ScoringGridReaders): T {
-  if (!domain.eligible) return operation();
+  if (!domain.config) return operation();
   const previous = ownedContexts.get(course);
   ownedContexts.set(course, { domain, grid });
   try { return operation(); }
@@ -152,6 +167,10 @@ export function scoringTerrainReader(course: Course): ScoringGridReaders["terrai
 
 export function scoringSlopeReads(course: Course): FrozenShotSlopeReads | undefined {
   return ownedContexts.get(course)?.grid?.slope;
+}
+
+export function scoringUsesHeuristic(course: Course): boolean {
+  return ownedContexts.get(course)?.domain.eligible === true;
 }
 
 export function scoringShotFloor(course: Course, tee: Point, green: Point, golfer: GolferProfile): 0 | 1 {

@@ -152,6 +152,10 @@ test("DesignDock keeps geometry stable across inspector and card states", async 
   await oak.focus();
   await expect(oak).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  const pine = page.getByTestId("design-card-plant-parkland-white-pine");
+  await expect(pine).toBeFocused();
+  await expect(pine).toHaveAccessibleName(/^Eastern white pine\./);
+  await page.keyboard.press("ArrowDown");
   await expect(shrub).toBeFocused();
 
   const palette = page.getByTestId("design-palette-nature");

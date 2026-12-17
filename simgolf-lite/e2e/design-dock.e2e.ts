@@ -107,10 +107,14 @@ test("registry Design dock supports keyboard, touch, responsive layout, and exac
 
   await natureTab.click();
   const naturePalette = page.getByTestId("design-palette-nature");
-  await expect(naturePalette.getByRole("option")).toHaveCount(16);
+  await expect(naturePalette.getByRole("option")).toHaveCount(17);
   const oak = page.getByTestId("design-card-plant-parkland-oak");
   await oak.focus();
   await expect(oak).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  const pine = page.getByTestId("design-card-plant-parkland-white-pine");
+  await expect(pine).toBeFocused();
+  await expect(pine).toHaveAccessibleName(/^Eastern white pine\./);
   await page.keyboard.press("ArrowDown");
   const shrub = page.getByTestId("design-card-plant-parkland-wild-shrub");
   await expect(shrub).toBeFocused();
