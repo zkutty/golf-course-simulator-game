@@ -281,16 +281,19 @@ export function HUD(props: {
   const costMult = pressure.terrainCostMult;
   const audio = useAudio();
 
-  const cartRentals = useMemo(() => editorMode === "BUILDING"
+  const showEditor = activeTab === "Editor";
+  const cartRentals = useMemo(() => showEditor && editorMode === "BUILDING"
     ? normalizeM51CourseMobilityState(course.m51, course).cartRentals
-    : undefined, [course, editorMode]);
+    : undefined, [course, editorMode, showEditor]);
   const shotView = useMemo(() => editorShotView(course), [course]);
+  // The full active-hole result also satisfies the overview's scoring request.
+  const activeHole = useMemo(() => showEditor ? scoreSelectedCourseHole(shotView, activeHoleIndex) : undefined,
+    [activeHoleIndex, shotView, showEditor]);
   const holeSummary = useMemo(() => scoreCourseHoles(shotView, "overview"), [shotView]);
   const price = useMemo(() => showMetrics ? Math.round(priceAttractiveness(course) * 100) : 0, [course, showMetrics]);
   const liveDemand = useMemo(() => showMetrics ? demandBreakdown(course, world) : null, [course, showMetrics, world]);
   const greenKeeping = useMemo(() => showUpgrades ? greenKeepingOverview(course, world) : null, [course, showUpgrades, world]);
   const greenProgram = useMemo(() => normalizeGreenProgram(course.greenProgram), [course.greenProgram]);
-  const activeHole = useMemo(() => activeTab === "Editor" ? scoreSelectedCourseHole(shotView, activeHoleIndex) : undefined, [activeTab, activeHoleIndex, shotView]);
   const holeDef = course.holes[activeHoleIndex];
   const distanceTiles =
     holeDef?.tee && holeDef?.green ? computeHoleDistanceTiles(holeDef.tee, holeDef.green) : null;
@@ -318,6 +321,7 @@ export function HUD(props: {
     : undefined, [course, world, objectivesOpen, props.publicThreeHoleOperation]);
 
   const vibe = useMemo(() => {
+    if (viewMode !== "COZY") return null;
     const complete = holeSummary.holes.filter((h) => h.isComplete && h.isValid);
     const avgAest =
       complete.length === 0
@@ -351,8 +355,8 @@ export function HUD(props: {
           ? "★★★☆☆"
           : "★★☆☆☆";
 
-    return { vibeLabel, sentiment, stars, avgAest, avgDiff, slope };
-  }, [course, holeSummary, rating?.slope]);
+    return { vibeLabel, sentiment, stars };
+  }, [course, holeSummary, rating?.slope, viewMode]);
 
   const validHoles = useMemo(() => {
     return holeSummary.holes.filter((h) => h.isComplete && h.isValid).length;
@@ -589,7 +593,7 @@ export function HUD(props: {
               </div>
             </>
           )}
-          {viewMode === "COZY" && (
+          {vibe && (
             <div style={{ display: "grid", gap: 6 }}>
               <div data-tooltip="A quick summary of the course's atmosphere, based on condition, satisfaction, and recent results." style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                 <div style={{ fontSize: 12, color: "#6b7280" }}><T id="auto.ui.hud.vibe" /></div>

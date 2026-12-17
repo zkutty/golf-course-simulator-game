@@ -1,4 +1,4 @@
-import { editorShotView } from "./game/editor/shotView";
+import { editorMinimapView, editorShotSetupView, editorShotView } from "./game/editor/shotView";
 import { movingTool, type PlacementContext, type PlacementReceipt } from "./game/render/placementFeedback";
 import { resetPathPreviewTelemetry } from "./game/render/pathPreviewTelemetry";
 import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, useCallback, type CSSProperties } from "react";
@@ -218,7 +218,7 @@ import { INITIAL_SCREEN_FLOW, reduceScreenFlow } from "./app/screenFlow";
 import { PauseOverlay } from "./ui/appShell/PauseOverlay";
 import { LoadingCard } from "./ui/appShell/LoadingCard";
 import { LIVE, type SpeedName } from "./game/live/liveConfig";
-import { courseForCourseSetup, dailyPinFallbacks, getParSetting, getPinPosition, getTeeBox, TEE_SETS, validateHoleCourseSetup, withNormalizedHoleSetup } from "./game/models/courseSetup";
+import { dailyPinFallbacks, getParSetting, getPinPosition, getTeeBox, TEE_SETS, validateHoleCourseSetup, withNormalizedHoleSetup } from "./game/models/courseSetup";
 import { eventMatchesBinding } from "./accessibility/keybindings";
 import { T } from "./i18n/T";
 import { ambientMixFor, audioSurfaceFor, distanceVolume, musicContextFor, worldAmbienceEnabledFor } from "./audio/environment";
@@ -2665,40 +2665,33 @@ export default function App() {
   }, [paneSize.width, paneSize.height, course.width, course.height]);
 
   const shotView = useMemo(() => editorShotView(course), [course]);
-  const minimapCourse = useMemo(() => courseForLayout(shotView, activeLayout.id), [shotView, activeLayout.id]);
+  const mapView = useMemo(() => editorMinimapView(course), [course]);
+  const minimapCourse = useMemo(() => courseForLayout(mapView, activeLayout.id), [mapView, activeLayout.id]);
   const activeSetupCourse = useMemo(
-    () => courseForCourseSetup(shotView, selectedTeeSet, shotView.activePinRotation ?? "A"),
+    () => editorShotSetupView(shotView, selectedTeeSet, shotView.activePinRotation ?? "A"),
     [shotView, selectedTeeSet],
   );
   // Validate-hole deliberately uses the same persisted member/A course view
   // as tutorialCanAdvance. Inspector tee/pin exploration must not change the
   // issue, overlay cells, or repair action that the guide is describing.
-  const activeHoleAuthorityCourse = activeTutorial?.stage === "validate-hole" ? course : activeSetupCourse;
-  const activeHoleScore = useMemo(
-    () => scoreSelectedCourseHole(activeHoleAuthorityCourse, activeHoleIndex),
-    [activeHoleAuthorityCourse, activeHoleIndex],
-  );
-  const activePath = activeHoleScore?.path ?? [];
+  const activeHoleAuthorityCourse = activeTutorial?.stage === "validate-hole" ? shotView : activeSetupCourse;
+  const readActiveHoleScore = useMemo(() => {
+    let score: ReturnType<typeof scoreSelectedCourseHole>;
+    return () => (score ??= scoreSelectedCourseHole(activeHoleAuthorityCourse, activeHoleIndex));
+  }, [activeHoleAuthorityCourse, activeHoleIndex]);
+  const activeHoleScore = screen === "game" && showShotPlan && !openingMarker ? readActiveHoleScore() : undefined;
   const activeShotRoute = useMemo(
     () => presentCompleteShotRoute(activeHoleScore),
     [activeHoleScore],
   );
 
-  // Extract failing corridor segments for overlay
-  const activeHoleEvaluation = useMemo(
-    () =>
-      perfProfiler.measure('evaluateHole', () =>
-        evaluateHole(
-          activeHoleAuthorityCourse,
-          activeHoleAuthorityCourse.holes[activeHoleIndex],
-          activeHoleIndex,
-          costMult,
-        )
-      ),
-    [activeHoleAuthorityCourse, activeHoleIndex, costMult]
-  );
+  const evaluatedHole = activeHoleAuthorityCourse.holes[activeHoleIndex];
+  const needsHoleEvaluation = screen === "game" && (holeEditMode === "hole" || showFixOverlay);
+  const activeHoleEvaluation = useMemo(() => needsHoleEvaluation && evaluatedHole
+    ? perfProfiler.measure("evaluateHole", () => evaluateHole(course, evaluatedHole, activeHoleIndex, costMult))
+    : null, [needsHoleEvaluation, course, evaluatedHole, activeHoleIndex, costMult]);
   const failingCorridorSegments = useMemo(() => {
-    const fairwayIssue = activeHoleEvaluation.issues.find((i) => i.code === "FAIRWAY_CONTINUITY");
+    const fairwayIssue = activeHoleEvaluation?.issues.find((i) => i.code === "FAIRWAY_CONTINUITY");
     return fairwayIssue?.metadata?.failingSegments ?? [];
   }, [activeHoleEvaluation]);
 
@@ -2713,7 +2706,8 @@ export default function App() {
     }
     const holeIndex = tutorialValidationHoleIndex(summary.holes, activeHoleIndex);
     if (holeIndex < 0) return { canContinue: false, holeIndex: null, issue: null, canShowFixOverlay: false };
-    const evaluation = evaluateHole(course, course.holes[holeIndex], holeIndex, costMult);
+    const evaluation = (holeIndex === activeHoleIndex && activeHoleEvaluation)
+      || evaluateHole(course, course.holes[holeIndex], holeIndex, costMult);
     const fairwayIssue = evaluation.issues.find((issue) =>
       issue.code === "FAIRWAY_CONTINUITY" && (issue.metadata?.failingSegments?.length ?? 0) > 0,
     );
@@ -2723,7 +2717,7 @@ export default function App() {
       issue: summary.holes[holeIndex].issues[0] ?? evaluation.issues[0]?.title ?? "This hole",
       canShowFixOverlay: !!fairwayIssue,
     };
-  }, [activeHoleIndex, activeTutorial?.stage, costMult, course]);
+  }, [activeHoleEvaluation, activeHoleIndex, activeTutorial?.stage, costMult, course]);
 
   // Hole edit mode functions
   function enterHoleEditMode(holeIndex: number, teeSet: TeeSet = selectedTeeSet) {
@@ -3380,15 +3374,20 @@ export default function App() {
     let textRatings: ReturnType<typeof deriveTextRatings> | undefined;
     const getTextRatings = () => (textRatings ??= deriveTextRatings());
     const shotEvidenceInputsById = live.captureShotEvidenceInputs();
-    const textSurfaceCareSummary = surfaceCareConditionSummary(course);
-    const textGreenKeeping = greenKeepingOverview(course, world);
-    const textSurfaceCareEvidence = observedSurfaceCareEvidence(course);
-    const textSurfaceCarePresentation = surfaceCarePresentationSummary({
-      course,
-      quality: resolvedGraphicsQuality,
-      seed: world.runSeed,
-      reducedMotion: appProfile.accessibility.reducedMotion || !effectiveAnimations,
-    });
+    function deriveTextCare() {
+      const textSurfaceCareSummary = surfaceCareConditionSummary(course);
+      const textGreenKeeping = greenKeepingOverview(course, world);
+      const textSurfaceCareEvidence = observedSurfaceCareEvidence(course);
+      const textSurfaceCarePresentation = surfaceCarePresentationSummary({
+        course,
+        quality: resolvedGraphicsQuality,
+        seed: world.runSeed,
+        reducedMotion: appProfile.accessibility.reducedMotion || !effectiveAnimations,
+      });
+      return { textSurfaceCareSummary, textGreenKeeping, textSurfaceCareEvidence, textSurfaceCarePresentation };
+    }
+    let textCare: ReturnType<typeof deriveTextCare> | undefined;
+    const getTextCare = () => (textCare ??= deriveTextCare());
     function viewportText() {
       const view = minimapViewport.getSnapshot();
       return {
@@ -3398,7 +3397,24 @@ export default function App() {
         visibleEstateBounds: view?.bounds ?? null,
       };
     }
-    const renderText = () => JSON.stringify({
+    function textActiveRoute() {
+      const score = readActiveHoleScore();
+      const route = activeShotRoute ?? presentCompleteShotRoute(score);
+      return route ? {
+        teeSet: selectedTeeSet,
+        pinRotation: activeHoleAuthorityCourse.activePinRotation ?? "A",
+        tee: activeHoleAuthorityCourse.holes[activeHoleIndex]?.tee ?? null,
+        pin: activeHoleAuthorityCourse.holes[activeHoleIndex]?.green ?? null,
+        par: score?.par ?? null,
+        fullShots: route.fullShots,
+        segments: route.fullShots,
+        semanticTargets: route.destinations.length,
+        geometrySamples: route.geometry.length,
+        expectedPutts: route.expectedPutts,
+        plannedStrokes: route.plannedStrokes,
+      } : null;
+    }
+    const renderTextData = ({ textSurfaceCareSummary, textGreenKeeping, textSurfaceCareEvidence, textSurfaceCarePresentation }: ReturnType<typeof deriveTextCare>) => ({
       coordinateSystem: "tile coordinates; origin top-left, +x right, +y down",
       screen,
       screenBase: flow.base,
@@ -3825,19 +3841,7 @@ export default function App() {
         decorationSpan,
         decorationAction,
         activeHole: activeHoleIndex + 1,
-        activeRoute: activeShotRoute ? {
-          teeSet: selectedTeeSet,
-          pinRotation: activeHoleAuthorityCourse.activePinRotation ?? "A",
-          tee: activeHoleAuthorityCourse.holes[activeHoleIndex]?.tee ?? null,
-          pin: activeHoleAuthorityCourse.holes[activeHoleIndex]?.green ?? null,
-          par: activeHoleScore?.par ?? null,
-          fullShots: activeShotRoute.fullShots,
-          segments: activeShotRoute.fullShots,
-          semanticTargets: activeShotRoute.destinations.length,
-          geometrySamples: activeShotRoute.geometry.length,
-          expectedPutts: activeShotRoute.expectedPutts,
-          plannedStrokes: activeShotRoute.plannedStrokes,
-        } : null,
+        activeRoute: textActiveRoute(),
         selectedTeeSet,
         setupPlacement: setupPlacement ? { kind: setupPlacement.kind, key: setupPlacement.key } : null,
         teePlacementPending: pendingTeePlacement ? { teeSet: pendingTeePlacement.teeSet, point: pendingTeePlacement.point, netCost: pendingTeePlacement.netCost } : null,
@@ -3890,13 +3894,14 @@ export default function App() {
         };
       }),
     });
+    const renderText = () => JSON.stringify(renderTextData(getTextCare()));
     window.render_game_to_text = renderText;
     window.advanceTime = live.advanceTime;
     return () => {
       if (window.render_game_to_text === renderText) delete window.render_game_to_text;
       if (window.advanceTime === live.advanceTime) delete window.advanceTime;
     };
-  }, [activeHoleAuthorityCourse.activePinRotation, activeHoleAuthorityCourse.holes, activeHoleIndex, activeHoleScore?.par, activeLayout.id, activeOperatingCourse, activePlayerRound, activeShotRoute, activeTutorial, architectureReport, getArchitectureReview, appProfile.accessibility.colorVision, appProfile.accessibility.reducedMotion, appProfile.achievements.earned.length, appProfile.gameplay.tickerVisible, appProfile.graphics.quality, appProfile.graphics.treeSway, appProfile.graphics.waterAnimation, appProfile.tutorialCompleted, audioCameraCenter, course, decorationAction, decorationKind, decorationRotation, decorationSpan, designDockVisible, economicPressure, editorMode, effectiveAnimations, fineGreenBrush, fineGreenRadius, fixtureGraphicsQuality, flow.base, flow.modal, flow.paused, followSelected, holeEditMode, live, m52ReferenceCamera, minimapViewport, openingEvidence, openingMarker, openingPlaybackUi.following, openingPlaybackUi.running, openingPlaybackUi.speed, pendingTeePlacement, pendingWeekReport, photoMode, playerPro, playerProSocialText, playerRoundLocksEditing, playerShotAim, playerPlayback.frameRef, records, resolvedGraphicsQuality, screen, seasonalPresentation, selected, selectedDesignItemId, selectedParcelId, selectedPlantId, selectedTeeSet, setupPlacement, showArchitectureReview, showCampaign, showCourseManager, showLandOffice, showLivingClub, showLiveOverview, showPlayerPro, showProgression, showPropertyManagement, showRetention, showSeasonsLegacy, showTournaments, terrainTool, tutorialProgress, viewMode, workspace, world]);
+  }, [activeHoleAuthorityCourse.activePinRotation, activeHoleAuthorityCourse.holes, activeHoleIndex, activeLayout.id, activeOperatingCourse, activePlayerRound, activeShotRoute, activeTutorial, architectureReport, getArchitectureReview, appProfile.accessibility.colorVision, appProfile.accessibility.reducedMotion, appProfile.achievements.earned.length, appProfile.gameplay.tickerVisible, appProfile.graphics.quality, appProfile.graphics.treeSway, appProfile.graphics.waterAnimation, appProfile.tutorialCompleted, audioCameraCenter, course, decorationAction, decorationKind, decorationRotation, decorationSpan, designDockVisible, economicPressure, editorMode, effectiveAnimations, fineGreenBrush, fineGreenRadius, fixtureGraphicsQuality, flow.base, flow.modal, flow.paused, followSelected, holeEditMode, live, m52ReferenceCamera, minimapViewport, openingEvidence, openingMarker, openingPlaybackUi.following, openingPlaybackUi.running, openingPlaybackUi.speed, pendingTeePlacement, pendingWeekReport, photoMode, playerPro, playerProSocialText, playerRoundLocksEditing, playerShotAim, playerPlayback.frameRef, readActiveHoleScore, records, resolvedGraphicsQuality, screen, seasonalPresentation, selected, selectedDesignItemId, selectedParcelId, selectedPlantId, selectedTeeSet, setupPlacement, showArchitectureReview, showCampaign, showCourseManager, showLandOffice, showLivingClub, showLiveOverview, showPlayerPro, showProgression, showPropertyManagement, showRetention, showSeasonsLegacy, showTournaments, terrainTool, tutorialProgress, viewMode, workspace, world]);
 
   useEffect(() => {
     if (import.meta.env.MODE !== "e2e") return;
@@ -5495,7 +5500,8 @@ export default function App() {
     if (!hole.tee || !hole.green) return;
 
     // Use the active path if available, otherwise use straight line from tee to green
-    const centerline = activePath.length >= 2 ? activePath : [hole.tee, hole.green];
+    const activePath = readActiveHoleScore()?.path;
+    const centerline = activePath && activePath.length >= 2 ? activePath : [hole.tee, hole.green];
     
     // Convert width from yards to tiles (half-width for radius)
     const radiusTiles = (widthYards / 2) / course.yardsPerTile;
@@ -6408,7 +6414,8 @@ export default function App() {
   const wizardHole = course.holes[activeHoleIndex];
   const wizardComplete = !!wizardHole?.tee && !!wizardHole.green;
   const showLocalControls = !!(live.canOpenLocalHole || live.localPlay?.playing);
-  const checkAdmission = wizardComplete && (showLocalControls || activeTutorial?.stage === "place-hole");
+  const checkAdmission = wizardComplete && (activeTutorial?.stage === "place-hole"
+    || (showLocalControls && !activeTutorial && (holeEditMode === "hole" || editorMode === "HOLE_WIZARD")));
   const admission = useMemo(() => checkAdmission ? localHoleEligibility(course, activeHoleIndex) : null,
     [checkAdmission, course, activeHoleIndex]);
   const visitReview = reviewedVisits && reviewedVisits.scope.courseId === activeLayout.id
@@ -7315,7 +7322,7 @@ export default function App() {
 
         <div className="cc-sidebar-frame">
           <div className="cc-design-dock-host" data-design-dock-host />
-          {holeEditMode === "hole" ? (
+          {holeEditMode === "hole" && activeHoleEvaluation ? (
             <div
               style={{
                 display: "flex",

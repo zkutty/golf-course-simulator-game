@@ -1,3 +1,4 @@
+import { preservesItineraries } from "../game/live/objectEdits";
 import { createDayAdvanceRequest, runDayAdvanceChunk, type DayAdvanceRequest } from "../game/live/dayAdvance";
 import { acquireFocusedShot, focusedShotAudioEvents, focusedShotMatches, projectFocusedShot, restoreFocusedShot, snapshotFocusedShot, type FocusedShotOwner } from "../game/live/focusedShot";
 import { advanceShotPacingCursor, shotPacingFrame } from "../game/live/shotPacing";
@@ -470,16 +471,16 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   // golfers already on the course so they don't walk a stale itinerary. The
   // reducer replaces these arrays on every edit, while daily condition updates
   // keep the same references — so identity comparison isolates real edits.
-  const geomRef = useRef({ tiles: course.tiles, holes: course.holes, obstacles: course.obstacles, buildings: course.buildings, activePinRotation: course.activePinRotation ?? "A" });
+  const geomRef = useRef(course);
   useEffect(() => {
     const course = courseRef.current;
     const prev = geomRef.current;
-    const pinChanged = prev.activePinRotation !== (course.activePinRotation ?? "A");
+    const pinChanged = (prev.activePinRotation ?? "A") !== (course.activePinRotation ?? "A");
     const changed = pinChanged ||
       prev.tiles !== course.tiles ||
       prev.holes !== course.holes ||
       prev.obstacles !== course.obstacles ||
-      prev.buildings !== course.buildings;
+      prev.buildings !== course.buildings || prev.decorations !== course.decorations;
     const live = liveRef.current;
     courseCanReceiveArrivalsRef.current = null;
     if (enabled && live && ensureOpeningDayArrivals(live, course, worldRef.current, operationPolicyRef.current)) {
@@ -491,11 +492,15 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       else if (changed && !skipNextReconcileRef.current) reconcileLocalPractice(live.localPractice, course, worldRef.current);
       setPractice(localPracticeView(live.localPractice));
     }
+    geomRef.current = course;
     if (!changed) return;
-    geomRef.current = { tiles: course.tiles, holes: course.holes, obstacles: course.obstacles, buildings: course.buildings, activePinRotation: course.activePinRotation ?? "A" };
     const skipGolferReconcile = skipNextReconcileRef.current;
     skipNextReconcileRef.current = false;
     if (skipGolferReconcile) return;
+    if (enabled && live && !pinChanged) {
+      live.walkCache.clear();
+      if (preservesItineraries(prev, course, live.golfers)) return;
+    }
     clearRequest();
     clearFocus();
     if (enabled && live && live.golfers.length > 0) {

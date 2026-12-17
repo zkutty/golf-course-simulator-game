@@ -976,7 +976,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
     if (!appReady || courseSceneComposition) return;
     const derivePlan = sceneCameraDeriversRef.current?.[0];
     if (!derivePlan) return;
-    setCourseSceneCompositionEntry([course, worldSeed, derivePlan({ course, seed: worldSeed }, currentCourseCompositionRef.current)]);
+    const next: SourceSceneComposition = [course, worldSeed, derivePlan({ course, seed: worldSeed }, currentCourseCompositionRef.current)];
+    // The scene host runs later in this same effect pass, before React
+    // commits the camera state. Give both consumers the plan for this edit.
+    currentCourseCompositionRef.current = next;
+    setCourseSceneCompositionEntry(next);
   }, [appReady, course, courseSceneComposition, worldSeed]);
   const effectiveTiles = useMemo(() => effectiveSurfaceTilesForRenderer(
     course.tiles,

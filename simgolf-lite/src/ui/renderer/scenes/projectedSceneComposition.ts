@@ -36,8 +36,10 @@ export function createSceneCompositionForSync(
         const source = readSource?.();
         const { course } = snapshot;
         if (source && source[0] === course && source[1] === snapshot.worldSeed
-          && course.tiles === snapshot.effectiveTiles && course.obstacles === snapshot.obstacles
-          && course.holes === snapshot.holes) activePlan = source[2];
+          && course.obstacles === snapshot.obstacles && course.holes === snapshot.holes
+          // A surface-care projection can allocate a copy with no changed lies.
+          && (course.tiles === snapshot.effectiveTiles || (course.tiles.length === snapshot.effectiveTiles.length
+            && course.tiles.every((tile, i) => tile === snapshot.effectiveTiles[i])))) activePlan = source[2];
       }
       return activePlan ??= deriveProjectedSceneComposition(snapshot, derive);
     },

@@ -433,6 +433,7 @@ describe("natural props scene ownership", () => {
       return result;
     };
     expect(readFromHost(input)).toBe(plan);
+    expect(readFromHost({ ...input, effectiveTiles: [...input.effectiveTiles] })).toBe(plan);
     expect(derive).not.toHaveBeenCalled();
 
     const effectiveTiles = [...input.effectiveTiles];

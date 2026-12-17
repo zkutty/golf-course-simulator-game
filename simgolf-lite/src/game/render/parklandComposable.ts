@@ -1,3 +1,4 @@
+import { groundProjector } from "./parklandGroundGeometry";
 import { fairwayUnderSand } from "./parklandBankFinish";
 import { destroySceneSubtree } from "./destroySceneSubtree";
 import * as PIXI from "pixi.js";
@@ -652,24 +653,27 @@ export function appendParklandSemanticFields(
   stageMesh?: (mesh: PIXI.Mesh) => void,
   reuseVertices: false | "within-cell" = false,
   surface?: FairwaySurface,
+  projectGround?: ReturnType<typeof groundProjector>,
 ): readonly ParklandComposableSemantic[] {
   const drawn: ParklandComposableSemantic[] = [];
   for (const semantic of PARKLAND_COMPOSABLE_SEMANTICS) {
     const entries = components
       .filter((component) => component.terrain === semantic)
       .flatMap((component) => component.cells.map((cell) => ({ cell, component })));
-    const mesh = createParklandComposableMesh(
-      semanticFields?.[semantic] ?? undercoat,
-      entries,
-      courseWidth,
-      subdivisions,
-      (entry) => entry.cell,
+    if (!entries.length) continue;
+    const build = () => buildParklandComposableMeshGeometry(
+      entries, courseWidth, subdivisions, entry => entry.cell,
       (entry, x, y) => worldToIso(
         x, y, sampleLandscapeSurfaceHeight(heightfield, entry.component, x, y), rotation,
       ),
-      reuseVertices, surface,
+      reuseVertices, undefined, surface,
     );
-    if (!mesh) continue;
+    const data = projectGround
+      ? projectGround(semantic + ":" + reuseVertices, entries.map(entry => entry.cell), build) : build();
+    const mesh = new PIXI.Mesh({
+      geometry: new PIXI.MeshGeometry(data),
+      texture: semanticFields?.[semantic] ?? undercoat,
+    });
     mesh.eventMode = "none";
     mesh.label = semanticFields
       ? `parkland-authoritative-material-field:${semantic}`
@@ -813,6 +817,7 @@ function appendParklandMeadowFinish(
   heightfield: VisualHeightfield,
   rotation: IsoRotation,
   surface?: FairwaySurface,
+  projectGround?: ReturnType<typeof groundProjector>,
 ) {
   const cells = components.filter(({ terrain }) =>
     terrain === "rough" || terrain === "deep_rough" || terrain === "water" || terrain === "wetland" || terrain === "sand" || terrain === "waste_area"
@@ -821,9 +826,10 @@ function appendParklandMeadowFinish(
   if (!meadowFinishTexture || meadowFinishTexture.destroyed) {
     meadowFinishTexture = createMeadowFinishTexture(buildParklandMeadowPixels());
   }
-  const geometry = buildParklandComposableMeshGeometry(cells, width, subdivisions, (cell) => cell,
+  const build = () => buildParklandComposableMeshGeometry(cells, width, subdivisions, (cell) => cell,
     (_cell, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation),
     true, (_cell, x, y) => parklandMeadowUv(x, y), surface);
+  const geometry = projectGround ? projectGround("meadow", cells, build) : build();
   const mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture: meadowFinishTexture });
   mesh.label = "parkland-meadow-finish:patches-and-blades";
   mesh.eventMode = "none";
@@ -906,6 +912,9 @@ export function appendParklandComposablePresentation(
   // may have a grass backing, so consult the actual lie at every junction.
   const curve = components.some(component => component.terrain === "fairway")
     ? buildFairwayCurve(components, authoritativeTiles, course.width, course.height) : undefined;
+  const projectGround = sources.quality === "low" ? undefined : groundProjector(
+    layer, authoritativeTiles, presentationTiles, heightfield, rotation, subdivisions, curve?.surface,
+  );
   const appendUndercoat = () => {
     if (appendParklandComposableUndercoat(
       presentationLayer,
@@ -974,6 +983,7 @@ export function appendParklandComposablePresentation(
         },
         reuseWithinCell ? "within-cell" : false,
         curve?.surface,
+        projectGround,
       );
     } catch (error) {
       if (reuseWithinCell) {
@@ -1113,7 +1123,7 @@ export function appendParklandComposablePresentation(
       edge.label = "parkland-rough-transition";
       presentationLayer.addChild(edge);
     }
-    appendParklandMeadowFinish(presentationLayer, components.filter(c => !sandCuts.has(c)), course.width, subdivisions, heightfield, rotation, curve?.surface);
+    appendParklandMeadowFinish(presentationLayer, components.filter(c => !sandCuts.has(c)), course.width, subdivisions, heightfield, rotation, curve?.surface, projectGround);
   }
   if (curve) appendParklandFairwayFinish(presentationLayer, components, course, authoritativeTiles, subdivisions, heightfield, rotation, standardColorVision, curve, inset);
   const greenCollar = parklandGreenCollar(components, authoritativeTiles, course.width, course.height,

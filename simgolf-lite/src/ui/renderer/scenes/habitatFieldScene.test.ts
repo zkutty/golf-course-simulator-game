@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type * as PIXI from "pixi.js";
+import { hashCanonicalValue } from "../../../utils/canonical";
 import {
   deriveCourseSceneComposition,
   type CourseSceneCompositionPlanV1,
@@ -167,6 +168,34 @@ function habitatLayer(parent: FakeContainer): FakeContainer {
 }
 
 describe("verified habitat field scene", () => {
+  it("only hashes the latest composition when diagnostics are read", async () => {
+    const input = snapshot();
+    const plan = deriveCourseSceneComposition({ course: input.course, seed: input.worldSeed });
+    const readHash = vi.fn(() => plan.courseHash);
+    const observed = { ...plan, get courseHash() { return readHash(); } };
+    const scene = createHabitatFieldSceneSystem(new FakeContainer() as unknown as PIXI.Container, {
+      loader: immediateLoader(),
+      readComposition: () => observed,
+      createContainer: () => new FakeContainer() as unknown as PIXI.Container,
+      createSprite: fakeSprite,
+    });
+    scene.create!(input);
+    await scene.whenSettled();
+    scene.tick({ golfers: [], editorPreviewPoints: [] });
+    expect(readHash).not.toHaveBeenCalled();
+    expect(scene.diagnostics().planHash).toBe(hashCanonicalValue(plan));
+    const reads = readHash.mock.calls.length;
+    expect(reads).toBeGreaterThan(0);
+    expect(scene.diagnostics().planHash).toBe(hashCanonicalValue(plan));
+    expect(readHash).toHaveBeenCalledTimes(reads);
+    scene.update!(input);
+    scene.update!({ ...input, course: { ...input.course, theme: "links" } });
+    await scene.whenSettled();
+    expect(scene.diagnostics().planHash).toBeNull();
+    expect(readHash).toHaveBeenCalledTimes(reads);
+    scene.destroy!();
+  });
+
   it("maps every D4 transform through all camera rotations at projected world-edge anchors", () => {
     const frameWidth = 256;
     const frameHeight = 128;

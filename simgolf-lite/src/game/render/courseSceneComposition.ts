@@ -479,23 +479,34 @@ function takeCardinalComponents(course: Course, remaining: Set<number>): readonl
 }
 
 function treeGroveEvidence(course: Course, obstacles: readonly Obstacle[]): readonly { points: readonly Point[]; label: EvidenceLabel }[] {
-  const trees = obstacles
-    .filter((obstacle) => obstacle.type === "tree" && inside(course, obstacle));
-  const remaining = new Set(trees.map((_, index) => index));
+  // The canonical obstacle order fixes the first cell of every component.
+  // Consume its local neighborhoods once, retaining duplicate source points.
+  const remaining = new Map<number, Point[]>();
+  for (const tree of obstacles) {
+    if (tree.type !== "tree" || !inside(course, tree)) continue;
+    const id = cell(course, tree.x, tree.y);
+    const point = { x: tree.x, y: tree.y };
+    const bucket = remaining.get(id);
+    if (bucket) bucket.push(point);
+    else remaining.set(id, [point]);
+  }
   const groups: Point[][] = [];
-  for (const first of remaining) {
+  for (const [first, members] of remaining) {
     remaining.delete(first);
-    const members = [first];
-    for (let cursor = 0; cursor < members.length; cursor += 1) {
-      const source = trees[members[cursor]];
-      for (const candidate of remaining) {
-        const target = trees[candidate];
-        if (Math.max(Math.abs(source.x - target.x), Math.abs(source.y - target.y)) > 4) continue;
-        remaining.delete(candidate);
-        members.push(candidate);
+    const queue = [members[0]];
+    for (const { x, y } of queue) {
+      for (let row = Math.max(0, y - 4); row <= Math.min(course.height - 1, y + 4); row++) {
+        for (let col = Math.max(0, x - 4); col <= Math.min(course.width - 1, x + 4); col++) {
+          const id = cell(course, col, row);
+          const bucket = remaining.get(id);
+          if (!bucket) continue;
+          remaining.delete(id);
+          queue.push(bucket[0]);
+          for (const point of bucket) members.push(point);
+        }
       }
     }
-    if (members.length >= 2) groups.push(members.map((index) => ({ x: trees[index].x, y: trees[index].y })).sort(comparePoints));
+    if (members.length >= 2) groups.push(members.sort(comparePoints));
   }
   return groups.map((points) => {
     // Five-source groves and 2x2-or-denser cores own woodland floor. Smaller
@@ -591,7 +602,8 @@ function treeGroveCandidates(
   return treeGroveEvidence(course, sortedObstacles).flatMap((grove) => {
     const minimumSourceSupport = grove.label.family === "woodland_floor" ? 3 : 2;
     const sourceCells = new Set(grove.points.map((point) => cell(course, point.x, point.y)));
-    const occupied = new Map<number, HabitatTileCoordinate>();
+    const support = new Map<number, number>();
+    const occupied = new Set<number>();
     for (const source of grove.points) for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) {
       const point = { x: source.x + dx, y: source.y + dy };
       if (!inside(course, point)) continue;
@@ -603,23 +615,22 @@ function treeGroveCandidates(
       // needs three local sources to become a bed; smaller understory needs
       // two. This prevents a sparse line of trees from becoming a broad,
       // transitive carpet.
-      const supportingSources = grove.points.filter((candidate) => (
-        Math.max(Math.abs(candidate.x - point.x), Math.abs(candidate.y - point.y)) <= 2
-      ));
-      if (supportingSources.length < minimumSourceSupport) continue;
+      const count = (support.get(value) ?? 0) + 1;
+      support.set(value, count);
+      if (count !== minimumSourceSupport) continue;
       // The presentation layer renders below real vegetation props, so source
       // trees and bushes may retain ecological ground. Rocks and any unrelated
       // obstacle authority remain hard holes in the visual occupancy.
       const obstacles = obstaclesByCell.get(value) ?? [];
       if (obstacles.some((obstacle) => obstacle.type !== "bush"
         && !(obstacle.type === "tree" && sourceCells.has(value)))) continue;
-      occupied.set(value, point);
+      occupied.add(value);
     }
     // Keep disconnected overlap patches separate. Joining them through empty
     // rough was the direct cause of the broad, repeated ground carpet in the
     // M19 normal frame; each retained island is now a local, source-supported
     // edge break below the real tree props.
-    return takeCardinalComponents(course, new Set(occupied.keys()))
+    return takeCardinalComponents(course, occupied)
       .map((component) => component.map((value) => pointFor(course, value)).sort(comparePoints))
       // Tiny slivers read as the isolated sprites this planner replaces. Keep
       // only bed-scale components and at most two distinct islands per
@@ -652,6 +663,11 @@ function treeGroveCandidates(
 }
 
 function candidateCellsTouchCardinally(left: HabitatCandidate, right: HabitatCandidate): boolean {
+  // Most candidates are in separate stands. Rule those out without
+  // building a cell set for every pair. A one-cell step can still touch.
+  const a = left.bounds, b = right.bounds;
+  if (a.x + a.width < b.x || b.x + b.width < a.x
+    || a.y + a.height < b.y || b.y + b.height < a.y) return false;
   const rightCells = new Set(right.occupied.map(pointKey));
   return left.occupied.some((point) => rightCells.has(pointKey(point)) || CARDINALS.some((offset) => (
     rightCells.has(`${point.x + offset.x},${point.y + offset.y}`)

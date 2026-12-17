@@ -5,42 +5,61 @@ import type { WoodlandFloor } from "./woodlandFloor";
 /** Scan-convert the actual contact polygons together before shading the edge.
  * Overlaps are solid, with no internal rims, even in a chain or a fork. */
 function rasterize(beds: readonly TreeBed[], x: number, y: number, resolution: number,
-  field: Float32Array, size: number, margin: number) {
+  field: Float32Array, rows: number[][], margin: number) {
+  const size = rows.length;
   field.fill(0);
-  const crossings: number[] = [];
+  let top = size, bottom = 0, left = size, right = 0;
   for (const { ring } of beds) {
-    for (let row = 0; row < size; row++) {
-      const wy = y + (row - margin) / resolution;
-      crossings.length = 0;
-      let a = ring[ring.length - 1];
-      for (const b of ring) {
-        if ((a.y > wy) !== (b.y > wy)) {
-          const wx = a.x + (b.x - a.x) * (wy - a.y) / (b.y - a.y);
-          crossings.push(Math.ceil((wx - x) * resolution) + margin);
-        }
-        a = b;
+    // Visit just the scanlines each edge crosses. Keep the original half-open
+    // test at each end, including vertices exactly on a sample coordinate.
+    let a = ring[ring.length - 1];
+    for (const b of ring) {
+      const start = Math.max(0, margin + Math.floor((Math.min(a.y, b.y) - y) * resolution));
+      const end = Math.min(size - 1, margin + Math.ceil((Math.max(a.y, b.y) - y) * resolution));
+      for (let row = start; row <= end; row++) {
+        const wy = y + (row - margin) / resolution;
+        if ((a.y > wy) === (b.y > wy)) continue;
+        const wx = a.x + (b.x - a.x) * (wy - a.y) / (b.y - a.y);
+        rows[row].push(Math.ceil((wx - x) * resolution) + margin);
       }
+      a = b;
+    }
+    for (let row = 0; row < size; row++) {
+      const crossings = rows[row];
+      if (!crossings.length) continue;
       crossings.sort((a, b) => a - b);
       for (let k = 0; k < crossings.length; k += 2) {
         const from = Math.max(0, crossings[k]), to = Math.min(size, crossings[k + 1]);
-        if (to > from) field.fill(margin, row * size + from, row * size + to);
+        if (to <= from) continue;
+        field.fill(margin, row * size + from, row * size + to);
+        left = Math.min(left, from);
+        right = Math.max(right, to - 1);
+        top = Math.min(top, row);
+        bottom = Math.max(bottom, row);
       }
+      crossings.length = 0;
     }
   }
+  if (right < margin || bottom < margin || left > margin + resolution || top > margin + resolution) return false;
+  left = Math.max(1, left);
+  right = Math.min(size - 2, right);
+  top = Math.max(1, top);
+  bottom = Math.min(size - 2, bottom);
   // Two passes measure the inward distance to exposed turf. The margin
   // carries the same field across atlas seams and bounds the work per tile.
   for (const step of [1, -1]) {
     const up = size * step;
-    for (let j = 1; j < size - 1; j++) {
-      const row = step === 1 ? j : size - j - 1;
-      let i = row * size + (step === 1 ? 1 : size - 2);
-      for (let k = 1; k < size - 1; k++, i += step) {
+    for (let j = top; j <= bottom; j++) {
+      const row = step === 1 ? j : top + bottom - j;
+      let i = row * size + (step === 1 ? left : right);
+      for (let k = left; k <= right; k++, i += step) {
         if (!field[i]) continue;
         field[i] = Math.min(field[i], 1 + Math.min(field[i - step], field[i - up]),
           Math.SQRT2 + Math.min(field[i - up - 1], field[i - up + 1]));
       }
     }
   }
+  return true;
 }
 
 function noise(x: number, y: number) {
@@ -83,10 +102,11 @@ export function fairwayTreeFloor(
   const margin = Math.ceil(.36 * resolution) + 1;
   const size = stride + 2 * margin;
   const field = new Float32Array(size * size);
+  const rows = Array.from({ length: size }, (): number[] => []);
   for (const [index, cell] of cells.entries()) {
     const x = cell % ground.width, y = Math.floor(cell / ground.width);
     const ox = index % columns * stride, oy = Math.floor(index / columns) * stride;
-    rasterize(nearby.get(cell)!, x, y, resolution, field, size, margin);
+    if (!rasterize(nearby.get(cell)!, x, y, resolution, field, rows, margin)) continue;
     for (let row = 0; row < stride; row++) for (let col = 0; col < stride; col++) {
       const depth = field[(row + margin) * size + col + margin];
       if (!depth) continue;
