@@ -1,4 +1,5 @@
 import { ballTerrainAt } from "../geometry/bunkerContact";
+import { validNeighbor } from "./neighborCursor";
 import { nextPracticeTurn, validPracticePartner } from "./practicePartner";
 import { CUP_RADIUS_YARDS } from "../greens/cup";
 import { isPlayerShotPresentation } from "./shotPlayback";
@@ -409,6 +410,8 @@ function normalizeActiveRound(value: unknown): PlayerPlayableRound | null {
   const performanceLoadout = normalizePerformanceLoadoutSnapshot(round.performanceLoadout);
   return {
     ...round,
+    neighbors: round.practicePartner && Array.isArray(round.neighbors) && round.neighbors.length <= 2
+      && round.neighbors.every(validNeighbor) ? round.neighbors : undefined,
     handedness: round.handedness === "left" ? "left" : "right",
     course: {
       ...round.course,

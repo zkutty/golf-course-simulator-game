@@ -193,7 +193,11 @@ export function advanceOpeningPlaybackPhase(shots: OpeningShotMarker[], index: n
 
 /** Pure presentation projection. No additional shot solve or RNG. */
 export function openingPlaybackFrame(evidence: InvitedPreviewEvidence | null, cursor: number, phase: number): OpeningPlaybackFrame | null {
-  const shots = openingShots(evidence);
+  return projectOpeningTurn(evidence, openingShots(evidence), cursor, phase);
+}
+
+/** A running group keeps its turn order until the hole is complete. */
+export function projectOpeningTurn(evidence: InvitedPreviewEvidence | null, shots: OpeningShotMarker[], cursor: number, phase: number): OpeningPlaybackFrame | null {
   if (!shots.length) return null;
   const complete = cursor >= shots.length;
   const index = Math.max(0, Math.min(shots.length - 1, Math.floor(cursor)));

@@ -163,3 +163,21 @@ it("uses a verified drop as the next stance without routing a golfer into the ha
   expect(fairwayWalk({ ...round, shots: [resolved] }, shot)).toBeUndefined();
   expect(waitingFairwayPair({ ...waiting, shots: [{ ...resolved, rest: shot.rest }] })).toBeUndefined();
 });
+
+it("walks to confirmed dry relief and keeps the cut if the bank is unreachable", () => {
+  const { round, shot, player, course } = pair();
+  const drop = { x: 12, y: 8 };
+  const ruling = { ...player.ruling!, status: "penalty", penaltyKind: "penalty_area", penaltyStrokes: 1 };
+  course.tiles[8 * course.width + 6] = "water";
+  const resolved = { ...player, ruling, penaltyStrokes: 1, finalPosition: drop, rest: drop,
+    sharedOutcome: { ...player.sharedOutcome!, ruling,
+      relief: { status: "resolved", finalPosition: drop }, motion: { ...player.sharedOutcome!.motion, reliefPosition: drop } },
+  } as PlayerShotTrace;
+  const play = (trace = resolved) => fairwayWalk({ ...round, shots: [trace] }, shot);
+  const plan = play()!;
+  expect(fairwayPose(plan, plan.durationMs).companion.point).toEqual(drop);
+  expect(play({ ...resolved, ruling: player.ruling })).toBeUndefined();
+  expect(play({ ...resolved, finalPosition: player.rest })).toBeUndefined();
+  for (let y = 0; y < course.height; y++) course.tiles[y * course.width + 15] = "water";
+  expect(play({ ...resolved })).toBeUndefined();
+});

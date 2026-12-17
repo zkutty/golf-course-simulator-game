@@ -6735,6 +6735,7 @@ export default function App() {
                 resortOperations={world.enterprise?.resort}
                 playerRound={activePlayerRound}
                 playerShotAim={playerShotAim}
+                practiceClock={playerPlayback.practiceClock}
                 practicePaused={flow.paused || Boolean(flow.modal) || showPlayerPro || screen !== "game"}
                 playerShotPlaybackRef={playerPlayback.frameRef}
                 playerShotFirstPaintRef={playerPlayback.firstPaintRef}

@@ -51,6 +51,10 @@ describe("practice conversation", () => {
     expect(practiceResponse(beat("holed", .55, "long"))?.pose.socialPose).toBe("ack");
     expect(practiceResponse(beat("bunker"), true)?.line).toBe("practice.chat.sameSand");
     expect(practiceResponse(beat("bunker"))?.line).toBe("practice.chat.sand");
+    expect(practiceResponse(beat("bunker"), false, .8)?.line).toBe("practice.chat.splash");
+    expect(practiceResponse(beat("bunker"), true, .8)?.line).toBe("practice.chat.sameSand");
+    expect(practiceResponse(beat("approach"), false, .72)?.line).toBe("practice.chat.leave");
+    expect(practiceResponse(beat("near_miss"), false, .72)?.line).toBe("practice.chat.line");
     expect(practiceResponse(beat("approach"))?.line).toBe("practice.chat.close");
     for (const kind of ["near_miss", "bunker", "penalty_area", "out_of_bounds"] as const) {
       expect(practiceResponse(beat(kind))?.pose).toEqual({ preShotPose: "lean" });

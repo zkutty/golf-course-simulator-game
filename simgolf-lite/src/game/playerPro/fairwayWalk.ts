@@ -32,7 +32,7 @@ export function fairwayPose(plan: FairwayWalk, ms: number) {
 const cache = new WeakMap<PlayerShotTrace, { course: PlayerPlayableRound["course"]; other: PlayerShotTrace; plan?: FairwayWalk }>();
 
 /** The second swing finishes the pair's turn. Only then are both real lies known.
- * Never route to an aim, a future putt, or a relief location. */
+ * Only a confirmed penalty-area drop can replace a physical stop. */
 export function fairwayWalk(round: PlayerPlayableRound | undefined, shot: PlayerShotTrace) {
   const pair = round?.practicePartner;
   if (!round || round.phase !== "flight" || round.kind !== "exhibition" || !round.opponent
@@ -68,10 +68,11 @@ export function practiceTeeStance(round: PlayerPlayableRound) {
 }
 
 function planWalk(round: PlayerPlayableRound, shot: PlayerShotTrace, other: PlayerShotTrace): FairwayWalk | undefined {
-  const a = playable(shot, round), b = playable(other, round);
-  if (!a || !b || !Array.isArray(round.course.obstacles) || !Array.isArray(round.course.tiles)) return;
   const course = round.course;
-  const from = a.from.point, to = a.physicalRest.point, target = b.physicalRest.point;
+  if (!Array.isArray(course.obstacles) || !Array.isArray(course.tiles)) return;
+  const to = walkLie(shot, round), target = walkLie(other, round);
+  if (!to || !target) return;
+  const from = shot.from;
   const length = distance(from, to);
   if (length < 1 || distance(to, target) < 1.15) return;
   // Give the other resting ball the same clearance as a small on-course
@@ -82,8 +83,8 @@ function planWalk(round: PlayerPlayableRound, shot: PlayerShotTrace, other: Play
   if (!route) return;
   // A shared tee needs a waiting stance beside the striker, never two bodies
   // occupying the tee marker. On later turns keep each actual starting lie.
-  const shared = distance(from, b.from.point) < .01 && !round.practicePartner!.shots.length;
-  const stance = shared ? practiceTeeStance(round) : b.from.point;
+  const shared = distance(from, other.from) < .01 && !round.practicePartner!.shots.length;
+  const stance = shared ? practiceTeeStance(round) : other.from;
   const starts = stance ? [stance] : [];
   const duration = (path: PlayerWalkRoute) => Math.round(Math.max(950, path.distance * course.yardsPerTile * 20));
   for (const start of starts) {
@@ -109,6 +110,16 @@ function planWalk(round: PlayerPlayableRound, shot: PlayerShotTrace, other: Play
       if (clear) return plan;
     }
   }
+}
+
+function walkLie(shot: PlayerShotTrace, round: PlayerPlayableRound) {
+  const result = shot.sharedOutcome;
+  if (!shot.penaltyStrokes) return playable(shot, round)?.physicalRest.point;
+  if (shot.penaltyStrokes !== 1 || shot.club === "Putter" || !shot.from
+    || ![shot.ruling, result?.ruling].every(r => r?.status === "penalty"
+      && r.penaltyKind === "penalty_area" && r.penaltyStrokes === 1)) return;
+  const lie = waitingLie(shot, round);
+  if (lie && result?.motion && distance(result.motion.from.point, shot.from) < .001) return lie;
 }
 
 /** After a drop, the golfers can reappear at their legal lies. This never

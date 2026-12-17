@@ -163,7 +163,17 @@ export interface PlayerRoundOpponent {
   projectedStrokes: number;
 }
 
+/** A private neighboring group saves only its deterministic playback cursor. */
+export interface NeighborCursor {
+  holeId: string;
+  visit: number;
+  turn: number;
+  phase: number;
+  waitMs: number;
+}
+
 export interface PlayerPlayableRound {
+  neighbors?: NeighborCursor[];
   version: 1;
   id: string;
   kind: PlayerRoundKind;

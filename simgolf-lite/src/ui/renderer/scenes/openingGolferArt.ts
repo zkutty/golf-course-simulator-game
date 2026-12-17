@@ -8,10 +8,10 @@ import { openingGolferKit } from "../../openingGolferKit";
 
 const edge = 0x172e30;
 
-function drawBody(g: Graphics, actor: OpeningGolferPose) {
+function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean) {
   const { feet, waist, chest, head, arms, look, club, grip, bag } = actor;
   const alpha = actor.opacity;
-  const colors = openingGolferKit(actor.golferId);
+  const colors = openingGolferKit(actor.golferId, alternate);
   const line = (a: Point, b: Point, width: number, color: number) => {
     g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width, color, alpha, cap: "round" });
   };
@@ -98,7 +98,7 @@ function drawBody(g: Graphics, actor: OpeningGolferPose) {
 
 /** One two-person draw in the existing retained graphics, below the ball.
  * Course-only walkability indices are reused for the lifetime of the scene. */
-export function createOpeningGolfers() {
+export function createOpeningGolfers(alternate = false) {
   let cache: {
     course: RenderSnapshot["course"];
     tiles: RenderSnapshot["effectiveTiles"];
@@ -149,7 +149,8 @@ export function createOpeningGolfers() {
         g.ellipse(actor.center.x + 1.4, actor.center.y + .7, 7.5, 2.8).fill({ color: 0x10291f, alpha: .25 * actor.opacity });
         for (const { ankle } of actor.feet) g.ellipse(ankle.x, ankle.y, 2.4, .88).fill({ color: 0x10291f, alpha: .39 * actor.opacity });
       }
-      for (const actor of group) drawBody(g, actor);
+      for (const actor of group) drawBody(g, actor, alternate);
+      return group;
     },
   };
 }

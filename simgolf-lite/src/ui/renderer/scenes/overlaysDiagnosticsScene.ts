@@ -1,3 +1,4 @@
+import { createPracticeNeighborScene, type NeighborClock, type NeighborFrame } from "./practiceNeighborScene";
 import type { Translator } from "../../../i18n/context";
 import { passingPair, practicePath } from "../practicePassers";
 import { practiceResponse } from "../practiceConversation";
@@ -80,7 +81,7 @@ export interface TerrainPreviewRenderDiagnostics {
 }
 
 export interface OverlayTickInput {
-  readonly practice?: { dtMs: number; zoom: number; passers: boolean; t: Translator };
+  readonly practice?: { dtMs: number; zoom: number; passers: boolean; t: Translator; clock?: { current: NeighborClock | null } };
   readonly viewportSize?: { width: number; height: number };
   reviewedTree?: GreenTreeHighlight | null;
   firstFairway?: boolean;
@@ -127,6 +128,7 @@ export interface PlayerShotRenderDiagnostics {
   golferFrame: string | null;
   golferPoint?: Point;
   passers?: Point[];
+  neighbors?: NeighborFrame[];
   response?: string;
   relief?: Point;
   watcher?: { point: Point; frame: string; walking: boolean };
@@ -210,6 +212,8 @@ export function createOverlaysDiagnosticsSceneSystem(
   let expectedOverlay: PIXI.Graphics | null = null;
   type GolferDisplay = { base: PIXI.Sprite; tint: PIXI.Sprite; shadow: PIXI.Graphics; frame: string };
   let striker: GolferDisplay | undefined;
+  const neighbors = createPracticeNeighborScene(layers.fx, layers.screenOverlay, createGraphics, createText);
+  let neighborFrames: NeighborFrame[] | undefined;
   let company: PIXI.Container | undefined;
   let passers: GolferDisplay[] = [];
   let path: ReturnType<typeof practicePath>;
@@ -254,6 +258,7 @@ export function createOverlaysDiagnosticsSceneSystem(
     const key = round?.practicePartner && round.course
       ? JSON.stringify([round.id, round.course.courseId, round.course.geometryVersion, round.currentHoleIndex]) : undefined;
     if (key !== pathKey) {
+      neighbors.reset();
       pathKey = key;
       pathSeconds = 0;
       path = key && round ? practicePath(round.course, round.currentHoleIndex) : undefined;
@@ -449,12 +454,18 @@ export function createOverlaysDiagnosticsSceneSystem(
   };
 
   function tickPath(input: OverlayTickInput) {
+    neighbors.hide();
+    neighborFrames = undefined;
     if (company) company.visible = false;
     const round = authority?.playerRound, practice = input.practice;
     if (!practice?.passers || input.reducedMotion || input.animationsEnabled === false
       || round?.kind !== "exhibition" || !round.practicePartner || !round.opponent
       || (round.phase !== "flight" && round.phase !== "awaiting_shot")
       || !(dependencies.atlasReady ?? golfersAtlasReady)()) return;
+    if (authority && !authority.openingMarker) {
+      neighborFrames = neighbors.tick(authority, practice.dtMs, input.viewportSize, practice.clock);
+      if (neighborFrames) return;
+    }
     if (!path) return;
     if (!company) {
       company = createContainer();
@@ -620,7 +631,7 @@ export function createOverlaysDiagnosticsSceneSystem(
             : { x: pose.point.x - point.x, y: pose.point.y - point.y };
           const previousLie = playingPartner ? round.shots.at(-1) : round.practicePartner.shots.at(-1);
           const reply = !walking && !input.reducedMotion && input.practice && practiceResponse(frame.outcome,
-            previousLie?.holeId === pending.holeId && previousLie?.lieAfter === "sand");
+            previousLie?.holeId === pending.holeId && previousLie?.lieAfter === "sand", partner ? round.opponent?.skill : undefined);
           if (reply && input.practice && input.viewportSize) {
             response = input.practice.t(reply.line);
             speech ??= layers.screenOverlay.addChild(createText({ style: { fontFamily: "Georgia, serif",
@@ -662,11 +673,11 @@ export function createOverlaysDiagnosticsSceneSystem(
     const relief = ruling?.status === "resolved" && ruling.finalPosition && motion.reliefPosition
       && Math.hypot(ruling.finalPosition.x - motion.reliefPosition.x, ruling.finalPosition.y - motion.reliefPosition.y) < .001
       ? motion.reliefPosition : null;
-    const showRelief = relief && beat && (beat.kind === "penalty_area" || beat.kind === "out_of_bounds")
-      && beat.progress >= .32;
+    const showRelief = relief && (frame.fairway || (beat && (beat.kind === "penalty_area" || beat.kind === "out_of_bounds")
+      && beat.progress >= .32));
     if (showRelief) {
       const spot = worldToIso(relief.x + .5, relief.y + .5, physicalHeightAt(relief), input.rotation);
-      const fade = Math.min(1, (beat.progress - .32) * 4);
+      const fade = beat ? Math.min(1, (beat.progress - .32) * 4) : 1;
       movingBall.alpha = movingShadow.alpha = 1 - fade;
       contactEffect.circle(spot.x, spot.y - 2, 10 + 6 * (1 - fade));
       contactEffect.stroke({ color: 0xffcf67, width: 2, alpha: fade });
@@ -674,7 +685,7 @@ export function createOverlaysDiagnosticsSceneSystem(
       contactEffect.fill({ color: 0xffffff, alpha: fade });
       contactEffect.stroke({ color: 0x253c2b, width: 2, alpha: fade });
     } else movingBall.alpha = movingShadow.alpha = 1;
-    playerDiagnostics = { ...(background && { passers: background.map(p => ({ ...p })) }), ...(response && { response }),
+    playerDiagnostics = { ...(neighborFrames && { neighbors: neighborFrames }), ...(background && { passers: background.map(p => ({ ...p })) }), ...(response && { response }),
       ...(showRelief && { relief: { ...relief } }), shotId: motion.identity.shotId, progress: frame.progress, motionProgress: frame.motionProgress, phase: frame.fairway ? "fairway_walk" : frame.transition?.phase ?? (frame.addressing ? "address" : pose.phase),
       ...(frame.outcome && { outcome: frame.outcome.kind }),
       point: { ...pose.point }, heightYards: pose.heightYards, ball, shadow, golferFrame, golferPoint: { ...golferPoint }, ...(watcher && { watcher }) };
@@ -1066,6 +1077,7 @@ export function createOverlaysDiagnosticsSceneSystem(
 
   const destroy = () => {
     clearPlayerShot();
+    neighbors.destroy();
     company?.parent?.removeChild(company);
     destroySceneSubtree(company ?? null);
     company = undefined; passers = []; path = undefined; pathKey = undefined; pathSeconds = 0;

@@ -1,3 +1,4 @@
+import type { NeighborClock } from "../renderer/scenes/practiceNeighborScene";
 import { useCallback, useEffect, useRef } from "react";
 import type { SavePayload } from "../../utils/save";
 import type { PlayerPlayableRound, PlayerRoundCourseSnapshot, PlayerShotTrace } from "../../game/models/playerProTypes";
@@ -85,6 +86,7 @@ interface PlaybackOptions {
 
 /** A ref cursor keeps React/session updates at coarse checkpoints, not frames. */
 export function usePlayerShotPlayback(options: PlaybackOptions) {
+  const practiceClock = useRef<NeighborClock | null>(null);
   const frameRef = useRef<PlayerShotPlaybackFrame | null>(null);
   const firstPaintRef = useRef<PlayerShotPlaybackFrame | null>(null);
   const optionsRef = useRef(options);
@@ -162,7 +164,16 @@ export function usePlayerShotPlayback(options: PlaybackOptions) {
     };
   }, [key, shot]);
   const skip = useCallback(() => skipRef.current?.(), []);
-  const snapshot = useCallback((payload: SavePayload) =>
-    snapshotPlayerPlayback(payload, optionsRef.current.round?.pendingShot, frameRef.current), []);
-  return { frameRef, firstPaintRef, skip, snapshot };
+  const snapshot = useCallback((payload: SavePayload) => {
+    const saved = snapshotPlayerPlayback(payload, optionsRef.current.round?.pendingShot, frameRef.current);
+    return snapshotNeighbors(saved, practiceClock.current);
+  }, []);
+  return { frameRef, firstPaintRef, skip, snapshot, practiceClock };
+}
+
+export function snapshotNeighbors(saved: SavePayload, clock: NeighborClock | null): SavePayload {
+  const career = saved.world.playerPro, round = career?.activeRound;
+  if (!clock || !career || !round?.practicePartner || round.id !== clock.roundId) return saved;
+  const neighbors = clock.cursors.map(c => ({ ...c }));
+  return { ...saved, world: { ...saved.world, playerPro: { ...career, activeRound: { ...round, neighbors } } } };
 }

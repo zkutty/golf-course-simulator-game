@@ -141,7 +141,7 @@ export function currentOpeningFingerprint(course: Course, evidence: InvitedPrevi
 
 function buildPreviewGolfer(
   course: Course,
-  world: World,
+  world: Pick<World, "runSeed">,
   holeId: string,
   archetype: GolferArchetypeName,
   salt: number,
@@ -201,8 +201,8 @@ export function createInvitedPreviewEvidence(course: Course, world: World, indiv
  * Practice retains the resolver outcomes so edited holes can re-plan only
  * unplayed strokes. A nonzero visit counter separates its RNG and identity. */
 export function planSelectedPair(
-  course: Course, world: World, holeIndex: number, individualPlayback: boolean,
-  practice?: { par: number; visits: number; committed?: readonly LiveShotOutcome[][] },
+  course: Course, world: Pick<World, "runSeed">, holeIndex: number, individualPlayback: boolean,
+  practice?: { par: number; visits: number; golferNamespace?: string; committed?: readonly LiveShotOutcome[][] },
 ) {
   const sourceHole = course.holes[holeIndex];
   if (holeIndex < 0 || !sourceHole?.tee || !sourceHole.green) return null;
@@ -224,7 +224,8 @@ export function planSelectedPair(
     holeIndex,
     courseName: course.name,
     ...(individualPlayback ? { playback: { version: 1 as const, pin: { ...(resolveCourseSetup(sourceHole, "member", course.activePinRotation ?? "A").pin ?? sourceHole.green) } } } : {}),
-    group: plans.map(plan => plan.golfer),
+    group: plans.map(({ golfer }) => practice?.golferNamespace
+      ? { ...golfer, id: practice.golferNamespace + ":" + golfer.id } : golfer),
   };
   const id = canonicalInvitedPreviewEvidenceId(evidence);
   return { evidence: { ...evidence, id }, outcomes: plans.map(plan => plan.outcomes) };
