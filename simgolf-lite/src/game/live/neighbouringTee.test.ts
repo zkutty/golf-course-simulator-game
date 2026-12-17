@@ -4,6 +4,7 @@ import { createTournamentStandardsCourse } from "../testing/referenceCourse";
 import { createGolferCapabilities } from "./capabilities";
 import { liveCourseSnapshot, resolveLiveShot } from "./livePhysics";
 import { followUpIntent } from "./strategicOptions";
+import type { ShotIntent } from "./m47Types";
 
 it("finds an exit after penalty relief on a neighbouring wooded tee", () => {
   const course = normalizeCourseLayouts(createTournamentStandardsCourse());
@@ -19,7 +20,15 @@ it("finds an exit after penalty relief on a neighbouring wooded tee", () => {
   const approach = { x: 69.330145, y: 23.264208 };
   const hole = { ...course.holes[7], tee: approach };
   const args = { course, hole, snapshot, capabilities, personality, from: approach, lie: "fairway", shotNumber: 2 };
-  const long = resolveLiveShot({ ...args, intent: followUpIntent(args), holeId: hole.id!, shotNumber: 3, seed: 822619511 });
+  // Retain the pre-merge physical approach that produced this relief lie.
+  // Current strategy can choose a safer approach; this fixture exercises the
+  // recovery after genuine penalty relief, independent of that upstream choice.
+  const approachIntent: ShotIntent = {
+    id: "hole-8-follow-2-up-12-26", kind: "approach", from: approach, target: { x: 12, y: 26 },
+    club: "3 Wood", power: .913081586050009, technique: "punch", style: "punch", flightProfile: "low",
+    expectedStrokes: 2.273, variance: .649, hazardRisk: .02, nextShotQuality: .514, facts: [],
+  };
+  const long = resolveLiveShot({ ...args, intent: approachIntent, holeId: hole.id!, shotNumber: 3, seed: 822619511 });
   expect(long.sharedOutcome?.ruling.penaltyKind).toBe("penalty_area");
   expect(long.lieAfter).toBe("tee");
   const next = { ...args, hole: { ...hole, tee: long.rest }, from: long.rest, lie: long.lieAfter,

@@ -203,6 +203,14 @@ describe("structures and authored props scene ownership", () => {
       expect(scene.objects.children).toHaveLength(2);
       expect(scene.decals.children).toHaveLength(2);
       expect(scene.sprites.at(-1)).toMatchObject({ texture: native, eventMode: "none" });
+      // A golfer can cover just one of two beds sharing the same texture.
+      const [first, second] = scene.sprites.slice(-2);
+      const original = first.alpha;
+      scene.system.tick(prop => prop.x === first.position.x && prop.y === first.position.y);
+      expect(first.alpha).toBe(.14);
+      expect(second.alpha).toBe(original);
+      scene.system.tick(null);
+      expect(first.alpha).toBe(original);
     }
     expect(createBedTexture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ plant: "parkland-perennial-bed" }));
     expect(scene.atlasCalls).toHaveLength(0);
