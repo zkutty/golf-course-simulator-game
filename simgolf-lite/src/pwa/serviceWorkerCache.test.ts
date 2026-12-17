@@ -24,7 +24,10 @@ function handler(response = new Response("complete fixture"), scope = "/") {
     }),
     addAll: vi.fn(async (_urls: string[]) => undefined),
   };
-  const caches = { open: vi.fn(async (name: string) => { expect(name).toBe(version); return cache; }), keys: vi.fn(async () => [...stores.keys()]), delete: vi.fn(async (name: string) => stores.delete(name)) };
+  const caches = {
+    match: vi.fn(async (input: Request, options: { cacheName: string; ignoreVary: boolean }) =>
+      store(options.cacheName).get(key(input))?.clone()),
+    open: vi.fn(async (name: string) => { expect(name).toBe(version); return cache; }), keys: vi.fn(async () => [...stores.keys()]), delete: vi.fn(async (name: string) => stores.delete(name)) };
   const fetch = vi.fn(async (_request: Request) => response.clone());
   const claim = vi.fn(async () => undefined);
   runInNewContext(source, {
@@ -58,7 +61,8 @@ describe("shipping service-worker offline media", () => {
     h.fetch.mockRejectedValue(new TypeError("offline"));
     expect(await (await h.request("/atlases/biomes/parkland.png").promise)!.text()).toBe("selected atlas");
     expect(h.fetch).toHaveBeenCalledTimes(1);
-    expect(h.cache.match).toHaveBeenLastCalledWith(expect.any(Request), { ignoreVary: true });
+    expect(h.cache.match).toHaveBeenLastCalledWith(expect.any(Request));
+    expect(h.caches.match).not.toHaveBeenCalled();
     expect([...h.store(version).keys()]).toEqual([origin + "/atlases/biomes/parkland.png"]);
   });
   it("fetches a demanded range as one complete track then returns the requested bytes", async () => {
@@ -139,6 +143,16 @@ describe("shipping service-worker offline media", () => {
     await result; abort.abort();
     expect(h.fetch.mock.calls[0][0].signal.aborted).toBe(false);
     expect(h.fetch.mock.calls[0][0].redirect).toBe("error");
+  });
+  it("ignores Vary only for hashed application chunks in this release", async () => {
+    const h = handler();
+    const path = "/assets/app-abcd.js";
+    h.store("coursecraft-old").set(origin + path, new Response("stale"));
+    h.store(version).set(origin + path, new Response("active"));
+    const request = h.request(path);
+    expect(await (await request.promise)!.text()).toBe("active");
+    expect(h.caches.match).toHaveBeenCalledWith(request.input, { ignoreVary: true, cacheName: version });
+    expect(h.fetch).not.toHaveBeenCalled();
   });
   it("never reads a previous release cache", async () => {
     const h = handler(new Response("current")); h.store("coursecraft-old").set(origin + "/atlases/art.png", new Response("stale"));
