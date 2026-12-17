@@ -1499,18 +1499,25 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
   // Favor the established near exits. Only search longer lanes if none
   // survives the three independent checks (e.g. a minimum-power wedge).
   const bearings = stalled || trapped ? [-22.5, 22.5, -45, 45, 0] : [-67.5, 67.5, -45, 45, 0];
-  for (let pass = 0; pass < 2 && (!best || teeReturn && best.blockedReturn > 0); pass++) {
+  // From just outside a trunk, an exit can squeeze past a second
+  // trunk or stop against the edge of the course. Keep it in reserve
+  // while trying intermediate angles for a less exposed return.
+  const teeChip = longRoughContact && latest.lieBefore === "tee";
+  let refine = false;
+  for (let pass = 0; pass < 3; pass++) {
+    if (pass === 1 && best && !(teeReturn && best.blockedReturn > 0)) continue;
+    if (pass === 2 && (!teeChip || !refine)) break;
     const routes = pass === 0 ? bearings.map(degrees => ({ degrees, reach: .8 }))
-      : [2, 4].flatMap(reach => Array.from({ length: 16 }, (_, index) => ({ degrees: index * 22.5, reach })));
-    // When a short wedge is close to clear, try the gaps between
-    // bearings before sending the golfer farther into the woods.
+      : (pass === 1 ? [2, 4] : [2, 3, 4]).flatMap(reach => Array.from({ length: 16 }, (_, index) =>
+        ({ degrees: (index + (pass === 2 ? .5 : 0)) * 22.5, reach })));
     const options = [...routes.entries()];
     if (teeReturn && realizedTree && pass === 1 && fallback) {
       const between = [-78.75, 78.75, -56.25, 56.25, -33.75, 33.75, -11.25, 11.25, -60, 60, -30, 30, -15, 15, -75, 75];
       options.unshift(...between.map((degrees, i): [number, { degrees: number; reach: number }] =>
         [routes.length + i, { degrees, reach: .8 }]));
     }
-    for (const [index, { degrees, reach }] of options) {
+    for (const [slot, { degrees, reach }] of options) {
+      const index = pass === 2 ? slot + 32 : slot;
       const angle = degrees * Math.PI / 180;
       const direction = { x: outward.x * Math.cos(angle) - outward.y * Math.sin(angle),
         y: outward.y * Math.cos(angle) + outward.x * Math.sin(angle) };
@@ -1592,11 +1599,26 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
       if (remoteTree && blockedReturn > 0) continue;
       const afterReturn = returnedDistances.length
         ? returnedDistances.reduce((sum, leave) => sum + leave, 0) / returnedDistances.length : remaining;
+      const corner = teeChip && blockedReturn === samples.length && afterReturn >= remaining - 3
+        && samples.some(({ rest: { x, y } }) => Math.min(x, y, snapshot.width - x, snapshot.height - y) < 3);
+      // A rolling chip can bend away after landing. Widen only a narrow
+      // exit that also leaves the player within half a tile of a trunk.
+      // Preserve a clean short follow-up. Committing a full swing from
+      // a tight lie or facing another blocked shot warrants the detour.
+      const grazes = teeChip && reach < 1 && clearance < .5
+        && (blockedReturn > 0 || afterReturn < remaining * .5) && obstacles.some(tree =>
+        tree !== blocker && tree.type === "tree"
+        && samples.every(shot => segmentDistance(tree, from, shot.rest).distance < .24)
+        && samples.filter(shot => segmentDistance(tree, from, shot.landing).distance < .5).length > samples.length / 2);
       const cost = remaining * .6 + afterReturn * .4
-        + Math.max(0, 1.2 - clearance) * 4 + (bank ? 2 : 0) + blockedReturn * 3;
-      if (!best || (teeReturn && blockedReturn !== best.blockedReturn ? blockedReturn < best.blockedReturn : cost < best.cost)) best = { intent: { ...intent,
-        id: `${args.hole.id ?? "hole"}-follow-${shotNumber}-escape-${index}`,
-        facts: [...intent.facts.slice(0, 11), { code: "context", detail: "escape:" + blocker.type + "-clearance" }] }, cost, blockedReturn, index };
+        + Math.max(0, 1.2 - clearance) * 4 + (bank ? 2 : 0) + blockedReturn * 3 + (corner || grazes ? 10 : 0);
+      if (!best || (teeReturn && blockedReturn !== best.blockedReturn ? blockedReturn < best.blockedReturn : cost < best.cost)) {
+        refine = corner || grazes;
+        best = { intent: { ...intent,
+          id: `${args.hole.id ?? "hole"}-follow-${shotNumber}-escape-${index}`,
+          facts: [...intent.facts.slice(0, 11), { code: "context", detail: "escape:" + blocker.type + "-clearance" }] },
+          cost, blockedReturn, index };
+      }
       // Stop the widened search as soon as an exit and its return clear
       // the independent strikes; near exits retain their usual ranking.
       if (teeReturn && pass > 0 && blockedReturn === 0) break;
@@ -1745,18 +1767,24 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
   ranked.sort((a, b) => a.cost - b.cost);
   const legacyBest = ranked[0];
   // Preserve an established clear lane before exploring extra geometry.
-  // Only a blocked or empty legacy finalist set warrants the wider search.
+  // A realized tee or fairway impact warrants the same finalist validation
+  // as a return from an escape; a small screening set can miss a crown.
+  // Two clean chips can still leave the next long takeoff under a crown.
+  const chipReturn = roughReturn && prior?.club === "Chip" && latest.club === "Chip"
+    && prior.sharedOutcome?.collision.kind === "none" && legacyBest?.intent.club !== "Chip";
+  const verifyReturn = escaped || teeImpact || chipReturn || recentTree && args.lie === "fairway";
+  // Rough tee contacts need a wider spread before committing to a long carry.
   const clear = ({ intent }: { intent: ShotIntent }) =>
-    Array.from({ length: 52 }, (_, i) => stableHash(`${capabilities.seed}:tree-return:${i + 12}`))
+    Array.from({ length: (teeImpact || chipReturn) && args.lie === "rough" ? 84 : 52 }, (_, i) => stableHash(`${capabilities.seed}:tree-return:${i + 12}`))
       .every(seed => {
         const shot = simulate(intent, seed);
         return !shot.penaltyStrokes && shot.sharedOutcome?.collision.kind === "none"
           && safeLie(shot) && distance(shot.rest, from) >= .6;
       });
-  const legacy = !escaped && (!treeCorridor || roughReturn) ? legacyBest : ranked.slice(0, 4).find(candidate =>
-    (!escaped || candidate.cost < ranked[0].cost + 6) && clear(candidate));
+  const legacy = !verifyReturn && (!treeCorridor || roughReturn) ? legacyBest : ranked.slice(0, 4).find(candidate =>
+    (!(escaped || chipReturn) || candidate.cost < ranked[0].cost + 6) && clear(candidate));
   let best = legacy;
-  if (escaped && !best) {
+  if (verifyReturn && !best) {
     const screenedCount = candidates.length;
     for (const reach of [1, .8, .65, .4]) {
       for (const offset of reach === .8 ? [0, -1.5, 1.5, -3, 3, -4.5, 4.5] : [-4.5, 4.5]) {
@@ -1945,8 +1973,8 @@ function roughCarrySandAvoidance(args: FollowUpArgs, selected: ShotIntent): Shot
     candidates.push(withSelectedPreview({ ...args, intent }));
   }
   const baselineLeave = baseline.reduce((sum, shot) => sum + distance(shot.rest, pin), 0) / baseline.length;
-  let best: { intent: ShotIntent; cost: number } | null = null;
-  for (const intent of candidates) {
+  let best = { intent: selected, cost: Infinity };
+  const consider = (intent: ShotIntent) => {
     let cost = 0, remaining = 0, safe = true;
     const checks = intent.previewSeed == null ? seeds : [...seeds, intent.previewSeed];
     for (const seed of checks) {
@@ -1961,11 +1989,26 @@ function roughCarrySandAvoidance(args: FollowUpArgs, selected: ShotIntent): Shot
       cost += distance(shot.rest, pin) + (shot.lieAfter === "rough" ? 3 : 0) + Math.max(0, 2 - clearance(shot.rest));
     }
     const retainsAdvance = remaining / checks.length <= baselineLeave + Math.max(.5, (leave - baselineLeave) * .1);
-    if (safe && retainsAdvance && (!best || cost / checks.length < best.cost)) {
+    if (safe && retainsAdvance && cost / checks.length < best.cost) {
       best = { intent, cost: cost / checks.length };
     }
+  };
+  for (const intent of candidates) consider(intent);
+  // A coarse safe carry can stop well short of the green. Refine that
+  // landing boundary with independent strikes before accepting the extra chip.
+  const coarse = best.intent;
+  if (coarse !== selected) {
+    const line = unit(from, coarse.target);
+    for (const offset of [-.5, 0, .5]) for (const scale of [.975, 1.025, 1.05]) {
+      const target = { x: coarse.target.x - line.y * offset, y: coarse.target.y + line.x * offset };
+      if (!inBounds(course, target) || !playable.has(terrainAt(course, target))) continue;
+      const intent = { ...coarse, target, power: clamp(coarse.power * scale, .25, 1),
+        previewSeed: undefined, previewLanding: undefined, previewRest: undefined,
+        id: `${coarse.id}-refine-${offset}-${scale}` };
+      consider(withSelectedPreview({ ...args, intent }));
+    }
   }
-  return best ? { ...best.intent, facts: [...best.intent.facts.slice(0, 11),
+  return best.intent !== selected ? { ...best.intent, facts: [...best.intent.facts.slice(0, 11),
     { code: "context", detail: "escape:rough-carry-sand-avoidance; independent-strikes:48" }] } : null;
 }
 

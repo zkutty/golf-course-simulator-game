@@ -26,6 +26,11 @@ it("keeps useful full-carry progress from rough while avoiding a bunker landing"
   const samples = Array.from({ length: 32 }, (_, index) => resolveLiveShot({ snapshot, capabilities,
     holeId: hole.id!, shotNumber: 2, from, lie: "rough", intent,
     seed: (3858076424 + Math.imul(index, 0x9e3779b9)) >>> 0 }));
+  // The safe carry must retain a useful next shot. The coarse search left
+  // over five tiles on average and forced a substantially longer chip.
+  const meanLeave = samples.reduce((sum, shot) => sum
+    + Math.hypot(shot.rest.x - hole.green!.x, shot.rest.y - hole.green!.y), 0) / samples.length;
+  expect(meanLeave).toBeLessThan(3.6);
   expect(samples.filter(shot => shot.lieAfter === "sand")).toHaveLength(0);
   expect(samples.every(shot => !shot.penaltyStrokes && shot.sharedOutcome?.collision.kind === "none")).toBe(true);
   expect(samples.every(shot => Math.hypot(shot.rest.x - hole.green!.x, shot.rest.y - hole.green!.y) < 10)).toBe(true);
