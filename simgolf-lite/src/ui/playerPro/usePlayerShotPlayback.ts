@@ -12,18 +12,19 @@ import { isValidRetainedShotMotionV1, type ShotMotionEventV1 } from "../../game/
 export type PlayerPlaybackEvent = { kind: "contact"; club?: string } | ShotMotionEventV1;
 
 /** Presentation clock only. Completion is claimed once for this exact shot. */
-export function createPlayerShotPlaybackDriver(shot: PlayerShotTrace, saved?: PlayerShotPresentationV1, course?: PlayerRoundCourseSnapshot) {
+export function createPlayerShotPlaybackDriver(shot: PlayerShotTrace, saved?: PlayerShotPresentationV1, course?: PlayerRoundCourseSnapshot, round?: PlayerPlayableRound) {
   let cursor: PlayerShotPresentationV1 = isPlayerShotPresentation(saved, shot.id)
     ? { ...saved } : { version: 1, shotId: shot.id, progress: 0 };
   let completed = false;
-  const { strokes, spans, indexAt, transitionAt, outcomeAt, strokeProgressAt, elapsedAt, progressAt } = playerStrokeTimeline(shot, course);
+  const { strokes, spans, indexAt, transitionAt, outcomeAt, fairwayAt, strokeProgressAt, elapsedAt, progressAt } = playerStrokeTimeline(shot, course, round);
   const frame = (): PlayerShotPlaybackFrame => {
     const index = indexAt(cursor.progress);
     const local = playerShotPlaybackFrame(shot.id, strokeProgressAt(cursor.progress));
     const outcome = outcomeAt(cursor.progress);
     const transition = transitionAt(cursor.progress);
+    const fairway = fairwayAt(cursor.progress);
     return {
-      ...local, ...(transition && { transition }), ...(outcome && { outcome }),
+      ...local, ...(fairway && { fairway }), ...(transition && { transition }), ...(outcome && { outcome }),
       strokeIndex: index, strokeProgress: local.progress, progress: cursor.progress, complete: cursor.progress === 1,
     };
   };
@@ -87,7 +88,7 @@ export function usePlayerShotPlayback(options: PlaybackOptions) {
       skipRef.current = null;
       return;
     }
-    const driver = createPlayerShotPlaybackDriver(pending, round.shotPresentation, round.course);
+    const driver = createPlayerShotPlaybackDriver(pending, round.shotPresentation, round.course, round);
     frameRef.current = driver.frame();
     let lastTime: number | null = null;
     let request = 0;
@@ -100,6 +101,7 @@ export function usePlayerShotPlayback(options: PlaybackOptions) {
       const result = driver.advance(elapsed, paused, skip || current.immediate && !paused);
       const strokeChanged = frameRef.current?.strokeIndex !== result.frame.strokeIndex
         || frameRef.current?.transition?.phase !== result.frame.transition?.phase
+        || Boolean(frameRef.current?.fairway) !== Boolean(result.frame.fairway)
         || frameRef.current?.outcome?.kind !== result.frame.outcome?.kind;
       frameRef.current = result.frame;
       const bucket = Math.floor(result.frame.progress * 10);

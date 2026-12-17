@@ -3,7 +3,9 @@ import { playerPuttReaction } from "../../../game/playerPro/playerPuttReaction";
 import { practiceWatcherExit } from "../practiceWatcher";
 import { playerGreenStage } from "../playerPuttCloseUp";
 import { GOLFER_CONTACT_SHADOW } from "../../../game/render/golferGrounding";
-import type { PlayerWalkRoute } from "../../../game/playerPro/playerWalkRoute";
+import { fairwayPose, waitingFairwayPair } from "../../../game/playerPro/fairwayWalk";
+import { playerWalkSample } from "../../../game/playerPro/playerWalkRoute";
+export { playerWalkSample };
 import { createTreeReviewScene } from "./treeReviewScene";
 import { reboundHeightPx } from "../../../game/render/ballFlight";
 import { createPlacementScene } from "./placementScene";
@@ -121,24 +123,7 @@ export interface PlayerShotRenderDiagnostics {
   golferFrame: string | null;
   golferPoint?: Point;
   watcher?: { point: Point; frame: string; walking: boolean };
-  outcome?: "holed" | "near_miss";
-}
-
-/** Travel by arc length, so a turn never shortcuts an obstacle or resets the feet. */
-export function playerWalkSample(route: PlayerWalkRoute, progress: number) {
-  const distance = route.distance * Math.max(0, Math.min(1, progress));
-  let remaining = distance;
-  for (let i = 1; i < route.points.length; i++) {
-    const a = route.points[i - 1]!, b = route.points[i]!;
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const length = Math.hypot(dx, dy);
-    if (remaining <= length || i === route.points.length - 1) {
-      const t = length ? Math.min(1, remaining / length) : 0;
-      return { point: progress >= 1 ? b : { x: a.x + dx * t, y: a.y + dy * t }, dx, dy, distance };
-    }
-    remaining -= length;
-  }
-  return null;
+  outcome?: NonNullable<PlayerShotPlaybackFrame["outcome"]>["kind"];
 }
 
 export function playerShotGolferPose(frame: PlayerShotPlaybackFrame, club: string, direction: Point, rotation: IsoRotation) {
@@ -245,10 +230,12 @@ export function createOverlaysDiagnosticsSceneSystem(
     playerShotOverlay = null;
   };
 
+  let restingPair: ReturnType<typeof waitingFairwayPair>;
   const renderPlayerShot = (snapshot: RenderSnapshot) => {
     authority = snapshot;
     clearPlayerShot();
     const round = snapshot.playerRound;
+    restingPair = round?.practicePartner?.status === "waiting" ? waitingFairwayPair(round) : undefined;
     if (!round) return;
     if (round.course && frozenCourse !== round.course) {
       frozenCourse = round.course;
@@ -441,7 +428,7 @@ export function createOverlaysDiagnosticsSceneSystem(
     const active = pending && frame?.shotId === pending.id && isValidRetainedShotMotionV1(motion);
     const expected = round?.phase === "awaiting_shot" ? input.playerShotPreview : null;
     const physicalHeightAt = (point: Point) => frozenHeightAt?.(point) ?? input.surfaceHeightAt(point.x + .5, point.y + .5);
-    if (!active && !expected?.expectedFlight && !movingOverlay) return;
+    if (!active && !restingPair && !expected?.expectedFlight && !movingOverlay) return;
     ensurePlayerMotionDisplays();
     if (expectedOverlay && (expected !== lastExpected || input.rotation !== lastExpectedRotation)) {
       lastExpected = expected; lastExpectedRotation = input.rotation;
@@ -479,7 +466,23 @@ export function createOverlaysDiagnosticsSceneSystem(
     if (!movingOverlay || !movingBall || !movingShadow || !contactEffect) return;
     movingOverlay.visible = Boolean(active);
     if (waiting) waiting.base.visible = waiting.tint.visible = waiting.shadow.visible = false;
-    if (!active || !motion || !frame || !pending) { playerDiagnostics = null; return; }
+    if (!active || !motion || !frame || !pending) {
+      playerDiagnostics = null;
+      if (round?.phase === "awaiting_shot" && restingPair && striker) {
+        movingOverlay.visible = true;
+        movingBall.visible = movingShadow.visible = false;
+        contactEffect.clear();
+        waiting ??= createGolfer(movingOverlay);
+        const pin = round.course.holes[round.currentHoleIndex]!.pin;
+        for (const [display, point, partner] of [[striker, restingPair.player, false], [waiting, restingPair.partner, true]] as const) {
+          const facingOct = facingOctant(pin.x - point.x, pin.y - point.y, input.rotation);
+          poseGolfer(display, partner, golferPose({ segKind: null, segT: 0, shot: null, reaction: null,
+            walkPhase: 0, facingOct, watchingPartner: partner, timeSec: 0 }),
+          worldToIso(point.x + .5, point.y + .5, physicalHeightAt(point), input.rotation));
+        }
+      }
+      return;
+    }
     const pose = sampleRetainedShotMotion(motion, frame.motionProgress);
     if (!pose) return;
     // A retained approach can hand off to several putts within the same shot.
@@ -497,6 +500,10 @@ export function createOverlaysDiagnosticsSceneSystem(
     let watcher: PlayerShotRenderDiagnostics["watcher"];
     let golferPoint = motion.from.point;
     if (striker) {
+      const stage = round?.practicePartner ? playerGreenStage(round, pending, input.rotation) : undefined;
+      const travel = !input.reducedMotion && strokeIndex === 0 && stage?.timeline.pair
+        ? fairwayPose(stage.timeline.pair, frame.fairway?.elapsedMs ?? 0) : undefined;
+      const moving = frame.fairway && travel?.striker;
       const aim = strokeIndex ? motion.physicalRest.point : pending.aim;
       let spritePose = playerShotGolferPose(frame, motion.identity.club,
         { x: aim.x - motion.from.point.x, y: aim.y - motion.from.point.y }, input.rotation);
@@ -521,27 +528,37 @@ export function createOverlaysDiagnosticsSceneSystem(
           shot: null, facingOct: facing, walkPhase: (walk?.distance ??
             Math.hypot(to.x - from.x, to.y - from.y) * transition.walkProgress) * WALK_STRIDES_PER_TILE, timeSec: 0, reaction: null });
       }
+      if (moving) {
+        golferPoint = moving.point;
+        spritePose = golferPose({ segKind: moving.walking ? "walk" : null, segT: 0, shot: null, reaction: null,
+          facingOct: facingOctant(moving.dx, moving.dy, input.rotation), walkPhase: moving.distance * WALK_STRIDES_PER_TILE, timeSec: 0 });
+      }
       const drop = round?.course ? bunkerDepthAtWorld(round.course, golferPoint.x + .5, golferPoint.y + .5) : 0;
       // Locomotion follows the frozen green surface, including its fine slopes.
-      const elevation = transition && !input.reducedMotion ? physicalHeightAt(golferPoint)
+      const elevation = (moving || transition) && !input.reducedMotion ? physicalHeightAt(golferPoint)
         : motion.from.heightYards / ELEVATION_STEP_YARDS - drop;
       const origin = worldToIso(golferPoint.x + .5, golferPoint.y + .5, elevation, input.rotation);
       const playingPartner = round?.practicePartner?.status === "playing";
       golferFrame = poseGolfer(striker, playingPartner, spritePose, origin);
 
-      if (round?.practicePartner && !frame.complete) {
-        const stage = playerGreenStage(round, pending, input.rotation);
+      if (round?.practicePartner && stage && !frame.complete) {
         // Keep the previous putter at the real last stance during the approach.
         // If no continuous exit is safe, use only the proven stationary spot on the green.
         const exit = stage.watcher && practiceWatcherExit(round, input.rotation, stage.timeline, frame.progress, input.reducedMotion);
-        const other = exit ?? (motion.identity.club === "Putter" ? stage.watcher : null);
+        const walker = travel?.companion;
+        const waitingPoint = !strokeIndex && restingPair?.partner;
+        const other = waitingPoint ? { point: waitingPoint, elevation: physicalHeightAt(waitingPoint), partner: true }
+          : walker ? {
+          point: walker.point, elevation: physicalHeightAt(walker.point), partner: false,
+        } : exit ?? (motion.identity.club === "Putter" ? stage.watcher : null);
         if (other) {
           const { point, elevation, partner } = other;
           waiting ??= createGolfer(movingOverlay);
-          const walking = exit?.walking === true;
-          const direction = walking ? exit.direction : { x: pose.point.x - point.x, y: pose.point.y - point.y };
+          const walking = walker?.walking ?? (exit?.walking === true);
+          const direction = walker?.walking ? { x: walker.dx, y: walker.dy } : exit?.walking ? exit.direction
+            : { x: pose.point.x - point.x, y: pose.point.y - point.y };
           const watching = golferPose({ segKind: walking ? "walk" : null, segT: 0, shot: null, reaction: null,
-            walkPhase: walking ? exit.distance * WALK_STRIDES_PER_TILE : 0,
+            walkPhase: walking ? (walker?.distance ?? exit!.distance) * WALK_STRIDES_PER_TILE : 0,
             facingOct: facingOctant(direction.x, direction.y, input.rotation),
             watchingPartner: !walking, timeSec: input.reducedMotion ? 0 : stage.timeline.elapsedAt(frame.progress) / 1000 });
           const watchFrame = poseGolfer(waiting, partner, watching,
@@ -563,7 +580,7 @@ export function createOverlaysDiagnosticsSceneSystem(
       contactEffect.ellipse(at.x, at.y, 5 + (1 - fade) * 8, 2 + (1 - fade) * 3);
       contactEffect.stroke({ color: 0xfff2bf, width: 1.5, alpha: fade * .7 });
     }
-    playerDiagnostics = { shotId: motion.identity.shotId, progress: frame.progress, motionProgress: frame.motionProgress, phase: frame.transition?.phase ?? (frame.addressing ? "address" : pose.phase),
+    playerDiagnostics = { shotId: motion.identity.shotId, progress: frame.progress, motionProgress: frame.motionProgress, phase: frame.fairway ? "fairway_walk" : frame.transition?.phase ?? (frame.addressing ? "address" : pose.phase),
       ...(frame.outcome && { outcome: frame.outcome.kind }),
       point: { ...pose.point }, heightYards: pose.heightYards, ball, shadow, golferFrame, golferPoint: { ...golferPoint }, ...(watcher && { watcher }) };
   };

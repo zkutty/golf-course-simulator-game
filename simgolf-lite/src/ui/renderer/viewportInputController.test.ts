@@ -178,6 +178,31 @@ describe("ViewportInputController", () => {
     expect(controller.cameraSnapshot()).toEqual(before);
   });
 
+  it("tracks two moving golfers on a phone and restores the original camera after arrival", () => {
+    const { controller, config, resize, advance } = harness({ cameraSmoothing: true }, undefined,
+      () => ({ top: 224, bottom: 350, left: 10, right: 332 }));
+    controller.initializeDefault();
+    resize(342, 350);
+    const initial = controller.cameraSnapshot();
+    controller.update({ ...config, puttCloseUp: true });
+    for (let x = 8; x <= 24; x += .125) {
+      const walkers = [{ x, y: 10 }, { x: x - 2, y: 11 }];
+      controller.followPutt({ id: "paired", points: [{ x: 6, y: 10 }, { x: 24, y: 11 }], walkers });
+      advance(24);
+      if (x < 12) continue;
+      for (const point of walkers) {
+        const screen = controller.worldPointToScreen(point.x, point.y);
+        expect(screen.x).toBeGreaterThan(18);
+        expect(screen.x).toBeLessThan(324);
+        expect(screen.y).toBeLessThan(216);
+        expect(screen.y).toBeGreaterThan(88);
+      }
+    }
+    expect(controller.cameraSnapshot().zoom).toBeGreaterThan(.8);
+    controller.followPutt(null);
+    expect(controller.cameraSnapshot()).toEqual(initial);
+  });
+
   it("reframes for a late or resized HUD without changing the saved return frame", () => {
     let hud: ViewportScreenRect | null = null;
     const { controller, config } = harness({}, undefined, () => hud);

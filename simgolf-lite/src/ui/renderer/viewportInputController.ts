@@ -88,6 +88,8 @@ export interface ViewportScreenRect {
 
 export interface ViewportPuttCloseUpFocus {
   id: string;
+  /** Live positions for narrow viewports during an opted-in fairway walk. */
+  walkers?: readonly (Point & { elevation?: number })[];
   /** World positions including frozen elevation; ball paths, golfer origins and cup. */
   points: readonly (Point & { elevation?: number })[];
 }
@@ -691,7 +693,7 @@ export class ViewportInputController {
     this.camera.tcy = next.y;
   }
 
-  /** A retained putting sequence owns a fixed envelope until it ends or input takes over. */
+  /** Keep a stable shot frame until the phase ends or manual input takes over. */
   followPutt(focus: ViewportPuttCloseUpFocus | null): void {
     if (!focus || !this.config.puttCloseUp || this.config.cameraState || this.config.openingWatch
       || this.config.openingFollow || this.config.followGolferId != null || this.flyover) {
@@ -706,8 +708,13 @@ export class ViewportInputController {
     const bottom = panel && panel.right > 0 && panel.left < width && panel.top < height && panel.bottom > 0
       ? Math.min(height - 24, Math.max(80, panel.top - 24)) : height - (width <= 560 ? 176 : 150);
     const signature = `${focus.id}:${width}:${height}:${bottom}:${this.rotation}`;
-    if (signature === this.puttFrameSignature) return;
-    const projected = focus.points.map(point => worldToIso(point.x, point.y, point.elevation ?? 0, this.rotation));
+    // A whole drive can shrink golfers to ten pixels on a phone. On the
+    // walk only, follow their midpoint at a capped zoom, allowing more room
+    // when their routes diverge. Keep the fixed view without smoothing.
+    const walkers = width <= 560 && this.config.cameraSmoothing && focus.walkers?.length === 2 ? focus.walkers : null;
+    const continuing = signature === this.puttFrameSignature;
+    if (continuing && !walkers) return;
+    const projected = (walkers ?? focus.points).map(point => worldToIso(point.x, point.y, point.elevation ?? 0, this.rotation));
     if (!projected.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) return;
     const left = Math.min(...projected.map(point => point.x));
     const right = Math.max(...projected.map(point => point.x));
@@ -716,11 +723,18 @@ export class ViewportInputController {
     const safe = { left: 28, right: width - 28, top: 66, bottom };
     // Space above each origin includes the full golfer, putter and pin. World
     // margins also bound the magnification on tiny tap-ins.
-    const zoom = Math.max(this.minimumZoom(), Math.min(3.2,
+    const zoom = Math.max(this.minimumZoom(), Math.min(walkers ? .95 : 3.2,
       (safe.right - safe.left) / (right - left + 72),
       Math.max(40, safe.bottom - safe.top) / (base - top + 94)));
     const center = isoToWorld((left + right) / 2 - ((safe.left + safe.right) / 2 - width / 2) / zoom,
       (top + base - 42) / 2 - ((safe.top + safe.bottom) / 2 - height / 2) / zoom, this.rotation);
+    if (continuing && walkers) {
+      const target = this.clampCenter(center.x, center.y, zoom);
+      this.camera.tcx = target.x;
+      this.camera.tcy = target.y;
+      this.camera.tzoom = zoom;
+      return;
+    }
     this.puttReturn ??= { center: { x: this.camera.tcx, y: this.camera.tcy }, zoom: this.camera.tzoom };
     this.puttFrameSignature = signature;
     this.edgePointer = null;

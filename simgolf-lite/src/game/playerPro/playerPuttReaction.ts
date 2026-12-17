@@ -1,3 +1,4 @@
+import type { FieldOutcome } from "./fieldOutcome";
 import type { PlayerRoundCourseSnapshot, PlayerShotTrace } from "../models/playerProTypes";
 import type { GolferPoseInput } from "../render/golferSprites";
 import { CUP_RADIUS_YARDS } from "../greens/cup";
@@ -12,10 +13,10 @@ export interface PlayerPuttOutcome {
   durationMs: number;
 }
 
-export interface PlayerPuttOutcomeBeat extends PlayerPuttOutcome {
+export type PlayerShotOutcomeBeat = (PlayerPuttOutcome | FieldOutcome) & {
   strokeIndex: number;
   progress: number;
-}
+};
 
 /** Evidence only: a score receipt, automatic putt count or planned aim is insufficient. */
 export function playerPuttOutcome(shot: PlayerShotTrace, motion: RetainedShotMotionV1 | undefined,
@@ -57,9 +58,9 @@ export function playerPuttOutcome(shot: PlayerShotTrace, motion: RetainedShotMot
 }
 
 /** Stationary, directional atlas gestures. A waiting partner never receives this cue. */
-export function playerPuttReaction(beat: PlayerPuttOutcomeBeat | undefined,
+export function playerPuttReaction(beat: PlayerShotOutcomeBeat | undefined,
   options: { reducedMotion?: boolean; complete?: boolean } = {}): Pick<GolferPoseInput, "socialPose" | "socialProgress" | "reaction"> | null {
   if (!beat || options.reducedMotion || options.complete || !Number.isFinite(beat.progress)
     || beat.progress < 0 || beat.progress >= 1) return null;
-  return { socialPose: beat.kind === "holed" ? "ack" : "miss", socialProgress: beat.progress, reaction: null };
+  return { socialPose: beat.kind === "holed" || beat.kind === "approach" ? "ack" : "miss", socialProgress: beat.progress, reaction: null };
 }
