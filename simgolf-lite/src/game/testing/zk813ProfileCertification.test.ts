@@ -14,6 +14,15 @@ vi.mock("../live/m47Round", async (importOriginal) => {
     actual.buildStrategicGolferRound({ ...args, modernShotModel: false }) };
 });
 
+// The legacy $120 North Course predates the premium booking conversion.
+// Freeze only that multiplier for this released certificate. The modern
+// companion exercises live demand with the same eight-day save boundary.
+vi.mock("../m49/demand", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../m49/demand")>(),
+  premiumBookingShare: () => 1,
+  premiumDemandShare: () => 1,
+}));
+
 const RELAXED_HIDDEN = new Set(["localized-turf", "irrigation", "drainage", "resort", "mobility"]);
 const CLASSIC_HIDDEN = new Set(["localized-turf", "irrigation", "drainage", "pace", "mobility", "community"]);
 

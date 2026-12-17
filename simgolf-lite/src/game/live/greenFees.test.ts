@@ -54,6 +54,22 @@ describe("green fee ownership and public contracts", () => {
     expect(createLiveState(edited, world, 1).perCourse![id].bookedGreenFee).toBe(150);
   });
 
+  it("locks the loaded rate for an older public sheet without changing an explicit free booking", () => {
+    const { course, world } = fixture();
+    const id = activeCourseLayout(course).id;
+    const state = createLiveState(course, world, 0);
+    const live = snapshotLiveSimulation({ state, speed: "paused", pendingCash: 0, selectedGolferId: null });
+    for (const booked of [undefined, 0, 90]) {
+      live.state.perCourse![id].bookedGreenFee = booked;
+      const result = normalizeLoadedSaveResult({ schemaVersion: 9, savedAt: 1, course, world, live });
+      if (!result.ok) throw Error(result.error.message);
+      const restored = result.payload.live!.state;
+      expect(restored.perCourse![id].bookedGreenFee).toBe(booked ?? 65);
+      expect(live.state.perCourse![id].bookedGreenFee).toBe(booked);
+      expect(restored.greenFeeCollected).toBe(0);
+    }
+  });
+
   it("bounds saved, edited and automated prices without bypassing fixed scenarios", () => {
     const { course, world } = fixture();
     const id = activeCourseLayout(course).id;

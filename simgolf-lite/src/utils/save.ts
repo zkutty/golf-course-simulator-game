@@ -606,6 +606,17 @@ function attachLiveCourseModel(raw: unknown, course: Course): unknown {
       if (typeof segment.holeId !== "string" && Number.isInteger(segment.holeIndex) && (segment.holeIndex as number) >= 0) segment.holeId = starter.publishedHoleIds[segment.holeIndex as number];
     }
   }
+  // Older sheets did not store a contract price. Lock the saved rate
+  // for remaining public starts before the first post-load price edit.
+  // Never infer a previous sale or overwrite a recorded quote (even zero).
+  if (!state.tournament && state.perCourse && typeof state.perCourse === "object") {
+    for (const layout of course.layouts ?? []) {
+      const sheet = (state.perCourse as Record<string, unknown>)[layout.id];
+      if (sheet && typeof sheet === "object" && !("bookedGreenFee" in sheet)) {
+        Object.assign(sheet, { bookedGreenFee: layout.greenFee });
+      }
+    }
+  }
   const tournament = state.tournament as Record<string, unknown> | undefined;
   if (tournament && typeof tournament.courseId !== "string") tournament.courseId = starter.id;
   return snapshot;
