@@ -194,7 +194,13 @@ test("ZK-813 keyboard launch and pointer first-hole workflow stay localized and 
 
   const canvas = page.locator(".cc-pixi-stage canvas");
   await expect(canvas).toBeVisible();
-  await page.waitForFunction(() => Boolean(window.__coursecraftPixiTest));
+  // The canvas and test API can exist before the camera has a frame to fit.
+  // Wait for the editor that will actually receive this one native drag.
+  await page.waitForFunction(() => {
+    const pixi = window.__coursecraftPixiTest;
+    const state = pixi?.viewportInputState();
+    return state?.attached && state.camera.initialized && !!pixi?.normalFrame();
+  });
   await page.evaluate(() => window.__coursecraftPixiTest!.fitWholeCourse());
   const route = await page.evaluate(() => {
     const surface = window.__coursecraftTest!.terrainSurfaceState();
@@ -216,8 +222,12 @@ test("ZK-813 keyboard launch and pointer first-hole workflow stay localized and 
   const [start, end] = route;
   const from = await point(start);
   const to = await point(end);
+  await expect.poll(() => canvas.evaluate((element, points) =>
+    points.every(({ x, y }) => document.elementFromPoint(x, y) === element), [from, to])).toBe(true);
   await page.mouse.move(from.x, from.y);
+  await expect.poll(() => page.evaluate(() => window.__coursecraftPixiTest!.viewportInputState()?.input.hover)).toEqual(start);
   await page.mouse.down();
+  expect(await page.evaluate(() => window.__coursecraftPixiTest!.viewportInputState()?.input.editorGesture)).toBe("terrain");
   await page.mouse.move(to.x, to.y, { steps: 12 });
   await page.mouse.up();
   await expect(overlay.getByRole("button", { name: "Continue" })).toBeEnabled();
