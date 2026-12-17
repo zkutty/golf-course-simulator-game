@@ -1413,7 +1413,10 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
       const shot = simulate(ordinary, seed);
       return !shot.penaltyStrokes && shot.sharedOutcome?.collision.kind === "none"
         && distance(shot.rest, pin) < distance(from, pin) - 1;
-    })) return null;
+    })) {
+    return { ...ordinary, id: `${args.hole.id ?? "hole"}-follow-${shotNumber}-escape-over-bank`,
+      facts: [...ordinary.facts.slice(0, 11), { code: "context", detail: "escape:lofted-bank-clearance" }] };
+  }
   // A canopy replay may already have prompted a useful new lane. Preserve
   // that ordinary choice when independent samples all clear the obstruction.
   if (remoteTree && [0, 1, 2].every(index => {
@@ -1564,8 +1567,14 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
   const simulate = (intent: ShotIntent, seed: number) => resolveLivePlanningShot({
     snapshot, capabilities, holeId, shotNumber: args.shotNumber, from, lie: args.lie, intent, seed,
   });
-  if (!seeds.some(seed => simulate(ordinary, seed).sharedOutcome?.collision.kind === "obstacle")) return null;
+  const outcomes = seeds.map(seed => simulate(ordinary, seed));
+  if (!outcomes.some(shot => shot.sharedOutcome?.collision.kind === "obstacle")) return null;
+  // An isolated clip should not turn a reliable fairway chip into another
+  // sideways escape. Require progress as well as a good lie on every other swing.
   const leave = distance(from, pin);
+  if (ordinary.club === "Chip" && outcomes.filter(shot => !shot.penaltyStrokes
+    && shot.sharedOutcome?.collision.kind === "none" && shot.lieAfter === "fairway"
+    && distance(shot.rest, pin) < leave - 1).length >= outcomes.length - 1) return null;
   const profile = profileFor(capabilities, args.course, snapshot);
   const candidates = generateRecoveryCandidates({ ...args, sampleCount: 1 });
   // Include short lofted lanes where the ordinary recovery set prefers a
