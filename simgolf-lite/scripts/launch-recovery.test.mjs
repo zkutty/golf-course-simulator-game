@@ -29,7 +29,9 @@ async function fixture(browser, options, run) {
       if (request.headers["sec-fetch-dest"] === "empty") state.assetChecks++;
       if (state.holdAsset && request.headers["sec-fetch-dest"] === "empty") await state.holdAsset;
       response.setHeader("Content-Type", "text/javascript");
-      if (url.pathname.includes("/old") || state.newAssetsRetired) {
+      const missedRollout = state.rollout && state.navigations.length === 1 && request.headers["sec-fetch-dest"] !== "empty";
+      if (state.rollout === "bad-mime" && !missedRollout) response.setHeader("Content-Type", "text/html");
+      if (url.pathname.includes("/old") || state.newAssetsRetired || missedRollout) {
         response.statusCode = state.assetStatus ?? 404;
         response.end("");
       } else {
@@ -53,7 +55,9 @@ async function fixture(browser, options, run) {
     Object.defineProperty(window, "sessionStorage", { get() { throw new Error("Denied"); } });
   });
   const page = await context.newPage();
-  await page.clock.install();
+  // Playwright's clock replaces Resource Timing with an empty timeline.
+  // Exercise the initial response codes with the browser's real clock.
+  if (!state.rollout) await page.clock.install();
   const target = `http://127.0.0.1:${server.address().port}/preview/course/?fixture=rollover&seed=17#saved-slot`;
   try {
     await page.goto(target);
@@ -91,6 +95,15 @@ test("pre-React rollout recovery", async (t) => {
         assert.equal(state.navigations.length, 2, "successful game must never reload again");
       });
     });
+    await t.test("new document recovers once when its own initially missing files arrive", async () => {
+      await fixture(browser, { initialNew: true, rollout: true }, async ({ page, state, target }) => {
+        await page.getByRole("button", { name: "Game ready" }).waitFor({ timeout: 12000 });
+        assert.equal(page.url(), target);
+        assert.equal(state.navigations.length, 2);
+        assert.equal(state.assetChecks, 2);
+        assert.equal(await page.evaluate(() => sessionStorage.getItem(`coursecraft-launch-recovery:${location.pathname}`)), null);
+      });
+    });
     await t.test("a second changed document with retired modules also stops after one navigation", async () => {
       await fixture(browser, { newAssetsRetired: true, assetStatus: 410 }, async ({ page, state }) => {
         await settle(page);
@@ -120,14 +133,21 @@ test("pre-React rollout recovery", async (t) => {
     });
     for (const [name, options] of [
       ["unchanged document", { unchanged: true }],
+      ["initially missing files that return HTML", { initialNew: true, rollout: "bad-mime" }],
+      ["a transient 503 on first load", { initialNew: true, rollout: true, assetStatus: 503 }],
       ["document network failure", { documentOffline: true }],
       ["transient server error", { assetStatus: 503 }],
       ["denied session storage", { storageDenied: true }],
     ]) {
       await t.test(`${name} keeps manual recovery without navigation loops`, async () => {
         await fixture(browser, options, async ({ page, state }) => {
-          await settle(page);
-          await page.clock.fastForward(60000);
+          if (options.rollout) {
+            await page.waitForTimeout(8500);
+            assert.equal(state.assetChecks, 2);
+          } else {
+            await settle(page);
+            await page.clock.fastForward(60000);
+          }
           await page.waitForTimeout(150);
           assert.equal(state.navigations.length, 1);
           await page.getByRole("link", { name: "Try again" }).waitFor();

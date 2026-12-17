@@ -21,22 +21,33 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12000);
     try {
-      const retired = await Promise.all(entries.map(async (url) => {
+      // The new HTML can reach an edge before its own assets. Only a recorded
+      // missing entry followed by a complete, correctly typed set justifies a
+      // same-document retry. Browsers without responseStatus stay manual.
+      const initiallyMissing = entries.some((url) => performance.getEntriesByName(url, "resource")
+        .some((entry) => entry.responseStatus === 404 || entry.responseStatus === 410));
+      const probes = await Promise.all(entries.map(async (url) => {
         // no-store bypasses both the browser cache and our offline SW fallback.
         // A connection failure or a transient 5xx is not evidence of retirement.
         const response = await fetch(url, { cache: "no-store", redirect: "error", signal: controller.signal });
         await response.body?.cancel();
-        return response.status === 404 || response.status === 410;
+        const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+        return {
+          retired: response.status === 404 || response.status === 410,
+          ready: response.status === 200 && (new URL(url).pathname.endsWith(".css")
+            ? mime === "text/css" : mime === "text/javascript" || mime === "application/javascript"),
+        };
       }));
-      if (!retired.some(Boolean) || !canRecover()) return;
-      const response = await fetch(location.href, { cache: "no-store", redirect: "error", signal: controller.signal });
-      if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) return;
-      const latest = new DOMParser().parseFromString(await response.text(), "text/html");
-      const latestEntries = new Set(entriesIn(latest));
-      // Never navigate on a timeout alone, or back into the same retired graph.
-      if (!latest.querySelector("#course-loading") || !latestEntries.size
-        || !entries.some((url, index) => retired[index] && !latestEntries.has(url))
-        || !canRecover() || !navigator.onLine) return;
+      if (!canRecover()) return;
+      if (probes.some((probe) => probe.retired)) {
+        const response = await fetch(location.href, { cache: "no-store", redirect: "error", signal: controller.signal });
+        if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) return;
+        const latest = new DOMParser().parseFromString(await response.text(), "text/html");
+        const latestEntries = new Set(entriesIn(latest));
+        if (!latest.querySelector("#course-loading") || !latestEntries.size
+          || !entries.some((url, index) => probes[index].retired && !latestEntries.has(url))) return;
+      } else if (!initiallyMissing || !probes.every((probe) => probe.ready)) return;
+      if (!canRecover() || !navigator.onLine) return;
       sessionStorage.setItem(attemptKey, "1");
       if (sessionStorage.getItem(attemptKey) !== "1") return;
       navigating = true;
