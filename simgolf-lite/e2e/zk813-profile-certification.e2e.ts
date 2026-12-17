@@ -213,17 +213,29 @@ test("ZK-813 keyboard launch and pointer first-hole workflow stay localized and 
     }
     throw new Error("No owned first-hole route found");
   });
-  const point = async (tile: { x: number; y: number }) => {
-    const projection = await page.evaluate((target) => ({ point: window.__coursecraftPixiTest!.tileToScreen(target.x, target.y), viewport: window.__coursecraftPixiTest!.viewport() }), tile);
-    const box = await canvas.boundingBox();
-    if (!box) throw new Error("Canvas has no bounding box");
-    return { x: box.x + projection.point.x * box.width / projection.viewport.width, y: box.y + projection.point.y * box.height / projection.viewport.height };
-  };
-  const [start, end] = route;
-  const from = await point(start);
-  const to = await point(end);
-  await expect.poll(() => canvas.evaluate((element, points) =>
-    points.every(({ x, y }) => document.elementFromPoint(x, y) === element), [from, to])).toBe(true);
+  // Camera fit and layout can settle on different frames. Project both ends
+  // of the same owned route together on every poll, before the one real drag.
+  const [start] = route;
+  let points: { x: number; y: number }[] = [];
+  await expect.poll(async () => {
+    const sample = await canvas.evaluate((element, tiles) => {
+      const pixi = window.__coursecraftPixiTest!;
+      const viewport = pixi.viewport();
+      const box = element.getBoundingClientRect();
+      return tiles.map(tile => {
+        const point = pixi.tileToScreen(tile.x, tile.y);
+        if (!point || !viewport?.width || !viewport.height || !box.width || !box.height) return null;
+        const x = box.left + point.x * box.width / viewport.width;
+        const y = box.top + point.y * box.height / viewport.height;
+        const hit = document.elementFromPoint(x, y);
+        return { x, y, blocker: hit === element ? null : hit?.getAttribute("data-testid") || hit?.tagName || "outside viewport" };
+      });
+    }, route);
+    const stable = sample.every((point, i) => point && points[i]?.x === point.x && points[i]?.y === point.y);
+    points = sample.flatMap(point => point ? [point] : []);
+    return { stable, blockers: sample.map(point => point ? point.blocker : "no projection") };
+  }).toEqual({ stable: true, blockers: [null, null] });
+  const [from, to] = points;
   await page.mouse.move(from.x, from.y);
   await expect.poll(() => page.evaluate(() => window.__coursecraftPixiTest!.viewportInputState()?.input.hover)).toEqual(start);
   await page.mouse.down();
