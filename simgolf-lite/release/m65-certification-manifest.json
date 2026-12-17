@@ -11,7 +11,7 @@
       "sources": [
         {
           "path": "e2e/zk813-profile-certification.e2e.ts",
-          "sha256": "2f64b988490f584d3389425ef7a3c1dc3a3de621f343190b7f6972e182dfcd3e"
+          "sha256": "f48596d520e5a8d8141f12a4ab151d8d23873994f425f9ade675d2a59fdb6fb2"
         }
       ],
       "expected": {
@@ -47,7 +47,7 @@
       "sources": [
         {
           "path": "e2e/zk813-profile-certification.e2e.ts",
-          "sha256": "2f64b988490f584d3389425ef7a3c1dc3a3de621f343190b7f6972e182dfcd3e"
+          "sha256": "f48596d520e5a8d8141f12a4ab151d8d23873994f425f9ade675d2a59fdb6fb2"
         }
       ],
       "expected": {
