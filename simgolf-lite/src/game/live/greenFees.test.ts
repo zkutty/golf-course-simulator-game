@@ -1,10 +1,12 @@
+import { buildM49DemandPlan, premiumBookingShare, premiumDemandShare } from "../m49/demand";
+import { tickWeek } from "../sim/tickWeek";
 import { describe, expect, it } from "vitest";
 import { normalizeLoadedSaveResult } from "../../utils/save";
 import { createNewGame } from "../gen/newGame";
 import { activeCourseLayout, createLayout, normalizeCourseLayouts, updateLayout } from "../models/courseLayouts";
 import { applyManualOperationsCommand } from "../operations/commands";
 import { advanceSeasonalDay, greenFeePolicy, seasonalState } from "../seasons/seasons";
-import { createReferenceCourse } from "../testing/referenceCourse";
+import { createReferenceCourse, createTournamentStandardsCourse } from "../testing/referenceCourse";
 import { createLiveState, stepLive } from "./simulation";
 import { restoreLiveSimulation, snapshotLiveSimulation } from "./persistence";
 
@@ -61,5 +63,36 @@ describe("green fee ownership and public contracts", () => {
     const fixed = { ...world, constraints: { fixedGreenFee: 65 } };
     expect(greenFeePolicy(course, fixed, activeCourseLayout(course))).toMatchObject({ automatic: false, next: 65 });
     expect(applyManualOperationsCommand(course, fixed, { type: "SET_COURSE_GREEN_FEE", courseId: id, greenFee: 95 }).ok).toBe(false);
+  });
+});
+
+describe("premium demand", () => {
+  it("responds to price beyond the old plateau, including live admissions and weekly forecasts", () => {
+    const { world } = fixture();
+    const course = normalizeCourseLayouts(createTournamentStandardsCourse());
+    const id = activeCourseLayout(course).id;
+    const rows = [100, 125, 150, 200, 500].map(greenFee => {
+      const priced = updateLayout(course, id, { greenFee });
+      const live = createLiveState(priced, world, 0);
+      stepLive(live, priced, 20, world);
+      expect(live.greenFeeCollected).toBe(live.roundsStarted * greenFee);
+      const week = tickWeek(priced, world, 995463).result;
+      expect(week.revenueBreakdown?.greenFees).toBe(week.visitors * greenFee);
+      return { live: live.arrivals.length, week: week.visitors, revenue: week.revenueBreakdown!.greenFees };
+    });
+    for (let i = 1; i < rows.length; i++) {
+      expect(rows[i].live).toBeLessThan(rows[i - 1].live);
+      expect(rows[i].week).toBeLessThan(rows[i - 1].week);
+    }
+    expect(rows.at(-1)!.revenue).toBeLessThan(rows[1].revenue);
+  }, 20_000);
+
+  it("retains more premium demand at high reputation and among less price-sensitive golfers", () => {
+    const { course, world } = fixture();
+    const priced = updateLayout(course, activeCourseLayout(course).id, { greenFee: 200 });
+    const plan = buildM49DemandPlan(priced, world);
+    expect(premiumDemandShare(plan, 200, 95)).toBeGreaterThan(premiumDemandShare(plan, 200, 10));
+    expect(premiumBookingShare(plan.segments.pro, 200, 70)).toBeGreaterThan(premiumBookingShare(plan.segments.junior, 200, 70));
+    expect(premiumDemandShare(plan, 65, 10)).toBe(1);
   });
 });

@@ -188,7 +188,7 @@ function tickWeekSingle(
   const baseVisitors =
     dBreak.segments?.totalBaseVisitors ??
     (BALANCE.visitors.baseFloor + Math.round(BALANCE.visitors.scale * d));
-  const visitorNoise = randInt(rng, BALANCE.visitors.noiseMin, BALANCE.visitors.noiseMax);
+  const visitorNoise = Math.round(randInt(rng, BALANCE.visitors.noiseMin, BALANCE.visitors.noiseMax) * dBreak.priceConversion);
   const demandVisitors = playable
     ? Math.max(0, baseVisitors + visitorNoise)
     : randInt(rng, 0, BALANCE.visitors.testingRoundsMax);
