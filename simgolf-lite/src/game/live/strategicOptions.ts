@@ -1,3 +1,4 @@
+import { isOwnedTile } from "../estate/estate";
 import { usesClubShotModel } from "../rules/shotModelSnapshot";
 import { calculateShotStyleEffects, shotStyleForTechnique, type ShotStyleId } from "../rules/shotStyles";
 import { createGreenRolloutContext } from "../greens/greenRollout";
@@ -45,7 +46,7 @@ function pointAt(a: Point, b: Point, fraction: number, offset = 0): Point {
   return { x: a.x + (b.x - a.x) * fraction - u.y * offset, y: a.y + (b.y - a.y) * fraction + u.x * offset };
 }
 function inBounds(course: Course, point: Point): boolean {
-  return point.x >= 0 && point.y >= 0 && point.x < course.width && point.y < course.height;
+  return isOwnedTile(course, Math.floor(point.x), Math.floor(point.y));
 }
 
 function stableHash(value: string): number {
@@ -638,6 +639,7 @@ export function generateRecoveryCandidates(args: {
     ? modernShortRecoverySpecs(args.course, args.hole, args.from, snapshot, lie, args.capabilities)
     : recoverySpecs(args.course, args.hole, args.from);
   const candidates = specs
+    .filter(spec => inBounds(args.course, spec.target))
     .map((spec) => recoveryCandidate({
       ...args,
       lie,
@@ -703,11 +705,12 @@ function candidateTarget(course: Course, hole: Hole, kind: StrategicIntentKind):
 
 function buildIntent(args: { course: Course; hole: Hole; kind: StrategicIntentKind; capabilities: GolferCapabilities; personality: Personality; profile: GolferProfile; snapshot?: PlayerRoundCourseSnapshot }): ShotIntent {
   const from = { ...args.hole.tee! };
-  const desiredTarget = candidateTarget(args.course, args.hole, args.kind);
+  const candidate = candidateTarget(args.course, args.hole, args.kind);
+  const desiredTarget = inBounds(args.course, candidate) ? candidate : args.hole.green!;
   const club = chooseClub(args.course, args.kind, from, desiredTarget, args.capabilities, terrainAt(args.course, from), args.snapshot);
   const technique = args.kind === "recovery" ? "punch" : "normal";
   const target = slopeAwareAim({ course: args.course, from, desired: desiredTarget, club: club.name, technique, capabilities: args.capabilities });
-  return evaluateIntent(args, from, target, club, technique);
+  return evaluateIntent(args, from, inBounds(args.course, target) ? target : desiredTarget, club, technique);
 }
 
 function evaluateIntent(
@@ -1199,7 +1202,7 @@ interface FollowUpArgs {
   shotNumber: number;
   snapshot?: PlayerRoundCourseSnapshot;
   obstacleRecoveryContext?: boolean;
-  recentOutcomes?: readonly Pick<LiveShotOutcome, "from" | "rest" | "sharedOutcome">[];
+  recentOutcomes?: readonly (Pick<LiveShotOutcome, "from" | "rest" | "sharedOutcome"> & Partial<Pick<LiveShotOutcome, "aim">>)[];
 }
 
 // A ball can stop inside the trunk volume. The physical resolver permits
@@ -1351,13 +1354,23 @@ function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
     pinRotation: args.course.activePinRotation ?? "A",
   });
   const landingCandidates = greenLandingIntents({ ...args, snapshot });
-  if (landingCandidates.length > 0) return withSelectedPreview({
+  // A stroke-and-distance replay starts from the same lie. Don't keep
+  // attacking a bank that just cost this player a ball. Prefer a different
+  // landing with room for rollout, without looking at the next swing seed.
+  const misses = args.recentOutcomes?.filter(shot =>
+    shot.sharedOutcome?.ruling.penaltyKind === "out_of_bounds" && distance(shot.from, args.from) < .05);
+  const safer = misses?.length ? landingCandidates.find(candidate =>
+    !misses.some(miss => miss.aim && distance(miss.aim, candidate.target) < .5)
+    && candidate.hazardRisk <= landingCandidates[0].hazardRisk
+    && candidate.nextShotQuality > 0) : undefined;
+  const landing = safer ?? landingCandidates[0];
+  if (landing) return withSelectedPreview({
     course: args.course,
     hole: args.hole,
     capabilities: args.capabilities,
     intent: {
-      ...landingCandidates[0],
-      id: `${args.hole.id ?? "hole"}-follow-${args.shotNumber}-${landingCandidates[0].id.split("-").slice(-3).join("-")}`,
+      ...landing,
+      id: `${args.hole.id ?? "hole"}-follow-${args.shotNumber}-${landing.id.split("-").slice(-3).join("-")}`,
       from: { ...args.from },
     },
     from: args.from,

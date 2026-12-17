@@ -1,7 +1,19 @@
 import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
-import { tooltipForControl } from "./tooltipContent";
+// Most controls provide their own tooltip. Load the shared help dictionary
+// only for a visible fallback, and never replace a newer focus target.
+function ControlHelp({ label, kind }: { label: string; kind: "button" | "input" | "select" }) {
+  const [content, setContent] = useState(label);
+  useEffect(() => {
+    let current = true;
+    void import("./tooltipContent").then(({ tooltipForControl }) => {
+      if (current) setContent(tooltipForControl(label, kind));
+    }).catch(() => { /* Keep the control label available when offline. */ });
+    return () => { current = false; };
+  }, [label, kind]);
+  return <>{content}</>;
+}
 
-type ActiveTooltip = { content: string; left: number; top: number; placement: "above" | "below" };
+type ActiveTooltip = { content: ReactNode; left: number; top: number; placement: "above" | "below" };
 
 function eligibleTarget(raw: EventTarget | null): HTMLElement | null {
   if (!(raw instanceof Element)) return null;
@@ -9,7 +21,7 @@ function eligibleTarget(raw: EventTarget | null): HTMLElement | null {
   return raw.closest<HTMLElement>("[data-tooltip], [title], button, input, select");
 }
 
-function labelFor(element: HTMLElement): string {
+function labelFor(element: HTMLElement): ReactNode {
   const explicit = element.dataset.tooltip;
   if (explicit) return explicit;
   const title = element.getAttribute("title");
@@ -18,7 +30,7 @@ function labelFor(element: HTMLElement): string {
   if (aria) return aria;
   const label = element.closest("label")?.textContent ?? element.textContent ?? "";
   const kind = element instanceof HTMLSelectElement ? "select" : element instanceof HTMLInputElement ? "input" : "button";
-  return tooltipForControl(label, kind);
+  return <ControlHelp key={kind + label} label={label} kind={kind} />;
 }
 
 export function TooltipSurface({ children }: { children: ReactNode }) {

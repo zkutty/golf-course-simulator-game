@@ -1,3 +1,4 @@
+import { bunkerDepthAtWorld } from "../../../game/render/bunkerContact";
 import { createRetainedShotMotion, sampleRetainedShotMotion } from "../../../game/rules/shotMotion";
 import { resolveObstacleCollision } from "../../../game/rules/obstacleCollision";
 import { tileCenterIso, type IsoRotation } from "../../../game/render/iso";
@@ -415,6 +416,22 @@ function retainedGolfer(progress: number, terrain = "fairway", active = true, gr
 }
 
 describe("retained live ball rendering", () => {
+  it.each([0, 90, 180, 270] as IsoRotation[])("rests the ball and its shadow at the inset sand floor at %s degrees", rotation => {
+    const scene = fixture();
+    const host = new SceneSystemHost([scene.system]);
+    const tiles = DEFAULT_COURSE.tiles.slice();
+    tiles[6 * DEFAULT_COURSE.width + 12] = "sand";
+    const course = { ...DEFAULT_COURSE, tiles };
+    host.sync(snapshot(1, { rotation, course, effectiveTiles: tiles,
+      surfaceHeightAt: (x, y) => 2 - bunkerDepthAtWorld(course, x, y) }));
+    const value = retainedGolfer(1, "fairway", true, "sand");
+    tick(scene, [value]);
+    const expected = tileCenterIso(12, 6, 2 - .7, rotation);
+    expect(scene.objects.children[1].position).toMatchObject(expected);
+    expect(scene.terrainDecals.children[0].position).toMatchObject(expected);
+    host.dispose();
+  });
+
   it("follows the same retained pose and altitude as the visible ball rather than stale legacy coordinates", () => {
     const scene = fixture();
     scene.system.create!(snapshot());

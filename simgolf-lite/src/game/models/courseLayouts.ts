@@ -220,7 +220,9 @@ export function validateDraftRouting(course: Course, courseId: string): RoutingV
   const score = scoreCourseHoles(draft);
   score.holes.forEach((hole, index) => {
     if (!hole.isComplete) reasons.push(`Hole ${index + 1} is incomplete.`);
-    else if (!hole.isValid) reasons.push(`Hole ${index + 1} is not playable.`);
+    else if (!hole.isValid) reasons.push(hole.layoutIssues.length
+      ? `Hole ${index + 1} · ${hole.layoutIssues.join(" ")}`
+      : `Hole ${index + 1} is not playable.`);
   });
   return { valid: reasons.length === 0, reasons };
 }

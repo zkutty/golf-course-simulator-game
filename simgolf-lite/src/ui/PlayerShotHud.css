@@ -31,3 +31,36 @@
     max-height: calc(100% - 24px) !important;
   }
 }
+
+/* Keep the fairway clear while either practice ball is moving. The full
+   scorecard and controls return at the next decision. */
+@media (min-width: 769px) {
+  [data-practice-flight="true"] {
+    bottom: var(--cc-live-controls-clearance, 128px) !important;
+  }
+}
+[data-practice-flight="true"] [data-testid="practice-pair"] {
+  margin-top: 0 !important;
+  padding: 0 4px !important;
+  background: transparent !important;
+}
+[data-practice-flight="true"] [data-testid="practice-pair"] small {
+  display: none;
+}
+[data-practice-flight="true"] [data-testid="player-shot-playback"] {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 8px;
+  margin-top: 5px !important;
+  padding: 6px 9px !important;
+}
+[data-practice-flight="true"] [data-testid="player-shot-playback"] > :not(button) {
+  grid-column: 1;
+}
+[data-practice-flight="true"] [data-testid="skip-player-shot"] {
+  grid-column: 2;
+  grid-row: 1 / 4;
+  max-width: 8rem;
+  margin-top: 0 !important;
+}

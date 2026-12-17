@@ -1,3 +1,5 @@
+import { effectiveSurfaceTiles } from "../conditions/surfaceCare";
+import { getPinPosition, getTeeBox, PIN_ROTATIONS, TEE_SETS } from "../models/courseSetup";
 import { isOwnedTile } from "../estate/estate";
 import type { Course } from "../models/types";
 import {
@@ -42,6 +44,7 @@ function invalidate(playerPro: JsonRecord): ActiveRoundSnapshotMigrationResult {
 function roundCourseMatchesSavedCourse(
   roundCourse: JsonRecord,
   savedCourse: Course,
+  practice: JsonRecord | null,
 ): roundCourse is JsonRecord & {
   courseId: string;
   width: number;
@@ -71,7 +74,7 @@ function roundCourseMatchesSavedCourse(
     || elevations.length !== cells
     || savedCourse.tiles.length !== cells
     || savedCourse.elevations.length !== cells
-    || !sameArray(tiles, savedCourse.tiles)
+    || !sameArray(tiles, practice ? effectiveSurfaceTiles(savedCourse) : savedCourse.tiles)
     || !sameArray(elevations, savedCourse.elevations)
     || !Array.isArray(holes)
     || holes.length < 1
@@ -82,6 +85,20 @@ function roundCourseMatchesSavedCourse(
   }
   const layout = savedCourse.layouts?.find((candidate) => candidate.id === courseId);
   const holeIds = holes.map((hole) => (hole as JsonRecord).id as string);
+  // A practice card is a temporary one-hole view of an existing draft or
+  // published route. It never changes which holes the saved layout publishes.
+  if (practice) {
+    const hole = savedCourse.holes.find(candidate => candidate.id === holeIds[0]);
+    const teeSet = TEE_SETS.find(set => set === practice.teeSet);
+    const rotation = PIN_ROTATIONS.find(pin => pin === practice.pinRotation);
+    if (!layout || holes.length !== 1 || !hole || !teeSet || !rotation
+      || ![...layout.publishedHoleIds, ...layout.draftHoleIds].includes(holeIds[0])) return false;
+    const tee = getTeeBox(hole, teeSet), pin = getPinPosition(hole, rotation);
+    const saved = holes[0] as JsonRecord;
+    return !!tee && !!pin && isOwnedTile(savedCourse, tee.x, tee.y) && isOwnedTile(savedCourse, pin.x, pin.y)
+      && isRecord(saved.tee) && saved.tee.x === tee.x && saved.tee.y === tee.y
+      && isRecord(saved.pin) && saved.pin.x === pin.x && saved.pin.y === pin.y;
+  }
   return !!layout
     && new Set(holeIds).size === holeIds.length
     && sameArray(holeIds, layout.publishedHoleIds);
@@ -158,7 +175,8 @@ export function migratePlayerProActiveRoundSnapshotV20(
     || typeof activeRound.id !== "string"
     || !activeRound.id
     || !isRecord(activeRound.course)
-    || !roundCourseMatchesSavedCourse(activeRound.course, savedCourse)
+    || !roundCourseMatchesSavedCourse(activeRound.course, savedCourse,
+      activeRound.kind === "exhibition" && activeRound.id.startsWith("practice-") ? activeRound : null)
   ) {
     return invalidate(rawPlayerPro);
   }

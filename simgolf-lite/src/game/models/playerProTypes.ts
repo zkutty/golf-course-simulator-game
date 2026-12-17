@@ -198,6 +198,12 @@ export interface PlayerPlayableRound {
   completedWeek?: number;
   returnToDesign?: { holeId: string; shotId: string | null };
   opponent?: PlayerRoundOpponent;
+  /** One-hole exhibitions only. A playing partner owns pendingShot while playing. */
+  practicePartner?: {
+    version: 1;
+    status: "waiting" | "playing" | "holed" | "picked_up";
+    shots: PlayerShotTrace[];
+  };
   tournamentId?: string;
   tournamentName?: string;
   tournamentRound?: number;

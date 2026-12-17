@@ -1,3 +1,5 @@
+import { ballTerrainAt } from "../render/bunkerContact";
+import { nextPracticeTurn, validPracticePartner } from "./practicePartner";
 import { CUP_RADIUS_YARDS } from "../greens/cup";
 import { isPlayerShotPresentation } from "./shotPlayback";
 import { freezeProfileCalibration, isProfileCalibrationV1 } from "../rules/profileCalibration";
@@ -388,6 +390,7 @@ function normalizeActiveRound(value: unknown): PlayerPlayableRound | null {
     || round.course.holes.some(hole => hole?.id === trace.holeId && hole.pin?.x === trace.greenPutting!.cup!.x && hole.pin?.y === trace.greenPutting!.cup!.y));
   if (round.shots.some((trace) => !validRoundTrace(trace))) return null;
   if (round.phase === "flight" && (!round.pendingShot || !validRoundTrace(round.pendingShot))) return null;
+  if (!validPracticePartner(round, validRoundTrace)) return null;
   if (round.shotPresentation !== undefined && (!round.pendingShot || round.phase !== "flight"
     || !round.pendingShot.sharedOutcome?.motion || !isPlayerShotPresentation(round.shotPresentation, round.pendingShot.id))) return null;
   const theme = normalizeBiomeKey(round.course.theme);
@@ -622,12 +625,7 @@ function courseFromSnapshot(snapshot: PlayerRoundCourseSnapshot): Course {
 }
 
 function lieAt(snapshot: PlayerRoundCourseSnapshot, pointValue: PlayerProPoint): string {
-  // Controlled-round rules classify a coordinate by its containing tile.
-  // Keep the playable lie on that same floor-based convention so a legal
-  // ruling or relief position cannot become a neighboring penalty lie.
-  const x = clamp(Math.floor(pointValue.x), 0, snapshot.width - 1);
-  const y = clamp(Math.floor(pointValue.y), 0, snapshot.height - 1);
-  return snapshot.tiles[y * snapshot.width + x] ?? "rough";
+  return ballTerrainAt(snapshot, pointValue);
 }
 
 function skillForClub(club: string, lie: string): PlayerProSkill {
@@ -999,6 +997,7 @@ function roundedPoint(value: PlayerProPoint): PlayerProPoint {
 }
 
 export function resolvePlayableShot(args: {
+  practicePartnerShot?: true;
   individualPlayback?: boolean;
   /** Internal candidate probes consume only terminal outcomes and rulings. */
   planningProbe?: true;
@@ -1277,7 +1276,7 @@ export function resolvePlayableShot(args: {
     successful: true,
   });
   const trace: PlayerShotTrace = {
-    id: `shot-${args.holeId}-${args.shotNumber}`,
+    id: `${args.practicePartnerShot ? "partner-" : ""}shot-${args.holeId}-${args.shotNumber}`,
     holeId: args.holeId,
     shotNumber: args.shotNumber,
     club: club.name,
@@ -1376,11 +1375,16 @@ export function resolvePlayableShot(args: {
 }
 
 export function commitPlayerShot(round: PlayerPlayableRound, skills: PlayerProSkills, selection: PlayerShotSelection): PlayerPlayableRound {
+  return commitSwing(round, skills, selection);
+}
+
+function commitSwing(round: PlayerPlayableRound, skills: PlayerProSkills, selection: PlayerShotSelection, practicePartnerShot?: true): PlayerPlayableRound {
   if (round.phase !== "awaiting_shot") return round;
   const preview = previewPlayableShot(round, skills, selection);
   if (!preview.available) return round;
   const hole = round.course.holes[round.currentHoleIndex];
   const trace = resolvePlayableShot({
+    practicePartnerShot,
     snapshot: round.course,
     rulesSnapshot: round.rulesSnapshot,
     holeId: hole.id,
@@ -1405,6 +1409,9 @@ export function commitPlayerShot(round: PlayerPlayableRound, skills: PlayerProSk
 
 export function finishPlayerShot(round: PlayerPlayableRound): PlayerPlayableRound {
   if (round.phase !== "flight" || !round.pendingShot) return round;
+  const partnerSwing = (turn: PlayerPlayableRound, skills: PlayerProSkills) =>
+    commitSwing(turn, skills, recommendedSelection(turn, skills), true);
+  if (round.practicePartner?.status === "playing") return nextPracticeTurn(round, partnerSwing);
   const trace = round.pendingShot;
   const automaticPutts = trace.greenPutting?.putts ?? 0;
   const lastPutt = trace.greenPutting?.strokes?.at(-1);
@@ -1414,7 +1421,7 @@ export function finishPlayerShot(round: PlayerPlayableRound): PlayerPlayableRoun
     penalties: hole.penalties + trace.penaltyStrokes,
     complete: trace.holed || automaticPutts > 0,
   } : hole);
-  return {
+  const finished: PlayerPlayableRound = {
     ...round,
     phase: trace.holed || automaticPutts > 0 ? "hole_complete" : "awaiting_shot",
     ball: lastPutt?.physicalRest.point ?? trace.rest,
@@ -1426,6 +1433,7 @@ export function finishPlayerShot(round: PlayerPlayableRound): PlayerPlayableRoun
     pendingShot: null,
     ...(round.shotPresentation ? { shotPresentation: undefined } : {}),
   };
+  return nextPracticeTurn(finished, partnerSwing);
 }
 
 export function advancePlayerRound(round: PlayerPlayableRound): PlayerPlayableRound {
@@ -1599,6 +1607,10 @@ export function autoFinishPlayerRound(round: PlayerPlayableRound, skills: Player
   let next = round.phase === "flight" ? finishPlayerShot(round) : round;
   let guard = 0;
   while (next.phase !== "round_complete" && next.phase !== "conceded" && guard++ < 260) {
+    if (next.phase === "flight") {
+      next = finishPlayerShot(next);
+      continue;
+    }
     if (next.phase === "hole_complete") {
       next = advancePlayerRound(next);
       continue;
@@ -1615,7 +1627,11 @@ export function autoFinishPlayerRound(round: PlayerPlayableRound, skills: Player
 
 export function concedePlayerRound(round: PlayerPlayableRound): PlayerPlayableRound {
   if (round.phase === "round_complete" || round.phase === "conceded") return round;
-  return { ...round, phase: "conceded", pendingShot: null, ...(round.shotPresentation ? { shotPresentation: undefined } : {}) };
+  return {
+    ...round, phase: "conceded", pendingShot: null,
+    ...(round.practicePartner?.status === "playing" ? { practicePartner: { ...round.practicePartner, status: "picked_up" as const } } : {}),
+    ...(round.shotPresentation ? { shotPresentation: undefined } : {}),
+  };
 }
 
 function scoreToPar(round: PlayerPlayableRound): number {

@@ -196,8 +196,17 @@ export function evaluateHole(
       };
     }
 
-    const tee = hole.tee;
+  const tee = hole.tee;
   const green = hole.green;
+  for (const detail of score.layoutIssues) {
+    issues.push({
+      severity: "bad",
+      code: "BLOCKED_ROUTE",
+      title: "Check the tee and flag",
+      detail,
+      suggestedFixes: ["Place both markers on separate playable tiles inside the property"],
+    });
+  }
   const straightDistYards = distYards(course, tee, green);
 
   // Rule 2: TOO_SHORT

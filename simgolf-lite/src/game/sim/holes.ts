@@ -1,3 +1,4 @@
+import { isOwnedTile } from "../estate/estate";
 import type { Course, Hole, Obstacle, Point, Terrain } from "../models/types";
 import { COURSE_HEIGHT, COURSE_WIDTH } from "../models/constants";
 import { computeHoleDistanceTiles, computePathDistanceTiles } from "./holeMetrics";
@@ -159,7 +160,9 @@ function scoreHoleUncached(course: Course, hole: Hole, holeIndex: number, mode?:
 
   const layoutIssues: string[] = [];
   if (!inBounds(course, tee)) issues.push("Tee is out of bounds");
+  else if (!isOwnedTile(course, tee.x, tee.y)) issues.push("Tee outside playable property. Move the tee onto available land.");
   if (!inBounds(course, green)) issues.push("Green is out of bounds");
+  else if (!isOwnedTile(course, green.x, green.y)) issues.push("Flag outside playable property. Move the flag onto available land.");
   if (tee.x === green.x && tee.y === green.y) issues.push("Tee and green overlap");
   for (const msg of issues) layoutIssues.push(msg);
 
@@ -181,7 +184,7 @@ function scoreHoleUncached(course: Course, hole: Hole, holeIndex: number, mode?:
     reachable && scratchShotsToGreen <= BALANCE.shots.hole.reachableInTwoThreshold;
 
   if (!minDistOk) issues.push("Hole too short (tee too close to green)");
-  if (!reachable) issues.push("Green unreachable with club-based shot planning");
+  if (!reachable && !layoutIssues.length) issues.push("Green unreachable with club-based shot planning");
   if (reachable && !maxOk) issues.push("Routing is too costly (forced penalties / no safe layup)");
 
   const shotPlan = scratchSolve.plan;
@@ -387,6 +390,8 @@ type HoleScoreCacheEntry = ScoredHole & {
   holeIndex: number;
   holeGeometry: ReturnType<typeof holeScoringGeometry> | null;
   theme: Course["theme"];
+  estate: Course["estate"];
+  property: Course["property"];
   themeSensitive: boolean;
   obstacles: Course["obstacles"];
   tileDependencies: Map<number, Terrain>;
@@ -479,6 +484,7 @@ export function scoreHole(
       && entry.holeIndex === holeIndex
       && (!holeGeometry || holeGeometry.every((value, index) => Object.is(value, entry.holeGeometry?.[index])))
       && (!entry.themeSensitive || entry.theme === course.theme)
+      && entry.estate === course.estate && entry.property === course.property
       && entry.obstacles === course.obstacles
       && dependenciesMatch(entry.tileDependencies, course.tiles)
       && dependenciesMatch(entry.elevationDependencies, elevations)) return entry;
@@ -537,6 +543,8 @@ export function scoreHole(
     // Theme-specific shot scoring currently applies only to deep rough. If
     // the exact tracked solve footprint never read deep rough, an otherwise
     // identical immutable geometry is safe to reuse across biome roots.
+    estate: course.estate,
+    property: course.property,
     themeSensitive: [...tileDependencies.values()].some((terrain) => terrain === "deep_rough"),
     obstacles: course.obstacles,
     tileDependencies,
