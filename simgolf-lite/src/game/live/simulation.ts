@@ -1,4 +1,4 @@
-import { courseRemark, witnessDrive, offerRefreshment } from "./courseEncounters";
+import { confirmJointStart, courseRemark, witnessDrive, offerRefreshment } from "./courseEncounters";
 import { recordFacilityVisit, recordFirstFee } from "./visitReceipts";
 import { stageGroupTurns } from "./groupTurns";
 import type { Course, Point, World } from "../models/types";
@@ -20,6 +20,7 @@ import type { Arrival, Golfer, GolferRenderData, LiveState, RoundReactions } fro
 import { rollDiscretionaryWallet } from "./concessions";
 import type { CompletedRound } from "../retention/types";
 import { sampleRetainedShotMotion } from "../rules/shotMotion";
+import { onTreeRough } from "../geometry/treeFootprint";
 import type { LiveShotOutcome } from "./m47Types";
 import { M47_MAX_OUTCOMES } from "./m47Types";
 import { createLiveTournament, planTournamentDay, tournamentForDate, updateTournamentStanding } from "../tournaments/tournaments";
@@ -46,6 +47,7 @@ import { shotEnvironmentFromWeather } from "../rules/shotEnvironment";
 import { applyBridgeYield } from "./bridgeYield";
 import { applyRentalCompany, mobilityPresentation } from "./mixedCompany";
 import { applyGreenExit } from "./greenExit";
+import { applyPaidArrival } from "./paidArrival";
 import { applyPartnerMoments } from "./partnerMoments";
 import { applyPreShotPoses } from "./preShotPose";
 import { applyGroupAttention } from "./groupAttention";
@@ -55,6 +57,13 @@ import { separateSharedWalkers, spacePuttingPartners } from "./sharedWalkers";
 export interface PublicOperationPolicy {
   /** A completed private preview permits public play on a valid three-hole layout. */
   tutorialThreeHolePreview?: boolean;
+}
+
+function segmentTerrain(course: Course, point: Point) {
+  const x = Math.max(0, Math.min(course.width - 1, Math.round(point.x)));
+  const y = Math.max(0, Math.min(course.height - 1, Math.round(point.y)));
+  const terrain = course.tiles[y * course.width + x] ?? "rough";
+  return terrain === "fairway" && onTreeRough(course, point) ? "rough" : terrain;
 }
 
 function staffCoverageAtMinute(
@@ -146,6 +155,7 @@ export function createLiveState(
   });
   const perCourse = Object.fromEntries(courseViews.map(({ layout }) => [layout.id, {
     courseName: layout.name,
+    bookedGreenFee: layout.greenFee,
     arrivals: arrivals.filter((arrival) => arrival.courseId === layout.id).length,
     roundsStarted: 0,
     roundsFinished: 0,
@@ -507,6 +517,7 @@ export function stepLive(
     const golfers = batch.map((arrival) => spawnGolfer(state, course, { ...arrival, groupId }));
     const mobility = reserveGroupMobility(state, course, golfers);
     stageGroupTurns(golfers);
+    confirmJointStart(batch, golfers);
     state.golfers.push(...golfers);
     if (mobility.concessionTransactions.length) {
       state.concessionTransactions.push(...mobility.concessionTransactions);
@@ -537,7 +548,7 @@ export function stepLive(
     // Hosted-event players are in the contracted field; the sponsor/hosting
     // award is settled after results instead of charging each entrant a fee.
     if (!first.tournament) {
-      const fee = layoutById(course, courseId)?.greenFee ?? course.baseGreenFee;
+      const fee = courseStats?.bookedGreenFee ?? layoutById(course, courseId)?.greenFee ?? course.baseGreenFee;
       cashDelta += fee * golfers.length;
       state.greenFeeCollected += fee * golfers.length;
       golfers.forEach((golfer) => { golfer.spent += fee; });
@@ -595,9 +606,7 @@ export function stepLive(
         const recoveryDelay = activeGolfers.some((golfer) => {
           const segment = golfer.segments[golfer.segIndex];
           if (!segment || segment.kind !== "pause") return false;
-          const x = Math.max(0, Math.min(course.width - 1, Math.round(segment.from.x)));
-          const y = Math.max(0, Math.min(course.height - 1, Math.round(segment.from.y)));
-          return ["rough", "deep_rough", "sand", "waste_area", "water", "wetland"].includes(course.tiles[y * course.width + x]);
+          return ["rough", "deep_rough", "sand", "waste_area", "water", "wetland"].includes(segmentTerrain(course, segment.from));
         });
         if (recoveryDelay) hole.recoveryDelayMinutes += dtMin;
         if (group.lastRecordedHoleId !== holeId) {
@@ -736,7 +745,7 @@ export function stepLive(
         g.scoredHoles >= g.holePar.length;
       const courseId = g.courseId ?? activeCourseLayout(course).id;
       const roundCourse = courseForLayout(course, courseId);
-      const greenFee = layoutById(course, courseId)?.greenFee ?? course.baseGreenFee;
+      const greenFee = state.perCourse?.[courseId]?.bookedGreenFee ?? layoutById(course, courseId)?.greenFee ?? course.baseGreenFee;
       if (state.pace) {
         const coursePace = ensureCoursePaceMetrics(state.pace, courseId);
         const duration = Math.max(0, state.dayMinute - (g.groupStartedAt ?? group?.startedAt ?? state.dayMinute));
@@ -839,9 +848,7 @@ export function stepLive(
             const holeId = segment.holeId ?? g.holeIds?.[segment.holeIndex] ?? `hole-${segment.holeIndex + 1}`;
             const shotNumber = (numbers.get(holeId) ?? 0) + 1;
             numbers.set(holeId, shotNumber);
-            const x = Math.max(0, Math.min(course.width - 1, Math.round(segment.from.x)));
-            const y = Math.max(0, Math.min(course.height - 1, Math.round(segment.from.y)));
-            const lie = course.tiles[y * course.width + x] ?? "rough";
+            const lie = segmentTerrain(course, segment.from);
             const shotType = segment.shot === "putt"
               ? "putt" as const
               : shotNumber === 1 && lie === "tee"
@@ -858,7 +865,7 @@ export function stepLive(
               landing: { ...segment.to },
               rest: { ...segment.to },
               lieBefore: lie,
-              lieAfter: course.tiles[Math.max(0, Math.min(course.height - 1, Math.round(segment.to.y))) * course.width + Math.max(0, Math.min(course.width - 1, Math.round(segment.to.x)))] ?? "rough",
+              lieAfter: segmentTerrain(course, segment.to),
             };
           });
         })(),
@@ -1049,6 +1056,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
   }
   out.length = outIndex;
   separateSharedWalkers(state.golfers, out, course);
+  applyPaidArrival(state, out, course);
   applyTeeCompany(state, out, course);
   spacePuttingPartners(state.golfers, out, course);
   applyRentalCompany(state, out, course);

@@ -4,7 +4,7 @@
   top: 3.625rem;
   width: 19rem;
   max-width: calc(100% - 1.75rem);
-  max-height: calc(100% - 4.5rem);
+  max-height: calc(100% - 3.625rem - var(--cc-live-controls-clearance, 110px));
   box-sizing: border-box;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -53,3 +53,8 @@
 .cc-golfer-scorecard-entry { padding: .375rem .5rem; border-radius: .375rem; background: #334438; font-size: .75rem; }
 .cc-golfer-scorecard-entry[data-score="under"] { background: #31563c; }
 .cc-golfer-scorecard-entry[data-score="over"] { background: #5b3636; }
+
+.cc-watched-controls { display: flex; gap: .375rem; margin-top: .375rem; }
+.cc-watched-controls button { flex: 1; min-height: 2.125rem; border: 1px solid #8b9b8e; background: #334438; }
+.cc-watched-controls button[aria-pressed="true"] { color: #bbf7d0; border-color: #86efac; }
+.cc-watched-controls button:disabled { opacity: .55; }

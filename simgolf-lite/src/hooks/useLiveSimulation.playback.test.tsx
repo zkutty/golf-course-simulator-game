@@ -1,0 +1,128 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+import { DEFAULT_WORLD } from "../game/models/defaults";
+import { createPlayerProReferenceCourse } from "../game/testing/referenceCourse";
+import { createLiveState } from "../game/live/simulation";
+import { snapshotLiveSimulation, type LiveSimulationSnapshotV1 } from "../game/live/persistence";
+import { createWeekLedger } from "../game/live/weeklyLedger";
+import { LIVE, type SpeedName } from "../game/live/liveConfig";
+import { CURRENT_SAVE_SCHEMA_VERSION, normalizeLoadedSaveResult } from "../utils/save";
+import { useLiveSimulation } from "./useLiveSimulation";
+
+const course = createPlayerProReferenceCourse();
+type Clock = ReturnType<typeof useLiveSimulation>;
+type Inputs = Parameters<typeof useLiveSimulation>[0];
+function mount(snapshot: LiveSimulationSnapshotV1, options: Partial<Inputs> = {}) {
+  let world = structuredClone(DEFAULT_WORLD);
+  const committed = vi.fn<NonNullable<Inputs["onDayCommitted"]>>();
+  const audio = vi.fn<NonNullable<Inputs["onAudioEvent"]>>();
+  const clocks: Clock[] = [];
+  function Probe() {
+    clocks.push(useLiveSimulation({ enabled: true, course, world, followSelected: true,
+      setWorld: update => { world = update(world); }, setCourse() {},
+      onDayCommitted: committed, onAudioEvent: audio, ...options }));
+    return null;
+  }
+  renderToStaticMarkup(createElement(Probe));
+  const clock = clocks[0];
+  expect(clock.restoreSnapshot(snapshot)).toBe(true);
+  return { clock, committed, audio, world: () => world };
+}
+
+function opening(speed: SpeedName) {
+  const state = createLiveState(course, DEFAULT_WORLD, 0);
+  state.arrivals = state.arrivals.slice(0, 1);
+  return snapshotLiveSimulation({ state, speed, pendingCash: 0, selectedGolferId: null });
+}
+
+function startShot(speed: SpeedName) {
+  const probe = mount(opening(speed));
+  const { clock } = probe;
+  expect(clock.startDayAdvance("next-event")).toBe(true);
+  for (let i = 0; i < 50 && !clock.golfersRef.current.length; i++) clock.advanceTime(16);
+  const actor = clock.golfersRef.current[0];
+  expect(actor).toBeDefined();
+  clock.selectGolfer(actor.id);
+  for (let i = 0; i < 100 && !clock.getWatchedShot(); i++) clock.advanceTime(1000);
+  expect(clock.getWatchedShot()).toMatchObject({ phase: "contact", elapsedMs: 0, golferId: actor.id });
+  return probe;
+}
+
+it.each(["1x", "2x", "4x"] as const)("projects smooth motion at %s without clock debt or repeated payment", speed => {
+  const { clock, audio, world } = startShot(speed);
+  const cash = world().cash;
+  const start = clock.getSnapshot()!;
+  const samples = Array.from({ length: 22 }, () => {
+    clock.advanceTime(16);
+    return clock.getWatchedShot()!;
+  });
+  expect(new Set(samples.map(frame => frame.dayMinute)).size).toBe(1);
+  expect(new Set(samples.filter(frame => frame.phase === "flight").map(frame => frame.x + "," + frame.y)).size).toBeGreaterThan(15);
+  expect(clock.getSnapshot()!.state).toEqual(start.state);
+  expect(audio.mock.calls.filter(([e]) => e.kind === "shot")).toHaveLength(1);
+  clock.setSpeed("paused");
+  const saved = clock.getSnapshot()!;
+  const frozen = clock.getWatchedShot();
+  clock.advanceTime(2000);
+  expect(clock.getWatchedShot()).toEqual(frozen);
+  const restored = mount(JSON.parse(JSON.stringify(saved)));
+  expect(restored.clock.getWatchedShot()).toEqual(frozen);
+  restored.clock.skipWatchedShot();
+  restored.clock.skipWatchedShot();
+  for (let i = 0; i < 10 && restored.clock.getWatchedShot(); i++) restored.clock.advanceTime(16);
+  expect(restored.clock.getWatchedShot()).toBeNull();
+  const after = restored.clock.getSnapshot()!;
+  expect(after.state.golfers[0].segIndex).toBe(saved.state.golfers[0].segIndex + 1);
+  expect(after.state.greenFeeCollected).toBe(saved.state.greenFeeCollected);
+  expect(after.state.roundsStarted).toBe(saved.state.roundsStarted);
+  expect(after.state.dayMinute - saved.state.dayMinute).toBeLessThan(2);
+  expect(after.clockRemainderMinutes).toBe(saved.clockRemainderMinutes);
+  expect(restored.audio).not.toHaveBeenCalled();
+  expect(world().cash).toBe(cash);
+});
+
+it("cancels between chunks, preserves pause and rejects duplicate or ineligible requests", () => {
+  const snapshot = opening("paused");
+  for (const options of [{ controlledRound: true }, { presentationPaused: true }, { enabled: false }]) {
+    expect(mount(snapshot, options).clock.startDayAdvance("finish-day")).toBe(false);
+  }
+  const { clock } = mount(snapshot);
+  expect(clock.startDayAdvance("finish-day")).toBe(true);
+  expect(clock.startDayAdvance("next-event")).toBe(false);
+  clock.advanceTime(16);
+  const minute = clock.getSnapshot()!.state.dayMinute;
+  expect(minute).toBeGreaterThan(0);
+  expect(minute).toBeLessThanOrEqual(12.81);
+  clock.cancelDayAdvance();
+  clock.advanceTime(2000);
+  expect(clock.getSnapshot()).toMatchObject({ speed: "paused", state: { dayMinute: minute } });
+});
+
+it("holds Monday through a validated Sunday reload and acknowledges exactly once", () => {
+  const state = createLiveState(course, DEFAULT_WORLD, 6);
+  state.dayMinute = LIVE.day.closeMinute - .05;
+  state.arrivals = [];
+  const sunday = mount(snapshotLiveSimulation({ state, pendingCash: 0, selectedGolferId: null, speed: "2x",
+    weekLedger: createWeekLedger(DEFAULT_WORLD.week) }));
+  expect(sunday.clock.startDayAdvance("finish-day")).toBe(true);
+  sunday.clock.advanceTime(16);
+  expect(sunday.committed).toHaveBeenCalledOnce();
+  const [, live, report] = sunday.committed.mock.calls[0];
+  expect(live.weekReportPending).toEqual({ version: 1, week: 1, resumeSpeed: "2x" });
+  const save = { schemaVersion: CURRENT_SAVE_SCHEMA_VERSION, savedAt: 1, course, world: sunday.world(), history: [report!.result], live };
+  expect(normalizeLoadedSaveResult(save)).toMatchObject({ ok: true });
+  expect(normalizeLoadedSaveResult({ ...save, history: [] })).toMatchObject({ ok: false });
+  const restored = mount(live, { world: sunday.world() });
+  restored.clock.acknowledgeWeekReport(2);
+  restored.clock.setSpeed("4x");
+  expect(restored.clock.startDayAdvance("finish-day")).toBe(false);
+  restored.clock.advanceTime(2000);
+  expect(restored.clock.getSnapshot()).toMatchObject({ speed: "paused", state: { dayIndex: 0, dayMinute: 0 } });
+  restored.clock.acknowledgeWeekReport(1);
+  restored.clock.setSpeed(report!.resumeSpeed);
+  restored.clock.advanceTime(500);
+  expect(restored.clock.getSnapshot()?.state.dayMinute).toBeCloseTo(2.8);
+  expect(restored.clock.getSnapshot()?.weekReportPending).toBeUndefined();
+  expect(restored.committed).not.toHaveBeenCalled();
+});

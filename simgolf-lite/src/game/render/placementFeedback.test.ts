@@ -3,6 +3,8 @@ import { DEFAULT_STATE } from "../gameState";
 import { applyAction } from "../../core/reducer";
 import { createNewGame } from "../gen/newGame";
 import { defaultObstaclePlantId } from "../models/plantRegistry";
+import type { Terrain } from "../models/types";
+import { treeBeds, treeCareTiles } from "../geometry/treeFootprint";
 import { placementFeedback, type PlacementContext } from "./placementFeedback";
 
 const state = { ...DEFAULT_STATE, ...createNewGame({ theme: "parkland", mode: "sandbox", courseName: "First Fairway",
@@ -48,6 +50,41 @@ describe("placement feedback", () => {
     expect(placementFeedback(course, at, context)?.nearbyPin).toMatchObject({ holeNumber: 2, yards: 30 });
     course.holes[1].green = { x: at.x + 3, y: at.y + 2 };
     expect(placementFeedback(course, at, context)?.nearbyPin).toBeUndefined();
+  });
+
+  it("quotes the irregular fairway-tree patch that the purchase creates", () => {
+    const { width } = state.course;
+    const index = at.y * width + at.x;
+    const tiles = state.course.tiles.slice();
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) tiles[index + dy * width + dx] = "fairway";
+    tiles[index - width] = "green";
+    const course = { ...state.course, tiles, obstacles: [{ x: at.x + 1, y: at.y, type: "tree" as const }] };
+    const preview = placementFeedback(course, at, context);
+    expect(preview?.treeBed?.ring.some((point) => point.x > at.x + 1)).toBe(true);
+    expect(preview?.treeBed?.ring.every((point) => point.y >= at.y)).toBe(true);
+    expect(placementFeedback(course, at, { ...context, cash: 0 })?.treeBed).toBeUndefined();
+    expect(treeBeds(course).has(index)).toBe(false);
+
+    const placed = applyAction({ ...state, course }, { type: "PLACE_OBSTACLE", ...at, obstacleType: "tree" });
+    expect(placed.course.tiles).toBe(tiles);
+    expect(placed.course.tiles[index]).toBe("fairway");
+    expect(treeCareTiles(placed.course)[index]).toBe("rough");
+    expect(treeBeds(placed.course).get(index)).toEqual(preview?.treeBed);
+    expect(state.world.cash - placed.world.cash).toBe(preview?.cost);
+  });
+
+  it("omits the rough patch for other props and for trees off fairway", () => {
+    const quote = (terrain: Terrain, tool = context.tool) => {
+      const tiles = [...state.course.tiles];
+      tiles[at.y * state.course.width + at.x] = terrain;
+      return placementFeedback({ ...state.course, tiles }, at, { ...context, tool });
+    };
+    for (const terrain of ["rough", "deep_rough", "green", "tee", "path", "sand", "waste_area", "water", "wetland"] as const) {
+      expect(quote(terrain)?.treeBed).toBeUndefined();
+    }
+    for (const type of ["bush", "rock"] as const) {
+      expect(quote("fairway", { kind: "nature", item: { type }, free: true })).toMatchObject({ valid: true, treeBed: undefined });
+    }
   });
 
   it("quotes the same bench and orientation that the editor commits", () => {

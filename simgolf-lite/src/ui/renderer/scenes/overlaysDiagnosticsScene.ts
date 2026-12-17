@@ -8,6 +8,7 @@ import { createTreeReviewScene } from "./treeReviewScene";
 import { reboundHeightPx } from "../../../game/render/ballFlight";
 import { createPlacementScene } from "./placementScene";
 import type { PlacementContext, PlacementReceipt } from "../../../game/render/placementFeedback";
+import { treeBeds } from "../../../game/geometry/treeFootprint";
 import { destroySceneSubtree } from "../../../game/render/destroySceneSubtree";
 import * as PIXI from "pixi.js";
 import { TERRAIN_PALETTES, terrainPattern } from "../../../accessibility/terrainPalettes";
@@ -584,7 +585,10 @@ export function createOverlaysDiagnosticsSceneSystem(
   const tick = (input: OverlayTickInput) => {
     tickPlayerMotion(input);
     ensureDynamicDisplays();
-    if (!placementScene && (input.placement || input.placed || input.paintHover)) placementScene = createPlacementScene(layers);
+    if (!placementScene && (input.placement || input.placed || input.paintHover
+      || (hover && treeBeds(input.course).has(hover.y * input.course.width + hover.x)))) {
+      placementScene = createPlacementScene(layers);
+    }
     placementScene?.tick(input, hover, dirty);
     if (!treeReviewScene && input.reviewedTree) treeReviewScene = createTreeReviewScene(layers, dependencies);
     treeReviewScene?.tick(input);

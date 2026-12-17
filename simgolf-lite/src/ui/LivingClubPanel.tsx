@@ -1,3 +1,5 @@
+import { PublicShotKeepsake } from "./PublicShotKeepsake";
+import type { PublicShot } from "../game/retention/publicShot";
 import { refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
 import { useId, useMemo, useState } from "react";
 import type { Course, StaffRole, World } from "../game/models/types";
@@ -88,6 +90,8 @@ export function ClubFavoriteEntry(props: {
 }
 
 export function LivingClubPanel(props: {
+  publicShot?: PublicShot;
+  openRecordBook?: boolean;
   course: Course;
   world: World;
   profile: AppProfile;
@@ -111,7 +115,7 @@ export function LivingClubPanel(props: {
   const unresolved = living.story.instances.filter((instance) => ["pending", "presented", "deferred"].includes(instance.status));
   const newFavorite = living.clubFavorite?.acknowledged === false;
   const tabLabels = tabs.map(item => item === "visits" ? t("opening.keepsake.book") + (newFavorite ? " · 1" : "") : t(`livingClub.tab.${item}`) + (item === "stories" && unresolved.length ? ` · ${formatNumber(unresolved.length, locale)}` : ""));
-  const [tab, setTab] = useState<Tab>(unresolved.length ? "stories" : newFavorite ? "visits" : "people");
+  const [tab, setTab] = useState<Tab>(props.openRecordBook && props.publicShot ? "visits" : unresolved.length ? "stories" : newFavorite ? "visits" : "people");
   const [selectedId, setSelectedId] = useState(living.regulars[0]?.id ?? "");
   const [staffMessage, setStaffMessage] = useState("");
   const [keptVisit, setKeptVisit] = useState(loadOpeningKeepsake);
@@ -161,6 +165,8 @@ export function LivingClubPanel(props: {
           </article>}
         </div>}
 
+        {tab === "visits" && props.publicShot && <PublicShotKeepsake key={props.publicShot.shotId}
+          shot={props.publicShot} course={props.course} reduced={props.profile.accessibility.reducedMotion} />}
         {tab === "visits" && !living.clubFavorite && <article className="cc-living-club__visit">
           <h3>{t("livingClub.signature.title")}</h3>
           <p>{t("livingClub.signature.how", { count: MIN_PLEASED, total: CLUB_FAVORITE_SAMPLE_SIZE })}</p>

@@ -175,7 +175,7 @@ import type { PlantId } from "./game/models/plantTypes";
 import { TooltipSurface } from "./ui/help/TooltipSurface";
 const AdvisorCard = lazy(() => import("./ui/onboarding/AdvisorCard").then(({ AdvisorCard }) => ({ default: AdvisorCard })));
 const CourseMilestoneNotice = lazy(() => import("./ui/onboarding/CourseMilestoneNotice").then(({ CourseMilestoneNotice }) => ({ default: CourseMilestoneNotice })));
-import { courseNotice, pendingCourseMilestone } from "./game/onboarding/courseNotice";
+import { constructionMilestone, courseNotice, pendingCourseMilestone, type CourseMilestone } from "./game/onboarding/courseNotice";
 import { directTreeYards, recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview, type WeekCloseHoleReview } from "./game/m49/weekCloseReview";
 const TutorialOverlay = lazy(() => import("./ui/onboarding/TutorialOverlay").then((module) => ({ default: module.TutorialOverlay })));
 const OpeningKeepsakeAction = lazy(() => import("./ui/onboarding/OpeningKeepsakeAction").then(({ OpeningKeepsakeAction }) => ({ default: OpeningKeepsakeAction })));
@@ -271,6 +271,7 @@ import { buildArchitectureReview, defaultArchitectureFilters, withGreenStrategyH
 import type { GreenStrategyHeatmap } from "./game/architecture/greenStrategyHeatmap";
 import { compareM48DesignTest, refreshM48DesignTestSession } from "./game/architecture/comparison";
 import { strategicGeometryVersion } from "./game/architecture/strategic";
+import { treeBeds } from "./game/geometry/treeFootprint";
 import {
   effectiveSurfaceTiles,
   observedSurfaceCareEvidence,
@@ -568,6 +569,9 @@ export default function App() {
   const BALANCE = getEffectiveBalance(economicPressure);
   const costMult = terrainCostMult(economicPressure);
 
+  const openingPeak = useRef(0);
+  const [openedHole, setOpenedHole] = useState<number>();
+  const [tutorialMilestoneQueue, setTutorialMilestoneQueue] = useState<CourseMilestone[]>([]);
   const placementReceipt = useRef<PlacementReceipt | null>(null);
   // Dispatch function for actions
   const dispatch = useCallback((action: Action) => {
@@ -588,6 +592,17 @@ export default function App() {
     ]).has(action.type);
     if (editingLocked && physicalEdit) return;
     const next = gameSession.dispatch(action);
+    if (action.type === "PLACE_HOLE" || action.type === "PLACE_GREEN" || action.type === "PLACE_TEE") {
+      const event = constructionMilestone(previous.course, next.course, openingPeak.current);
+      if (event) {
+        openingPeak.current = event.highWater;
+        const count = event.milestone;
+        if (count) {
+          setOpenedHole(action.holeIndex);
+          setTutorialMilestoneQueue([count]);
+        }
+      }
+    }
     if (next.course !== previous.course) {
       const placed = action.type === "PLACE_DECORATION" ? action.decoration
         : action.type === "PAINT_TILES" ? action.tiles.at(-1)
@@ -984,7 +999,6 @@ export default function App() {
       : null
   ), [activeTutorial]);
   const [tutorialSaveStatus, setTutorialSaveStatus] = useState<"saving" | "saved">("saving");
-  const [tutorialMilestoneQueue, setTutorialMilestoneQueue] = useState<Array<3 | 6 | 9>>([]);
   const [frontNineAcknowledged, setFrontNineAcknowledged] = useState(false);
   const tutorialSaveSequenceRef = useRef(0);
   const [showTutorialOffer, setShowTutorialOffer] = useState(false);
@@ -1103,6 +1117,7 @@ export default function App() {
     if (normalizeCourseLayouts(course).layouts!.some((layout) => layout.id === architectureFilters.courseId)) return;
     setArchitectureFilters(defaultArchitectureFilters(course));
   }, [architectureFilters.courseId, course]);
+  const [openRecordBook, setOpenRecordBook] = useState(false);
   const [showLivingClub, setShowLivingClub] = useState(false);
   const [showSeasonsLegacy, setShowSeasonsLegacy] = useState(false);
   const [showCampaign, setShowCampaign] = useState(false);
@@ -1140,6 +1155,8 @@ export default function App() {
   }, []);
   const cancelPuttCloseUp = useCallback(() => setPuttCloseUp(false), [setPuttCloseUp]);
   const [followSelected, setFollowSelected] = useState(false);
+  const [firstWatch, setFirstWatch] = useState<"offer" | "waiting" | "watching" | "dismissed">("offer");
+  const beforeWatchSpeed = useRef<SpeedName | null>(null);
   const [achievementQueue, setAchievementQueue] = useState<AchievementDefinition[]>([]);
   const [photoMode, setPhotoMode] = useState(false);
   const [photoGolfers, setPhotoGolfers] = useState(true);
@@ -1386,6 +1403,10 @@ export default function App() {
 
   // Real-time "living course" simulation: golfers arrive, play, and pay live.
   const live = useLiveSimulation({
+    followSelected,
+    reducedMotion: appProfile.accessibility.reducedMotion || !effectiveAnimations,
+    controlledRound: playerRoundLocksEditing,
+    presentationPaused: flow.paused || Boolean(pendingWeekReport),
     enabled: screen === "game" && !world.isBankrupt && !activeTutorial?.opening,
     course,
     world,
@@ -1449,7 +1470,7 @@ export default function App() {
     onRoundCompleted: (round, dayIndex) => {
       const completed = gameSession.getState();
       publicWeekReviewRef.current = recordPublicWeekReview(publicWeekReviewRef.current, completed.course, completed.world.runSeed, completed.world.week, dayIndex, round);
-      const captured = recordCompletedRound(recordsRef.current, round, completed.world.week);
+      const captured = recordCompletedRound(recordsRef.current, round, completed.world.week, { course: completed.course, day: dayIndex });
       recordsRef.current = captured.records;
       setRecords(captured.records);
       for (const holeIndex of captured.aceHoles) {
@@ -1461,7 +1482,9 @@ export default function App() {
       if (captured.courseRecord) {
         const lastHoleId = lastItem(round.holeIds);
         const lastHole = lastHoleId ? gameSession.getState().course.holes.find((hole) => hole.id === lastHoleId) : lastItem(gameSession.getState().course.holes);
-        publishRetentionEvent({ type: "course-record", category: "play", severity: "major", message: t("retention.courseRecord", { golfer: round.golferName, score: round.scoreToPar > 0 ? `+${round.scoreToPar}` : round.scoreToPar }), week: gameSession.getState().world.week, day: dayIndex, golferId: round.golferId, golferName: round.golferName, courseId: round.courseId, holeId: lastHoleId, point: lastHole?.green ?? undefined });
+        publishRetentionEvent({ type: "course-record", category: "play", severity: "major", message: t(captured.records.publicShot?.golferId === round.golferId
+          && captured.records.publicShot.week === completed.world.week && captured.records.publicShot.day === dayIndex
+          ? "publicShot.record" : "retention.courseRecord", { golfer: round.golferName, score: round.scoreToPar > 0 ? `+${round.scoreToPar}` : round.scoreToPar }), week: gameSession.getState().world.week, day: dayIndex, golferId: round.golferId, golferName: round.golferName, courseId: round.courseId, holeId: lastHoleId, point: lastHole?.green ?? undefined });
       }
       checkAchievements(captured.records, round.mood >= .99);
     },
@@ -2035,6 +2058,7 @@ export default function App() {
     );
     if (presentedMajor) setWorld((current) => acknowledgeStoryEvent(current, presentedMajor.id, true));
     setShowLivingClub(false);
+    setOpenRecordBook(false);
     if (majorStoryPausedRef.current) {
       majorStoryPausedRef.current = false;
       live.setSpeed(storyResumeSpeedRef.current);
@@ -3047,10 +3071,15 @@ export default function App() {
   }
 
   function startRun(newCourse: typeof course, newWorld: typeof world) {
+    beforeWatchSpeed.current = null;
+    setFirstWatch("offer");
+    setFollowSelected(false);
     trainingCommandRef.current = null;
     publicWeekReviewRef.current = null;
     setWatchGroup(null);
     setFrontNineAcknowledged(false);
+    openingPeak.current = 0;
+    setOpenedHole(undefined);
     setTutorialMilestoneQueue([]);
     setAchievementQueue([]);
     const worldWithPlayerPro = newWorld.playerPro ? newWorld : {
@@ -3124,7 +3153,7 @@ export default function App() {
     if (reconciled.progress === tutorialProgress) return;
     const priorMilestones = new Set(tutorialProgress.receipts.milestones.map((receipt) => receipt.holes));
     const milestones = reconciled.progress.receipts.milestones.filter((receipt) => !priorMilestones.has(receipt.holes)).map((receipt) => receipt.holes);
-    if (milestones.length) setTutorialMilestoneQueue((queue) => [...queue, ...milestones.filter((holes) => holes !== 9 || !frontNineAcknowledged)]);
+    if (milestones.length) setTutorialMilestoneQueue((queue) => [...queue, ...milestones.filter((holes) => !queue.includes(holes) && (holes !== 9 || !frontNineAcknowledged))]);
     setTutorialProgress(reconciled.progress);
     saveTutorialProgress(reconciled.progress);
     const nextStep = tutorialStep(reconciled.progress);
@@ -3236,6 +3265,8 @@ export default function App() {
     publicWeekReviewRef.current = null;
     setWatchGroup(null);
     setFrontNineAcknowledged(false);
+    openingPeak.current = 0;
+    setOpenedHole(undefined);
     setTutorialMilestoneQueue([]);
     setAchievementQueue([]);
     recordBugAction({ type: "LOAD_GAME", course: loaded.course, world: loaded.world });
@@ -3245,14 +3276,19 @@ export default function App() {
     editorHistoryRef.current = emptyEditorEditHistory();
     const restored = gameSession.restore(loaded);
     live.restoreSnapshot(loaded.live, restored.world.week);
+    beforeWatchSpeed.current = null;
+    setFirstWatch(loaded.live?.focusedShot ? "dismissed" : "offer");
+    setFollowSelected(Boolean(loaded.live?.focusedShot));
     const loadedHistory = loaded.history ?? [];
     historyRef.current = loadedHistory;
     setHistory(loadedHistory);
     const lastReport = loadedHistory.at(-1);
     setLast(lastReport);
     const trainingTime = loaded.live?.trainingTime;
-    setPendingWeekReport(trainingTime && lastReport
-      ? { week: trainingTime.completedWeek, result: lastReport, resumeSpeed: loaded.world.isBankrupt ? "paused" : trainingTime.resumeSpeed }
+    const report = loaded.live?.weekReportPending ?? (trainingTime
+      ? { week: trainingTime.completedWeek, resumeSpeed: trainingTime.resumeSpeed } : undefined);
+    setPendingWeekReport(report && lastReport
+      ? { week: report.week, result: lastReport, resumeSpeed: loaded.world.isBankrupt ? "paused" : report.resumeSpeed }
       : null);
     const loadedRecords = loaded.records ?? emptyCourseRecords(loaded.course.holes.length);
     recordsRef.current = loadedRecords;
@@ -3574,7 +3610,7 @@ export default function App() {
           expectedRotation: m52ReferenceCamera.rotation * 90,
         } : null,
       },
-      simulation: { speed: live.speed, dayMinute: live.status.dayMinute, clock: live.status.clockLabel, onCourse: live.status.onCourse, roundsToday: live.status.roundsToday, arrivalsRemaining: live.status.arrivalsRemaining, weekReport: pendingWeekReport ? { week: pendingWeekReport.week, profit: pendingWeekReport.result.profit, weather: pendingWeekReport.result.weatherSummary ?? null } : null, overviewOpen: showLiveOverview, following: followSelected ? live.selectedId : null, pace: live.status.pace, golfers: live.status.golfers.map((golfer) => ({ id: golfer.id, courseId: golfer.courseId, currentHoleId: golfer.currentHoleId, scoreToPar: golfer.scoreToPar })) },
+      simulation: { watchedShot: live.getWatchedShot(), advancing: live.advancing, speed: live.speed, dayMinute: live.status.dayMinute, clock: live.status.clockLabel, onCourse: live.status.onCourse, roundsToday: live.status.roundsToday, arrivalsRemaining: live.status.arrivalsRemaining, weekReport: pendingWeekReport ? { week: pendingWeekReport.week, profit: pendingWeekReport.result.profit, weather: pendingWeekReport.result.weatherSummary ?? null } : null, overviewOpen: showLiveOverview, following: followSelected ? live.selectedId : null, pace: live.status.pace, golfers: live.status.golfers.map((golfer) => ({ id: golfer.id, courseId: golfer.courseId, currentHoleId: golfer.currentHoleId, scoreToPar: golfer.scoreToPar })) },
       seasons: (() => {
         const state = seasonalState(world, course, live.status.dayIndex);
         return {
@@ -3866,6 +3902,7 @@ export default function App() {
       }
     };
     window.__coursecraftTest = {
+      getWatchedShot: live.getWatchedShot,
       stabilityRuntime: () => ({
         dev: import.meta.env.DEV,
         prod: import.meta.env.PROD,
@@ -4026,6 +4063,7 @@ export default function App() {
           height: current.height,
           tiles: [...current.tiles],
           effectiveTiles: [...effectiveSurfaceTiles(current)],
+          treeRoughCells: Array.from(treeBeds(current).values(), ({ x, y }) => ({ x, y })),
           elevations: [...current.elevations],
           owned: current.tiles.map((_, index) => isOwnedTile(
             current,
@@ -6077,7 +6115,10 @@ export default function App() {
   const upcomingMilestone = pendingCourseMilestone(tutorialMilestoneQueue, achievementQueue.some((award) => award.id === "front-nine"), frontNineAcknowledged);
   const normalAchievements = achievementQueue.filter((award) => award.id !== "front-nine");
   const nextAchievement = normalAchievements[0]?.id;
-  const advisorAvailable = advisorMessage && (advisorMessage.holeIndex == null || workspace === "design");
+  const lastPaint = !activeTutorial && !playerRoundLocksEditing && workspace === "design"
+    && editorMode === "PAINT" && holeEditMode !== "hole" ? editorHistoryRef.current.undo.at(-1) : undefined;
+  const advisorAvailable = advisorMessage && (advisorMessage.holeIndex == null || workspace === "design")
+    && (advisorMessage.priority === "warning" || lastPaint?.afterPaint?.tiles !== course.tiles);
   const primaryNotice = courseNotice({
     blocked: screen !== "game" || Boolean(activeTutorial || showTutorialOffer || pendingWeekReport || flow.modal
       || flow.paused || showVictory || showBridgePrompt || activeCampaignScene || pendingMajorStory || pendingTeePlacement || setupPlacement || photoMode),
@@ -6103,7 +6144,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [visibleAchievementId]);
 
-  function acknowledgeCourseMilestone(holes: 3 | 6 | 9) {
+  function acknowledgeCourseMilestone(holes: CourseMilestone) {
     if (holes === 9) {
       setFrontNineAcknowledged(true);
       setAchievementQueue((queue) => queue.filter((award) => award.id !== "front-nine"));
@@ -6121,6 +6162,34 @@ export default function App() {
   const liveGolfersRef = live.golfersRef;
   const selectLiveGolfer = live.selectGolfer;
   const reviewedStarterId = live.reviewedStarterId;
+  const setLiveSpeed = live.setSpeed;
+  const exitWatch = useCallback(() => {
+    setFollowSelected(false);
+    if (beforeWatchSpeed.current == null) return;
+    setFirstWatch("dismissed");
+    setLiveSpeed(beforeWatchSpeed.current);
+    beforeWatchSpeed.current = null;
+  }, [setLiveSpeed]);
+  const firstGolfer = live.status.firstPublicTee?.golferId;
+  useEffect(() => {
+    if (firstWatch === "waiting" && firstGolfer != null) {
+      selectLiveGolfer(firstGolfer);
+      setFollowSelected(true);
+      setFirstWatch("watching");
+    } else if ((firstWatch === "watching" && live.selectedId == null)
+      || (firstWatch === "waiting" && !live.status.firstPublicTee)) exitWatch();
+  }, [exitWatch, firstGolfer, firstWatch, live.selectedId, live.status.firstPublicTee, selectLiveGolfer]);
+
+  const offerFirstWatch = world.experienceProfile === "relaxed" && firstWatch === "offer"
+    && live.status.firstPublicTee && !live.status.selected && !activeTutorial && !watchGroup
+    && !flow.paused && !flow.modal && !photoMode && !playerRoundLocksEditing && !live.advancing
+    && !pendingWeekReport && !showLiveOverview && !live.localPlay?.playing;
+  const watchFirstGroup = () => {
+    beforeWatchSpeed.current = live.speed;
+    if (live.speed === "paused") setLiveSpeed("1x");
+    setFirstWatch("waiting");
+    if (firstGolfer == null) live.startDayAdvance("next-event");
+  };
   useEffect(() => {
     if (watchGroup === null) return;
     const { week, target } = watchGroup;
@@ -6139,7 +6208,16 @@ export default function App() {
   const weekCloseHole = pendingWeekReport?.holeReview
     ? weekCloseReviewTarget(pendingWeekReport.holeReview, course, world.runSeed, pendingWeekReport.week)
     : null;
-  const jumpToEvent = useCallback((event: RetentionEvent) => {
+  const jumpToEvent = useCallback((event: RetentionEvent, fromTicker = false) => {
+    const shot = recordsRef.current.publicShot;
+    // Only a deliberate click can open the book. The optional moment
+    // camera and older records keep their existing map navigation.
+    if (fromTicker && event.type === "course-record" && shot && event.courseId === shot.courseId
+      && event.week === shot.week && event.day === shot.day && event.golferId === shot.golferId && event.golferName === shot.golfer) {
+      setOpenRecordBook(true);
+      setShowLivingClub(true);
+      return;
+    }
     if (event.type === "first-green-fee" || event.type === "first-facility-sale") {
       const guest = live.status.golfers.find(golfer => golfer.id === event.golferId
         && golfer.name === event.golferName && golfer.courseId === event.courseId);
@@ -6447,6 +6525,13 @@ export default function App() {
       {primaryNotice === "achievement" && <Suspense fallback={null}><AchievementToasts queue={normalAchievements} biomeContext={contextualUiTheme} onDismiss={() => setAchievementQueue((queue) => queue.filter((award) => award.id !== visibleAchievementId))} /></Suspense>}
       {primaryNotice === "milestone" && upcomingMilestone && (
         <Suspense fallback={null}><CourseMilestoneNotice key={upcomingMilestone} holes={upcomingMilestone} onDismiss={() => acknowledgeCourseMilestone(upcomingMilestone)}
+          course={course} holeIndex={openedHole}
+          preview={tutorialPublicThreeHoleOperation(tutorialProgress, appProfile.tutorialCompleted, world)}
+          onInspect={(index) => {
+            acknowledgeCourseMilestone(upcomingMilestone);
+            selectWorkspace("design");
+            enterHoleEditMode(index);
+          }}
           onWatch={upcomingMilestone === 9 && live.status.golfers.length > 0 ? () => {
             acknowledgeCourseMilestone(upcomingMilestone);
             selectWorkspace("operate");
@@ -6738,7 +6823,7 @@ export default function App() {
                 onPickGolfer={live.selectGolfer}
                 selectedGolferId={live.selectedId}
                 followSelected={followSelected}
-                onGolferFollowCanceled={() => setFollowSelected(false)}
+                onGolferFollowCanceled={exitWatch}
                 showGolfers={!photoMode || photoGolfers}
                 showMarkers={!photoMode || photoMarkers}
                 dayMinute={live.status.dayMinute}
@@ -6803,7 +6888,7 @@ export default function App() {
                 disabled={{ courses: playerRoundLocksEditing, land: playerRoundLocksEditing }}
               /></Suspense>
             )}
-            {designDockVisible && (
+            {designDockVisible && !live.status.selected && (
               <DeferredSurface label={t("designDock.aria")}>
                 <DesignDock
                   fullPaintQuote={fullPaintQuote}
@@ -6926,7 +7011,9 @@ export default function App() {
             {showProgression && !activeTutorial && <Suspense fallback={null}><ProgressionPanel reputation={world.reputation} onClose={() => setShowProgression(false)} /></Suspense>}
             {showTournaments && !activeTutorial && <Suspense fallback={null}><TournamentPanel course={activeOperatingCourse} world={world} currentDay={live.status.dayIndex} liveTournament={live.status.tournament} operationsFocus={operationsFocus?.system === "tournaments" ? operationsFocus as { system: "tournaments"; nonce: number } : undefined} onSchedule={bookTournament} onClose={() => { setShowTournaments(false); setOperationsFocus(undefined); }} /></Suspense>}
             {showLandOffice && !activeTutorial && <DeferredSurface label={t("land.title")}><LandOfficePanel course={course} world={world} selectedParcelId={selectedParcelId} onSelect={(parcelId) => setSelectedParcelId(parcelId)} onCenter={(center) => setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }))} onPurchase={purchaseParcel} onClose={() => setShowLandOffice(false)} /></DeferredSurface>}
-            {showCourseManager && !activeTutorial && <Suspense fallback={<div aria-live="polite" style={{ padding: 16 }}>{t("courseSetup.loadingInspector")}</div>}><CourseManagerPanel course={normalizeCourseLayouts(course)} world={world} onChange={(next) => { setCourse(() => next); setWorld((current) => revalidateScheduledTournaments(next, current)); }} onSelectHole={(holeId) => { const index = course.holes.findIndex((hole) => hole.id === holeId); if (index >= 0) { setActiveHoleIndex(index); setHoleEditMode("hole"); } }} onCenter={(center) => setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }))} onOpenGolfopedia={(entry) => { setGolfopediaEntry(entry); flowDispatch({ type: "OPEN_MODAL", modal: "golfopedia" }); }} onOpenArchitectureReview={() => { setShowArchitectureReview(true); setShowCourseManager(false); }} onClose={() => setShowCourseManager(false)} /></Suspense>}
+            {showCourseManager && !activeTutorial && <Suspense fallback={<div aria-live="polite" style={{ padding: 16 }}>{t("courseSetup.loadingInspector")}</div>}><CourseManagerPanel course={normalizeCourseLayouts(course)} world={world}
+              bookedFee={live.status.pace.courseId === course.activeCourseId ? live.status.pace.bookedGreenFee : undefined}
+              onKeepFee={() => runSeasonCommand({ type: "TAKE_SYSTEM_CONTROL", system: "property" })} onChange={(next) => { setCourse(() => next); setWorld((current) => revalidateScheduledTournaments(next, current)); }} onSelectHole={(holeId) => { const index = course.holes.findIndex((hole) => hole.id === holeId); if (index >= 0) { setActiveHoleIndex(index); setHoleEditMode("hole"); } }} onCenter={(center) => setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }))} onOpenGolfopedia={(entry) => { setGolfopediaEntry(entry); flowDispatch({ type: "OPEN_MODAL", modal: "golfopedia" }); }} onOpenArchitectureReview={() => { setShowArchitectureReview(true); setShowCourseManager(false); }} onClose={() => setShowCourseManager(false)} /></Suspense>}
             {architectureReview && !activeTutorial && <ArchitectureReviewPanel
               course={course}
               review={architectureReview}
@@ -6943,6 +7030,8 @@ export default function App() {
               course={course}
               world={world}
               profile={appProfile}
+              publicShot={records.publicShot}
+              openRecordBook={openRecordBook}
               activeGolferPersonIds={live.golfersRef.current.map((golfer) => ({ id: golfer.id, personId: golfer.personId }))}
               onProfile={handleProfileChange}
               onFollow={(golferId) => {
@@ -6970,6 +7059,7 @@ export default function App() {
                   nonce: (previous?.nonce ?? 0) + 1,
                 }));
                 setShowLivingClub(false);
+                setOpenRecordBook(false);
               }}
               onClose={closeLivingClub}
             /></DeferredSurface>}
@@ -7010,7 +7100,10 @@ export default function App() {
               onChoose={chooseCampaign}
             /></DeferredSurface>}
             {showPropertyManagement && !activeTutorial && <DeferredSurface label={t("property.aria")}><PropertyManagementPanel course={course} world={world} operationsFocus={operationsFocus && ["memberships", "property", "resort", "community"].includes(operationsFocus.system) ? operationsFocus as { system: "memberships" | "property" | "resort" | "community"; nonce: number } : undefined} onCommand={runPropertyCommand} onClose={() => { setShowPropertyManagement(false); setOperationsFocus(undefined); }} /></DeferredSurface>}
-            {showLiveOverview && !activeTutorial && <DeferredSurface label={t("live.overview")}><LiveOverview key={`live-overview-${liveOverviewInstanceRef.current}`} course={course} cash={world.cash} reservedMobilityFleetUnitIds={reservedMobilityFleetUnitIds(live.getSnapshot()?.state.m51)} operationsFocus={operationsFocus && ["staffing", "pace", "mobility"].includes(operationsFocus.system) ? operationsFocus as { system: "staffing" | "pace" | "mobility"; nonce: number } : undefined} status={live.status} reputation={world.reputation} staffLevel={world.staffLevel} staffRoster={normalizedStaff(world, course)} courses={normalizeCourseLayouts(course).layouts!.map((layout) => ({ id: layout.id, name: layout.name }))} paceVisibility={systemControlPolicy.systems.find((system) => system.id === "pace")?.visibility ?? "hidden"} mobilityVisibility={systemControlPolicy.systems.find((system) => system.id === "mobility")?.visibility ?? "hidden"} staffingVisibility={systemControlPolicy.systems.find((system) => system.id === "staffing")?.visibility ?? "hidden"} onOperationsFocusHandled={consumeOperationsFocus} onAssignStaff={(staffId, courseId) => { runStaffCommand({ type: "reassign", staffId, courseId }); }} onScheduleStaff={(staffId, shiftStart, shiftEnd) => { runStaffCommand({ type: "schedule", staffId, shiftStart, shiftEnd }); }} onConfigureMobility={(buildingId, mode, policy) => dispatch({ type: "CONFIGURE_MOBILITY_PRODUCT", buildingId, mode, ...policy })} onPurchaseMobility={(buildingId, mode, quantity) => dispatch({ type: "PURCHASE_MOBILITY_FLEET", buildingId, mode, quantity })} onSalvageMobility={(buildingId, mode, quantity) => dispatch({ type: "SALVAGE_MOBILITY_FLEET", buildingId, mode, quantity, reservedFleetUnitIds: reservedMobilityFleetUnitIds(live.getSnapshot()?.state.m51) })} onSetPacePreset={live.setPacePreset} onUpdatePaceOperations={live.updatePaceOperations} onFocusHole={(holeId) => { const index = course.holes.findIndex((hole) => hole.id === holeId); const point = course.holes[index]?.green ?? course.holes[index]?.tee; if (index >= 0) setActiveHoleIndex(index); if (point) setMinimapJump((current) => ({ center: point, nonce: (current?.nonce ?? 0) + 1 })); setShowLiveOverview(false); setOperationsFocus(undefined); }} onSelectGolfer={(id) => { live.selectGolfer(id); setFollowSelected(true); setShowLiveOverview(false); setOperationsFocus(undefined); }} onClose={() => { setShowLiveOverview(false); setOperationsFocus(undefined); }} /></DeferredSurface>}
+            {showLiveOverview && !activeTutorial && <DeferredSurface label={t("live.overview")}><LiveOverview key={`live-overview-${liveOverviewInstanceRef.current}`} course={course} world={world}
+              publicThreeHoleOperation={tutorialPublicThreeHoleOperation(tutorialProgress, appProfile.tutorialCompleted, world)}
+              onReturnPace={() => runSeasonCommand({ type: "RETURN_SYSTEM_TO_PROFILE", system: "pace" })}
+              cash={world.cash} reservedMobilityFleetUnitIds={reservedMobilityFleetUnitIds(live.getSnapshot()?.state.m51)} operationsFocus={operationsFocus && ["staffing", "pace", "mobility"].includes(operationsFocus.system) ? operationsFocus as { system: "staffing" | "pace" | "mobility"; nonce: number } : undefined} status={live.status} reputation={world.reputation} staffLevel={world.staffLevel} staffRoster={normalizedStaff(world, course)} courses={normalizeCourseLayouts(course).layouts!.map((layout) => ({ id: layout.id, name: layout.name }))} paceVisibility={systemControlPolicy.systems.find((system) => system.id === "pace")?.visibility ?? "hidden"} mobilityVisibility={systemControlPolicy.systems.find((system) => system.id === "mobility")?.visibility ?? "hidden"} staffingVisibility={systemControlPolicy.systems.find((system) => system.id === "staffing")?.visibility ?? "hidden"} onOperationsFocusHandled={consumeOperationsFocus} onAssignStaff={(staffId, courseId) => { runStaffCommand({ type: "reassign", staffId, courseId }); }} onScheduleStaff={(staffId, shiftStart, shiftEnd) => { runStaffCommand({ type: "schedule", staffId, shiftStart, shiftEnd }); }} onConfigureMobility={(buildingId, mode, policy) => dispatch({ type: "CONFIGURE_MOBILITY_PRODUCT", buildingId, mode, ...policy })} onPurchaseMobility={(buildingId, mode, quantity) => dispatch({ type: "PURCHASE_MOBILITY_FLEET", buildingId, mode, quantity })} onSalvageMobility={(buildingId, mode, quantity) => dispatch({ type: "SALVAGE_MOBILITY_FLEET", buildingId, mode, quantity, reservedFleetUnitIds: reservedMobilityFleetUnitIds(live.getSnapshot()?.state.m51) })} onSetPacePreset={live.setPacePreset} onUpdatePaceOperations={live.updatePaceOperations} onFocusHole={(holeId) => { const index = course.holes.findIndex((hole) => hole.id === holeId); const point = course.holes[index]?.green ?? course.holes[index]?.tee; if (index >= 0) setActiveHoleIndex(index); if (point) setMinimapJump((current) => ({ center: point, nonce: (current?.nonce ?? 0) + 1 })); setShowLiveOverview(false); setOperationsFocus(undefined); }} onSelectGolfer={(id) => { live.selectGolfer(id); setFollowSelected(true); setShowLiveOverview(false); setOperationsFocus(undefined); }} onClose={() => { setShowLiveOverview(false); setOperationsFocus(undefined); }} /></DeferredSurface>}
             {primaryNotice === "tee" && teeSetupPrompt && (
               <div data-testid="tee-setup-offer" role="dialog" aria-label={t("courseSetup.offerAria")} className="cc-tycoon-panel" style={{ position: "absolute", zIndex: 145, top: 64, right: 16, width: 280, padding: 14 }}>
                 <strong>{t("courseSetup.offerTitle")}</strong>
@@ -7068,6 +7161,7 @@ export default function App() {
             {!activeTutorial && <Suspense fallback={null}><HoleMinimap
               key={viewMode}
               course={activeOperatingCourse}
+              following={followSelected && live.selectedId != null}
               closed={viewMode === "COZY" && (workspace === "operate" || (course.theme === "parkland" && !course.holes.some(hole => hole.tee || hole.green)))}
               viewport={minimapViewport}
               golfersRef={live.golfersRef}
@@ -7078,6 +7172,18 @@ export default function App() {
             /></Suspense>}
             <Suspense fallback={null}><LiveControls
               practicing={live.localPlay?.playing}
+              onWatchFirstGroup={offerFirstWatch ? watchFirstGroup : undefined}
+              onDismissWatch={() => setFirstWatch("dismissed")}
+              advancing={live.advancing}
+              controlledRound={playerRoundLocksEditing}
+              onAdvance={!activeTutorial && !pendingWeekReport ? (goal) => {
+                exitWatch();
+                live.startDayAdvance(goal);
+              } : undefined}
+              onCancelAdvance={() => {
+                live.cancelDayAdvance();
+                if (firstWatch === "waiting") exitWatch();
+              }}
               status={live.status}
               speed={live.speed}
               onSetSpeed={(next) => {
@@ -7106,8 +7212,11 @@ export default function App() {
               selected={live.status.selected}
               setupDifficulty={computeRatingForSetup(course, live.status.selected.teeSet, live.status.selected.pinRotation).pinDifficultyDelta}
               following={followSelected}
-              onToggleFollow={() => setFollowSelected((following) => !following)}
-              onClose={() => { live.selectGolfer(null); setFollowSelected(false); }}
+              onToggleFollow={() => followSelected ? exitWatch() : setFollowSelected(true)}
+              onSkipShot={live.watchingShot ? () => { live.skipWatchedShot(); exitWatch(); } : undefined}
+              onToggleFastShots={effectiveAnimations ? live.toggleFastShots : undefined}
+              fastShots={live.fastShots}
+              onClose={() => { live.selectGolfer(null); exitWatch(); }}
             /></Suspense>}
           </div>
             {watchGroup?.target && workspace === "operate" && <aside className="cc-practice" role="status">
@@ -7262,7 +7371,9 @@ export default function App() {
         prev={history.length >= 2 ? history[history.length - 2] : undefined}
         terrainBrushWidth={terrainBrushWidth}
         setTerrainBrushWidth={setTerrainBrushWidth}
+        bookedFee={live.status.pace.courseId === course.activeCourseId ? live.status.pace.bookedGreenFee : undefined}
         publicThreeHoleOperation={tutorialPublicThreeHoleOperation(tutorialProgress, appProfile.tutorialCompleted, world)}
+        lastPaint={lastPaint}
         onUndoTerrain={undoTerrainEdit}
         onRedoTerrain={redoTerrainEdit}
         setGreenFee={(n) => {
@@ -7386,13 +7497,14 @@ export default function App() {
           )}
         </div>
         </div>
-        <Suspense fallback={null}><NewsTicker receipts={live.status.receipts} visible={!activeTutorial && !photoMode && appProfile.gameplay.tickerVisible} onJump={jumpToEvent} onHide={() => handleProfileChange({ ...appProfile, gameplay: { ...appProfile.gameplay, tickerVisible: false } })} /></Suspense>
+        <Suspense fallback={null}><NewsTicker receipts={live.status.receipts} visible={!activeTutorial && !photoMode && appProfile.gameplay.tickerVisible} onJump={(event) => jumpToEvent(event, true)} onHide={() => handleProfileChange({ ...appProfile, gameplay: { ...appProfile.gameplay, tickerVisible: false } })} /></Suspense>
         {pendingWeekReport && <DeferredSurface label={t("weekClose.title")}><WeekCloseReport week={pendingWeekReport.week} result={pendingWeekReport.result} course={course} world={world} biomeContext={contextualUiTheme} resumeSpeed={pendingWeekReport.resumeSpeed}
           showFollowup={!activeTutorial || activeTutorial.stage === "weekly-results"}
           holeReview={weekCloseHole && pendingWeekReport.holeReview ? { ...weekCloseHole, ...pendingWeekReport.holeReview } : undefined}
           canWatch={!activeTutorial && (live.status.golfers.length > 0 || live.status.arrivalsRemaining > 0)}
           onContinue={(action) => {
             if (pendingWeekReportRef.current !== pendingWeekReport) return;
+            live.acknowledgeWeekReport(pendingWeekReport.week);
             const trainingAcknowledged = live.acknowledgeTrainingWeek(pendingWeekReport.week);
             if (pendingWeekReportRef.current === pendingWeekReport) setPendingWeekReport(null);
             if (trainingAcknowledged) markDirty();

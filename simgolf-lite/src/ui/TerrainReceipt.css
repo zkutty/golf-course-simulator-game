@@ -1,0 +1,15 @@
+.cc-terrain-receipt {
+  margin: 0 0 10px;
+  padding: 10px;
+  background: #f0f5eb;
+  color: #244433;
+  border: 1px solid #afc2a2;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.cc-terrain-receipt strong { display: block; font-size: 14px; }
+.cc-terrain-actions { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0 2px; }
+.cc-terrain-actions button { color: inherit; font: inherit; font-weight: 650; border: 1px solid #abbda0; background: #fffef7; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
+.cc-terrain-actions button[data-testid="edit-inspect"] { background: #28523b; color: white; }
+.cc-terrain-receipt [data-testid="edit-results"] { margin-top: 7px; padding-top: 6px; border-top: 1px solid #afc2a2; }

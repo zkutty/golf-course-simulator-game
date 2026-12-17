@@ -3,7 +3,7 @@ import type { Course } from "../game/models/types";
 import type { GolferRenderData } from "../game/live/types";
 import { AMBIENCE_PLAYLISTS, MUSIC_PLAYLISTS } from "./AudioManager";
 import { ambientMixFor, audioSceneFor, audioSurfaceFor, distanceVolume, musicContextFor, worldAmbienceEnabledFor } from "./environment";
-import { deriveLiveAudioEvents } from "./liveEvents";
+import { deriveLiveAudioEvents, landingSurface } from "./liveEvents";
 import { ALL_SUNO_AUDIO } from "./sunoLibrary";
 
 function course(): Course {
@@ -146,6 +146,17 @@ describe("M15 ambient mix", () => {
 });
 
 describe("M15 live-event sound sequence", () => {
+  it("plays the tree lie at first contact even when the ball rolls out or the course changes", () => {
+    const c = course();
+    c.obstacles.push({ x: 3, y: 3, type: "tree" });
+    const flight = golfer({ segKind: "flight", ballLandingX: 3, ballLandingY: 3, ballToX: 5, ballToY: 3 });
+    expect(deriveLiveAudioEvents([flight], [golfer()], c)).toEqual([
+      { kind: "landing", golferId: 1, surface: "rough", at: { x: 3, y: 3 } },
+    ]);
+    expect(landingSurface(c, { x: 3, y: 3 }, "fairway")).toBe("fairway");
+    expect(landingSurface({ ...c, obstacles: [] }, { x: 3, y: 3 }, "rough")).toBe("rough");
+  });
+
   it("derives shot, surface landing, and hole-out without mutating sim state", () => {
     const c = course();
     const address = golfer();

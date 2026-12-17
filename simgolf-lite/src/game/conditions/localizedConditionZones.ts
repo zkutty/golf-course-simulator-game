@@ -1,5 +1,6 @@
 import type { Course, Terrain } from "../models/types";
 import { terrainMaintenanceWeight } from "../models/terrainEconomics";
+import { treeCareTiles } from "../geometry/treeFootprint";
 
 export type LocalizedConditionZoneId = "NW" | "NE" | "SW" | "SE";
 
@@ -29,15 +30,16 @@ export function localizedConditionZoneId(
  * Only four aggregates are retained; no condition data is copied onto tiles.
  */
 export function localizedConditionZones(
-  course: Pick<Course, "width" | "height" | "tiles" | "theme">,
+  course: Pick<Course, "width" | "height" | "tiles" | "theme"> & Partial<Pick<Course, "obstacles">>,
 ): ReadonlyMap<LocalizedConditionZoneId, LocalizedConditionZone> {
+  const tiles = treeCareTiles(course);
   const dimensions = `${course.width}x${course.height}:${course.theme ?? "parkland"}`;
-  const variants = zoneCache.get(course.tiles);
+  const variants = zoneCache.get(tiles);
   const cached = variants?.get(dimensions);
   if (cached) return cached;
 
   const mutable = new Map<LocalizedConditionZoneId, { terrain: Terrain; tiles: number; burden: number }>();
-  course.tiles.forEach((terrain, index) => {
+  tiles.forEach((terrain, index) => {
     const x = index % Math.max(1, course.width);
     const y = Math.floor(index / Math.max(1, course.width));
     const zoneId = localizedConditionZoneId(course.width, course.height, x, y);
@@ -60,6 +62,6 @@ export function localizedConditionZones(
   }
   const nextVariants = variants ?? new Map();
   nextVariants.set(dimensions, zones);
-  zoneCache.set(course.tiles, nextVariants);
+  zoneCache.set(tiles, nextVariants);
   return zones;
 }

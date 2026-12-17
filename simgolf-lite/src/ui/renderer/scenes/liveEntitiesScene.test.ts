@@ -291,6 +291,28 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
     expect(mobility).toHaveBeenCalledOnce();
   });
 
+  it("frames a paid walk only in Follow and captions its confirmed payment once", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot());
+    const followCamera = vi.fn();
+    const arrival = { stage: "paid" as const, leader: true, lead: "Lee", partySize: 2, total: 122,
+      entrance: { x: 5, y: 7 }, tee: { x: 14, y: 12 } };
+    const input = { nowMs: 1000, animationsEnabled: true, selectedGolferId: 3, followSelected: false,
+      golfers: [golfer(3, { x: 5, y: 7, arrival }), golfer(4, { arrival: { ...arrival, leader: false } })],
+      cullBounds: unbounded, worldPointToScreen: (x: number, y: number) => ({ x, y }),
+      followCamera, startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() };
+    scene.system.tickEntities(input);
+    expect(followCamera).not.toHaveBeenCalled();
+    scene.system.tickEntities({ ...input, followSelected: true });
+    expect(followCamera).toHaveBeenCalledExactlyOnceWith(5, 7, { elevation: 2, context: [
+      { ...arrival.entrance, elevation: 2 }, { ...arrival.tee, elevation: 2 },
+    ] });
+    const captions = scene.screenOverlay.children.filter(child => child.label === "course-encounter");
+    expect(captions).toHaveLength(1);
+    expect(captions[0]).toMatchObject({ text: "Lee +1 · $122 paid" });
+    scene.system.destroy!();
+  });
+
   it("holds the last green instead of following the accelerated exit walk", () => {
     const scene = fixture();
     scene.system.create!(snapshot());

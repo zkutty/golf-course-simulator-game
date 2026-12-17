@@ -4,6 +4,10 @@ import { visitEvent, withVisitHistory } from "../retention/visitEvents";
 import { createSystemControlState } from "../experience/systemControl";
 import { restoreLiveSimulation, snapshotLiveSimulation } from "./persistence";
 import { createLiveState, stepLive } from "./simulation";
+import { createTournamentStandardsCourse } from "../testing/referenceCourse";
+import { createTournamentEvent, scheduleTournament } from "../tournaments/tournaments";
+import { previewNextSheet, previewTeeSheet } from "./teeSheetPreview";
+import { updateLayout } from "../models/courseLayouts";
 import { planDay, spaceStarterSheet } from "./spawn";
 import { consumeClock, FIXED_GAME_STEP_MINUTES } from "./clock";
 import type { LiveState } from "./types";
@@ -53,6 +57,19 @@ describe("automated starter tee sheet", () => {
     }
   });
 
+  it("adapts the Relaxed preset while respecting explicit and legacy manual spacing", () => {
+    const { course, world } = opening();
+    const initial = planDay(course, world, 995463).slice(0, 36);
+    const sheet = (operations: typeof PACE_PRESETS.relaxed) =>
+      spaceStarterSheet(initial, { ...course, layouts: [{ ...course.layouts[0], operations }] }, world);
+    const relaxed = PACE_PRESETS.relaxed;
+    expect(sheet(relaxed).at(-1)!.atMinute).toBeGreaterThan(initial.at(-1)!.atMinute);
+    expect(sheet({ ...relaxed, starterSpacing: "manual" })).toBe(initial);
+    expect(sheet({ ...relaxed, teeIntervalMinutes: 15 })).toBe(initial);
+    expect(sheet({ ...PACE_PRESETS.balanced, starterSpacing: "manual" })).toBe(initial);
+    expect(sheet({ ...relaxed, teeIntervalMinutes: 15, starterSpacing: "adaptive" })).not.toBe(initial);
+  });
+
   it("keeps manual controls, other profiles, long courses and single groups intact", () => {
     const { course, world } = opening();
     const initial = planDay(course, world, 995458);
@@ -81,6 +98,61 @@ describe("automated starter tee sheet", () => {
       return [day.dayMinute, day.greenFeeCollected, day.groups, day.arrivals, day.receipts, day.pace];
     };
     expect(run("1x", false)).toEqual(run("2x", true));
+  });
+});
+
+describe("booking previews", () => {
+  it("matches the actual 995458 draw without mutating active groups or the original sheet", () => {
+    const { course, world } = opening();
+    const day = createLiveState(course, world, 6, { tutorialThreeHolePreview: true });
+    const before = structuredClone(day.groups);
+    const auto = previewTeeSheet(course, world, 6, true);
+    expect(auto.starts.slice(0, 2)).toEqual([20, 60]);
+    expect(auto.starts).toEqual(day.groups?.map(group => group.bookedAt));
+    for (const interval of [7, 10, 15]) {
+      const manual = previewTeeSheet(course, world, 6, true, interval);
+      expect(manual.starts.slice(0, 2)).toEqual([20, 20 + interval]);
+      expect(manual.backlog).toBe(true);
+      const edited = updateLayout(course, course.layouts[0].id, { operations: {
+        ...PACE_PRESETS.balanced, starterSpacing: "manual", teeIntervalMinutes: interval,
+      } });
+      const saved = JSON.parse(JSON.stringify(edited));
+      const actual = createLiveState(saved, world, 6, { tutorialThreeHolePreview: true });
+      expect(manual.starts).toEqual(actual.groups?.map(group => group.bookedAt));
+      expect(previewTeeSheet(saved, world, 6, true, "adaptive").starts.slice(0, 2)).toEqual([20, 60]);
+    }
+    expect(day.groups).toEqual(before);
+    expect(previewTeeSheet(course, world, 6, true)).toEqual(auto);
+  });
+
+  it("shows sparse days without a queue warning and respects an explicit Pace takeover", () => {
+    const { course, world } = opening(500);
+    const preview = previewTeeSheet(course, world, 0, true);
+    expect(preview.starts.length).toBeLessThanOrEqual(1);
+    expect(preview.backlog).toBe(false);
+    const controls = createSystemControlState("relaxed");
+    controls.overrides.pace = "manual";
+    const manual = { ...world, systemControl: controls };
+    expect(previewTeeSheet(course, manual, 0, true).adaptive).toBe(false);
+    expect(previewTeeSheet(course, manual, 0, true, "adaptive").adaptive).toBe(true);
+    expect(controls.overrides.pace).toBe("manual");
+  });
+
+  it("excludes tournament fields and leaves a full route on its own schedule", () => {
+    const course = createTournamentStandardsCourse();
+    const world = { ...opening().world, reputation: 80, cash: 100_000 };
+    const booking = createTournamentEvent({ course, world, tier: "local", currentDay: 0, daysAhead: 1 });
+    if (!booking.ok) throw new Error(booking.reason);
+    expect(previewTeeSheet(course, world, 1, true).eligible).toBe(false);
+    const scheduled = scheduleTournament(world, booking.event);
+    expect(previewNextSheet(course, scheduled, 0, true)).toMatchObject({ tournament: true, starts: [], backlog: false });
+  }, 20_000);
+
+  it("does not promise public starts on closed or ineligible courses", () => {
+    const { course, world } = opening();
+    expect(previewTeeSheet(course, world, 0, false).starts).toEqual([]);
+    const closed = updateLayout(course, course.layouts[0].id, { state: "closed" });
+    expect(previewTeeSheet(closed, world, 0, true)).toMatchObject({ starts: [], backlog: false, last: undefined, finish: undefined });
   });
 });
 

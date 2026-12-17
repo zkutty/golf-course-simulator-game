@@ -147,3 +147,24 @@ export function buildM49DemandPlan(course: Course, world: World, signals: M49Dem
     evidenceRounds: rows.reduce((sum, item) => sum + item.evidenceRounds, 0),
   };
 }
+
+/**
+ * The ordinary value score handles the first $100. Above that, convert interest
+ * into purchases before applying capacity. A weak segment can decline entirely,
+ * including its share of the usual daily/weekly visitor floor. Limit the effect
+ * of a few unusually expensive observations on future willingness to pay.
+ */
+export function premiumBookingShare(segment: M49SegmentDemand, fee: number, reputation: number): number {
+  const premium = Math.max(0, fee - 100);
+  const budget = clamp(segment.willingnessToPay, 20, 180) * (.85 + .4 * clamp(reputation / 100));
+  const sensitivity = clamp(segment.priceElasticity, .5, 3);
+  return Math.exp(-premium * (.6 + sensitivity) / (60 + budget));
+}
+
+export function premiumDemandShare(plan: M49DemandPlan, fee: number, reputation: number): number {
+  if (fee <= 100) return 1;
+  const segments = Object.values(plan.segments);
+  const weight = segments.reduce((sum, segment) => sum + segment.share, 0);
+  return segments.reduce((sum, segment) =>
+    sum + segment.share * premiumBookingShare(segment, fee, reputation), 0) / Math.max(.0001, weight);
+}

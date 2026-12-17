@@ -102,6 +102,7 @@ export interface GolferHallEntry {
 }
 
 export interface CourseRecords {
+  publicShot?: import("./publicShot").PublicShot;
   version: 1;
   history: HistoryPoint[];
   bestRound: { scoreToPar: number; score: number; golferName: string; golferId: number; week: number } | null;

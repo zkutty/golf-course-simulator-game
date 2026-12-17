@@ -12,6 +12,8 @@ import type { ShotEnvironmentV1 } from "../rules/shotEnvironment";
 import type { RetainedShotMotionV1, RetainedShotMotionPoseV1, ShotMotionEventV1, ShotMotionIdentityV1 } from "../rules/shotMotion";
 
 export interface LiveBallMotionV1 {
+  /** A watched golfer completes their swing well before a long shot lands. */
+  followThroughT?: number;
   identity: ShotMotionIdentityV1;
   pose: RetainedShotMotionPoseV1;
   events: readonly ShotMotionEventV1[];
@@ -144,7 +146,7 @@ export interface Golfer {
 }
 
 export interface Arrival {
-  invitedPartner?: { id: string; name: string };
+  invitedPartner?: { id: string; name: string; accepted?: true; startedTogether?: true };
   lastSharedShot?: import("./courseEncounters").SharedShot;
   returningPersonality?: Personality;
   firstBooking?: boolean;
@@ -258,6 +260,8 @@ export interface LiveState {
   nextTeeFreeAtByCourse?: Record<string, number>;
   perCourse?: Record<string, {
     courseName: string;
+    /** Quote frozen when this public sheet was booked. Absent in older saves. */
+    bookedGreenFee?: number;
     arrivals: number;
     roundsStarted: number;
     roundsFinished: number;
@@ -306,6 +310,7 @@ export interface RoundReactions {
 // Minimal per-golfer data the renderer needs each frame. Read from a ref so
 // the canvas never triggers React re-renders.
 export interface GolferRenderData {
+  arrival?: import("./paidArrival").PaidArrival;
   handoffProgress?: number;
   courseRemark?: import("./courseEncounters").CourseRemark;
   speaker?: string;

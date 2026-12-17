@@ -686,3 +686,38 @@
   }
   .cc-live-controls > button:last-of-type { min-width: 39px !important; }
 }
+
+.cc-day-actions { display: grid; gap: 3px; }
+.cc-day-actions button, .cc-watch-invite button {
+  padding: 4px 8px;
+  border: 1px solid #bcab82;
+  border-radius: 5px;
+  color: #fff8df;
+  background: #344d36;
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cc-day-actions button:disabled { opacity: .58; }
+.cc-watch-invite {
+  position: absolute;
+  z-index: 41;
+  bottom: var(--cc-live-controls-clearance, 114px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  padding: 6px 8px 6px 12px;
+  color: #fff8df;
+  background: #293b2beF;
+  border: 1px solid var(--cc-brass);
+  border-radius: 7px;
+  box-shadow: 0 3px 12px #101a1480;
+  font: 700 13px/1.3 Nunito, system-ui, sans-serif;
+}
+.cc-watch-invite button { min-height: 32px; }
+.cc-watch-invite button:last-child { min-width: 32px; font-size: 18px; background: transparent; border-color: transparent; }
+.cc-photo-mode .cc-watch-invite { display: none; }

@@ -22,7 +22,11 @@ describe("ZK-813 current modern physical stream", () => {
     expect(first.rows).toHaveLength(9);
     expect(first.campaign).toMatchObject({ chapterCount: 6, phaseEvidenceCount: 18, serializedReceipts: 6 });
     expect(first.longSession.uninterruptedHash).toBe(first.longSession.resumedHash);
-    expect(first.determinismHash).toMatch(/^[0-9a-f]{8}$/);
+    // Keep an exact current-policy control alongside the historical
+    // certificate. Premium conversion affects the $120 North Course only
+    // in this two-route replay. Fresh axes and campaign receipts are stable.
+    expect(first.longSession.uninterruptedHash).toBe("d10b6ff9");
+    expect(first.determinismHash).toBe("08528479");
     expect(replay).toEqual(first);
   });
 

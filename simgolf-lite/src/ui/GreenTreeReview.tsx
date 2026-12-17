@@ -1,4 +1,5 @@
 import type { Course, Point } from "../game/models/types";
+import { treeBeds } from "../game/geometry/treeFootprint";
 import { translateCurrent as t } from "../i18n/core";
 import { formatCurrency } from "../i18n/format";
 import { GREEN_TREE_REVIEW_RADIUS, greenTreeRemovalReview, nearbyGreenTrees } from "./greenTreeReviewModel";
@@ -22,6 +23,7 @@ export interface GreenTreeReviewProps {
 export function GreenTreeReview({ course, pin, cash = 0, costMult = 1, protectedTrees = false, editingLocked = false, onRemoveTree, onMovePin, highlightedTree, onPreviewTree, onFocusTree, onLocateTree, onClearTree }: GreenTreeReviewProps) {
   const trees = nearbyGreenTrees(course, pin);
   if (!pin || trees.length === 0) return null;
+  const beds = treeBeds(course);
   const scale = 16;
   const matches = (tree: Point) => tree.x === highlightedTree?.x && tree.y === highlightedTree.y;
   return <section data-testid="green-tree-review" aria-label={t("greenTrees.title")} style={{ marginTop: 10, padding: 10, border: "1px solid #b8bd9c", borderRadius: 7, background: "#f3f5e9", fontSize: "0.6875rem" }}>
@@ -65,6 +67,7 @@ export function GreenTreeReview({ course, pin, cash = 0, costMult = 1, protected
             </button>}
             <div>{t("greenTrees.tree", { number: index + 1, x: tree.x, y: tree.y })}</div>
             <small>{t(tree.origin === "player" ? "greenTrees.planted" : tree.origin === "natural" ? "greenTrees.natural" : "greenTrees.existing")}</small>
+            {beds.has(tree.y * course.width + tree.x) && <div>{t("treeSiting.roughLie")}</div>}
             {onRemoveTree && !editingLocked && <button type="button" data-testid={`remove-green-tree-${tree.x}-${tree.y}`} disabled={blocked !== null} onClick={() => onRemoveTree({ x: tree.x, y: tree.y })} style={{ display: "block", marginTop: 3, fontSize: "0.625rem" }}>
               {blocked ? t(`greenTrees.${blocked}`) : t(quote.net < 0 ? "greenTrees.removeRefund" : "greenTrees.removeCost", { amount: formatCurrency(Math.abs(quote.net)) })}
             </button>}

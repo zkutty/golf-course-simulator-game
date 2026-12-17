@@ -3,12 +3,9 @@ import { buildBunkerVisualRings, classifyBunkerVisualType, type BunkerVisualType
 import {
   fnv1a, pointInLandscapeRing, pointToSegmentDistance, ringSignedArea, roundLandscapeRing, traceComponentRings,
 } from "./componentRings";
+import { onTreeRough, type TreeGround } from "./treeFootprint";
 
-export interface BallCourse {
-  width: number;
-  height: number;
-  tiles: readonly string[];
-}
+export type BallCourse = TreeGround;
 
 /**
  * The bank is an inset cut into rough, not the terrain seam outside it.
@@ -104,6 +101,7 @@ export function ballTerrainAt(course: BallCourse, point: Point): string {
     if (contactAtWorld(course, wx, wy)) return "sand";
     const projected = tiles[Math.floor(wy) * width + Math.floor(wx)];
     if (projected === "sand") return "rough";
+    if (projected === "fairway" && onTreeRough(course, point)) return "rough";
     if (base === "sand" && projected && projected !== "water" && projected !== "wetland" && projected !== "path") {
       return projected;
     }

@@ -29,6 +29,7 @@ import { COURSE_WIDTH, COURSE_HEIGHT } from "../game/models/constants";
 import { withNormalizedElevations } from "../game/models/elevation";
 import { BUILDING_SPECS, normalizedBuilding } from "../game/models/buildings";
 import { normalizeTutorialProgress, type TutorialProgress } from "../game/onboarding/tutorial";
+import { normalizePublicShot } from "../game/retention/publicShot";
 import { emptyCourseRecords, seedRecordsFromHistory } from "../game/retention/records";
 import type { CourseRecords } from "../game/retention/types";
 import { normalizeTournamentCalendar } from "../game/tournaments/tournamentCalendarValidation";
@@ -605,6 +606,17 @@ function attachLiveCourseModel(raw: unknown, course: Course): unknown {
       if (typeof segment.holeId !== "string" && Number.isInteger(segment.holeIndex) && (segment.holeIndex as number) >= 0) segment.holeId = starter.publishedHoleIds[segment.holeIndex as number];
     }
   }
+  // Older sheets did not store a contract price. Lock the saved rate
+  // for remaining public starts before the first post-load price edit.
+  // Never infer a previous sale or overwrite a recorded quote (even zero).
+  if (!state.tournament && state.perCourse && typeof state.perCourse === "object") {
+    for (const layout of course.layouts ?? []) {
+      const sheet = (state.perCourse as Record<string, unknown>)[layout.id];
+      if (sheet && typeof sheet === "object" && !("bookedGreenFee" in sheet)) {
+        Object.assign(sheet, { bookedGreenFee: layout.greenFee });
+      }
+    }
+  }
   const tournament = state.tournament as Record<string, unknown> | undefined;
   if (tournament && typeof tournament.courseId !== "string") tournament.courseId = starter.id;
   return snapshot;
@@ -934,6 +946,7 @@ function normalizeRecords(raw: unknown, history: WeekResult[] | undefined, world
   const normalized: CourseRecords = {
     ...defaults,
     ...candidate,
+    publicShot: normalizePublicShot(candidate.publicShot),
     history: candidate.history.filter((row) => Array.isArray(row) && row.length === 6 && row.every(isFiniteNumber)),
     holes: candidate.holes.filter((hole) => hole && isFiniteNumber(hole.rounds) && isFiniteNumber(hole.strokes) && isFiniteNumber(hole.par)),
     hall: candidate.hall.filter((entry) => entry && typeof entry.golferName === "string" && isFiniteNumber(entry.rounds)),
@@ -1319,6 +1332,11 @@ export function normalizeLoadedSaveResult(input: unknown): SaveLoadResult {
       if (!restored) {
         return fail("INVALID_LIVE_STATE", "The saved live simulation state is malformed.");
       }
+      const pendingReport = restored.weekReportPending;
+      if (pendingReport && (world.week !== pendingReport.week + 1 || !history?.length
+        || history.at(-1)?.profit !== world.lastWeekProfit)) {
+        return fail("INVALID_LIVE_STATE", "The saved week report does not match the completed week.");
+      }
       const trainingTime = restored.trainingTime;
       if (trainingTime) {
         const lastReport = history?.at(-1);
@@ -1332,10 +1350,12 @@ export function normalizeLoadedSaveResult(input: unknown): SaveLoadResult {
       }
       const snapshot = translatedLive as LiveSimulationSnapshotV1;
       const liveExperience = normalizeExperienceAxes(snapshot.state);
+      const { focusedShot: _unvalidatedFocus, ...baseSnapshot } = snapshot;
       const { difficulty: _legacyLiveDifficulty, ...liveState } = snapshot.state;
       void _legacyLiveDifficulty;
       live = {
-        ...snapshot,
+        ...baseSnapshot,
+        ...(restored.focusedShot && { focusedShot: restored.focusedShot }),
         ...(trainingTime && { trainingTime }),
         state: {
           ...liveState,

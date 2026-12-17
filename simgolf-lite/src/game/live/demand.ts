@@ -1,5 +1,5 @@
 import type { Course, World } from "../models/types";
-import { demandIndex } from "../sim/score";
+import { demandBreakdown } from "../sim/score";
 import { scoreCourseHoles } from "../sim/holes";
 import { BALANCE } from "../balance/balanceConfig";
 import { economicPressureForWorld, getEconomicPressure } from "../balance/experience";
@@ -10,7 +10,7 @@ import { courseOperations } from "./pace";
 import { propertyAccessMultiplier } from "../property/property";
 import { activeCourseLayout } from "../models/courseLayouts";
 import { paceIdentity } from "./paceHistory";
-import { buildM49DemandPlan } from "../m49/demand";
+import { buildM49DemandPlan, premiumBookingShare } from "../m49/demand";
 import type { M49DemandPlan } from "../m49/types";
 
 function clamp(x: number, a: number, b: number): number {
@@ -28,6 +28,7 @@ export interface CourseProfile {
   quality: number; // 0..1 overall design quality
   difficulty: number; // 0..1 (0 easy .. 1 punishing)
   scenery: number; // 0..1 aesthetics
+  fee?: number;
   premium: number; // -1..1 green fee relative to market price
   prestige: number; // 0..1 reputation
   pace: number; // 0 relaxed .. 1 brisk operating identity
@@ -55,6 +56,7 @@ export function courseProfile(course: Course, world: World): CourseProfile {
     quality: clamp01(summary.courseQuality / 100),
     difficulty,
     scenery,
+    fee: course.baseGreenFee,
     premium,
     prestige: clamp01(world.reputation / 100),
     pace: paceIdentity(world, layout.id, presetFallback).score,
@@ -88,7 +90,9 @@ export function archetypeAppeal(profile: CourseProfile): ArchetypeAppeal {
 
     const evidenceAppeal = profile.m49?.segments[a.name]?.bookingAppeal;
     const fitMultiplier = evidenceAppeal == null ? 1 : .72 + evidenceAppeal * .56;
-    const w = a.weight * difficultyMatch * sceneryAppeal * priceAppeal * prestigeGate * (.65 + paceMatch * .35) * fitMultiplier;
+    const segment = profile.m49?.segments[a.name];
+    const conversion = segment ? premiumBookingShare(segment, profile.fee ?? 0, profile.prestige * 100) : 1;
+    const w = a.weight * conversion * difficultyMatch * sceneryAppeal * priceAppeal * prestigeGate * (.65 + paceMatch * .35) * fitMultiplier;
     raw[a.name] = w;
     total += w;
   }
@@ -126,13 +130,16 @@ export function plannedGolfersForDay(course: Course, world: World): number {
   const validHoles = summary.holes.filter((h) => h.isComplete && h.isValid).length;
   if (validHoles === 0) return 0;
 
-  const di = demandIndex(course, world); // 0..~1.2
-  const norm = clamp01(di / LIVE.volume.demandFullHouse);
+  const { interestIndex, priceConversion } = demandBreakdown(course, world);
+  const norm = clamp01(interestIndex / LIVE.volume.demandFullHouse);
   const span = LIVE.volume.maxGolfers - LIVE.volume.minGolfers;
   // Economic pressure scales the day's tee sheet; Balanced is the identity.
   const raw = (LIVE.volume.minGolfers + norm * span) * getEconomicPressure(economicPressureForWorld(world)).demandMult;
   const planned = clamp(raw, LIVE.volume.minGolfers, LIVE.volume.maxGolfers);
   // Formal roads and parking can support a destination tee sheet; relying on
   // informal roadside/grass arrival constrains an otherwise busy course.
-  return Math.max(1, Math.round(planned * propertyAccessMultiplier(course, planned, world)));
+  // Estimate the reachable audience first. Recomputing parking access on
+  // converted demand would silently replace guests lost to a higher price.
+  const reachable = planned * propertyAccessMultiplier(course, planned, world);
+  return Math.max(priceConversion === 1 ? 1 : 0, Math.round(reachable * priceConversion));
 }

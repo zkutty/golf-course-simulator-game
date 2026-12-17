@@ -1,4 +1,6 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
+import { GREEN_FEE_MAX } from "../game/models/greenFee";
+import { GreenFeePolicy } from "./GreenFeePolicy";
 import { formatCurrency, formatNumber, formatWeekLabel } from "../i18n/format";
 import type { TutorialTarget } from "../game/onboarding/tutorial";
 import type { SculptBrush, SculptRadius } from "../game/models/sculpt";
@@ -9,6 +11,7 @@ import {
   type FineGreenRadius,
 } from "../game/greens/fineGreenSculpt";
 import { greenKeepingOverview } from "../game/greens/greenMaintenance";
+import { treeBeds, treeCareTiles } from "../game/geometry/treeFootprint";
 import {
   createGreenProgram,
   normalizeGreenProgram,
@@ -72,7 +75,10 @@ const FINE_GREEN_BRUSH_LABELS: Record<FineGreenBrush, MessageKey> = {
   flatten: "greenSculpt.brush.flatten",
 };
 
+const TerrainReceipt = lazy(() => import("./TerrainReceipt"));
+
 export function HUD(props: {
+  lastPaint?: import("../game/editor/editorHistory").EditorEditSnapshot;
   course: Course;
   world: World;
   last?: WeekResult;
@@ -152,6 +158,7 @@ export function HUD(props: {
   onStartTutorial: () => void;
   tutorialTarget?: TutorialTarget;
   publicThreeHoleOperation?: boolean;
+  bookedFee?: number;
   managementFocus?: { target: "pricing" | "maintenance" | "financing"; nonce: number };
   onManagementFocusHandled?: (nonce: number) => void;
   biomeContext?: BiomeUiTheme;
@@ -287,20 +294,17 @@ export function HUD(props: {
     holeDef?.tee && holeDef?.green ? computeHoleDistanceTiles(holeDef.tee, holeDef.green) : null;
 
   const tabs: Tab[] = viewMode === "ARCHITECT" ? ["Editor", "Metrics", "Results", "Upgrades"] : ["Editor", "Results", "Upgrades"];
-  const terrainCounts = useMemo(() => {
-    const acc: Partial<Record<Terrain, number>> = {};
-    if (!showMetrics) return acc;
-    for (const t of course.tiles) acc[t] = (acc[t] ?? 0) + 1;
-    return acc;
-  }, [course.tiles, showMetrics]);
+  const { terrainCounts, treeRoughCount, totalMaintWeight } = useMemo(() => {
+    const terrainCounts: Partial<Record<Terrain, number>> = {};
+    if (!showMetrics) return { terrainCounts, treeRoughCount: 0, totalMaintWeight: 0 };
+    let totalMaintWeight = 0;
+    for (const terrain of treeCareTiles(course)) {
+      terrainCounts[terrain] = (terrainCounts[terrain] ?? 0) + 1;
+      totalMaintWeight += terrainMaintenanceWeight(terrain, course.theme);
+    }
+    return { terrainCounts, treeRoughCount: treeBeds(course).size, totalMaintWeight };
+  }, [course, showMetrics]);
   const totalTiles = course.tiles.length || 1;
-  const totalMaintWeight = useMemo(() => {
-    if (!showMetrics) return 0;
-    return course.tiles.reduce(
-      (sum, terrain) => sum + terrainMaintenanceWeight(terrain, course.theme),
-      0,
-    );
-  }, [course.theme, course.tiles, showMetrics]);
   const avgMaintWeight = totalMaintWeight / totalTiles;
   const needsRating = showMetrics || viewMode === "COZY";
   const route = useMemo(() => courseForLayout(course), [course]);
@@ -671,6 +675,9 @@ export function HUD(props: {
       >
         {activeTab === "Editor" && (
           <>
+            {props.lastPaint?.afterPaint?.tiles === course.tiles && props.lastPaint && onEnterHoleEditMode && !paintError && (
+              <Suspense fallback={null}><TerrainReceipt edit={props.lastPaint} onInspect={onEnterHoleEditMode} onUndo={props.onUndoTerrain} /></Suspense>
+            )}
             {(paintError || paintNotice) && (
               <div
                 role={paintError ? "alert" : "status"}
@@ -1294,6 +1301,9 @@ export function HUD(props: {
                 <T id="auto.ui.hud.estimated.maintenance.weight" /><b>{avgMaintWeight.toFixed(2)}</b> <T id="auto.ui.hud.avg" />{" "}
                 <span style={{ color: "#555" }}>{formatNumber(totalMaintWeight, "en", { maximumFractionDigits: 0 })} <T id="auto.ui.hud.total" /></span>
               </div>
+              {treeRoughCount > 0 && <div data-testid="hud-tree-rough-count">
+                <T id="treeSiting.roughTotal" params={{ count: treeRoughCount }} />
+              </div>}
               <div style={{ marginTop: 8, display: "grid", gap: 4 }}>
                 {(Object.keys(terrainCounts) as Terrain[])
                   .sort((a, b) => (terrainCounts[b] ?? 0) - (terrainCounts[a] ?? 0))
@@ -1639,8 +1649,8 @@ export function HUD(props: {
                   ref={managementTargetRef("pricing")}
                   data-testid="management-pricing-target"
                   type="range"
-                  min={20}
-                  max={150}
+                  min={0}
+                  max={GREEN_FEE_MAX}
                   value={course.baseGreenFee}
                   disabled={world.constraints?.fixedGreenFee != null}
                   onChange={(e) => setGreenFee(Number(e.target.value))}
@@ -1648,6 +1658,7 @@ export function HUD(props: {
                 />
               </label>
 
+              <GreenFeePolicy course={course} world={world} bookedFee={props.bookedFee} quick />
               <label data-tutorial-target="maintenance" style={{ display: "block" }}>
                 <T id="auto.ui.hud.maintenance.budget" />{world.maintenanceBudget}<T id="auto.ui.hud.wk" /><input
                   ref={managementTargetRef("maintenance")}

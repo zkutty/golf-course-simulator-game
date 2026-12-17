@@ -242,5 +242,6 @@ export const previewLiveShot = resolveLiveShot;
 export function terrainAt(course: Course, point: Point): Terrain {
   return ballTerrainAt({
     width: course.width, height: course.height, tiles: effectiveSurfaceTiles(course),
+    obstacles: course.obstacles,
   }, point) as Terrain;
 }

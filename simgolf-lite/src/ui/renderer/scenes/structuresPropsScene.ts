@@ -1,4 +1,5 @@
 import type { indexGolferOcclusion } from "../../../game/render/golferOcclusion";
+import { drawFlowerBed, flowerBedArt, type BedArt } from "../../../game/render/flowerBedArt";
 import { drawCrossing } from "./timberCrossing";
 import * as PIXI from "pixi.js";
 import { getBiomeDefinition } from "../../../game/models/biomes";
@@ -40,6 +41,8 @@ export interface StructuresPropsSceneDependencies {
   ) => PIXI.Texture | null;
   readonly createSprite?: (texture: PIXI.Texture) => PIXI.Sprite;
   readonly createGraphics?: () => PIXI.Graphics;
+  /** Explicit atlas fallback for comparison and non-canvas environments. */
+  readonly createBedTexture?: (art: BedArt) => PIXI.Texture | null;
 }
 
 export interface StructuresPropsSceneSystem extends RenderSceneSystem {
@@ -70,6 +73,18 @@ export function createStableSceneDecalLayers(
   return { estateSurvey, naturalProps, structuresProps };
 }
 
+function createNativeBedTexture(art: BedArt): PIXI.Texture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 96;
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  context.scale(2, 2);
+  drawFlowerBed(context, art);
+  return PIXI.Texture.from(canvas);
+}
+
 /** Owns static authored buildings, decorations, and decoration shadows. */
 export function createStructuresPropsSceneSystem(
   objects: PIXI.Container,
@@ -80,6 +95,15 @@ export function createStructuresPropsSceneSystem(
   const getAtlasTexture = dependencies.getAtlasTexture ?? getPropFrame;
   const createSprite = dependencies.createSprite ?? ((texture) => new PIXI.Sprite(texture));
   const createGraphics = dependencies.createGraphics ?? (() => new PIXI.Graphics());
+  // Four temperate stages and three coastal/arid stages. Share across all
+  // decorations and rebuilds without touching the global atlas or its lifetime.
+  const bedTextures = new Map<string, PIXI.Texture | null>();
+  const createBedTexture = dependencies.createBedTexture ?? createNativeBedTexture;
+  function bedTexture(art: BedArt) {
+    const key = art.plant + "/" + art.stage;
+    if (!bedTextures.has(key)) bedTextures.set(key, createBedTexture(art));
+    return bedTextures.get(key);
+  }
   let entries: StructuresPropsEntry[] = [];
   let rebuilds = 0;
 
@@ -201,7 +225,11 @@ export function createStructuresPropsSceneSystem(
           terrainDecals.addChild(shadow);
           continue;
         }
-        const texture = getAtlasTexture(course.theme, snapshot.graphicsQuality, visual.frame as AtlasFrame);
+        const art = decoration.kind === "flower_bed"
+          ? flowerBedArt(decoration.plantId, seasonalClimate, seasonal?.bloomAccent ?? 0)
+          : undefined;
+        const texture = (art && bedTexture(art))
+          ?? getAtlasTexture(course.theme, snapshot.graphicsQuality, visual.frame as AtlasFrame);
         if (!texture) continue;
         const anchor = frontCorner(footprint, snapshot.rotation);
         const placement = placeObject(
@@ -255,7 +283,11 @@ export function createStructuresPropsSceneSystem(
     id: "structuresProps",
     create: render,
     update: render,
-    destroy: clear,
+    destroy() {
+      clear();
+      for (const texture of bedTextures.values()) texture?.destroy(true);
+      bedTextures.clear();
+    },
     tick(coversGolfer) {
       for (const entry of entries) {
         const { sprite } = entry;

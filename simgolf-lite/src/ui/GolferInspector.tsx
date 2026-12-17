@@ -1,4 +1,4 @@
-import { refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
+import { arrivalNote, refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
 import type { SelectedGolferDetail } from "../hooks/useLiveSimulation";
 import { formatCurrency } from "../i18n/format";
 import { ARCHETYPES } from "../game/live/archetypes";
@@ -42,6 +42,9 @@ export function GolferInspector(props: {
   following?: boolean;
   onToggleFollow?: () => void;
   setupDifficulty?: number;
+  onSkipShot?: () => void;
+  onToggleFastShots?: () => void;
+  fastShots?: boolean;
 }) {
   const { selected, onClose } = props;
   const { locale } = useI18n();
@@ -79,6 +82,19 @@ export function GolferInspector(props: {
         </button>
       </header>
 
+      {props.onToggleFollow && <button type="button" className="cc-golfer-follow cc-golfer-section"
+        aria-pressed={props.following} aria-label={translateCurrent(props.following ? "live.stopFollowing" : "live.followGolfer")}
+        onClick={props.onToggleFollow}>
+        <span aria-hidden="true">{props.following ? "◎" : "◉"}</span> {translateCurrent(props.following ? "live.following" : "live.follow")}
+      </button>}
+
+      {props.following && props.onToggleFastShots && <div className="cc-watched-controls">
+        <button type="button" data-testid="watched-shot-fast" aria-pressed={props.fastShots}
+          onClick={props.onToggleFastShots}>{translateCurrent("live.fastShots")}</button>
+        <button type="button" data-testid="skip-watched-shot" disabled={!props.onSkipShot}
+          onClick={props.onSkipShot}>{translateCurrent("live.skipShot")}</button>
+      </div>}
+
       <dl className="cc-golfer-stats">
         <Stat name="position" value={holeText} />
         <Stat name="score" value={toPar(selected.scoreToPar)} accent />
@@ -91,6 +107,13 @@ export function GolferInspector(props: {
         {props.setupDifficulty != null ? ` · ${translateCurrent("courseSetup.difficultyDelta", { delta: props.setupDifficulty.toFixed(1) })}` : ""}
       </div>
 
+      {selected.arrival && <section className="cc-golfer-section" data-testid="golfer-arrival" data-stage={selected.arrival.stage}>
+        <b>{arrivalNote(selected.arrival)}</b>
+        <div>{translateCurrent("live.arrival.summary", { count: selected.arrival.partySize,
+          total: formatCurrency(selected.arrival.total, "en", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) })}</div>
+        {selected.arrival.stage === "direct" && <small>{translateCurrent("live.arrival.fallback")}</small>}
+      </section>}
+
       {(selected.refreshment || selected.sharedShot) && <section className="cc-golfer-section" data-testid="golfer-encounters">
         {selected.refreshment && <div>{refreshmentNote(selected.refreshment)}</div>}
         {selected.sharedShot && <div>{sharedShotNote(selected.sharedShot)}</div>}
@@ -102,12 +125,6 @@ export function GolferInspector(props: {
         <div>{translateCurrent("golfer.mobility.observedTravel", { minutes: selected.mobilityActualTravelMinutes?.toFixed(0) ?? translateCurrent("golfer.mobility.pending"), fallback: selected.mobilityWalkingFallbackMinutes?.toFixed(0) ?? "0" })}</div>
         <div>{translateCurrent("golfer.mobility.offPath", { tiles: selected.mobilityOffPathTiles ?? 0 })}</div>
       </div>}
-
-      {props.onToggleFollow && <button type="button" className="cc-golfer-follow cc-golfer-section"
-        aria-pressed={props.following} aria-label={translateCurrent(props.following ? "live.stopFollowing" : "live.followGolfer")}
-        onClick={props.onToggleFollow}>
-        <span aria-hidden="true">{props.following ? "◎" : "◉"}</span> {translateCurrent(props.following ? "live.following" : "live.follow")}
-      </button>}
 
       <div className="cc-golfer-section">
         <div className="cc-golfer-mood-label">

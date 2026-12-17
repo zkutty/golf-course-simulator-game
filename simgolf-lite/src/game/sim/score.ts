@@ -4,7 +4,7 @@ import { computeCourseRatingAndSlope } from "./courseRating";
 import { economicPressureForWorld, getEffectiveBalance } from "../balance/experience";
 import { BALANCE as BASE_BALANCE } from "../balance/balanceConfig";
 import { analyzeArchitecture, architectureDemandMultiplier } from "../architecture/architecture";
-import { buildM49DemandPlan } from "../m49/demand";
+import { buildM49DemandPlan, premiumDemandShare } from "../m49/demand";
 
 function clamp01(x: number) {
   return Math.max(0, Math.min(1, x));
@@ -160,8 +160,9 @@ export function demandBreakdown(course: Course, world: World) {
   const floor = BALANCE.visitors.baseFloor;
   const floorCasual = Math.round(floor * casualShare);
   const floorCore = floor - floorCasual;
-  const baseVisitorsCasual = floorCasual + Math.round(BALANCE.visitors.scale * casualIndex * casualShare);
-  const baseVisitorsCore = floorCore + Math.round(BALANCE.visitors.scale * coreIndex * coreShare);
+  const priceConversion = premiumDemandShare(m49, course.baseGreenFee, world.reputation);
+  const baseVisitorsCasual = Math.round((floorCasual + Math.round(BALANCE.visitors.scale * casualIndex * casualShare)) * priceConversion);
+  const baseVisitorsCore = Math.round((floorCore + Math.round(BALANCE.visitors.scale * coreIndex * coreShare)) * priceConversion);
   const totalBaseVisitors = baseVisitorsCasual + baseVisitorsCore;
 
   return {
@@ -173,11 +174,13 @@ export function demandBreakdown(course: Course, world: World) {
     staff: Math.round(staff * 100),
     weights: { ...DEMAND_WEIGHTS },
     contributions,
-    demandIndex: demand,
+    interestIndex: demand,
+    priceConversion,
+    demandIndex: demand * priceConversion,
     architecture: { score: architecture.total, multiplier: architectureDemandMultiplier(course) },
     segments: {
-      casual: { share: casualShare, demandIndex: casualIndex, baseVisitors: baseVisitorsCasual },
-      core: { share: coreShare, demandIndex: coreIndex, baseVisitors: baseVisitorsCore, cap: coreCap },
+      casual: { share: casualShare, demandIndex: casualIndex * priceConversion, baseVisitors: baseVisitorsCasual },
+      core: { share: coreShare, demandIndex: coreIndex * priceConversion, baseVisitors: baseVisitorsCore, cap: coreCap },
       totalBaseVisitors,
       m49,
     },

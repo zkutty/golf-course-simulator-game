@@ -236,6 +236,8 @@ export type DaylightPolicy = "finish_started" | "strict_sunset";
 export type PaceCompensationPolicy = "refund" | "credit" | "goodwill";
 
 export interface CourseOperations {
+  /** Explicit manual intervals stay fixed even when they match a preset. */
+  starterSpacing?: "manual" | "adaptive";
   preset: PacePreset;
   teeIntervalMinutes: number;
   maxGroupSize: 2 | 3 | 4;
