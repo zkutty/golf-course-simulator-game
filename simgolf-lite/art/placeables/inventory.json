@@ -157,8 +157,10 @@
         "detachedOutside": []
       },
       "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
-      "previewIds": [],
-      "previewRoute": "world-only-variant",
+      "previewIds": [
+        "plant:parkland-white-pine"
+      ],
+      "previewRoute": "design-dock",
       "frames": {
         "high": {
           "atlas": "natural-props-parkland-high.f63011462134.json",
@@ -2020,6 +2022,7 @@
       "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
       "previewIds": [
         "plant:parkland-oak",
+        "plant:parkland-white-pine",
         "plant:links-hawthorn",
         "plant:desert-mesquite"
       ],
@@ -3999,6 +4002,7 @@
       "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
       "previewIds": [
         "plant:parkland-oak",
+        "plant:parkland-white-pine",
         "plant:links-hawthorn",
         "plant:desert-mesquite"
       ],
