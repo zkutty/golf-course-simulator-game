@@ -6,11 +6,28 @@ const evidenceDir = path.join(process.cwd(), "artifacts", "zk-695", "playwright"
 mkdirSync(evidenceDir, { recursive: true });
 test.use({ hasTouch: true });
 
-async function startCourse(page: Page) {
+async function startCourse(page: Page, holdAchievementClock = false) {
+  if (holdAchievementClock) await page.clock.install();
   await page.goto("/");
   await page.getByRole("button", { name: /Quick Start/ }).click();
+  if (holdAchievementClock) {
+    await expect(page.getByRole("button", { name: "Skip tutorial" })).toBeVisible();
+    // Hold time before the tutorial releases notices: protocol latency must not
+    // consume the real achievement lifetime while checking geometry or tapping.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+  }
   await page.getByRole("button", { name: "Skip tutorial" }).click();
+  let elapsed = 0;
+  if (holdAchievementClock) {
+    // React may still be waiting for the deferred dock or notification.
+    await expect.poll(async () => {
+      await page.clock.runFor(100);
+      elapsed += 100;
+      return await page.getByTestId("design-dock").isVisible() && await page.getByTestId("achievement-toast").isVisible();
+    }).toBe(true);
+  }
   await expect(page.getByTestId("design-dock")).toBeVisible();
+  return elapsed;
 }
 
 async function box(locator: Locator) {
@@ -138,7 +155,8 @@ test("narrow dock remains a bounded scrollable drawer with touch and keyboard af
 
 test("a fresh achievement leaves the phone design toggle tappable", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await startCourse(page);
+  await startCourse(page, true);
+  await page.clock.runFor(32);
   const toast = page.getByTestId("achievement-toast");
   const dock = page.getByTestId("design-dock");
   const expand = dock.getByRole("button", { name: "Expand design dock" });
@@ -146,10 +164,23 @@ test("a fresh achievement leaves the phone design toggle tappable", async ({ pag
   expect(overlaps(await box(toast), await box(expand))).toBe(false);
   expect(overlaps(await box(toast), await box(page.locator(".cc-news")))).toBe(false);
   await expand.tap();
+  await page.clock.runFor(32);
   await expect(dock).toHaveAttribute("data-collapsed", "false");
   await expect(toast).toBeVisible();
   await toast.tap();
+  await expect(toast).toBeHidden();
   await expect(dock).toHaveAttribute("data-collapsed", "false");
+});
+
+test("a fresh phone achievement keeps its 4.2-second lifetime", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const elapsed = await startCourse(page, true);
+  const toast = page.getByTestId("achievement-toast");
+  await expect(toast).toBeVisible();
+  await page.clock.runFor(4_199 - elapsed);
+  await expect(toast).toBeVisible();
+  await page.clock.runFor(1);
+  await expect(toast).toBeHidden();
 });
 
 for (const [width, height] of [[1280, 720], [768, 850], [390, 844]]) {
