@@ -50,9 +50,18 @@
     }
   }
 
+  function clearAttempt() {
+    try { sessionStorage.removeItem(attemptKey); } catch { /* Storage may be denied. */ }
+  }
+
   function watchLaunch() {
     const loading = document.querySelector("#course-loading");
-    if (!loading) return;
+    // The async recovery script can run after the entry module mounts, or
+    // DOMContentLoaded may fire after React already replaced the fallback.
+    if (!loading) {
+      if (document.getElementById("root")?.firstElementChild) clearAttempt();
+      return;
+    }
     const timer = setTimeout(recoverRetiredLaunch, 8000);
     const observer = new MutationObserver(() => {
       if (loading.isConnected) return;
@@ -60,7 +69,7 @@
       observer.disconnect();
       // A successful React commit ends this failed-launch chain. Save data in
       // localStorage, IndexedDB, and all offline caches remain untouched.
-      try { sessionStorage.removeItem(attemptKey); } catch { /* Storage may be denied. */ }
+      clearAttempt();
     });
     observer.observe(document.getElementById("root"), { childList: true, subtree: true });
   }

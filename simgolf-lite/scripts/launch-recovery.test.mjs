@@ -80,6 +80,7 @@ test("pre-React rollout recovery", async (t) => {
       await fixture(browser, {}, async ({ page, state, target }) => {
         await settle(page);
         await page.getByRole("button", { name: "Game ready" }).waitFor({ timeout: 4000 });
+        await page.waitForLoadState("load");
         assert.equal(page.url(), target);
         assert.equal(state.navigations.length, 2);
         assert.equal(state.documentChecks, 1);
@@ -148,6 +149,17 @@ test("pre-React rollout recovery", async (t) => {
         await page.waitForTimeout(150);
         assert.equal(state.assetChecks, 0);
         assert.equal(state.documentChecks, 0);
+        assert.equal(state.navigations.length, 1);
+      });
+    });
+    await t.test("recovery script arriving after mount clears a previous attempt without reloading", async () => {
+      await fixture(browser, { initialNew: true }, async ({ page, state }) => {
+        await page.getByRole("button", { name: "Game ready" }).waitFor();
+        await page.evaluate(() => sessionStorage.setItem(`coursecraft-launch-recovery:${location.pathname}`, "1"));
+        await page.addScriptTag({ url: "./launch-recovery.js" });
+        assert.equal(await page.evaluate(() => sessionStorage.getItem(`coursecraft-launch-recovery:${location.pathname}`)), null);
+        await settle(page);
+        assert.equal(state.assetChecks, 0);
         assert.equal(state.navigations.length, 1);
       });
     });
