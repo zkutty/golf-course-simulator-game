@@ -163,11 +163,14 @@ function segmentDistance(point: Point, from: Point, to: Point): number {
   );
 }
 
+// The distance and collision scans must advance by the same span as each box.
+const FLIGHT_BLOCK = 16;
+
 function flightSampleBounds(samples: readonly FlightPathSample[]): number[][] {
   const bounds: number[][] = [];
-  for (let start = 0; start < samples.length; start += 16) {
+  for (let start = 0; start < samples.length; start += FLIGHT_BLOCK) {
     const box = [Infinity, Infinity, -Infinity, -Infinity];
-    for (let index = start; index < Math.min(start + 16, samples.length); index++) {
+    for (let index = start; index < Math.min(start + FLIGHT_BLOCK, samples.length); index++) {
       const { x, y } = samples[index]!.point;
       box[0] = Math.min(box[0]!, x); box[1] = Math.min(box[1]!, y);
       box[2] = Math.max(box[2]!, x); box[3] = Math.max(box[3]!, y);
@@ -198,10 +201,10 @@ function nearestSample(samples: readonly FlightPathSample[], obstacle: FlightObs
   let closest = first;
   let closestDistance = Infinity;
   for (let index = start; index <= end; index += 1) {
-    if (bounds && index % 16 === 0) {
-      const box = bounds[index / 16]!;
+    if (bounds && index % FLIGHT_BLOCK === 0) {
+      const box = bounds[index / FLIGHT_BLOCK]!;
       const lower = Math.hypot(Math.max(box[0]! - obstacle.x, 0, obstacle.x - box[2]!), Math.max(box[1]! - obstacle.y, 0, obstacle.y - box[3]!));
-      if (lower > Math.min(seedDistance, closestDistance) + Math.max(margin, box[4]!)) { index += 15; continue; }
+      if (lower > Math.min(seedDistance, closestDistance) + Math.max(margin, box[4]!)) { index += FLIGHT_BLOCK - 1; continue; }
     }
     const sample = samples[index]!;
     const distance = Math.hypot(sample.point.x - obstacle.x, sample.point.y - obstacle.y);
@@ -379,8 +382,27 @@ function obstacleEvidence(args: {
   const curveBound = Math.abs(args.input.flight.curve?.lateralOffsetTiles ?? 0);
   if ((!args.input.flight.curve || closestDistance <= maxRadius)
     && segmentDistance(args.obstacle, args.input.from, args.input.to) <= maxRadius + curveBound) {
-    scan: for (const [index, sample] of args.samples.entries()) {
-      const distance = Math.hypot(sample.point.x - args.obstacle.x, sample.point.y - args.obstacle.y);
+    scan: for (let index = 0; index < args.samples.length; index++) {
+      if (args.bounds && index % FLIGHT_BLOCK === 0) {
+        // Every point in this block is outside all volumes when its box is.
+        const box = args.bounds[index / FLIGHT_BLOCK]!;
+        if (box[0]! - args.obstacle.x > maxRadius || args.obstacle.x - box[2]! > maxRadius
+          || box[1]! - args.obstacle.y > maxRadius || args.obstacle.y - box[3]! > maxRadius) {
+          if (departing.size) departing.clear();
+          index += FLIGHT_BLOCK - 1;
+          continue;
+        }
+      }
+      const sample = args.samples[index]!;
+      const dx = sample.point.x - args.obstacle.x;
+      const dy = sample.point.y - args.obstacle.y;
+      // Outside the enclosing square no volume can contain this sample.
+      // Clear departure state exactly as visiting the outside sample would.
+      if (Math.abs(dx) > maxRadius || Math.abs(dy) > maxRadius) {
+        if (departing.size) departing.clear();
+        continue;
+      }
+      const distance = Math.hypot(dx, dy);
       for (const volume of volumes) {
         const lower = baseHeight + volume.minHeightYards;
         const upper = baseHeight + volume.maxHeightYards;

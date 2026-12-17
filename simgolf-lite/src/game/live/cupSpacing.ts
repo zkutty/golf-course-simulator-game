@@ -181,8 +181,12 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
                 if (travel.some(w => {
                   if (w.g === g || time < w.start || time > w.end) return false;
                   const t = (time - w.start) / w.segment.dur;
-                  return !clear(body, { x: w.segment.from.x + (w.segment.to.x - w.segment.from.x) * t,
-                    y: w.segment.from.y + (w.segment.to.y - w.segment.from.y) * t });
+                  const partner = { x: w.segment.from.x + (w.segment.to.x - w.segment.from.x) * t,
+                    y: w.segment.from.y + (w.segment.to.y - w.segment.from.y) * t };
+                  // A long shared approach carries its existing outside lanes.
+                  // Leave those lanes room as the partners merge into slots.
+                  return approach.dur >= 1.2
+                    ? separation(body, partner) < 1.6 : !clear(body, partner);
                 })) cost += 4;
               }
             }
