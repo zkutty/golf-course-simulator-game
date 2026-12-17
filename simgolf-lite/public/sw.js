@@ -6,7 +6,7 @@ const PRECACHE = []; // __COURSECRAFT_PRECACHE__
 const pending = new Map();
 const pathInScope = (url) => url.origin === scopeUrl.origin && url.pathname.startsWith(scopeUrl.pathname) ? url.pathname.slice(scopeUrl.pathname.length) : null;
 const isMedia = (relativePath) => relativePath.startsWith("atlases/") || relativePath.startsWith("audio/") || relativePath.startsWith("vision/");
-const isStatic = (path) => isMedia(path) || /^(assets|icons)\//.test(path) || path === "manifest.webmanifest";
+const isStatic = (path) => isMedia(path) || /^(assets|icons)\//.test(path) || path === "manifest.webmanifest" || path === "launch-recovery.js";
 const isPublic = (request, url) => {
   const path = pathInScope(url);
   if (request.method !== "GET" || path === null || request.headers.has("Authorization") || request.cache === "no-store") return false;
@@ -24,14 +24,15 @@ async function completeResponse(event) {
   const matchOptions = relativePath.startsWith("assets/") ? { ignoreVary: true } : undefined;
   if (matchOptions) matchOptions.cacheName = VERSION;
   const cached = matchOptions ? await caches.match(event.request, matchOptions) : await cache.match(event.request);
-  if (cached && isComplete(cached)) return cached;
+  const valid = (response) => isComplete(response) && !(matchOptions && response.headers.get("Content-Type")?.includes("text/html"));
+  if (cached && valid(cached)) return cached;
   const key = request.url;
   if (!pending.has(key)) {
     // Finish the demanded file even if an audio element changes tracks while
     // it loads. Redirects cannot turn a public static URL into an external fetch.
-    const networkRequest = new Request(request, { redirect: "error", signal: new AbortController().signal });
+    const networkRequest = new Request(request, { cache: cached ? "reload" : request.cache, redirect: "error", signal: new AbortController().signal });
     const work = fetch(networkRequest).then(async (response) => {
-      if (isComplete(response)) {
+      if (valid(response)) {
         // Quota/write failures must not break an otherwise successful request.
         await cache.put(event.request, response.clone()).catch(() => undefined);
       }

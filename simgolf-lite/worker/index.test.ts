@@ -285,6 +285,30 @@ describe('bug intake Worker', () => {
     expect(env.ASSETS.fetch).toHaveBeenCalledOnce()
   })
 
+  it.each([200, 404])('keeps an HTML %i response out of immutable bundle URLs', async status => {
+    const env = environment()
+    vi.mocked(env.ASSETS.fetch).mockResolvedValueOnce(new Response('<html>', {
+      status, headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public, max-age=31536000, immutable' },
+    }))
+    const response = await handleRequest(new Request('https://playtest.example/assets/index-abc.js', {
+      headers: { Accept: 'text/html' },
+    }), env)
+    expect(response.status).toBe(404)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(env.ASSETS.fetch).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the home page fallback for navigations and passes through real bundles', async () => {
+    const env = environment()
+    const fetchAsset = vi.mocked(env.ASSETS.fetch)
+    const script = new Response('export {}', { headers: { 'Content-Type': 'text/javascript' } })
+    fetchAsset.mockResolvedValueOnce(script).mockResolvedValueOnce(new Response(null, { status: 404 }))
+    expect(await handleRequest(new Request('https://playtest.example/assets/index-abc.js'), env)).toBe(script)
+    const page = await handleRequest(new Request('https://playtest.example/play', { headers: { Accept: 'text/html' } }), env)
+    expect(await page.text()).toBe('asset')
+    expect(fetchAsset.mock.calls[2]?.[0]).toMatchObject({ url: 'https://playtest.example/' })
+  })
+
   it('authenticates and routes qualifying Sentry groups through the same coordinator', async () => {
     const submitRequest = vi.fn().mockResolvedValue({
       status: 'created',
