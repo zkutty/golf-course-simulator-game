@@ -12,6 +12,7 @@ import type { Arrival } from "./types";
 import { activeCourseLayout, operatingCourseViews } from "../models/courseLayouts";
 import { courseOperations, PACE_PRESETS } from "./pace";
 import { resolveSystemControlPolicy } from "../experience/systemControl";
+import { recallBookedPair, sameEncounter } from "../livingClub/golferMemories";
 import { normalizeLivingClub } from "../livingClub/livingClub";
 import { activeWeather, charterBenefits, seasonalState, weatherModifiers } from "../seasons/seasons";
 
@@ -149,7 +150,8 @@ export function planEstateDay(
       archetype: regular.archetype,
     };
   });
-  inviteReturningPair(arrivals, club.regulars);
+  const host = recallBookedPair(arrivals, regulars);
+  inviteReturningPair(arrivals, club.regulars, host);
   claimedArrivalIndices.clear();
   arrivals.forEach((a, i) => { if (a.personId) claimedArrivalIndices.add(i); });
   // Bring back a small number of known first-timers in existing public
@@ -164,8 +166,8 @@ export function planEstateDay(
   for (const guest of available) {
     if (used.size >= limit) break;
     if (used.has(guest.personId!)) continue;
-    const partner = available.find(c => c.personId === guest.firstVisit?.sharedShot?.partnerId
-      && c.firstVisit?.sharedShot?.partnerId === guest.personId && !used.has(c.personId!));
+    const partner = available.find(c => !used.has(c.personId!)
+      && sameEncounter(guest.personId, guest.firstVisit?.sharedShot, c.personId, c.firstVisit?.sharedShot));
     const eligible = arrivals.flatMap((a, i) => !claimedArrivalIndices.has(i) && !a.tournament
       && a.courseId === guest.firstVisit?.courseId ? [i] : []);
     if (!eligible.length) continue;

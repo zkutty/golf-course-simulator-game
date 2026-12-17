@@ -70,6 +70,11 @@ export type GolferArchetypeName =
   | "pro";
 
 export interface Golfer {
+  needs?: import("./golferNeeds").GolferNeeds;
+  needsUpdatedAt?: number;
+  needRemark?: { kind: "hungry" | "thirsty"; minute: number };
+  snack?: import("./golferNeeds").SnackStop;
+  lastDrink?: import("./courseEncounters").Refreshment;
   lastRefreshmentAt?: number;
   refreshment?: import("./courseEncounters").Refreshment;
   lastSharedShot?: import("./courseEncounters").SharedShot;

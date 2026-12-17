@@ -179,3 +179,13 @@
 @media (max-height: 440px) {
   .cc-practice-bar { position: static; }
 }
+
+@container practice-people (max-width: 680px) {
+  .cc-practice-people[data-following="true"] .cc-golfer-life { margin-top: .25rem; }
+  .cc-practice-people[data-following="true"] .cc-golfer-need-track {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}

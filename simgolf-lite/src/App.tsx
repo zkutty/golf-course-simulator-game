@@ -1243,6 +1243,8 @@ export default function App() {
     [playerPro, playerProSocialBuilder, world],
   );
   const activePlayerRound = playerPro.activeRound;
+  const practiceStaff = useMemo(() => activePlayerRound?.practicePartner ? normalizedStaff(world, course) : undefined,
+    [activePlayerRound?.practicePartner, world, course]);
   const practicePeople = useMemo(() => practiceRegulars({ livingClub: world.livingClub, enterprise: world.enterprise }),
     [world.livingClub, world.enterprise]);
   const playerRoundLocksEditing = (!!activePlayerRound && activePlayerRound.phase !== "round_complete" && activePlayerRound.phase !== "conceded") || Boolean(playerPro.activeChallengeGroupRound);
@@ -6749,6 +6751,7 @@ export default function App() {
                 playerShotAim={playerShotAim}
                 practiceClock={playerPlayback.practiceClock}
                 practicePeople={practicePeople}
+                practiceStaff={practiceStaff}
                 practicePaused={flow.paused || Boolean(flow.modal) || showPlayerPro || screen !== "game"}
                 playerShotPlaybackRef={playerPlayback.frameRef}
                 playerShotFirstPaintRef={playerPlayback.firstPaintRef}

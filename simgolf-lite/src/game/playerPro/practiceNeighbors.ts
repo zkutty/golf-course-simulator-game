@@ -1,8 +1,10 @@
+import type { NeighborService } from "./neighborLife";
+import { normalizeOperations } from "../models/courseOperations";
 import { GAP, MAX_VISITS, validNeighbor } from "./neighborCursor";
 import { legacyNeighborRoster, neighborRoster, type NeighborIdentity } from "./neighborRoster";
 import { stableGolferSeed } from "../live/capabilities";
 import type { RegularGolfer } from "../livingClub/types";
-import type { Course, Point } from "../models/types";
+import type { Course, Point, StaffMember } from "../models/types";
 import type { NeighborCursor, NeighborScore, PlayerPlayableRound } from "../models/playerProTypes";
 import { resolveCourseSetup } from "../models/courseSetup";
 import { planSelectedPair } from "../onboarding/invitedPreview";
@@ -29,6 +31,7 @@ function plan(course: Course, stop: Stop, visit: number, players?: Roster) {
 }
 
 export interface NeighborGroup {
+  service: NeighborService;
   course: Course;
   slot: number;
   index: number;
@@ -56,7 +59,7 @@ function score(group: NeighborGroup): NeighborScore {
 function golferIds([a, b]: Roster): [string, string] { return [a.id, b.id]; }
 
 /** Recreate the same pair even if their first hole has already been vacated. */
-function createGroup(course: Course, route: Stop[], slot: number, rosterFor: NeighborGroup["rosterFor"], saved?: NeighborCursor) {
+function createGroup(course: Course, route: Stop[], slot: number, service: NeighborService, rosterFor: NeighborGroup["rosterFor"], saved?: NeighborCursor) {
   const cursor: NeighborCursor = saved ? { ...saved } : {
     holeId: route[0]!.id, visit: 1, turn: 0, phase: 0, waitMs: slot * TEE_INTERVAL_MS,
   };
@@ -80,7 +83,7 @@ function createGroup(course: Course, route: Stop[], slot: number, rosterFor: Nei
   cursor.slot = slot;
   cursor.golferIds = golferIds(roster);
   if (legacy) cursor.legacy = true;
-  const group: NeighborGroup = { course, slot, route, index: stop.index, par: stop.par, seed: stop.seed,
+  const group: NeighborGroup = { course, service, slot, route, index: stop.index, par: stop.par, seed: stop.seed,
     cursor, roster, rosterFor, plan: current };
   if (pos > 0) {
     // Keep the same recent-shot history across a mid-walk save. Only the
@@ -96,13 +99,18 @@ function createGroup(course: Course, route: Stop[], slot: number, rosterFor: Nei
 
 /** Only use open, published holes in this layout. The two nearest eligible
  * starts feed a shared circuit in published order, skipping the player's hole. */
-export function startNeighbors(course: Course, round: PlayerPlayableRound, runSeed: number, regulars: readonly RegularGolfer[] = []) {
+export function startNeighbors(course: Course, round: PlayerPlayableRound, runSeed: number, regulars: readonly RegularGolfer[] = [], staff: readonly StaffMember[] = []) {
   const home = round.course.holes[round.currentHoleIndex];
   const opponent = round.opponent;
   if (!home?.tee || !home.pin || !opponent || !round.practicePartner || round.kind !== "exhibition"
     || course.holes.length < 2) return [];
   const layout = course.layouts?.find(row => row.id === round.course.courseId);
   if (course.layouts?.length && layout?.state !== "open") return [];
+  const courseId = round.course.courseId;
+  const service: NeighborService = {
+    courseId, temperatureF: round.course.weather?.temperatureF, operations: normalizeOperations(layout?.operations),
+    attendants: staff.filter(a => a.role === "cart_attendant" && (a.courseId ?? course.layouts?.[0]?.id ?? courseId) === courseId),
+  };
   const occupied = [home.tee, home.pin];
   const candidates = course.holes.flatMap((hole, index) => {
     const id = hole.id ?? `hole-${index + 1}`;
@@ -130,7 +138,7 @@ export function startNeighbors(course: Course, round: PlayerPlayableRound, runSe
     const route = [...stops.slice(start), ...stops.slice(0, start)];
     const cursor = saved?.find(row => row.slot === undefined ? row.holeId === first.id : row.slot === slot);
     if (saved && !cursor) return [];
-    const group = createGroup(course, route, slot, visit => neighborRoster(regulars, opponent.id, seed, slot, visit), cursor);
+    const group = createGroup(course, route, slot, service, visit => neighborRoster(regulars, opponent.id, seed, slot, visit), cursor);
     return group ? [group] : [];
   });
   const saved = round.neighbors;

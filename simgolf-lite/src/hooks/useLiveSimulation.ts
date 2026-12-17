@@ -1,4 +1,4 @@
-import { invitationStatus } from "../game/live/courseEncounters";
+import { courseRemark, invitationStatus } from "../game/live/courseEncounters";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Course, CourseOperations, PacePreset, PinRotation, TeeSet, WeekResult, World } from "../game/models/types";
 import { advanceLocalPractice, closeLocalPractice, localPracticeView, reconcileLocalPractice, startLocalPractice } from "../game/onboarding/localPractice";
@@ -65,6 +65,10 @@ export function createLivePopulationPublisher() {
 export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> & { beverage?: Partial<CourseOperations["beverage"]> };
 
 export interface SelectedGolferDetail {
+  needs?: import("../game/live/golferNeeds").GolferNeeds;
+  snack?: import("../game/live/golferNeeds").SnackStop;
+  remark?: import("../game/live/courseEncounters").CourseRemark;
+  lastDrink?: import("../game/live/courseEncounters").Refreshment;
   refreshment?: import("../game/live/courseEncounters").Refreshment;
   sharedShot?: import("../game/live/courseEncounters").SharedShot;
   id: number;
@@ -208,7 +212,11 @@ function buildSelected(
     scoreToPar: g.scoreToPar,
     mood: g.mood,
     thought: g.thought,
+    needs: g.needs,
+    snack: g.snack,
+    remark: courseRemark(g, live.dayMinute),
     refreshment: g.refreshment,
+    lastDrink: g.lastDrink,
     sharedShot: g.sharedShot,
     holePar: g.holePar,
     holeStrokes: g.holeStrokes,

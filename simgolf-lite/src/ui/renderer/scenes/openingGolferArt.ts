@@ -8,7 +8,7 @@ import { openingGolferKit } from "../../openingGolferKit";
 
 const edge = 0x172e30;
 
-function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kitId?: string) {
+function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kitId?: string, sip = 0) {
   const { feet, waist, chest, head, arms, look, club, grip, bag } = actor;
   const alpha = actor.opacity;
   const colors = openingGolferKit(kitId ?? actor.golferId, alternate);
@@ -40,6 +40,18 @@ function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kit
     line({ x: ankle.x, y: ankle.y - .85 }, { x: toe.x, y: ankle.y - .57 }, 2.35, edge);
     line({ x: ankle.x, y: ankle.y - 1.26 }, { x: toe.x, y: ankle.y - .98 }, .78, 0xf6f5e5);
   }
+  // Raise the free hand from the hip to the mouth, keeping the elbow
+  // outside the torso. The other hand continues holding the club.
+  const free = arms[0]!;
+  const side = free.shoulder.x < chest.x ? -1 : 1;
+  if (sip) {
+    const { hand, elbow, shoulder } = free;
+    hand.x += (head.x + side * 2.4 - hand.x) * sip;
+    hand.y += (head.y + 3.8 - hand.y) * sip;
+    hand.depth = chest.depth + 1;
+    elbow.x += (shoulder.x + side * 3.7 - elbow.x) * sip;
+    elbow.y += (shoulder.y + 3.4 - elbow.y) * sip;
+  }
   const drawArm = ({ shoulder, elbow, hand }: typeof arms[number]) => {
     limb(shoulder, elbow, 2.05, colors.skin);
     limb(elbow, hand, 1.75, colors.skin);
@@ -66,7 +78,7 @@ function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kit
     line(club, { x: club.x + (club.x < grip.x ? -1.85 : 1.85), y: club.y - .55 }, 1.85, edge);
     const glove = arms[1].hand;
     const trail = arms[0].hand;
-    g.circle(trail.x, trail.y, 1.15).fill({ color: colors.skin, alpha });
+    if (!sip) g.circle(trail.x, trail.y, 1.15).fill({ color: colors.skin, alpha });
     g.circle(glove.x, glove.y, 1.32).fill({ color: 0xfffaea, alpha }).stroke({ width: .45, color: edge, alpha });
   }
   const px = look.x / 44;
@@ -94,6 +106,13 @@ function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kit
   } else {
     line({ x: head.x - 1.5, y: head.y }, { x: head.x + 1.5, y: head.y }, .89, colors.shade);
   }
+  if (sip) {
+    const { x, y } = free.hand;
+    const rim = { x: x - side * 1.8 * sip, y: y - 2.5 };
+    limb({ x: x + side * sip, y: y + .7 }, rim, 2.5, 0x60cbe3);
+    line({ x: rim.x - 1.45, y: rim.y }, { x: rim.x + 1.45, y: rim.y }, 1.1, 0xfffcda);
+    g.circle(x + side * .9, y, 1.3).fill({ color: colors.skin, alpha });
+  }
 }
 
 /** One two-person draw in the existing retained graphics, below the ball.
@@ -109,7 +128,8 @@ export function createOpeningGolfers(alternate = false) {
   return {
     clear() { cache = undefined; },
     draw(g: Graphics, snapshot: Pick<RenderSnapshot,
-      "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion">, ballOffset: number, kitIds?: readonly string[]) {
+      "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion">, ballOffset: number, kitIds?: readonly string[],
+      stop?: { progress: number; guests: boolean[] }) {
       const { openingMarker: marker, course, rotation, surfaceHeightAt, reducedMotion } = snapshot;
       if (!marker) return;
       if (cache?.course !== course || cache.tiles !== snapshot.effectiveTiles) {
@@ -149,8 +169,12 @@ export function createOpeningGolfers(alternate = false) {
         g.ellipse(actor.center.x + 1.4, actor.center.y + .7, 7.5, 2.8).fill({ color: 0x10291f, alpha: .25 * actor.opacity });
         for (const { ankle } of actor.feet) g.ellipse(ankle.x, ankle.y, 2.4, .88).fill({ color: 0x10291f, alpha: .39 * actor.opacity });
       }
-      for (const actor of group) drawBody(g, actor, alternate,
-        kitIds && String(kitIds.indexOf(actor.golferId)));
+      for (const actor of group) {
+        const seat = kitIds?.indexOf(actor.golferId);
+        const progress = !reducedMotion && stop && seat !== undefined && stop.guests[seat] ? stop.progress - seat * .14 : 0;
+        const sip = progress > 0 && progress < 1 ? Math.min(1, Math.sin(progress * Math.PI) * 1.4) : 0;
+        drawBody(g, actor, alternate, seat?.toString(), sip);
+      }
       return group;
     },
   };

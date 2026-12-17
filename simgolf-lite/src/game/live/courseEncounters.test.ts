@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { advanceNeeds, cartPassDue, initialNeeds, noticeNeeds, relieveNeeds, serviceBudget } from "./golferNeeds";
 import { DEFAULT_WORLD } from "../models/defaults";
 import type { Course, Terrain } from "../models/types";
 import { recordLivingClubRound } from "../livingClub/livingClub";
@@ -166,4 +167,155 @@ it("separates a named invitation, shared booking, and actual start without addin
   expect(invitationStatus({ arrivals: seats, groups: [group] })?.stage).toBe("arrived");
   expect(invitationStatus({ arrivals: seats, groups: [{ ...group, startedAt: null, finishedAt: 9 }] })?.stage).toBe("accepted");
   expect(invitationStatus({ arrivals: live.arrivals })).toBeUndefined();
+});
+
+describe("individual appetite and paid service", () => {
+  it("tracks heat, time and food separately, with bounded, seed-stable gauges", () => {
+    const start = initialNeeds(24);
+    expect(initialNeeds(24)).toEqual(start);
+    expect(initialNeeds(25)).not.toEqual(start);
+    const warm = advanceNeeds(start, 20, 96), cool = advanceNeeds(start, 20, 62);
+    expect(warm.hunger).toBe(cool.hunger);
+    expect(warm.thirst).toBeGreaterThan(cool.thirst);
+    expect(advanceNeeds(warm, 0)).toEqual(warm);
+    expect(advanceNeeds(cool, 400)).toEqual({ hunger: 100, thirst: 100 });
+    expect(relieveNeeds(start, "snack")).toEqual({ hunger: 0, thirst: 0 });
+    expect(serviceBudget(warm, .3, "refreshment")).toBeGreaterThan(serviceBudget(cool, .3, "refreshment"));
+    expect(serviceBudget(warm, .3, "snack")).toBeLessThan(serviceBudget(warm, .8, "snack"));
+  });
+
+  it("spreads a configured number of passes across short and full routings", () => {
+    for (let holes = 1; holes <= 36; holes++) {
+      for (let passes = 0; passes <= 4; passes++) {
+        const n = Math.min(holes, passes);
+        const due = Array.from({ length: holes }, (_, i) => i + 1).filter(hole => cartPassDue(hole, holes, passes));
+        expect(due).toEqual(Array.from({ length: n }, (_, i) => Math.ceil((i + .5) * holes / n)));
+      }
+    }
+  });
+
+  it.each(["hungry", "thirsty"] as const)("lets a %s guest react briefly without interrupting a shot", kind => {
+    const { a, live } = pair();
+    const minute = live.dayMinute;
+    const mood = a.mood;
+    a.needs = kind === "hungry" ? { hunger: 88, thirst: 4 } : { hunger: 10, thirst: 89 };
+    noticeNeeds(a, minute);
+    expect(a.mood).toBeLessThan(mood);
+    expect(courseRemark(a, minute)).toBe(kind);
+    expect(courseRemark(a, minute + 3)).toBeUndefined();
+    a.ball = a.pos;
+    expect(courseRemark(a, minute + 1)).toBeUndefined();
+  });
+
+  it("uses each guest's current needs including a wait, and keeps public spending separate", () => {
+    const { a, b, live, course } = pair();
+    a.needs = { hunger: 85, thirst: 2 };
+    b.needs = { hunger: 10, thirst: 88 };
+    a.hospitalityDelay = 4;
+    stepLive(live, course, 2);
+    expect(a.needs.hunger).toBeCloseTo(85.62);
+    expect(b.needs.thirst).toBeGreaterThan(88);
+    live.beverageCoverageByCourse![a.courseId!] = 1;
+    a.scoredHoles = b.scoredHoles = 1;
+    a.wallet = b.wallet = 40;
+    const before = a.needs;
+    expect(offerRefreshment(live, a, beverage)).toBe(0);
+    expect(a.refreshment?.result).toBe("satisfied");
+    expect(a.needs).toEqual(before);
+    expect(offerRefreshment(live, b, beverage)).toBe(8);
+    expect(b.needs.thirst).toBeLessThan(35);
+    expect(b.needs.hunger).toBeCloseTo(10.62);
+    expect([a.wallet, b.wallet]).toEqual([40, 32]);
+    expect(live.concessionTransactions).toMatchObject([{ personId: "b", amount: 8 }]);
+  });
+
+  it.each(["junior", "licensed", "limit", "no attendant", "no cash"] as const)("honors %s service rules", scenario => {
+    const { a, live } = stop();
+    a.needs = { hunger: 85, thirst: 90 };
+    a.needsUpdatedAt = live.dayMinute;
+    if (scenario === "junior") a.archetype = "junior";
+    if (scenario === "limit") a.alcoholUnits = 1;
+    if (scenario === "no attendant") live.beverageCoverageByCourse![a.courseId!] = 0;
+    if (scenario === "no cash") a.wallet = 0;
+    const served = scenario === "junior" || scenario === "licensed";
+    expect(offerRefreshment(live, a, { ...beverage, menu: "beer_wine" })).toBe(served ? 8 : 0);
+    expect(a.refreshment?.result).toBe(served ? "served" : scenario === "limit" ? "limit"
+      : scenario === "no attendant" ? "unavailable" : "cost");
+    expect(live.concessionTransactions).toHaveLength(Number(served));
+    expect(a.needs.hunger).toBe(scenario === "licensed" ? 53 : 85);
+    expect(a.needs.thirst).toBe(served ? scenario === "junior" ? 30 : 46 : 90);
+    expect(live.pace?.alcoholicDrinks).toBe(Number(scenario === "licensed"));
+  });
+
+  it("retains a paid stop through a later decline, save, and completed round", () => {
+    const { a, live, course } = pair();
+    a.wallet = 8;
+    a.needs = { hunger: 6, thirst: 91 };
+    live.beverageCoverageByCourse![a.courseId!] = 1;
+    live.operationsByCourse![a.courseId!].beverage = beverage;
+    for (let n = 0; n < 500 && a.scoredHoles < 2; n++) stepLive(live, course, .25);
+    expect(a.lastDrink).toMatchObject({ result: "served", hole: 1 });
+    expect(a.refreshment?.result).not.toBe("served");
+    const saved = snapshotLiveSimulation({ state: live, selectedGolferId: a.id, speed: "paused", pendingCash: 0 });
+    const restored = restoreLiveSimulation(saved)!.state;
+    const person = restored.golfers.find(p => p.id === a.id)!;
+    expect(person.needs).toEqual(a.needs);
+    expect(person.lastDrink).toEqual(a.lastDrink);
+    saved.state.golfers[0].lastDrink!.amount++;
+    expect(restoreLiveSimulation(saved)).toBeNull();
+    const finished: CompletedRound[] = [];
+    while (restored.dayMinute < 180 && !person.finished) finished.push(...stepLive(restored, course, .25).completedRounds);
+    const round = finished.find(r => r.golferId === a.id);
+    expect(round?.refreshment).toEqual(a.lastDrink);
+    expect(round?.needs).toEqual(person.needs);
+    expect(restored.concessionTransactions.filter(r => r.golferId === a.id)).toHaveLength(1);
+  });
+
+  it.each(["open", "gone", "unaffordable", "full"] as const)("requires the actual snack-bar visit and charges once when %s", scenario => {
+    const { a, live, course } = pair();
+    const site = { type: "snack_bar" as const, id: "hut", x: 30, y: 8 };
+    if (scenario !== "gone") course.buildings.push(site);
+    a.wallet = scenario === "unaffordable" ? 6 : 20;
+    a.needs = scenario === "full" ? { hunger: 2, thirst: 3 } : { hunger: 91, thirst: 80 };
+    a.segments.splice(a.segIndex, 0, {
+      kind: "pause", dur: 4, from: a.pos, to: a.pos, holeId: a.holeIds![0], holeIndex: 0,
+      concession: { amount: 7, buildingId: site.id, buildingType: site.type, buildingX: site.x, buildingY: site.y, item: "Food & drink" },
+    });
+    const cash = stepLive(live, course, .25).cashDelta;
+    if (scenario !== "open") {
+      expect(cash).toBe(0);
+      expect(a.snack).toBeUndefined();
+      expect(live.concessionTransactions).toHaveLength(0);
+      expect(a.needs.hunger).toBeGreaterThan(scenario === "full" ? 2 : 91);
+      return;
+    }
+    expect(cash).toBe(7);
+    expect(a.snack).toMatchObject({ amount: 7, hole: 1, holeId: a.holeIds![0] });
+    expect(a.needs.hunger).toBeCloseTo(26.0775);
+    expect(a.needs.thirst).toBeLessThan(33);
+    expect(courseRemark(a, live.dayMinute)).toBe("snack");
+    const saved = snapshotLiveSimulation({ state: live, selectedGolferId: a.id, speed: "paused", pendingCash: 7 });
+    const restored = restoreLiveSimulation(saved)!.state;
+    expect(stepLive(restored, course, .25).cashDelta).toBe(0);
+    expect(restored.golfers[0].snack).toEqual(a.snack);
+    expect(restored.concessionTransactions).toMatchObject([{ personId: a.personId, holeId: a.holeIds![0], amount: 7 }]);
+    const orphan = structuredClone(saved);
+    orphan.state.concessionTransactions = [];
+    expect(restoreLiveSimulation(orphan)).toBeNull();
+    saved.state.golfers[0].snack!.holeId = "other";
+    expect(restoreLiveSimulation(saved)).toBeNull();
+  });
+
+  it("loads old saves without imposing historical hunger and rejects invalid gauges", () => {
+    const { live, a } = pair();
+    live.dayMinute += 180;
+    const saved = snapshotLiveSimulation({ state: live, selectedGolferId: a.id, speed: "paused", pendingCash: 0 });
+    const guest = saved.state.golfers[0];
+    guest.needs = guest.needsUpdatedAt = undefined;
+    const restored = restoreLiveSimulation(saved)!.state;
+    expect(restored.golfers[0].needsUpdatedAt).toBe(live.dayMinute);
+    expect(restored.golfers[0].needs!.thirst).toBeLessThan(50);
+    guest.needs = { hunger: -5, thirst: 105 };
+    expect(restoreLiveSimulation(saved)).toBeNull();
+  });
 });

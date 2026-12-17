@@ -254,3 +254,64 @@ describe("visible practice scorecard", () => {
     expect(pickPracticeGolfer(bodies, { x: 80, y: 55 })).toBeUndefined();
   });
 });
+
+describe("neighbor service and conversation", () => {
+  it("waits for settled shots and gives the partner time to speak before the reply", async () => {
+    const { practiceLife } = await import("../../ui/playerPro/practiceLife");
+    const { translateCurrent: t } = await import("../../i18n/core");
+    const { course, round } = threeHoles();
+    const groups = startNeighbors(course, round, 995463);
+    const g = groups[0]!;
+    const frame = advanceNeighbors(groups, 0)[0]!.marker;
+    const start = practiceLife(g, frame, t);
+    expect(start.speech).toBeUndefined();
+    expect(start.members.every(m => !m.memories.length && !m.served)).toBe(true);
+    const call = practiceLife(g, { ...frame, progress: 1, transferProgress: .12 }, t);
+    expect(call.speech?.id).toBe(g.roster[1].id);
+    expect(call.members[0]!.needs.thirst).toBeGreaterThan(start.members[0]!.needs.thirst);
+    const reply = practiceLife(g, { ...frame, progress: 1, transferProgress: .8 }, t);
+    expect(reply.speech?.id).toBe(g.roster[0].id);
+    expect(reply.members[0]!.memories[0]).toContain(reply.speech!.text);
+    expect(call.members[0]!.memories[0]).not.toContain(reply.speech!.text);
+    expect(reply.members[0]!.needs).toEqual(call.members[0]!.needs);
+  });
+
+  it("checks the actual shift, cart price, snack location and menu without changing a score or cash", async () => {
+    const { neighborNeeds } = await import("./neighborLife");
+    const { staffFromLevel } = await import("../live/pace");
+    const { course, round, layout } = threeHoles();
+    const staff = staffFromLevel(2, layout.id);
+    const groups = startNeighbors(course, round, 995463, [], staff);
+    const group = groups[0]!;
+    const initial = JSON.stringify(round);
+    for (let n = 0; n < 1200 && !group.cursor.card?.length; n++) advanceNeighbors(groups, 100);
+    const marker = advanceNeighbors(groups, 0)[0]!.marker;
+    expect(marker.complete).toBe(true);
+    const receipt = JSON.stringify(group.cursor);
+    const person = group.roster[0];
+    person.personality.spendPropensity = 1;
+    const cart = group.service.operations.beverage;
+    Object.assign(cart, { price: 6, menu: "refreshments", passes: 2 });
+    const read = () => neighborNeeds(group, 0, marker);
+    const service = read();
+    expect(service.stops[0]?.kind).toBe("refreshment");
+    expect(read()).toEqual(service);
+    staff[1]!.shiftStart = 300;
+    const closed = read();
+    expect(closed.stops[0]?.kind).toBe("thirsty");
+    expect(closed.needs.thirst).toBeGreaterThan(service.needs.thirst);
+    staff[1]!.shiftStart = 0;
+    cart.price = 80;
+    expect(read().stops[0]?.kind).toBe("expensive");
+    cart.menu = "off";
+    expect(read().needs).toEqual(closed.needs);
+    const pin = group.route[0]!.pin;
+    course.buildings.push({ type: "snack_bar", x: pin.x + 12, y: pin.y, price: 6 });
+    expect(read().needs).toEqual(closed.needs);
+    course.buildings[0]!.x = pin.x + 3;
+    expect(read().stops[0]?.kind).toBe("snack");
+    expect(read().needs.hunger).toBeLessThan(closed.needs.hunger);
+    expect(JSON.stringify(group.cursor)).toBe(receipt);
+    expect(JSON.stringify(round)).toBe(initial);
+  });
+});

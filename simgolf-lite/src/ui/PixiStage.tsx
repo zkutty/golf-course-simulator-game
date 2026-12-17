@@ -19,7 +19,7 @@ import { destroySceneSubtree } from "../game/render/destroySceneSubtree";
 import { releaseIdleGraphicsPools } from "../game/render/releaseIdleGraphicsPools";
 import * as PIXI from "pixi.js";
 import { courseAntialias } from "./renderer/courseAntialias";
-import type { ConcessionType, Course, DecorationKind, DecorationRotation, Hole, Obstacle, Point, SurfaceFeature, TeeSet, Terrain, TerrainAuthoringTool } from "../game/models/types";
+import type { StaffMember, ConcessionType, Course, DecorationKind, DecorationRotation, Hole, Obstacle, Point, SurfaceFeature, TeeSet, Terrain, TerrainAuthoringTool } from "../game/models/types";
 import type { ShotRoutePresentation } from "../game/presentation/shotRoutePresentation";
 import type { GolferRenderData } from "../game/live/types";
 import type { PlayerPlayableRound, PlayerProPoint } from "../game/models/playerProTypes";
@@ -595,6 +595,7 @@ export interface PixiStageProps {
   playerRound?: PlayerPlayableRound | null;
   playerShotAim?: PlayerProPoint | null;
   practicePaused?: boolean;
+  practiceStaff?: readonly StaffMember[];
   practicePeople?: readonly RegularGolfer[];
   practiceClock?: { current: import("./renderer/scenes/practiceNeighborScene").NeighborClock | null };
   playerShotPlaybackRef?: React.RefObject<PlayerShotPlaybackFrame | null>;
@@ -4257,7 +4258,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         practice: currentRenderSnapshotRef.current.playerRound?.practicePartner ? {
           dtMs: props.practicePaused || document.hidden || playerShotFirstPaintRef?.current ? 0 : dtMs,
           passers: tickerShowGolfers !== false && !(liveActive && golfersRef?.current?.length),
-          zoom: viewportCamera().zoom, t, clock: props.practiceClock, people: props.practicePeople, gallery, following: !!tracking,
+          zoom: viewportCamera().zoom, t, clock: props.practiceClock, people: props.practicePeople, staff: props.practiceStaff, gallery, following: !!tracking,
         } : undefined,
         playerShotPlayback: playerShotPlaybackRef?.current ?? null,
         playerShotPreview: tickerPlayerShotPreview,
@@ -4419,7 +4420,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     return () => {
       app.ticker?.remove(tick);
     };
-  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerReadLivePopulation, tickerOnFrameTime, guestRound, gallery, tracking, props.practicePeople, props.practiceClock, props.practicePaused, t, viewportCamera, playerShotPlaybackRef, playerShotFirstPaintRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
+  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerReadLivePopulation, tickerOnFrameTime, guestRound, gallery, tracking, props.practiceStaff, props.practicePeople, props.practiceClock, props.practicePaused, t, viewportCamera, playerShotPlaybackRef, playerShotFirstPaintRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
 
   useEffect(() => {
     const app = appRef.current;
@@ -4510,7 +4511,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         }}
       />
       {guestRound && !props.practicePaused && guests.length > 0 && (
-        <PracticeGolferInspector golfers={guests} selectedId={picked} following={!!tracking}
+        <PracticeGolferInspector bounds={gallery} golfers={guests} selectedId={picked} following={!!tracking}
           onSelect={selectGuest} onFollow={setFollowingGuest} />
       )}
       {!rendererPresented && !rendererError && <LoadingCard embedded label={t("renderer.loading")} />}

@@ -10,11 +10,12 @@ import { GolferInspector } from "./GolferInspector";
 const regular = normalizeLivingClub({ regulars: [{ id: "guest-1-1-1-0", name: "Pat", member: true,
   archetype: "senior", visits: 6, rounds: 4, bestToPar: -2, favoriteHoleId: "pond" }] }).regulars[0];
 
-function inspect(personId?: string, record?: RegularGolfer) {
+function inspect(personId?: string, record?: RegularGolfer, observed?: Partial<SelectedGolferDetail>) {
   const selected: SelectedGolferDetail = {
     id: 42, personId, name: "Pat", archetype: "senior", color: "#eeeeee",
     currentHole: 0, strokes: 1, scoreToPar: 0, mood: .7, thought: null,
     holePar: [3], holeStrokes: [1], scoredHoles: 0, spent: 0, wallet: 75, teeSet: "member", pinRotation: "A",
+    ...observed,
   };
   return renderToStaticMarkup(<I18nContext.Provider value={{ locale: "en", setLocale: () => undefined, t: (key, params) => translate("en", key, params) }}>
     <GolferInspector selected={selected} regular={record} onClose={() => undefined}
@@ -31,6 +32,40 @@ describe("public golfer identity", () => {
     expect(first).toContain("Regular ·");
     expect(first).toContain("1 visit<");
     expect(first).not.toMatch(/Best round|Favorite hole/);
+  });
+
+  it("separates current food, drink and speech from the selected regular's memories", () => {
+    const snack = { hole: 3, holeId: "pond", courseId: "club", minute: 45, amount: 9 };
+    const sharedShot = { ...snack, hitterId: regular.id, partnerId: "pat-2", partner: "Lee",
+      surface: "fairway" as const, x: 6, y: 9, encounterId: "drive" };
+    const history = [1, 2].map(week => ({
+      week, id: String(week), courseId: "club", courseName: "Home", day: 1, scoreToPar: 1, mood: .7,
+      sharedShot: { ...sharedShot, encounterId: "drive-" + week }, snack,
+      refreshment: { ...snack, id: "drink-" + week, guestId: 2, guest: regular.name,
+        item: "refreshment" as const, result: "served" as const, amount: 7 },
+    }));
+    const person = { ...regular, history };
+    const html = inspect(regular.id, person, { needs: { hunger: 16, thirst: 38.7 }, remark: "served", sharedShot,
+      snack: { ...snack, amount: 11 } });
+    expect(html).toContain('aria-label="Thirst" aria-valuemin="0" aria-valuemax="100" aria-valuenow="39"');
+    expect(html).toContain("Cart · Here you go, Pat!");
+    expect(html).toContain("Snack bar · Hole 3 · $11");
+    const memories = html.split('data-testid="golfer-memories"')[1].split("</details>")[0];
+    expect(memories).toContain("2 recorded rounds with Lee · Hole 3 · Fairway");
+    expect(memories).toContain("Earlier visit · Snack bar · Hole 3 · $9");
+    expect(memories).toContain("refreshment · $7");
+    expect(memories).not.toContain("$11");
+    expect(inspect("another-id", person)).not.toMatch(/golfer-memories|Snack bar|golfer-needs|golfer-activity/);
+  });
+
+  it("keeps the paid drink visible when the next pass was declined, without duplicating it", () => {
+    const lastDrink = { id: "cart-1", courseId: "club", guestId: 42, guest: "Pat", holeId: "pond",
+      hole: 1, minute: 23, amount: 8, item: "refreshment" as const, result: "served" as const };
+    const next = { ...lastDrink, id: "cart-2", hole: 2, amount: 0, result: "satisfied" as const };
+    const html = inspect(regular.id, regular, { lastDrink, refreshment: next });
+    expect(html).toContain("refreshment · $8");
+    expect(html).toContain("passed on Hole 2");
+    expect(inspect(regular.id, regular, { lastDrink, refreshment: lastDrink }).match(/refreshment · \$8/g)).toHaveLength(1);
   });
 
   it("does not borrow membership from the tee, a stale selection or a matching name", () => {

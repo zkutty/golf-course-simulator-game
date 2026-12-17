@@ -1,5 +1,6 @@
 import { normalizeFavorite, normalizeFavoriteSample, observeClubFavorite } from "./clubFavorite";
 import { validSharedShot, validRefreshment, validReturningPersonality } from "../live/courseEncounters";
+import { validNeeds, validSnackStop } from "../live/golferNeeds";
 import { requestedPinForHole } from "../live/pinSetup";
 import type {
   Course,
@@ -189,11 +190,16 @@ function normalizeMemory(raw: unknown): PersonMemory | null {
   };
 }
 
-function normalizeVisit(visit: NonNullable<RegularCandidate["firstVisit"]>) {
+function normalizeVisit(visit: NonNullable<RegularCandidate["firstVisit"]>, personId?: string) {
   return {
     ...visit,
-    sharedShot: validSharedShot(visit.sharedShot) && visit.sharedShot.courseId === visit.courseId ? visit.sharedShot : undefined,
-    refreshment: validRefreshment(visit.refreshment) && visit.refreshment.courseId === visit.courseId ? visit.refreshment : undefined,
+    sharedShot: validSharedShot(visit.sharedShot) && visit.sharedShot.courseId === visit.courseId
+      && visit.sharedShot.partnerId !== personId
+      && (visit.sharedShot.hitterId === personId || visit.sharedShot.hitterId === visit.sharedShot.partnerId) ? visit.sharedShot : undefined,
+    refreshment: validRefreshment(visit.refreshment) && visit.refreshment.courseId === visit.courseId
+      && (!visit.refreshment.personId || visit.refreshment.personId === personId) ? visit.refreshment : undefined,
+    needs: validNeeds(visit.needs) ? { ...visit.needs } : undefined,
+    snack: validSnackStop(visit.snack) && visit.snack.courseId === visit.courseId ? visit.snack : undefined,
   };
 }
 
@@ -229,7 +235,7 @@ function normalizeRegular(raw: unknown): RegularGolfer | null {
       : [],
     guestSeed: Number.isInteger(regular.guestSeed) ? regular.guestSeed : undefined,
     guestPersonality: validReturningPersonality(regular.guestPersonality) ? regular.guestPersonality : undefined,
-    history: Array.isArray(regular.history) ? regular.history.slice(-MAX_VISITS).filter(Boolean).map(normalizeVisit) : [],
+    history: Array.isArray(regular.history) ? regular.history.slice(-MAX_VISITS).filter(Boolean).map(visit => normalizeVisit(visit, regular.id)) : [],
   };
 }
 
@@ -242,7 +248,7 @@ function normalizeCandidate(raw: unknown): RegularCandidate | null {
     personId: typeof candidate.personId === "string" && candidate.key === "person:" + candidate.personId ? candidate.personId : undefined,
     guestSeed: Number.isInteger(candidate.guestSeed) ? candidate.guestSeed : undefined,
     guestPersonality: validReturningPersonality(candidate.guestPersonality) ? candidate.guestPersonality : undefined,
-    firstVisit: candidate.firstVisit && typeof candidate.firstVisit === "object" ? normalizeVisit(candidate.firstVisit) : undefined,
+    firstVisit: candidate.firstVisit && typeof candidate.firstVisit === "object" ? normalizeVisit(candidate.firstVisit, candidate.personId) : undefined,
     visits: Math.max(1, Math.floor(finite(candidate.visits, 1))),
     firstWeek: Math.max(1, Math.floor(finite(candidate.firstWeek, 1))),
     lastWeek: Math.max(1, Math.floor(finite(candidate.lastWeek, 1))),
@@ -563,7 +569,7 @@ export function recordLivingClubRound(world: World, course: Course, round: Compl
     : undefined;
   const household = customer ? world.enterprise?.residents.find((item) => item.customerIds?.includes(customer.id)) : undefined;
   const regularId = priorRegular?.id ?? round.personId ?? `regular-${hashText(`${world.runSeed}:${key}`).toString(36)}`;
-  const visit = {
+  const visit = normalizeVisit({
     id: `visit-${regularId}-${world.week}-${day}-${candidate.visits}`,
     week: world.week,
     day,
@@ -575,7 +581,9 @@ export function recordLivingClubRound(world: World, course: Course, round: Compl
     roundId: "live-" + world.week + "-" + day + "-" + round.golferId,
     sharedShot: round.sharedShot,
     refreshment: round.refreshment,
-  };
+    snack: round.snack,
+    needs: round.needs,
+  }, regularId);
   if (candidate.visits === 1) candidate.firstVisit = visit;
   const memory: PersonMemory = {
     id: `memory-${visit.id}`,

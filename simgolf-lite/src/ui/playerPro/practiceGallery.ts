@@ -4,6 +4,7 @@ import type { Point } from "../../game/models/types";
 import type { Translator } from "../../i18n/context";
 import { openingGolferKit } from "../openingGolferKit";
 import type { PracticeGolferDetail } from "./PracticeGolferInspector";
+import { practiceLife } from "./practiceLife";
 import { lieLabel } from "./lieLabel";
 
 export interface PracticeTarget {
@@ -16,6 +17,7 @@ export interface PracticeTarget {
 
 export interface PracticeGallery {
   roundId: string | null;
+  panel?: { right: number; bottom: number };
   targets: PracticeTarget[];
   selected: string | null;
   publish: (people: PracticeGolferDetail[]) => void;
@@ -43,7 +45,7 @@ const hex = (n: number) => "#" + n.toString(16).padStart(6, "0");
 
 /** Only settled shots are public. The live club is visible at address, but
  * the lie, penalty, score and log stay on the last observed result. */
-export function practiceDetails(group: NeighborGroup, marker: OpeningPlaybackFrame, t: Translator): PracticeGolferDetail[] {
+export function practiceDetails(group: NeighborGroup, marker: OpeningPlaybackFrame, t: Translator, life = practiceLife(group, marker, t)): PracticeGolferDetail[] {
   const { roster, course, plan, cursor } = group;
   const walkingToTee = cursor.transferProgress !== undefined;
   const hole = group.index + 1;
@@ -75,6 +77,8 @@ export function practiceDetails(group: NeighborGroup, marker: OpeningPlaybackFra
     const events = [...(prior ? log(prior.shots.filter(s => s.golferId === id), prior.index + 1) : []),
       ...log(played, hole)].slice(-3);
     return {
+      needs: life.members[i]!.needs, memories: life.members[i]!.memories,
+      activity: life.speech && life.speech.name + " · " + life.speech.text,
       id, name, status, archetype, skill, hole, par: group.par, partner: roster[1 - i]!.name,
       color: hex(kit.shirt), skin: hex(kit.skin), cap: hex(kit.cap),
       completed, events, strokes, shot: finished ? strokes : strokes + 1, finished, walkingToTee, pickedUp: marker.complete && !finished,

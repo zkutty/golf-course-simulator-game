@@ -1,3 +1,4 @@
+import { initialNeeds, noticeNeeds, relieveNeeds, serviceBudget, updateNeeds, wantsSnack } from "./golferNeeds";
 import { courseRemark, witnessDrive, offerRefreshment } from "./courseEncounters";
 import { recordFacilityVisit, recordFirstFee } from "./visitReceipts";
 import { stageGroupTurns } from "./groupTurns";
@@ -347,6 +348,8 @@ function spawnGolfer(state: LiveState, course: Course, arrival: Arrival): Golfer
     id,
     personId: arrival.personId,
     lastSharedShot: arrival.lastSharedShot,
+    needs: initialNeeds(state.seed ^ id),
+    needsUpdatedAt: state.dayMinute,
     name: arrival.tournament?.name ?? arrival.name ?? golferName(rng(), rng()),
     archetype: arch.name,
     teeSet,
@@ -623,6 +626,7 @@ export function stepLive(
   const stillPlaying: Golfer[] = [];
   const finishedForMobility: Golfer[] = [];
   for (const g of state.golfers) {
+    if (!g.finished) updateNeeds(state, g);
     const previousSegment = g.segIndex;
     const previousScored = g.scoredHoles;
     const group = state.groups?.find((candidate) => candidate.id === g.groupId);
@@ -685,15 +689,36 @@ export function stepLive(
         witnessDrive(state, course, g, g.segments[i]);
       }
       const concession = g.segments[i]?.concession;
-      if (!concession || g.purchasedSegmentIndexes.includes(i) || g.wallet < concession.amount) continue;
+      if (!concession || g.purchasedSegmentIndexes.includes(i) || !Number.isFinite(concession.amount)
+        || concession.amount <= 0 || !Number.isFinite(g.wallet) || g.wallet < concession.amount) continue;
+      const building = course.buildings.find(b => b.type === concession.buildingType
+        && b.x === concession.buildingX && b.y === concession.buildingY && (!concession.buildingId || b.id === concession.buildingId));
+      // A planned visit can outlive a demolished shop. Settle only at the
+      // actual service pause, with the wallet and needs the golfer has now.
+      if (!building) continue;
+      const segment = g.segments[i];
+      const holeId = segment.holeId ?? g.holeIds?.[segment.holeIndex];
+      if (concession.buildingType === "snack_bar") {
+        const needs = updateNeeds(state, g);
+        if (!wantsSnack(needs, g.personality.spendPropensity)
+          || concession.amount > serviceBudget(needs, g.personality.spendPropensity, "snack")) continue;
+        g.needs = relieveNeeds(needs, "snack");
+        g.needRemark = undefined;
+        g.lastRefreshmentAt = state.dayMinute;
+        if (g.courseId && holeId && segment.holeIndex >= 0) g.snack = {
+          courseId: g.courseId, holeId, hole: segment.holeIndex + 1, amount: concession.amount, minute: state.dayMinute,
+        };
+      }
       g.purchasedSegmentIndexes.push(i);
-      if (concession.buildingType === "snack_bar") g.lastRefreshmentAt = state.dayMinute;
       g.wallet -= concession.amount;
       g.spent += concession.amount;
       g.thought = `Bought ${concession.item.toLowerCase()} for $${concession.amount}`;
       g.thoughtUntil = state.dayMinute + 18;
       const transaction = {
         id: `${state.seed}-${g.id}-${i}`,
+        personId: g.personId,
+        courseId: g.courseId,
+        holeId,
         golferId: g.id,
         golferName: g.name,
         buildingType: concession.buildingType,
@@ -708,12 +733,11 @@ export function stepLive(
       state.concessionByType[concession.buildingType] =
         (state.concessionByType[concession.buildingType] ?? 0) + concession.amount;
       cashDelta += concession.amount;
-      recordFacilityVisit(state, world?.week ?? 1, transaction, g, course.buildings.find(b =>
-        b.type === concession.buildingType && b.x === concession.buildingX && b.y === concession.buildingY
-        && (!concession.buildingId || b.id === concession.buildingId)));
+      recordFacilityVisit(state, world?.week ?? 1, transaction, g, building);
     }
     if (g.scoredHoles > previousScored) {
       const amount = offerRefreshment(state, g, operations.beverage);
+      noticeNeeds(g, state.dayMinute);
       if (amount > 0) {
         cashDelta += amount;
         if (state.pace) state.pace.beverageRevenue += amount;
@@ -811,7 +835,9 @@ export function stepLive(
         personId: g.personId,
         guestPersonality: g.personality,
         sharedShot: g.sharedShot,
-        refreshment: g.refreshment,
+        refreshment: g.lastDrink ?? g.refreshment,
+        needs: g.needs,
+        snack: g.snack,
         golferId: g.id,
         golferName: g.name,
         archetype: g.archetype,

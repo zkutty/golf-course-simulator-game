@@ -1,4 +1,5 @@
-import { refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
+import { golferMemoryLines, refreshmentNote, sharedShotNote, snackNote } from "./courseEncounterNotes";
+import { GolferNeedsDisplay, GolferMemories } from "./GolferLife";
 import type { SelectedGolferDetail } from "../hooks/useLiveSimulation";
 import type { RegularGolfer } from "../game/livingClub/types";
 import type { Hole } from "../game/models/types";
@@ -112,7 +113,12 @@ export function GolferInspector(props: {
         {props.setupDifficulty != null ? ` · ${translateCurrent("courseSetup.difficultyDelta", { delta: props.setupDifficulty.toFixed(1) })}` : ""}
       </div>
 
-      {(selected.refreshment || selected.sharedShot) && <section className="cc-golfer-section" data-testid="golfer-encounters">
+      <GolferNeedsDisplay needs={selected.needs}
+        activity={selected.remark && t(`live.remark.${selected.remark}`, { guest: selected.name })} />
+
+      {(selected.refreshment || selected.lastDrink || selected.sharedShot || selected.snack) && <section className="cc-golfer-section" data-testid="golfer-encounters">
+        {selected.snack && <div>{snackNote(selected.snack)}</div>}
+        {selected.lastDrink && selected.lastDrink.id !== selected.refreshment?.id && <div>{refreshmentNote(selected.lastDrink)}</div>}
         {selected.refreshment && <div>{refreshmentNote(selected.refreshment)}</div>}
         {selected.sharedShot && <div>{sharedShotNote(selected.sharedShot)}</div>}
       </section>}
@@ -141,6 +147,8 @@ export function GolferInspector(props: {
           <div style={{ width: `${moodValue}%`, background: `hsl(${moodHue}, 75%, 50%)` }} />
         </div>
       </div>
+
+      {regular && <GolferMemories key={regular.id} lines={golferMemoryLines(regular, selected.sharedShot?.partnerId)} />}
 
       {emotes.length > 0 && <section className="cc-golfer-section">
         <h3>{translateCurrent("auto.ui.golferinspector.recent.thoughts")}</h3>

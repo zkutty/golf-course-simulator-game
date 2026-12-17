@@ -1,0 +1,104 @@
+import { mulberry32 } from "../../utils/rng";
+import type { Golfer, LiveState } from "./types";
+
+/** Each gauge measures an unmet need. Zero is full, 100 is very hungry or thirsty. */
+export interface GolferNeeds {
+  hunger: number;
+  thirst: number;
+}
+
+export interface SnackStop {
+  hole: number;
+  holeId: string;
+  courseId: string;
+  minute: number;
+  amount: number;
+}
+
+const gauge = (n: number) => Number.isFinite(n) && n >= 0 && n <= 100;
+
+export function validNeeds(value: unknown): value is GolferNeeds {
+  const needs = value as GolferNeeds;
+  return !!needs && gauge(needs.hunger) && gauge(needs.thirst);
+}
+
+export function validSnackStop(value: unknown): value is SnackStop {
+  const snack = value as SnackStop;
+  return !!snack && Number.isSafeInteger(snack.hole) && snack.hole > 0
+    && [snack.holeId, snack.courseId].every(id => typeof id === "string" && id.length > 0 && id.length <= 512)
+    && Number.isFinite(snack.minute) && snack.minute >= 0 && Number.isFinite(snack.amount) && snack.amount > 0;
+}
+
+/** A separate stream keeps the existing golfer, shot and shopping rolls intact. */
+export function initialNeeds(seed: number): GolferNeeds {
+  const rng = mulberry32(seed ^ 0x6b67a129);
+  return { hunger: 14 + Math.floor(rng() * 32), thirst: 18 + Math.floor(rng() * 31) };
+}
+
+export function advanceNeeds(needs: GolferNeeds, minutes: number, temperatureF = 70): GolferNeeds {
+  if (!(minutes > 0) || !Number.isFinite(minutes)) return needs;
+  const heat = Number.isFinite(temperatureF) ? Math.min(35, Math.max(0, temperatureF - 72)) : 0;
+  return {
+    hunger: Math.min(100, needs.hunger + minutes * .31),
+    thirst: Math.min(100, needs.thirst + minutes * (.55 + heat * .014)),
+  };
+}
+
+/** Snack bars sell food and a drink. The licensed cart pairs beer with a snack. */
+export function relieveNeeds(needs: GolferNeeds, item: "refreshment" | "beer" | "snack"): GolferNeeds {
+  return {
+    hunger: Math.max(0, needs.hunger - (item === "snack" ? 65 : item === "beer" ? 32 : 0)),
+    thirst: Math.max(0, needs.thirst - (item === "snack" ? 48 : item === "beer" ? 44 : 60)),
+  };
+}
+
+/** One-based route position, with cart passes spread across the round. */
+export function cartPassDue(hole: number, total: number, passes: number): boolean {
+  if (!Number.isSafeInteger(hole) || !Number.isSafeInteger(total) || !Number.isSafeInteger(passes)
+    || passes <= 0 || hole < 1 || hole > total) return false;
+  const count = Math.min(total, passes);
+  // Find the first pass whose midpoint is strictly beyond the previous hole.
+  const i = Math.floor((hole - 1) * count / total + .5);
+  return i < count && Math.ceil((i + .5) * total / count) === hole;
+}
+
+function demand(needs: GolferNeeds, item: "snack" | "beer" | "refreshment") {
+  if (item === "snack") return Math.max(needs.hunger, needs.thirst * .8);
+  return item === "beer" ? Math.max(needs.thirst, needs.hunger * .75) : needs.thirst;
+}
+
+/** Willingness to pay is independent of the remaining cash in a public wallet. */
+export function serviceBudget(needs: GolferNeeds, spendPropensity: number, item: "snack" | "beer" | "refreshment") {
+  // At a modest need, price-conscious guests often wait for the next stop.
+  return 3 + 12 * spendPropensity + demand(needs, item) / 20;
+}
+
+export function wantsRefreshment(needs: GolferNeeds, spendPropensity: number, beer = false, repeat = false): boolean {
+  // A previous drink should last beyond the next tee. A hot, slow round
+  // can still make a second stop worthwhile.
+  return demand(needs, beer ? "beer" : "refreshment") >= (repeat ? 54 : 38) - 16 * spendPropensity;
+}
+
+export function wantsSnack(needs: GolferNeeds, spendPropensity: number): boolean {
+  return demand(needs, "snack") >= 32 - 12 * spendPropensity;
+}
+
+/** Waiting and playing consume the same game clock. Use its absolute minute
+ * so a change of speed, a reload or a second service check cannot age someone twice. */
+export function updateNeeds(state: LiveState, g: Golfer): GolferNeeds {
+  const last = g.needsUpdatedAt ?? g.groupStartedAt ?? state.dayMinute;
+  const needs = g.needs ?? initialNeeds(state.seed ^ g.id);
+  g.needs = advanceNeeds(needs, state.dayMinute - last, state.weather?.daily.temperatureF);
+  g.needsUpdatedAt = state.dayMinute;
+  return g.needs;
+}
+
+/** A sustained shortage costs satisfaction once at each completed hole. */
+export function noticeNeeds(g: Golfer, minute: number) {
+  if (!g.needs || g.tournamentId) return;
+  const { hunger, thirst } = g.needs;
+  const shortage = Math.max(hunger, thirst) - 65;
+  if (shortage <= 0) return;
+  g.mood = Math.max(0, g.mood - shortage * .001);
+  g.needRemark = { kind: hunger > thirst ? "hungry" : "thirsty", minute };
+}

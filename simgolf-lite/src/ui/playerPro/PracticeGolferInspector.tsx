@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { MessageKey } from "../../i18n/catalog";
 import type { Translator } from "../../i18n/context";
 import { useI18n } from "../../i18n/useI18n";
+import { GolferNeedsDisplay, GolferMemories } from "../GolferLife";
+import type { GolferNeeds } from "../../game/live/golferNeeds";
 import "./PracticeGolferInspector.css";
 
 // The renderer supplies only observed shots and holes. No plan or projected
@@ -30,12 +32,16 @@ export type PracticeGolferDetail = {
   best?: number;
   favoriteHole?: number;
   thought?: string;
+  needs?: GolferNeeds;
+  activity?: string;
+  memories?: readonly string[];
   color?: string;
   skin?: string;
   cap?: string;
 };
 
 type Props = {
+  bounds?: { panel?: { right: number; bottom: number } };
   golfers: readonly PracticeGolferDetail[];
   selectedId: string | null;
   following: boolean;
@@ -109,6 +115,7 @@ function GolferCard({ golfer: g, following, onFollow }: Pick<Props, "following" 
         <b>{t("practice.people.strokes", { count: g.strokes })}</b></div>
       {action}
     </div>
+    <GolferNeedsDisplay needs={g.needs} activity={g.activity} />
     {holes.length > 0 && <details data-testid="practice-golfer-scorecard">
       <summary>{t("practice.people.card", { count: holes.length, score: score(holes.reduce((n, h) => n + h.strokes - h.par, 0), t) })}</summary>
       <ol>{holes.map(h => <li key={h.hole}>{t("golfer.scorecard.entry", { ...h, score: score(h.strokes - h.par, t) })}</li>)}</ol>
@@ -119,12 +126,13 @@ function GolferCard({ golfer: g, following, onFollow }: Pick<Props, "following" 
         <span>{t("practice.people.event", { hole: e.hole, shot: e.shot })}</span><b>{e.text}</b>
       </li>)}</ol>
     </div>}
+    <GolferMemories lines={g.memories} />
     {history.length > 0 && <p className="cc-practice-history">{history.join(" · ")}</p>}
     {g.thought && <blockquote aria-label={t("practice.people.thought")}>{g.thought}</blockquote>}
   </section>;
 }
 
-export function PracticeGolferInspector({ golfers, selectedId, onSelect, ...follow }: Props) {
+export function PracticeGolferInspector({ bounds, golfers, selectedId, onSelect, ...follow }: Props) {
   const { t } = useI18n();
   const id = useId();
   const toggle = useRef<HTMLButtonElement>(null);
@@ -134,6 +142,15 @@ export function PracticeGolferInspector({ golfers, selectedId, onSelect, ...foll
   const visible = choosing || !!selected;
   const selection = selected?.id;
   const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = panel.current;
+    if (!node || !bounds || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      bounds.panel = { right: node.offsetLeft + node.offsetWidth, bottom: node.offsetTop + node.offsetHeight };
+    });
+    observer.observe(node);
+    return () => { observer.disconnect(); delete bounds.panel; };
+  }, [bounds]);
   useEffect(() => {
     if (panel.current) panel.current.scrollTop = 0;
   }, [selection, choosing]);

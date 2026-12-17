@@ -58,6 +58,18 @@ describe("practice golfer inspector", () => {
     expect(html.indexOf("Shot event 4")).toBeLessThan(html.indexOf("Shot event 2"));
   });
 
+  it("keeps live needs and remarks visible while following and preserves the supplied memory order", () => {
+    const g = { ...guest, needs: { hunger: 0, thirst: 99.8 }, activity: "A drink for Lee & Alex",
+      memories: ["Met Alex on the fifth.", "Lunch on the turn."] };
+    const html = render([g], g.id, true);
+    expect(html).toContain('aria-label="Hunger" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"');
+    expect(html).toContain('aria-label="Thirst" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"');
+    expect(html).toContain("A drink for Lee &amp; Alex");
+    expect(html).toContain("<summary>Memories</summary><ol><li>Met Alex on the fifth.</li><li>Lunch on the turn.</li>");
+    expect(render([g], g.id, true, "pseudo")).not.toMatch(/golfer\.needs\.|undefined|NaN/);
+    expect(render([guest])).not.toMatch(/golfer-needs|golfer-activity|golfer-memories/);
+  });
+
   it("shows a pickup without inventing another shot or counting it toward the score", () => {
     const html = render([{ ...guest, pickedUp: true, strokes: 12, shot: 13,
       completed: [{ hole: 2, par: 4, strokes: 4 }] }]);

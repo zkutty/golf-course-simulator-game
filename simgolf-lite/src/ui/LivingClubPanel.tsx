@@ -1,4 +1,4 @@
-import { refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
+import { refreshmentNote, sharedShotNote, snackNote } from "./courseEncounterNotes";
 import { useId, useMemo, useState } from "react";
 import type { Course, StaffRole, World } from "../game/models/types";
 import type { AppProfile } from "../game/onboarding/profile";
@@ -157,6 +157,10 @@ export function LivingClubPanel(props: {
             <h4>{t("livingClub.history")}</h4><div style={{ display: "grid", gap: 4 }}>{selected.history.slice().reverse().map((visit) => <div key={visit.id} className="cc-living-club__history-row" style={{ display: "flex", justifyContent: "space-between" }}><span>{t("livingClub.weekDay", { week: formatNumber(visit.week, locale), day: formatNumber(visit.day + 1, locale) })} · {visit.courseName}
               {visit.sharedShot && <small style={{ display: "block" }}>{sharedShotNote(visit.sharedShot)}</small>}
               {visit.refreshment && <small style={{ display: "block" }}>{refreshmentNote(visit.refreshment)}</small>}
+              {visit.snack && <small style={{ display: "block" }}>{snackNote(visit.snack)}</small>}
+              {visit.needs && <small style={{ display: "block" }}>{t("golfer.needs.finish", {
+                hunger: Math.round(visit.needs.hunger), thirst: Math.round(visit.needs.thirst),
+              })}</small>}
             </span><b>{formatNumber(visit.scoreToPar, locale, { signDisplay: "exceptZero" })}</b></div>)}</div>
           </article>}
         </div>}
