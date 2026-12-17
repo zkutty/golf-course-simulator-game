@@ -592,6 +592,7 @@ export interface PixiStageProps {
   playerRound?: PlayerPlayableRound | null;
   playerShotAim?: PlayerProPoint | null;
   playerShotPlaybackRef?: React.RefObject<PlayerShotPlaybackFrame | null>;
+  playerShotFirstPaintRef?: { current: PlayerShotPlaybackFrame | null };
   puttCloseUp?: boolean;
   onPuttCloseUpCanceled?: () => void;
   playerShotPreview?: PlayerShotPreview | null;
@@ -854,6 +855,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     resolutionScale: renderContext.resolutionScale,
   };
   const playerShotPlaybackRef = props.playerShotPlaybackRef;
+  const playerShotFirstPaintRef = props.playerShotFirstPaintRef;
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PIXI.Application | null>(null);
   const layersRef = useRef<Layers | null>(null);
@@ -4215,8 +4217,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
         playerShotPlayback: playerShotPlaybackRef?.current ?? null,
         playerShotPreview: tickerPlayerShotPreview,
       });
+      const displayedShot = overlaysDiagnostics?.playerShotPlayback() ?? null;
+      if (displayedShot && playerShotFirstPaintRef?.current && playerShotFirstPaintRef.current === playerShotPlaybackRef?.current) {
+        playerShotFirstPaintRef.current = null;
+      }
       (window as unknown as { __ccPlayerShotPlayback?: ReturnType<OverlaysDiagnosticsSceneSystem["playerShotPlayback"]> }).__ccPlayerShotPlayback
-        = overlaysDiagnostics?.playerShotPlayback() ?? null;
+        = displayedShot;
       const perfMark = (name: string) => overlaysDiagnostics?.markPerf(name);
 
       const list = liveActive && tickerShowGolfers !== false ? golfersRef?.current ?? [] : [];
@@ -4360,7 +4366,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     return () => {
       app.ticker?.remove(tick);
     };
-  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerReadLivePopulation, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
+  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerReadLivePopulation, tickerOnFrameTime, playerShotPlaybackRef, playerShotFirstPaintRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
 
   useEffect(() => {
     const app = appRef.current;

@@ -1874,6 +1874,8 @@ export default function App() {
       if (sound) void audio.playSfx(sound, { force: event.kind === "hole_out" });
     },
   });
+  const snapshotPlayback = playerPlayback.snapshot;
+  const savePlayback = useCallback((payload: SavePayload) => autosave(snapshotPlayback(payload)), [snapshotPlayback]);
 
   useEffect(() => {
     const round = activePlayerRound;
@@ -2486,12 +2488,12 @@ export default function App() {
     if (flow.base !== "in-game") return;
     const sequence = changeSequenceRef.current;
     await gameSession.save(
-      (payload) => saveToSlot("quick-save", "manual", t("save.quick"), payload),
+      (payload) => saveToSlot("quick-save", "manual", t("save.quick"), snapshotPlayback(payload)),
       { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress },
     );
     markClean(sequence);
     announceQuickSaveComplete();
-  }, [announceQuickSaveComplete, flow.base, gameSession, live, markClean, t, tutorialProgress]);
+  }, [announceQuickSaveComplete, flow.base, gameSession, live, markClean, snapshotPlayback, t, tutorialProgress]);
 
 
   const quitToTitle = useCallback(() => {
@@ -2577,11 +2579,11 @@ export default function App() {
     if (flow.base !== "in-game" || (cadence !== "5m" && cadence !== "15m")) return;
     const interval = window.setInterval(() => {
       const sequence = changeSequenceRef.current;
-      void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress })
+      void gameSession.save(savePlayback, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress })
         .then(() => markClean(sequence));
     }, cadence === "5m" ? 300_000 : 900_000);
     return () => window.clearInterval(interval);
-  }, [appProfile.gameplay.autosaveCadence, flow.base, gameSession, live, markClean, tutorialProgress]);
+  }, [appProfile.gameplay.autosaveCadence, flow.base, gameSession, live, markClean, savePlayback, tutorialProgress]);
 
   const canvasPaneRef = useRef<HTMLDivElement | null>(null);
   const [paneSize, setPaneSize] = useState({ width: 0, height: 0 });
@@ -6187,7 +6189,7 @@ export default function App() {
       canSave={saveModalCanSave}
       getPayload={() => {
         payloadSequenceRef.current = changeSequenceRef.current;
-        return { course, world, history, records, live: live.getSnapshot(), tutorial: tutorialProgress };
+        return snapshotPlayback({ course, world, history, records, live: live.getSnapshot(), tutorial: tutorialProgress });
       }}
       onSaved={() => markClean(payloadSequenceRef.current)}
       onLoaded={(payload) => {
@@ -6403,7 +6405,7 @@ export default function App() {
         onProfileChange={handleProfileChange}
       /></DeferredSurface>}
       {showRetention && <DeferredSurface label={t("deferredSurface.achievements")}><RetentionHub records={records} profile={appProfile} context={achievementContext(records)} onClose={() => setShowRetention(false)} /></DeferredSurface>}
-      {pwa.updateAvailable && <PwaUpdateToast onReload={() => { void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress }).finally(pwa.applyUpdate); }} />}
+      {pwa.updateAvailable && <PwaUpdateToast onReload={() => { void gameSession.save(savePlayback, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress }).finally(pwa.applyUpdate); }} />}
       </>
     );
   }
@@ -6442,7 +6444,7 @@ export default function App() {
           } : undefined} /></Suspense>
       )}
       {photoMode && <DeferredSurface label={t("photo.capture")}><PhotoModeOverlay showGolfers={photoGolfers} showMarkers={photoMarkers} onToggleGolfers={() => setPhotoGolfers((value) => !value)} onToggleMarkers={() => setPhotoMarkers((value) => !value)} onCapture={() => void capturePhoto()} onCard={() => void captureCard()} onShare={() => void shareCard()} onExit={exitPhotoMode} /></DeferredSurface>}
-      {pwa.updateAvailable && <PwaUpdateToast onReload={() => { void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress }).finally(pwa.applyUpdate); }} />}
+      {pwa.updateAvailable && <PwaUpdateToast onReload={() => { void gameSession.save(savePlayback, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress }).finally(pwa.applyUpdate); }} />}
       {flow.modal === "save-load" && pwa.storagePersistent === false && <div role="status" className="cc-storage-warning">{t("pwa.storageWarning")}</div>}
       {flow.modal === "golfopedia" && (
         <DeferredSurface label={t("deferredSurface.golfopedia")}><GolfopediaModal
@@ -6734,6 +6736,7 @@ export default function App() {
                 playerRound={activePlayerRound}
                 playerShotAim={playerShotAim}
                 playerShotPlaybackRef={playerPlayback.frameRef}
+                playerShotFirstPaintRef={playerPlayback.firstPaintRef}
                 puttCloseUp={effectiveAnimations && appProfile.gameplay.puttCloseUp}
                 onPuttCloseUpCanceled={cancelPuttCloseUp}
                 playerShotPreview={playerShotPreview}

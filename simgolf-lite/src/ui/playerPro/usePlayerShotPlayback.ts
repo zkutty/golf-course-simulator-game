@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import type { SavePayload } from "../../utils/save";
 import type { PlayerPlayableRound, PlayerRoundCourseSnapshot, PlayerShotTrace } from "../../game/models/playerProTypes";
 import {
   isPlayerShotPresentation,
@@ -61,6 +62,18 @@ export function createPlayerShotPlaybackDriver(shot: PlayerShotTrace, saved?: Pl
   };
 }
 
+/** A long walk can fit entirely in one coarse React checkpoint. At a save
+ * boundary copy only the cursor for this exact in-memory pending shot. */
+export function snapshotPlayerPlayback(payload: SavePayload, pending: PlayerShotTrace | null | undefined,
+  frame: PlayerShotPlaybackFrame | null): SavePayload {
+  const career = payload.world.playerPro, round = career?.activeRound;
+  if (!career || round?.phase !== "flight" || !pending || pending !== round.pendingShot || frame?.shotId !== pending.id
+    || frame.complete || !Number.isFinite(frame.progress) || frame.progress >= 1
+    || frame.progress <= (round.shotPresentation?.progress ?? 0)) return payload;
+  const shotPresentation = { version: 1 as const, shotId: pending.id, progress: frame.progress };
+  return { ...payload, world: { ...payload.world, playerPro: { ...career, activeRound: { ...round, shotPresentation } } } };
+}
+
 interface PlaybackOptions {
   round: PlayerPlayableRound | null;
   paused: boolean;
@@ -73,6 +86,7 @@ interface PlaybackOptions {
 /** A ref cursor keeps React/session updates at coarse checkpoints, not frames. */
 export function usePlayerShotPlayback(options: PlaybackOptions) {
   const frameRef = useRef<PlayerShotPlaybackFrame | null>(null);
+  const firstPaintRef = useRef<PlayerShotPlaybackFrame | null>(null);
   const optionsRef = useRef(options);
   const skipRef = useRef<(() => void) | null>(null);
   useEffect(() => { optionsRef.current = options; });
@@ -84,12 +98,18 @@ export function usePlayerShotPlayback(options: PlaybackOptions) {
     const round = initial.round;
     const pending = round?.phase === "flight" ? round.pendingShot : null;
     if (!key || !round || !pending || !isValidRetainedShotMotionV1(pending.sharedOutcome?.motion)) {
+      firstPaintRef.current = null;
       frameRef.current = null;
       skipRef.current = null;
       return;
     }
     const driver = createPlayerShotPlaybackDriver(pending, round.shotPresentation, round.course, round);
-    frameRef.current = driver.frame();
+    const initialFrame = driver.frame();
+    frameRef.current = initialFrame;
+    // On reload the React clock can start well before Pixi has a scene.
+    // Preserve the exact restored pose until the renderer consumes it once.
+    firstPaintRef.current = initialFrame.fairway || initialFrame.outcome ? initialFrame : null;
+    const paintDeadline = performance.now() + 3000;
     let lastTime: number | null = null;
     let request = 0;
     let checkpoint = Math.floor(driver.cursor().progress * 10);
@@ -116,6 +136,11 @@ export function usePlayerShotPlayback(options: PlaybackOptions) {
       }
     };
     const tick = (now: number) => {
+      if (firstPaintRef.current === initialFrame && !optionsRef.current.immediate && now < paintDeadline) {
+        request = requestAnimationFrame(tick);
+        return;
+      }
+      firstPaintRef.current = null;
       publish(lastTime === null ? 0 : now - lastTime);
       lastTime = now;
       if (!finished) request = requestAnimationFrame(tick);
@@ -137,5 +162,7 @@ export function usePlayerShotPlayback(options: PlaybackOptions) {
     };
   }, [key, shot]);
   const skip = useCallback(() => skipRef.current?.(), []);
-  return { frameRef, skip };
+  const snapshot = useCallback((payload: SavePayload) =>
+    snapshotPlayerPlayback(payload, optionsRef.current.round?.pendingShot, frameRef.current), []);
+  return { frameRef, firstPaintRef, skip, snapshot };
 }
