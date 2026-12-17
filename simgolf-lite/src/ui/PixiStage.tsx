@@ -972,9 +972,34 @@ export function PixiStage(requestedProps: PixiStageProps) {
     showGridOverlays,
     worldSeed,
   } = props;
+  const [guests, setGuests] = useState<PracticeGolferDetail[]>([]);
+  const [inspected, setInspected] = useState<string | null>(null);
+  const [followingGuest, setFollowingGuest] = useState(false);
+  const guestRound = props.playerRound?.practicePartner && props.showGolfers !== false
+    && !props.reducedMotion && props.animationsEnabled !== false
+    && (props.playerRound.phase === "flight" || props.playerRound.phase === "awaiting_shot")
+    ? props.playerRound.id : null;
+  const gallery = useMemo<PracticeGallery>(() => ({ targets: [], selected: null, publish: setGuests,
+    roundId: guestRound }), [guestRound]);
+  const selectGuest = useCallback((id: string | null) => {
+    setInspected(id);
+    setFollowingGuest(false);
+  }, []);
+  const picked = guestRound && guests.some(person => person.id === inspected) ? inspected : null;
+  const tracking = followingGuest && !cameraState && !props.referenceCamera ? picked : null;
+  useLayoutEffect(() => {
+    gallery.selected = picked;
+    if (inspected && !picked) selectGuest(null);
+  }, [gallery, inspected, picked, selectGuest]);
+  useLayoutEffect(() => {
+    gallery.targets.length = 0;
+    setGuests([]);
+    selectGuest(null);
+  }, [gallery, guestRound, selectGuest]);
+
   // Builder destinations cover the cup during playback. Restore the plan for the next decision.
   const playingStroke = props.playerRound?.phase === "flight";
-  const showShotPlan = props.showShotPlan && !playingStroke;
+  const showShotPlan = props.showShotPlan && !playingStroke && !tracking;
   const paceBottlenecks = playingStroke ? undefined : props.paceBottlenecks;
   const courseSceneComposition = courseSceneCompositionEntry?.[0] === course
     && courseSceneCompositionEntry[1] === worldSeed
@@ -1500,31 +1525,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
     viewportInputControllerRef.current?.screenToWorldPoint(x, y) ?? null, []);
   const worldPointToScreen = useCallback((x: number, y: number, elevation = 0) =>
     viewportInputControllerRef.current?.worldPointToScreen(x, y, elevation) ?? { x: 0, y: 0 }, []);
-
-  const [guests, setGuests] = useState<PracticeGolferDetail[]>([]);
-  const [inspected, setInspected] = useState<string | null>(null);
-  const [followingGuest, setFollowingGuest] = useState(false);
-  const guestRound = props.playerRound?.practicePartner && props.showGolfers !== false
-    && !props.reducedMotion && props.animationsEnabled !== false
-    && (props.playerRound.phase === "flight" || props.playerRound.phase === "awaiting_shot")
-    ? props.playerRound.id : null;
-  const gallery = useMemo<PracticeGallery>(() => ({ targets: [], selected: null, publish: setGuests,
-    roundId: guestRound }), [guestRound]);
-  const selectGuest = useCallback((id: string | null) => {
-    setInspected(id);
-    setFollowingGuest(false);
-  }, []);
-  const picked = guestRound && guests.some(person => person.id === inspected) ? inspected : null;
-  const tracking = followingGuest && !cameraState && !props.referenceCamera ? picked : null;
-  useLayoutEffect(() => {
-    gallery.selected = picked;
-    if (inspected && !picked) selectGuest(null);
-  }, [gallery, inspected, picked, selectGuest]);
-  useLayoutEffect(() => {
-    gallery.targets.length = 0;
-    setGuests([]);
-    selectGuest(null);
-  }, [gallery, guestRound, selectGuest]);
 
   const viewportInputConfig = useMemo<ViewportInputConfig>(() => ({
     course,
