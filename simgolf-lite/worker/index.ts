@@ -394,10 +394,24 @@ export async function handleRequest(
   request: Request,
   env: WorkerEnv,
 ): Promise<Response> {
-  if (new URL(request.url).pathname.startsWith('/api/')) {
+  const url = new URL(request.url)
+  if (url.pathname.startsWith('/api/')) {
     return handleApiRequest(request, env)
   }
-  return env.ASSETS.fetch(request)
+  const response = await env.ASSETS.fetch(request)
+  // During a rollout, an edge may not know the new hash yet. The home page
+  // must never inherit /assets/*'s year-long immutable cache policy.
+  if (url.pathname.startsWith('/assets/')) {
+    if (response.status === 404 || response.headers.get('content-type')?.includes('text/html')) {
+      return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    }
+    return response
+  }
+  if (response.status === 404 && request.method === 'GET' &&
+    request.headers.get('Accept')?.includes('text/html') && !/\.[^/]+$/.test(url.pathname)) {
+    return env.ASSETS.fetch(new Request(new URL('/', url), request))
+  }
+  return response
 }
 
 export default {

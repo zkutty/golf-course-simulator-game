@@ -110,6 +110,7 @@ async function indexedDbSaveEvidence(page, slotId) {
 }
 
 let preview = null;
+let serveStaleEntry = false;
 if (!process.env.COURSECRAFT_PWA_URL) {
   // The production bundle keeps the normal service-worker behavior, while the
   // existing e2e-mode test seam supplies a deterministic complete course only
@@ -128,6 +129,14 @@ if (!process.env.COURSECRAFT_PWA_URL) {
     const pathname = decodeURIComponent(new URL(request.url, baseURL).pathname);
     if (!pathname.startsWith(normalizedBase)) { response.writeHead(404).end(); return; }
     const relative = pathname.slice(normalizedBase.length) || "index.html";
+    // One real, browser-cacheable wrong-type response. Playwright routing
+    // disables the HTTP cache, so this case must run on the preview server.
+    if (serveStaleEntry && /^assets\/index-[^/]+\.js$/.test(relative)) {
+      serveStaleEntry = false;
+      response.writeHead(200, { "content-type": "text/html", "cache-control": "public, max-age=31536000, immutable" });
+      response.end("<!doctype html><title>Stale entry</title>");
+      return;
+    }
     let file = join(dist, relative);
     try {
       if (!(await stat(file)).isFile()) file = join(dist, "index.html");
@@ -156,14 +165,15 @@ const browser = await chromium.launch({
 // A stalled module or entry stylesheet must not strand a new player on a
 // blank document. Test the built HTML under the real CSP without a warm cache.
 async function checkLaunchRecovery(browser, baseURL) {
-  for (const resource of ["script", "stylesheet"]) {
+  for (const resource of ["script", "stylesheet", "stale-entry"]) {
     const probe = await browser.newPage({ serviceWorkers: "block" });
     let release;
     const held = new Promise(resolve => { release = resolve; });
     let intercepted = false;
     const target = new URL("?launch-check=1", baseURL).href;
     try {
-      await probe.route("**/assets/*", async route => {
+      if (resource === "stale-entry") serveStaleEntry = true;
+      else await probe.route("**/assets/*", async route => {
         if (!intercepted && route.request().resourceType() === resource) {
           intercepted = true;
           if (resource === "stylesheet") return route.abort();
@@ -180,7 +190,7 @@ async function checkLaunchRecovery(browser, baseURL) {
         await loading.getByText("The course couldn’t finish loading.").waitFor({ timeout: 4_000 });
       }
       await retry.waitFor({ timeout: 12_000 });
-      if (!intercepted) throw new Error("Missing launch test request: " + resource);
+      if (resource === "stale-entry" ? serveStaleEntry : !intercepted) throw new Error("Missing launch test request: " + resource);
       await retry.click();
       release();
       await probe.getByRole("button", { name: "Quick Start", exact: true }).first().waitFor({ timeout: 15_000 });
