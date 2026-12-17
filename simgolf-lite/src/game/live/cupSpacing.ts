@@ -24,6 +24,10 @@ function clear(a: Point, b: Point): boolean {
     && Math.max(0, 26 - y * 32) * Math.max(0, 39 - x * 16) < 26 * 39 * .12;
 }
 export const CUP_TURN_TIME = .35;
+// Share the booked return pace between slot scoring and its rendered trip.
+export function cupReturnTime(distance: number): number {
+  return Math.max(.17, distance * .11);
+}
 type WaitingSpot = Point & { afterArrival?: boolean; lead?: number; bookedJoin?: Point };
 const slots = new WeakMap<Segment, { course: Course; point?: WaitingSpot }>();
 
@@ -128,7 +132,21 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
             // still send the returning partner across the previous putter.
             // Score the whole scheduled approach and return, so constrained
             // greens retain a safe fallback without changing booked time.
-            const returnStep = Math.min(segment.dur, Math.max(.17, distance * .12));
+            const returnStep = Math.min(segment.dur, cupReturnTime(distance));
+            // A free spot can still sit on the route of a partner walking
+            // by during the wait. Score only the part of that walk that
+            // overlaps the stationary interval, before the step back.
+            if (travel.some(w => {
+              const first = Math.max(occupiedFrom, w.start);
+              const last = Math.min(end - returnStep, w.end);
+              if (w.g === g || last <= first) return false;
+              const { from, to, dur } = w.segment;
+              const at = (time: number) => {
+                const t = (time - w.start) / dur;
+                return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
+              };
+              return !pathClearOfPoint(at(first), at(last), candidate, .7);
+            })) cost += 1;
             for (let sample = 1; sample <= 16; sample++) {
               const t = sample / 16;
               const amount = t * (2 - t - 2 * (1 - t) ** 6);
@@ -187,7 +205,7 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
       const incomingLeg = g.segments[i - 2], turn = g.segments[i - 1];
       if (point && !point.afterArrival && incomingLeg?.kind === "walk" && turn?.kind === "walk"
         && turn.dur < .6 && incomingLeg.dur > CUP_TURN_TIME && incomingLeg.holeIndex === segment.holeIndex
-        && separation(incomingLeg.to, turn.from) < .05 && separation(turn.from, point) < 3.5
+        && separation(incomingLeg.to, turn.from) < .05 && separation(turn.from, point) < 5
         && origins.some(o => o.segment.shot === "putt" && o.start <= start + .45 && o.end >= start - turn.dur
           && separation(o.segment.from, turn.from) < 1.45)) {
         const lead = Math.min(.7, 1.24 / Math.max(.1, separation(point, turn.from)));

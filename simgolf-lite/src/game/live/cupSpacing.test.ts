@@ -5,7 +5,7 @@ import { createRetainedShotMotion } from "../rules/shotMotion";
 import { ISO_ROTATIONS, worldToIso } from "../render/iso";
 import { companyPath } from "./companyGround";
 import { spacePuttingPartners } from "./sharedWalkers";
-import { stagedCupPutt } from "./cupSpacing";
+import { cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 import { createLiveState, liveRenderData } from "./simulation";
 import type { Golfer, Segment } from "./types";
 
@@ -42,6 +42,22 @@ function readable(a: Point, b: Point) {
 }
 
 describe("cup companions", () => {
+  it("keeps a waiting golfer off a partner's passing route only while they share the green", () => {
+    const plan = (start: number, via?: Point) => {
+      const { players, course } = fixture();
+      const [waiting, walker] = players;
+      if (!via) return cupWaitingSlot([waiting], waiting, course)!;
+      walker.groupStartedAt = start;
+      walker.segments = [{ kind: "walk", holeIndex: 0, dur: 1,
+        from: { x: via.x - 1, y: via.y }, to: { x: via.x + 1, y: via.y } }];
+      return cupWaitingSlot([waiting, walker], waiting, course)!;
+    };
+    const original = plan(0);
+    expect(plan(3, original)).toEqual(original);
+    const alternate = plan(.25, original);
+    expect(Math.abs(alternate.y - original.y)).toBeGreaterThanOrEqual(.7);
+  });
+
   it("separates waiting silhouettes, the cup and every real putter at all four rotations", () => {
     const f = fixture(), rows = f.sample();
     for (let i = 0; i < rows.length; i++) {
@@ -261,6 +277,37 @@ describe("continuous cup traffic", () => {
     }
     g.pos = ball; g.segIndex = 3; g.segElapsed = 0;
     expect(f.sample()[0]).toMatchObject({ ...ball, shot: "putt", steppingAside: false });
+  });
+
+  it("rounds a longer safe shoulder before a short retrieval crosses the active putter", () => {
+    const f = fixture(), [active, g] = f.players;
+    f.players.length = 2;
+    const address = { x: 11.067831, y: 9.889 }, ball = { x: 9.393238, y: 11.837697 };
+    for (const [player, origin] of [[active, address], [g, ball]] as const) {
+      player.pos = origin; player.ball = { ...origin };
+      player.segments = player.segments.map(s => ({ ...s, from: origin, to: s.kind === "flight" ? cup : origin }));
+    }
+    active.segments.shift(); active.groupStartedAt = 2.268;
+    const turn = { x: 11, y: 10 }, from = { x: 25, y: 10 };
+    g.segments[0].dur = 3.34360455365;
+    g.segments.unshift({ kind: "walk", from, to: turn, dur: 2.268, holeIndex: 0 },
+      { kind: "walk", from: turn, to: { x: 9, y: 12 }, dur: .4582051942, holeIndex: 0 });
+    let previous: Point | undefined;
+    for (let tick = 0; tick <= 100; tick++) {
+      const time = 1.918 + tick * .005;
+      g.segIndex = time < 2.268 ? 0 : 1;
+      g.segElapsed = time - (g.segIndex ? 2.268 : 0);
+      const leg = g.segments[g.segIndex], t = g.segElapsed / leg.dur;
+      g.pos = { x: leg.from.x + (leg.to.x - leg.from.x) * t, y: leg.from.y + (leg.to.y - leg.from.y) * t };
+      active.segElapsed = Math.max(0, time - 2.268);
+      const before = JSON.stringify(f.state), rows = f.sample(), row = rows[1];
+      if (previous) expect(distance(row, previous)).toBeLessThan(.15);
+      if (time >= 2.268) readable(row, rows[0]);
+      expect(companyPath(f.course, g.pos, row, true)).toBe(true);
+      expect([row.ballX, row.ballY]).toEqual([ball.x, ball.y]);
+      expect(JSON.stringify(f.state)).toBe(before);
+      previous = row;
+    }
   });
 
   it("carries a tiny retrieval into the wait without a jump or a late address", () => {

@@ -3,7 +3,7 @@ import type { Course } from "../models/types";
 import type { Golfer, GolferRenderData } from "./types";
 import { companyGround, companyPath } from "./companyGround";
 import { companyWalkRun, sampleCompanyWalker, sharesCompanyWalk, companyWalkDeparture, needsCompanyQueue } from "./pathCompany";
-import { CUP_TURN_TIME, cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
+import { CUP_TURN_TIME, cupReturnTime, cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 
 /** Keep a party's booked order across the whole walk, including real turns.
  * Positions here are presentation only; shots and the itinerary keep their clock. */
@@ -238,7 +238,7 @@ export function spacePuttingPartners(
     // last ball rolls and settle at the retained address with zero speed.
     const remaining = wait.dur - g.segElapsed;
     const distance = separation(point, g.pos);
-    const step = arrived ? Math.min(wait.dur - spill, Math.max(.17, distance * .12))
+    const step = arrived ? Math.min(wait.dur - spill, cupReturnTime(distance))
       : Math.min(point.afterArrival ? Math.max(.24, distance * .14) : .24, wait.dur / 2);
     const t = Math.max(0, Math.min(1, arrived ? 1 : g.segElapsed / step, remaining / step));
     const amount = arrived ? t * (2 - t - 2 * (1 - t) ** 6) : t * t * (3 - 2 * t), dir = remaining < step ? -1 : 1;

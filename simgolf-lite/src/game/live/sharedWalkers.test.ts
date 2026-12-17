@@ -4,7 +4,7 @@ import type { Course } from "../models/types";
 import { createRetainedShotMotion } from "../rules/shotMotion";
 import { createLiveState, liveRenderData } from "./simulation";
 import { companyGround } from "./companyGround";
-import { cupWaitingSlot } from "./cupSpacing";
+import { cupReturnTime, cupWaitingSlot } from "./cupSpacing";
 import type { Golfer, Segment } from "./types";
 
 const origin = { x: 10, y: 10 };
@@ -334,7 +334,7 @@ describe("room for playing partners", () => {
     putter.segIndex = 0; putter.pos = active;
     const booked = structuredClone(state.golfers);
     const slot = cupWaitingSlot(state.golfers, waiting, course)!;
-    const step = Math.max(.17, Math.hypot(slot.x - ball.x, slot.y - ball.y) * .12);
+    const step = cupReturnTime(Math.hypot(slot.x - ball.x, slot.y - ball.y));
     let blocked = 0;
     for (let sample = 0; sample <= 40; sample++) {
       // Inspect the whole final step, including the retained address endpoint.
