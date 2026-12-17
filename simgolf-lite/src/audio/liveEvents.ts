@@ -1,3 +1,4 @@
+import { onTreeRough } from "../game/geometry/treeFootprint";
 import type { Course, Point, Terrain } from "../game/models/types";
 import type { GolferRenderData } from "../game/live/types";
 
@@ -22,8 +23,8 @@ export function deriveLiveAudioEvents(previous: readonly GolferRenderData[], nex
       });
     }
     if (old.segKind === "flight" && golfer.segKind !== "flight") {
-      const at = { x: old.ballToX ?? golfer.x, y: old.ballToY ?? golfer.y };
-      events.push({ kind: "landing", golferId: golfer.id, surface: terrainAt(course, at), at });
+      const at = { x: old.ballLandingX ?? old.ballToX ?? golfer.x, y: old.ballLandingY ?? old.ballToY ?? golfer.y };
+      events.push({ kind: "landing", golferId: golfer.id, surface: landingSurface(course, at, old.ballMotion?.contactTerrain), at });
     }
     if (golfer.scoredHoles > old.scoredHoles) {
       events.push({ kind: "hole-out", golferId: golfer.id, scoreDelta: golfer.lastHoleDelta, at: { x: golfer.x, y: golfer.y } });
@@ -32,8 +33,13 @@ export function deriveLiveAudioEvents(previous: readonly GolferRenderData[], nex
   return events;
 }
 
-function terrainAt(course: Course, point: Point): Terrain {
+/** Keep first contact audible even if the rollout or a later edit crosses the cut. */
+export function landingSurface(course: Course, point: Point, retained?: string): Terrain {
+  switch (retained) {
+    case "fairway": case "rough": case "deep_rough": case "sand": case "waste_area":
+    case "water": case "wetland": case "green": case "tee": case "path": return retained;
+  }
   const x = Math.max(0, Math.min(course.width - 1, Math.round(point.x)));
   const y = Math.max(0, Math.min(course.height - 1, Math.round(point.y)));
-  return course.tiles[y * course.width + x] ?? "rough";
+  return onTreeRough(course, point) ? "rough" : course.tiles[y * course.width + x] ?? "rough";
 }

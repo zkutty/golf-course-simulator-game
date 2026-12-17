@@ -243,6 +243,8 @@ interface Window {
       width: number;
       height: number;
       tiles: import("./game/models/types").Terrain[];
+      effectiveTiles: import("./game/models/types").Terrain[];
+      treeRoughCells: Array<{ x: number; y: number }>;
       elevations: number[];
       owned: boolean[];
       facilities: Array<{

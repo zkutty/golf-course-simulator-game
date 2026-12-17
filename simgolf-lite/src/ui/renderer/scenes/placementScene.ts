@@ -6,9 +6,11 @@ import * as PIXI from "pixi.js";
 import { translateCurrent as t } from "../../../i18n/core";
 import { formatCurrency } from "../../../i18n/format";
 import { getPropFrame } from "../../../render/atlas";
+import { terrainColor } from "../../../accessibility/terrainPalettes";
+import { treeBeds } from "../../../game/geometry/treeFootprint";
 import { frontCorner, placeObject } from "../../../game/render/objectPlacement";
 import { placementFeedback, type PlacementFeedback } from "../../../game/render/placementFeedback";
-import { TILE_W, tileCenterIso, tileDiamondCorners } from "../../../game/render/iso";
+import { TILE_W, tileCenterIso, tileDiamondCorners, worldToIso } from "../../../game/render/iso";
 import type { Point } from "../../../game/models/types";
 import { firstFairwayPropScale } from "./firstFairwayProps";
 import type { OverlaysDiagnosticsLayers, OverlayTickInput } from "./overlaysDiagnosticsScene";
@@ -30,11 +32,14 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
   layers.screenOverlay.addChild(label);
   let quote: PlacementFeedback | null = null;
   let wizard: { label: string; valid: boolean } | null = null;
+  let treeLie = false;
   let previousPlacement: OverlayTickInput["placement"];
   const redraw = (input: OverlayTickInput, tile: Point | null) => {
     footprint.clear();
     deck.clear();
     wizard = null;
+    treeLie = Boolean(tile && input.course.tiles[tile.y * input.course.width + tile.x] === "fairway"
+      && treeBeds(input.course).has(tile.y * input.course.width + tile.x));
     if (tile && input.placement?.tool.kind === "hole") {
       const { tool, multiplier, cash } = input.placement;
       const { x, y } = tile;
@@ -71,11 +76,22 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
     const tool = input.placement.tool;
     const color = valid ? 0xf7e7a2 : 0xff907b;
     const corner = frontCorner(fp, input.rotation);
-    const location = placeObject(fp, quote.grade ?? input.surfaceHeightAt(corner.x, corner.y), input.rotation).position;
-    for (let x = fp.x; x < fp.x + fp.w; x++) for (let y = fp.y; y < fp.y + fp.d; y++) {
-      if (x < 0 || y < 0 || x >= input.course.width || y >= input.course.height) continue;
-      const ring = tileDiamondCorners(x, y, input.surfaceHeightAt(x+.5,y+.5), input.rotation);
-      footprint.poly(ring.flatMap(p=>[p.x,p.y])).fill({ color, alpha: .22 }).stroke({ color, width: 1.8 });
+    const location = quote.treeBed
+      ? tileCenterIso(fp.x, fp.y, input.surfaceHeightAt(fp.x + .5, fp.y + .5), input.rotation)
+      : placeObject(fp, quote.grade ?? input.surfaceHeightAt(corner.x, corner.y), input.rotation).position;
+    if (quote.treeBed) {
+      const outline = quote.treeBed.ring.flatMap(({ x, y }) => {
+        const point = worldToIso(x, y, input.surfaceHeightAt(x, y), input.rotation);
+        return [point.x, point.y];
+      });
+      footprint.poly(outline).fill({ color: terrainColor(input.colorVision, "rough"), alpha: .66 })
+        .stroke({ color, width: 2.2, join: "round" });
+    } else {
+      for (let x = fp.x; x < fp.x + fp.w; x++) for (let y = fp.y; y < fp.y + fp.d; y++) {
+        if (x < 0 || y < 0 || x >= input.course.width || y >= input.course.height) continue;
+        const ring = tileDiamondCorners(x, y, input.surfaceHeightAt(x+.5,y+.5), input.rotation);
+        footprint.poly(ring.flatMap(p=>[p.x,p.y])).fill({ color, alpha: .22 }).stroke({ color, width: 1.8 });
+      }
     }
     if (quote.nearbyPin) {
       const { pin } = quote.nearbyPin;
@@ -123,23 +139,27 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
       const hover = input.paintHover;
       const brush = input.terrainStrokePreview ?? (hover && tile && hover.tile.x === tile.x && hover.tile.y === tile.y
         && hover.preview.changedCount > 0 ? hover.preview : null);
-      const point = wizard ? tile : paid ?? (quote || brush ? tile : null);
+      const inspectLie = treeLie && !wizard && !paid && !quote && !brush
+        && !input.playerShotPreview && !input.playerShotPlayback;
+      const point = wizard ? tile : paid ?? (quote || brush || inspectLie ? tile : null);
       if (point) {
         const at = input.worldPointToScreen(point.x+.5, point.y+.5, input.surfaceHeightAt(point.x+.5, point.y+.5));
-        const valid = wizard ? wizard.valid : paid || (quote ? quote.valid : brush?.affordable && brush.changedCount > 0);
+        const valid = wizard ? wizard.valid : inspectLie || paid || (quote ? quote.valid : brush?.affordable && brush.changedCount > 0);
         const price = paid?.cost ?? quote?.cost ?? brush?.net ?? 0;
         const priceText = !valid ? "× " + (price ? formatCurrency(price) : "") :
           (paid ? "✓ " : "") + (price < 0 ? "+" : "") + formatCurrency(Math.abs(price));
         const near = !paid && quote?.nearbyPin;
-        const text = wizard ? wizard.label : near
+        const priceWithDistance = near
           ? priceText + " · " + t("treeSiting.distance", { yards: near.yards, hole: near.holeNumber })
           : priceText;
+        const text = wizard ? wizard.label : inspectLie ? t("treeSiting.roughLie")
+          : !paid && quote?.treeBed ? `${priceWithDistance}\n${t("treeSiting.roughPreview")}` : priceWithDistance;
         if (label.text !== text) label.text = text;
         label.tint = valid ? 0xffffff : 0xff9990;
         label.alpha = paid && !input.reducedMotion ? Math.min(1, (940-age)/280) : 1;
         const size = input.viewportSize;
         const rise = paid && !input.reducedMotion ? 10 * age / 940 : 0;
-        // Keep the complete price and yardage inside the canvas at side edges.
+        // Keep the full quote inside the canvas at side edges.
         const inset = size ? Math.min(size.width / 2, label.width / 2 + 7) : 0;
         const x = size ? Math.max(inset, Math.min(size.width - inset, at.x)) : at.x;
         const y = size && at.y + 24 + label.height > size.height ? at.y - 19 - label.height : at.y + 19;

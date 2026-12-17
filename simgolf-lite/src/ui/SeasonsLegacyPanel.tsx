@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Course, World } from "../game/models/types";
+import type { Course, SurfaceRepairKind, Terrain, World } from "../game/models/types";
 import {
   CHARTER_DEFINITIONS,
   activeWeather,
@@ -40,7 +40,6 @@ import {
   quoteSurfaceRepair,
   surfaceCareConditionSummary,
 } from "../game/conditions/surfaceCare";
-import type { SurfaceRepairKind } from "../game/models/types";
 import {
   biomeContextAttributes,
   type BiomeContextSurface,
@@ -73,6 +72,12 @@ const button = {
 function percent(value: number) {
   const rounded = Math.round((value - 1) * 100);
   return `${rounded >= 0 ? "+" : ""}${formatNumber(rounded)}%`;
+}
+
+function surfaceLabel(terrain: Terrain): string {
+  if (terrain === "deep_rough") return translateCurrent("designDock.terrain.deepRough");
+  if (terrain === "waste_area") return translateCurrent("designDock.terrain.wasteArea");
+  return translateCurrent(`designDock.terrain.${terrain}`);
 }
 
 export function SeasonsLegacyPanel(props: {
@@ -234,10 +239,13 @@ export function SeasonsLegacyPanel(props: {
               const activeRepair = careState?.records[zone.key]?.repair;
               return <article key={zone.key} data-testid={`surface-care-${zone.key}`} style={{ borderTop: "1px solid #d6c99f", paddingTop: 6 }}>
                 <strong>{translateCurrent("season.surfaceCare.zone", {
-                  terrain: translateCurrent(zone.terrain === "deep_rough" ? "designDock.terrain.deepRough" : `designDock.terrain.${zone.terrain}`),
+                  terrain: surfaceLabel(zone.terrain),
                   x: formatNumber(zone.cellX),
                   y: formatNumber(zone.cellY),
                 })}</strong>
+                {zone.effectiveTerrain !== zone.terrain && <div style={{ fontSize: "0.75rem" }}>
+                  {translateCurrent("season.surfaceCare.lie", { terrain: surfaceLabel(zone.effectiveTerrain) })}
+                </div>}
                 <div style={{ fontSize: "0.75rem" }}>
                   {translateCurrent("season.surfaceCare.metrics", {
                     turf: formatNumber(Math.round(zone.turfHealth * 100)),
@@ -273,7 +281,7 @@ export function SeasonsLegacyPanel(props: {
                           props.onSurfaceRepair(zone.key, kind, state.calendar.absoluteDay);
                           setMessage(translateCurrent("season.surfaceCare.scheduled", {
                             kind: translateCurrent(`season.surfaceCare.kind.${kind}`),
-                            terrain: translateCurrent(zone.terrain === "deep_rough" ? "designDock.terrain.deepRough" : `designDock.terrain.${zone.terrain}`),
+                            terrain: surfaceLabel(zone.terrain),
                             x: formatNumber(zone.cellX),
                             y: formatNumber(zone.cellY),
                           }));

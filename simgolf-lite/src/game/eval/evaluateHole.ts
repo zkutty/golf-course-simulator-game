@@ -3,6 +3,7 @@ import { findBestPlayablePath } from "../sim/pathfind";
 import { sampleLine, scoreHole } from "../sim/holes";
 import { computeTerrainChangeCost } from "../models/terrainEconomics";
 import { courseWithEffectiveSurfaces } from "../conditions/surfaceCare";
+import { treeCareTiles } from "../geometry/treeFootprint";
 
 export interface HoleIssue {
   severity: "info" | "warn" | "bad";
@@ -355,15 +356,16 @@ export function evaluateHole(
   // Rule 7: FAIRWAY_CONTINUITY
   const sampleEvery = Math.max(1, Math.floor(corridorLine.length / 20));
   const sampledPts = corridorLine.filter((_, i) => i % sampleEvery === 0);
-  const fairwayCount = sampledPts.filter((p) => tileAt(course, p) === "fairway").length;
+  const careTiles = treeCareTiles(course);
+  const fairwayCount = sampledPts.filter(({ x, y }) => careTiles[y * course.width + x] === "fairway").length;
   const fairwayPct = sampledPts.length > 0 ? fairwayCount / sampledPts.length : 0;
 
   if (fairwayPct < CONFIG.fairwayCoverageWarnPct) {
     // Find failing corridor segments (non-fairway tiles in corridor)
     const failingSegments: Point[] = [];
     for (const p of corridorLine) {
-      const terrain = tileAt(course, p);
-      if (terrain !== "fairway" && terrain !== null) {
+      const terrain = careTiles[p.y * course.width + p.x];
+      if (terrain && terrain !== "fairway") {
         failingSegments.push(p);
       }
     }

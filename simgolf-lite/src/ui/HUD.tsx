@@ -11,6 +11,7 @@ import {
   type FineGreenRadius,
 } from "../game/greens/fineGreenSculpt";
 import { greenKeepingOverview } from "../game/greens/greenMaintenance";
+import { treeBeds, treeCareTiles } from "../game/geometry/treeFootprint";
 import {
   createGreenProgram,
   normalizeGreenProgram,
@@ -293,20 +294,17 @@ export function HUD(props: {
     holeDef?.tee && holeDef?.green ? computeHoleDistanceTiles(holeDef.tee, holeDef.green) : null;
 
   const tabs: Tab[] = viewMode === "ARCHITECT" ? ["Editor", "Metrics", "Results", "Upgrades"] : ["Editor", "Results", "Upgrades"];
-  const terrainCounts = useMemo(() => {
-    const acc: Partial<Record<Terrain, number>> = {};
-    if (!showMetrics) return acc;
-    for (const t of course.tiles) acc[t] = (acc[t] ?? 0) + 1;
-    return acc;
-  }, [course.tiles, showMetrics]);
+  const { terrainCounts, treeRoughCount, totalMaintWeight } = useMemo(() => {
+    const terrainCounts: Partial<Record<Terrain, number>> = {};
+    if (!showMetrics) return { terrainCounts, treeRoughCount: 0, totalMaintWeight: 0 };
+    let totalMaintWeight = 0;
+    for (const terrain of treeCareTiles(course)) {
+      terrainCounts[terrain] = (terrainCounts[terrain] ?? 0) + 1;
+      totalMaintWeight += terrainMaintenanceWeight(terrain, course.theme);
+    }
+    return { terrainCounts, treeRoughCount: treeBeds(course).size, totalMaintWeight };
+  }, [course, showMetrics]);
   const totalTiles = course.tiles.length || 1;
-  const totalMaintWeight = useMemo(() => {
-    if (!showMetrics) return 0;
-    return course.tiles.reduce(
-      (sum, terrain) => sum + terrainMaintenanceWeight(terrain, course.theme),
-      0,
-    );
-  }, [course.theme, course.tiles, showMetrics]);
   const avgMaintWeight = totalMaintWeight / totalTiles;
   const needsRating = showMetrics || viewMode === "COZY";
   const route = useMemo(() => courseForLayout(course), [course]);
@@ -1303,6 +1301,9 @@ export function HUD(props: {
                 <T id="auto.ui.hud.estimated.maintenance.weight" /><b>{avgMaintWeight.toFixed(2)}</b> <T id="auto.ui.hud.avg" />{" "}
                 <span style={{ color: "#555" }}>{formatNumber(totalMaintWeight, "en", { maximumFractionDigits: 0 })} <T id="auto.ui.hud.total" /></span>
               </div>
+              {treeRoughCount > 0 && <div data-testid="hud-tree-rough-count">
+                <T id="treeSiting.roughTotal" params={{ count: treeRoughCount }} />
+              </div>}
               <div style={{ marginTop: 8, display: "grid", gap: 4 }}>
                 {(Object.keys(terrainCounts) as Terrain[])
                   .sort((a, b) => (terrainCounts[b] ?? 0) - (terrainCounts[a] ?? 0))

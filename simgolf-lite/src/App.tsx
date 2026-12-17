@@ -271,6 +271,7 @@ import { buildArchitectureReview, defaultArchitectureFilters, withGreenStrategyH
 import type { GreenStrategyHeatmap } from "./game/architecture/greenStrategyHeatmap";
 import { compareM48DesignTest, refreshM48DesignTestSession } from "./game/architecture/comparison";
 import { strategicGeometryVersion } from "./game/architecture/strategic";
+import { treeBeds } from "./game/geometry/treeFootprint";
 import {
   effectiveSurfaceTiles,
   observedSurfaceCareEvidence,
@@ -4060,6 +4061,7 @@ export default function App() {
           height: current.height,
           tiles: [...current.tiles],
           effectiveTiles: [...effectiveSurfaceTiles(current)],
+          treeRoughCells: Array.from(treeBeds(current).values(), ({ x, y }) => ({ x, y })),
           elevations: [...current.elevations],
           owned: current.tiles.map((_, index) => isOwnedTile(
             current,

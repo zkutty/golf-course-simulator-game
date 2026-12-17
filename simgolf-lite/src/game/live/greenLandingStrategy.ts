@@ -5,6 +5,7 @@ import { plannerDistanceProfile } from "../rules/plannerClubProjection";
 import type { PlayerRoundCourseSnapshot } from "../models/playerProTypes";
 import { estimateAutomaticPutts } from "../greens/greenPutting";
 import { createGreenRolloutContext } from "../greens/greenRollout";
+import { ballTerrainAt } from "../geometry/bunkerContact";
 import { analyzeShotSlope } from "../models/shotSlope";
 import { capabilitiesToPlayerSkills } from "./capabilities";
 import type { GolferCapabilities, StrategyFact } from "./m47Types";
@@ -154,7 +155,7 @@ function neighborhoodRisk(course: Course, snapshot: PlayerRoundCourseSnapshot, p
   for (const [dx, dy] of vectors) {
     const sample = { x: point.x + dx * radius, y: point.y + dy * radius };
     const terrain = isOwnedTile(course, Math.floor(sample.x), Math.floor(sample.y))
-      ? terrainAt(snapshot.tiles, snapshot.width, snapshot.height, sample) : "out_of_bounds";
+      ? ballTerrainAt(snapshot, sample) : "out_of_bounds";
     risk += terrain === "water" || terrain === "wetland" || terrain === "out_of_bounds" ? 1
       : terrain === "sand" || terrain === "waste_area" ? .52
         : terrain === "deep_rough" ? .38
@@ -217,6 +218,7 @@ export function planGreenLandingZones(args: {
     width: args.snapshot.width,
     height: args.snapshot.height,
     tiles: args.snapshot.tiles,
+    obstacles: args.snapshot.obstacles,
     elevations: args.snapshot.elevations,
     holes: args.snapshot.holes.map((hole) => ({ id: hole.id, green: hole.pin })),
     greenSurface: args.snapshot.greenSnapshot?.surface,
@@ -266,7 +268,7 @@ export function planGreenLandingZones(args: {
     const shortDepth = greenDepth(args.snapshot, pin, pinDirection);
     const shortSidedRisk = distance(target, pin) <= 3.5 ? clamp((1.75 - shortDepth) / 1.75) : 0;
     const restTerrain = isOwnedTile(args.course, Math.floor(rollout.rest.x), Math.floor(rollout.rest.y))
-      ? terrainAt(args.snapshot.tiles, args.snapshot.width, args.snapshot.height, rollout.rest) : "out_of_bounds";
+      ? rollout.lieAfter : "out_of_bounds";
     const rollOffRisk = restTerrain === "green" ? 0 : restTerrain === "fairway" || restTerrain === "rough" ? .48 : 1;
     const angleQuality = clamp(greenDepth(args.snapshot, target, approach) / 4);
     const centerQuality = clamp(1 - distance(target, center) / 7);
@@ -304,7 +306,7 @@ export function planGreenLandingZones(args: {
       { code: "context", detail: `green-zone:${role} target:${target.x.toFixed(2)},${target.y.toFixed(2)} pin:${pin.x.toFixed(2)},${pin.y.toFixed(2)}` },
       { code: "capability-fit", detail: `power:${Math.round(args.capabilities.power)} accuracy:${Math.round(args.capabilities.accuracy)} irons:${Math.round(args.capabilities.irons)} short-game:${Math.round(args.capabilities.shortGame)} style:${args.capabilities.riskStyle}` },
       { code: "risk", detail: `hazard:${Math.round(hazardRisk * 100)}% short-sided:${Math.round(shortSidedRisk * 100)}% roll-off:${Math.round(rollOffRisk * 100)}% dispersion:${dispersion.toFixed(2)} carry:${Math.round(carryUtilization * 100)}%` },
-      { code: "terrain", detail: `landing:${terrainAt(args.snapshot.tiles, args.snapshot.width, args.snapshot.height, target)} rest:${restTerrain} tier:${uphill > .075 ? "uphill" : uphill < -.075 ? "downhill" : "same"}` },
+      { code: "terrain", detail: `landing:${surface.terrain} rest:${restTerrain} tier:${uphill > .075 ? "uphill" : uphill < -.075 ? "downhill" : "same"}` },
       { code: "next-shot", detail: `leave:${putting.leaveDistanceYards.toFixed(1)}yd expected-putts:${putting.expectedPutts.toFixed(2)} angle:${Math.round(angleQuality * 100)}%` },
       { code: "outcome", detail: `predicted-rest:${rollout.rest.x.toFixed(2)},${rollout.rest.y.toFixed(2)} speed:${putting.realizedSpeedFeet.toFixed(2)} break:${putting.breakTiles.toFixed(2)} rollout-authority:preview-only` },
     ];

@@ -1,4 +1,5 @@
 import { ballTerrainAt } from "../geometry/bunkerContact";
+import { onTreeRough } from "../geometry/treeFootprint";
 import type { ObstacleType, Point, Terrain } from "../models/types";
 import type { ShotClearanceEvidence, ShotCollision, ShotFlightProfile } from "./contracts";
 
@@ -452,10 +453,11 @@ export function resolveObstacleCollision(args: ObstacleCollisionInput): Obstacle
     const sample = samples[sampleIndex]!;
     if (sample.pathHeightYards < sample.terrainHeightYards) {
       const nearest = terrainAt(args, sample.point).terrain;
-      const contact = args.tiles
-        ? ballTerrainAt({ width: args.width, height: args.height, tiles: args.tiles }, sample.point) as Terrain
-        : nearest;
-      const terrain = nearest === "sand" || contact === "sand" ? contact : nearest;
+      const course = args.tiles && { width: args.width, height: args.height, tiles: args.tiles, obstacles: args.obstacles };
+      const contact = course ? ballTerrainAt(course, sample.point) as Terrain : nearest;
+      const useContactTerrain = nearest === "sand" || contact === "sand"
+        || (contact === "rough" && nearest === "fairway" && course && onTreeRough(course, sample.point));
+      const terrain = useContactTerrain ? contact : nearest;
       candidates.push({
         t: sample.t,
         sampleIndex,

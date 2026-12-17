@@ -4,6 +4,7 @@ import { mulberry32, randInt } from "../../utils/rng";
 import { demandBreakdown, satisfactionBreakdown, satisfactionScore } from "./score";
 import { scoreCourseHoles } from "./holes";
 import { terrainMaintenanceWeight } from "../models/terrainEconomics";
+import { treeCareTiles } from "../geometry/treeFootprint";
 import { isCoursePlayable } from "./isCoursePlayable";
 import { stepLoanWeek, totalWeeklyPayments } from "./loans";
 import { economicPressureForWorld, getEconomicPressure, getEffectiveBalance } from "../balance/experience";
@@ -228,7 +229,7 @@ function tickWeekSingle(
   const overheadTotal = overhead.insurance + overhead.utilities + overhead.admin + overhead.baseStaff;
 
   // Required maintenance grows with traffic and premium turf mix.
-  const totalWeight0 = course.tiles.reduce(
+  const totalWeight0 = treeCareTiles(course).reduce(
     (acc, terrain) => acc + terrainMaintenanceWeight(terrain, course.theme),
     0,
   );

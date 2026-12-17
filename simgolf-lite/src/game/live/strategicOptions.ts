@@ -1071,6 +1071,7 @@ function physicalShortGreenChip(args: {
   if (holeId == null) return null;
   const context = createGreenRolloutContext({
     width: args.snapshot.width, height: args.snapshot.height, tiles: args.snapshot.tiles,
+    obstacles: args.snapshot.obstacles,
     elevations: args.snapshot.elevations, holes: args.snapshot.holes.map((hole) => ({ id: hole.id, green: hole.pin })),
     greenSurface: args.snapshot.greenSnapshot?.surface, greenProgram: args.snapshot.greenSnapshot?.program,
     greenLocalState: args.snapshot.greenSnapshot?.localState,

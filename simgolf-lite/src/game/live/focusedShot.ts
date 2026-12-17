@@ -1,5 +1,5 @@
 import type { Course, World } from "../models/types";
-import type { LiveAudioEvent } from "../../audio/liveEvents";
+import { landingSurface, type LiveAudioEvent } from "../../audio/liveEvents";
 import { isValidRetainedShotMotionV1, sampleRetainedShotMotion, type RetainedShotMotionV1 } from "../rules/shotMotion";
 import {
   createShotPacingCursor, createShotPacingPlan, isShotPacingCursor, shotPacingEventProgress, shotPacingFrame,
@@ -130,9 +130,8 @@ export function focusedShotAudioEvents(owner: FocusedShotOwner, previous: ShotPa
     if (event.kind === "launch") events.push({ kind: "shot", golferId: owner.golferId, shot: owner.plan.kind,
       from: { ...owner.motion.from.point }, to: { ...owner.motion.physicalRest.point } });
     if (event.kind === "first_contact" && owner.plan.airMs > 0) {
-      const x = Math.max(0, Math.min(course.width - 1, Math.round(event.point.x)));
-      const y = Math.max(0, Math.min(course.height - 1, Math.round(event.point.y)));
-      events.push({ kind: "landing", golferId: owner.golferId, surface: course.tiles[y * course.width + x] ?? "rough", at: { ...event.point } });
+      events.push({ kind: "landing", golferId: owner.golferId,
+        surface: landingSurface(course, event.point, owner.segment.motionContactTerrain), at: { ...event.point } });
     }
     if (event.kind === "hole_out") {
       const golfer = owner.live.golfers.find((item) => item.id === owner.golferId);

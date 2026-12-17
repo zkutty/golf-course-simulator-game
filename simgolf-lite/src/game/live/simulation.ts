@@ -20,6 +20,7 @@ import type { Arrival, Golfer, GolferRenderData, LiveState, RoundReactions } fro
 import { rollDiscretionaryWallet } from "./concessions";
 import type { CompletedRound } from "../retention/types";
 import { sampleRetainedShotMotion } from "../rules/shotMotion";
+import { onTreeRough } from "../geometry/treeFootprint";
 import type { LiveShotOutcome } from "./m47Types";
 import { M47_MAX_OUTCOMES } from "./m47Types";
 import { createLiveTournament, planTournamentDay, tournamentForDate, updateTournamentStanding } from "../tournaments/tournaments";
@@ -56,6 +57,13 @@ import { separateSharedWalkers, spacePuttingPartners } from "./sharedWalkers";
 export interface PublicOperationPolicy {
   /** A completed private preview permits public play on a valid three-hole layout. */
   tutorialThreeHolePreview?: boolean;
+}
+
+function segmentTerrain(course: Course, point: Point) {
+  const x = Math.max(0, Math.min(course.width - 1, Math.round(point.x)));
+  const y = Math.max(0, Math.min(course.height - 1, Math.round(point.y)));
+  const terrain = course.tiles[y * course.width + x] ?? "rough";
+  return terrain === "fairway" && onTreeRough(course, point) ? "rough" : terrain;
 }
 
 function staffCoverageAtMinute(
@@ -598,9 +606,7 @@ export function stepLive(
         const recoveryDelay = activeGolfers.some((golfer) => {
           const segment = golfer.segments[golfer.segIndex];
           if (!segment || segment.kind !== "pause") return false;
-          const x = Math.max(0, Math.min(course.width - 1, Math.round(segment.from.x)));
-          const y = Math.max(0, Math.min(course.height - 1, Math.round(segment.from.y)));
-          return ["rough", "deep_rough", "sand", "waste_area", "water", "wetland"].includes(course.tiles[y * course.width + x]);
+          return ["rough", "deep_rough", "sand", "waste_area", "water", "wetland"].includes(segmentTerrain(course, segment.from));
         });
         if (recoveryDelay) hole.recoveryDelayMinutes += dtMin;
         if (group.lastRecordedHoleId !== holeId) {
@@ -842,9 +848,7 @@ export function stepLive(
             const holeId = segment.holeId ?? g.holeIds?.[segment.holeIndex] ?? `hole-${segment.holeIndex + 1}`;
             const shotNumber = (numbers.get(holeId) ?? 0) + 1;
             numbers.set(holeId, shotNumber);
-            const x = Math.max(0, Math.min(course.width - 1, Math.round(segment.from.x)));
-            const y = Math.max(0, Math.min(course.height - 1, Math.round(segment.from.y)));
-            const lie = course.tiles[y * course.width + x] ?? "rough";
+            const lie = segmentTerrain(course, segment.from);
             const shotType = segment.shot === "putt"
               ? "putt" as const
               : shotNumber === 1 && lie === "tee"
@@ -861,7 +865,7 @@ export function stepLive(
               landing: { ...segment.to },
               rest: { ...segment.to },
               lieBefore: lie,
-              lieAfter: course.tiles[Math.max(0, Math.min(course.height - 1, Math.round(segment.to.y))) * course.width + Math.max(0, Math.min(course.width - 1, Math.round(segment.to.x)))] ?? "rough",
+              lieAfter: segmentTerrain(course, segment.to),
             };
           });
         })(),

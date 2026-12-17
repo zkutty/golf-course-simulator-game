@@ -1,5 +1,6 @@
 import type { ConcessionTransaction, ConcessionSource, Course, World } from "../models/types";
 import { terrainMaintenanceWeight } from "../models/terrainEconomics";
+import { treeCareTiles } from "../geometry/treeFootprint";
 import { economicPressureForWorld, getEconomicPressure, getEffectiveBalance } from "../balance/experience";
 import { hitsLiquidityTrap } from "../sim/runState";
 import { withEvaluatedObjectives } from "../objectives/evaluate";
@@ -233,7 +234,7 @@ export function commitDay(args: {
   const profit = revenue - costs;
 
   // ---- Condition: one local surface-care authority (per day) ----
-  const totalWeight = operatingCourse.tiles.reduce(
+  const totalWeight = treeCareTiles(operatingCourse).reduce(
     (acc, terrain) => acc + terrainMaintenanceWeight(terrain, operatingCourse.theme),
     0,
   );

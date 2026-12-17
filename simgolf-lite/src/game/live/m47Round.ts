@@ -8,7 +8,8 @@ import { LIVE } from "./liveConfig";
 import type { BuiltRound, WalkRouter } from "./golfer";
 import { M47_MAX_OUTCOMES, type GolferCapabilities, type LiveShotOutcome } from "./m47Types";
 import { generateStrategicHolePlan, followUpIntent } from "./strategicOptions";
-import { liveCourseSnapshot, resolveLiveShot, terrainAt } from "./livePhysics";
+import { liveCourseSnapshot, resolveLiveShot } from "./livePhysics";
+import { ballTerrainAt } from "../geometry/bunkerContact";
 import { evaluateHoleReaction } from "./reactions";
 import { surfaceCareQualityForHole } from "../conditions/surfaceCare";
 import type { Personality } from "./personality";
@@ -159,7 +160,7 @@ export function buildStrategicGolferRound(args: {
     holePlans.push(plan);
 
     let from = { ...hole.tee };
-    let lie: string = terrainAt(course, from);
+    let lie = ballTerrainAt(snapshot, from);
     const outcomes: NonNullable<BuiltRound["shotOutcomes"]> = [];
     let shotNumber = 0;
     let holed = false;
@@ -206,7 +207,7 @@ export function buildStrategicGolferRound(args: {
         holeIndex,
         putting ? "putt" : "swing",
         outcome.greenRollout ? { landing: outcome.greenRollout.landing, rollPath: outcome.greenRollout.path } : undefined,
-        outcome.sharedOutcome?.motion ? { motion: outcome.sharedOutcome.motion, contactTerrain: terrainAt(course, outcome.sharedOutcome.motion.landing.point) } : undefined,
+        outcome.sharedOutcome?.motion ? { motion: outcome.sharedOutcome.motion, contactTerrain: ballTerrainAt(snapshot, outcome.sharedOutcome.motion.landing.point) } : undefined,
       );
       const strokes = outcome.greenPutting?.strokes;
       if (outcome.sharedOutcome?.motion && args.individualPlayback !== false) {
@@ -232,7 +233,7 @@ export function buildStrategicGolferRound(args: {
       }
       from = { ...(strokes?.at(-1)?.physicalRest.point ?? outcome.rest) };
       lie = practice && shotNumber + 1 === practice.committed.length
-        ? terrainAt(course, from) : outcome.lieAfter;
+        ? ballTerrainAt(snapshot, from) : outcome.lieAfter;
       holed = outcome.holed || !!outcome.greenPutting;
       shotNumber++;
       // A malformed layout may have no legal drop. Retain this stroke
