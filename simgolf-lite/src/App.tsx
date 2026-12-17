@@ -209,6 +209,7 @@ import { loadAppProfile, saveAppProfile, updateAppProfile, updateProfileTab, typ
 import { advisorMessages, allowsMessage, type AdvisorMessage } from "./game/advisor/advisor";
 import { INITIAL_SCREEN_FLOW, reduceScreenFlow } from "./app/screenFlow";
 // Pause must be available immediately, even when playback timers are suspended.
+import { PauseOverlay } from "./ui/appShell/PauseOverlay";
 import { LoadingCard } from "./ui/appShell/LoadingCard";
 import { LIVE, type SpeedName } from "./game/live/liveConfig";
 import { courseForCourseSetup, dailyPinFallbacks, getParSetting, getPinPosition, getTeeBox, TEE_SETS, validateHoleCourseSetup, withNormalizedHoleSetup } from "./game/models/courseSetup";
@@ -427,7 +428,6 @@ const VisionPage = lazy(async () => {
   return { default: module.VisionPage };
 });
 const BridgeLoanPrompt = lazy(() => import("./ui/BridgeLoanPrompt"));
-const PauseOverlay = lazy(() => import("./ui/appShell/PauseOverlay").then(({ PauseOverlay }) => ({ default: PauseOverlay })));
 const StartMenu = lazy(() => import("./ui/StartMenu").then(({ StartMenu }) => ({ default: StartMenu })));
 const NewGameWizard = lazy(() => import("./ui/NewGameWizard").then(({ NewGameWizard }) => ({ default: NewGameWizard })));
 const SaveLoadModal = lazy(() => import("./ui/SaveLoadModal").then(({ SaveLoadModal }) => ({ default: SaveLoadModal })));
@@ -7420,7 +7420,7 @@ export default function App() {
             });
           }} /></DeferredSurface>}
         {flow.paused && (
-          <DeferredSurface label={t("pause.title")}><PauseOverlay
+          <PauseOverlay
             career={world.mode === "career"}
             dirty={dirty}
             onResume={resumeFromPause}
@@ -7429,7 +7429,7 @@ export default function App() {
             onOptions={() => flowDispatch({ type: "OPEN_MODAL", modal: "options" })}
             onRestart={restartCurrentScenario}
             onQuit={quitToTitle}
-          /></DeferredSurface>
+          />
         )}
         {flow.modal === "options" && <DeferredSurface label={t("deferredSurface.settings")}><SettingsModal
           open={flow.modal === "options"}
