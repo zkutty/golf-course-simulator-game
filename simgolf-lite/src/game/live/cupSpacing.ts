@@ -1,3 +1,4 @@
+import { FIXED_GAME_STEP_MINUTES } from "./clock";
 import { smooth, pathClearOfPoint, distance as separation } from "./companyGeometry";
 import type { Course, Point } from "../models/types";
 import type { Golfer, Segment } from "./types";
@@ -64,7 +65,19 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
         path: s.motion?.groundPath ?? [{ point: s.from, time: 0 }, { point: s.to, time: 1 }] }] : [];
     });
   });
-  const reserved: { id: number; point: Point; start: number; end: number }[] = [];
+  // A booked partner is already walking back to address during the
+  // final part of the wait. Use the same return curve as the renderer.
+  const reserved: { id: number; point: WaitingSpot; start: number; end: number; segment: Segment }[] = [];
+  const returningPartner = (r: typeof reserved[number], time: number, body: Point) => {
+    const { from, dur } = r.segment;
+    const distance = separation(from, r.point);
+    const step = r.point.afterArrival ? Math.min(Math.max(.24, distance * .14), dur / 2)
+      : Math.min(dur, cupReturnTime(distance));
+    const t = (r.end - time) / step;
+    if (t < 0 || t > 1) return false;
+    const amount = r.point.afterArrival ? smooth(t) : t * (2 - t - 2 * (1 - t) ** 6);
+    return !clear(body, { x: from.x + (r.point.x - from.x) * amount, y: from.y + (r.point.y - from.y) * amount });
+  };
   waits.sort((a, b) => a.start - b.start || a.g.id - b.g.id);
   // Reserve by arrival so later partners use the remaining safe fringe.
   for (const { g, i, segment, stroke, start, end } of waits) {
@@ -171,6 +184,21 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
                 if (reserved.some(r => r.id !== g.id && r.start <= time && r.end >= time
                   && !clear(body, r.point))) cost += 4;
               }
+              // A retrieval shorter than one simulation step can start and
+              // end between samples. Check the stride that continues into
+              // the wait against a partner stepping back to address.
+              if (!afterArrival && approach?.kind === "walk" && approach.dur < FIXED_GAME_STEP_MINUTES) {
+                const carry = Math.min(segment.dur + approach.dur - .21,
+                  Math.max(.24, separation(candidate, approach.from) * .1));
+                if (carry > approach.dur && companyPath(course, approach.from, candidate, true)) {
+                  const elapsed = approach.dur + (carry - approach.dur) * t;
+                  const stride = elapsed / carry, amount = stride * (1.5 - .5 * stride * stride);
+                  const body = { x: approach.from.x + (candidate.x - approach.from.x) * amount,
+                    y: approach.from.y + (candidate.y - approach.from.y) * amount };
+                  const time = start + .45 + elapsed - approach.dur;
+                  if (reserved.some(r => r.id !== g.id && returningPartner(r, time, body))) cost += 2;
+                }
+              }
               if (!afterArrival && approach?.kind === "walk") {
                 const time = start + .45 - approach.dur * (1 - t);
                 const body = cupApproach(approach, candidate, t);
@@ -233,7 +261,7 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
       }
       slots.set(segment, { course, point });
     }
-    if (point) reserved.push({ id: g.id, point, start: start + (point.afterArrival ? .45 : 0), end });
+    if (point) reserved.push({ id: g.id, point, start: start + (point.afterArrival ? .45 : 0), end, segment });
   }
   return slots.get(wait)?.point;
 }

@@ -1,3 +1,4 @@
+import transition from "./cupTransition.fixture.json";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_WORLD } from "../models/defaults";
 import type { Course, Point } from "../models/types";
@@ -42,6 +43,28 @@ function readable(a: Point, b: Point) {
 }
 
 describe("cup companions", () => {
+  it("keeps a carried retrieval clear of a partner returning to address", () => {
+    // Layout 250, seed 4751, tick 253: the .041-minute retrieval
+    // continues into the wait while an earlier partner steps back to the ball.
+    const f = fixture(), baseRow = f.sample()[0];
+    f.course.width = f.course.height = 48;
+    f.course.tiles = Array(48 * 48).fill("rough");
+    f.course.elevations = Array(48 * 48).fill(0);
+    f.course.holes[0].green = { x: 24, y: 24 };
+    for (const [x, y, type] of transition.tiles) f.course.tiles[Number(y) * 48 + Number(x)] = type as Course["tiles"][number];
+    f.state.golfers = transition.golfers.map((g, i) => ({ ...f.players[i], ...g } as unknown as Golfer));
+    const before = JSON.stringify(f.state);
+    const rows = f.state.golfers.map(g => ({ ...baseRow, id: g.id, x: g.pos.x, y: g.pos.y,
+      shot: null, segKind: g.segments[g.segIndex].kind, segT: g.segElapsed / g.segments[g.segIndex].dur }));
+    spacePuttingPartners(f.state.golfers, rows, f.course);
+    const a = rows[1], b = rows[3];
+    for (const rotation of ISO_ROTATIONS) {
+      const p = worldToIso(a.x, a.y, 0, rotation), q = worldToIso(b.x, b.y, 0, rotation);
+      expect(Math.max(0, 26 - Math.abs(p.x - q.x)) * Math.max(0, 39 - Math.abs(p.y - q.y)) / (26 * 39)).toBeLessThan(.35);
+    }
+    expect(JSON.stringify(f.state)).toBe(before);
+  });
+
   it("keeps the rounded handoff clear of the next putter at address", () => {
     // Layout 3158, seed 424242, second green, tick 480: the incoming
     // company lane used to turn early across golfer 3's retained address.
