@@ -121,7 +121,10 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
 }
 
 export function cupApproachBlend(segment: Segment, t: number): number {
-  return smooth(1 - (1 - t) * Math.max(1, separation(segment.to, segment.from) / 2.8));
+  const length = separation(segment.to, segment.from);
+  // Keep the first stride on a short retrieval, then settle at the slot.
+  if (length < 2.8) return t * (1 + t * (1 - t));
+  return smooth(1 - (1 - t) * Math.max(1, length / 2.8));
 }
 export function cupApproach(segment: Segment, point: Point, t: number): Point {
   const blend = cupApproachBlend(segment, t);

@@ -169,6 +169,9 @@ describe("continuous cup traffic", () => {
       g.pos = tick < 5 ? { x: from.x + .16 * tick / 5, y: from.y } : origin;
       const row = f.sample()[0];
       expect(distance(row, previous)).toBeLessThan(.11);
+      // A retrieval is already a walking action. Carry its first stride
+      // toward the reserved shoulder while the partner starts address.
+      if (tick === 1) expect(distance(row, from)).toBeGreaterThan(.015);
       if (tick === 5) expect(row.steppingAside).toBe(true);
       if (tick === 48) readable(row, cup);
       expect([row.ballX, row.ballY]).toEqual([origin.x, origin.y]);
@@ -178,6 +181,25 @@ describe("continuous cup traffic", () => {
     const address = f.sample()[0];
     expect(distance(address, previous)).toBeLessThan(.001);
     expect(address).toMatchObject({ ...origin, shot: "putt", steppingAside: false });
+  });
+
+  it("keeps its first stride on a short direct walk into the waiting shoulder", () => {
+    const f = fixture(), g = f.players[0], origin = g.pos;
+    const from = { ...cup }, dur = .4;
+    g.segments.unshift({ kind: "walk", from, to: origin, dur, holeIndex: 0 });
+    let previous = from;
+    for (let tick = 0; tick <= 80; tick++) {
+      const t = tick / 80;
+      g.segElapsed = t * dur;
+      g.pos = { x: from.x + (origin.x - from.x) * t, y: from.y + (origin.y - from.y) * t };
+      const row = f.sample()[0];
+      if (tick === 1) expect(distance(row, from)).toBeGreaterThan(.015);
+      expect(distance(previous, row)).toBeLessThan(.13);
+      expect(companyPath(f.course, previous, row, true)).toBe(true);
+      previous = row;
+    }
+    g.segIndex = 1; g.segElapsed = 0; g.pos = origin;
+    expect(distance(f.sample()[0], previous)).toBeLessThan(.001);
   });
 
   it("keeps a near-side detour continuous when three earlier arrivals reserve slots", () => {

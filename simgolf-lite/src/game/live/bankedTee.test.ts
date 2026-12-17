@@ -3,7 +3,7 @@ import { normalizeCourseLayouts } from "../models/courseLayouts";
 import { createTournamentStandardsCourse } from "../testing/referenceCourse";
 import { createGolferCapabilities } from "./capabilities";
 import { liveCourseSnapshot, resolveLiveShot } from "./livePhysics";
-import { generateStrategicHolePlan } from "./strategicOptions";
+import { followUpIntent, generateStrategicHolePlan } from "./strategicOptions";
 
 it("takes a legal side exit before driving into a wooded tee bank", () => {
   const course = normalizeCourseLayouts(createTournamentStandardsCourse());
@@ -66,4 +66,41 @@ it("opens a fairway lane without removing the tree on a championship tee", () =>
     expect(escape.rest).toEqual(escape.sharedOutcome?.physicalRest);
   }
   expect(snapshot.obstacles).toContainEqual({ ...hole.tee, type: "tree" });
+});
+
+it("clears a wooded bank when short terrain and trunk strikes alternate", () => {
+  const course = normalizeCourseLayouts(createTournamentStandardsCourse());
+  course.activePinRotation = "A";
+  const hole = { ...course.holes[8], tee: { x: 6, y: 29 } };
+  const personality = { skill: .6923893303005024, consistency: .7032618901319801,
+    patience: .5493772523850202, spendPropensity: .5272511296533048,
+    prefs: { difficulty: .3442464587464929, scenery: .3566348945721984, price: .0745708928257227 },
+    pacePreference: .7738478896394372 };
+  const capabilities = createGolferCapabilities({ personality, seed: 1133987093 });
+  const snapshot = liveCourseSnapshot({ course, teeSet: "championship", pinRotation: "A", capabilities,
+    modernShotModel: true, weather: { kind: "rain", temperatureF: 54, windMph: 11, rainInches: .14,
+      carryMultiplier: .9602999999999999, dispersionMultiplier: 1.1004, paceMultiplier: 1.08,
+      environment: { version: 1, mode: "directional", speedMph: 11, bearingDegrees: 122 } } });
+  const args = { course, hole, snapshot, capabilities, personality, par: 3 };
+  const original = generateStrategicHolePlan({ ...args, includeSelectedPreview: false }).chosen;
+  const plan = generateStrategicHolePlan(args);
+  const play = (intent: typeof plan.chosen, seed: number) => resolveLiveShot({ ...args,
+    holeId: hole.id!, shotNumber: 1, from: hole.tee, lie: "tee", intent, seed });
+  expect(play(original, 1).sharedOutcome?.collision.kind).toBe("obstacle");
+  expect(play(original, 2).sharedOutcome?.collision.kind).toBe("terrain");
+  expect(plan.chosen.id).not.toBe(original.id);
+  for (const seed of [1, 2, 3, 4, 5, 1471, 8552]) {
+    const exit = play(plan.chosen, seed);
+    expect(exit.sharedOutcome?.collision.kind).toBe("none");
+    expect(exit.penaltyStrokes).toBe(0);
+    expect(exit.lieAfter).toBe("fairway");
+    const next = followUpIntent({ ...args, from: exit.rest, lie: exit.lieAfter,
+      shotNumber: 1, recentOutcomes: [exit] });
+    const onward = resolveLiveShot({ ...args, holeId: hole.id!, shotNumber: 2,
+      from: exit.rest, lie: exit.lieAfter, intent: next, seed });
+    expect(onward.sharedOutcome?.collision.kind).toBe("none");
+    expect(onward.penaltyStrokes).toBe(0);
+    expect(Math.hypot(onward.rest.x - hole.green!.x, onward.rest.y - hole.green!.y))
+      .toBeLessThan(Math.hypot(exit.rest.x - hole.green!.x, exit.rest.y - hole.green!.y));
+  }
 });

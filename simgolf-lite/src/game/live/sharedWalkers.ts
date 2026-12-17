@@ -162,8 +162,11 @@ export function spacePuttingPartners(
     if (spill && (incoming || g.segElapsed < spill)) {
       const t = (g.segElapsed + (incoming ? 0 : approach.dur)) / carry;
       r.dirX = point.x - approach.from.x; r.dirY = point.y - approach.from.y;
-      r.x = approach.from.x + r.dirX * t * t * (3 - 2 * t);
-      r.y = approach.from.y + r.dirY * t * t * (3 - 2 * t);
+      // The booked retrieval already has a walking stride. Keep its first
+      // pace, then settle at the shoulder without lingering beside the putter.
+      const stride = t * (1.5 - .5 * t * t);
+      r.x = approach.from.x + r.dirX * stride;
+      r.y = approach.from.y + r.dirY * stride;
       r.steppingAside = true;
       continue;
     }
