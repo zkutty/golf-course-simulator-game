@@ -6367,6 +6367,14 @@ export default function App() {
     return <LoadingCard label={flow.loadingLabel ?? "Loading CourseCraft…"} context={contextualUiTheme} />;
   }
 
+  const updateToast = pwa.updateAvailable && (
+    <PwaUpdateToast onReload={() => {
+      void gameSession.save(autosave, {
+        history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress,
+      }).finally(pwa.applyUpdate);
+    }} />
+  );
+
   if (screen === "menu" && showVision) {
     return (
       <Suspense fallback={<LoadingCard label={t("loading.vision")} context={contextualUiTheme} />}>
@@ -6403,7 +6411,7 @@ export default function App() {
         onProfileChange={handleProfileChange}
       /></DeferredSurface>}
       {showRetention && <DeferredSurface label={t("deferredSurface.achievements")}><RetentionHub records={records} profile={appProfile} context={achievementContext(records)} onClose={() => setShowRetention(false)} /></DeferredSurface>}
-      {pwa.updateAvailable && <PwaUpdateToast onReload={() => { void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress }).finally(pwa.applyUpdate); }} />}
+      {updateToast}
       </>
     );
   }
@@ -6442,7 +6450,7 @@ export default function App() {
           } : undefined} /></Suspense>
       )}
       {photoMode && <DeferredSurface label={t("photo.capture")}><PhotoModeOverlay showGolfers={photoGolfers} showMarkers={photoMarkers} onToggleGolfers={() => setPhotoGolfers((value) => !value)} onToggleMarkers={() => setPhotoMarkers((value) => !value)} onCapture={() => void capturePhoto()} onCard={() => void captureCard()} onShare={() => void shareCard()} onExit={exitPhotoMode} /></DeferredSurface>}
-      {pwa.updateAvailable && <PwaUpdateToast onReload={() => { void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress }).finally(pwa.applyUpdate); }} />}
+      {updateToast}
       {flow.modal === "save-load" && pwa.storagePersistent === false && <div role="status" className="cc-storage-warning">{t("pwa.storageWarning")}</div>}
       {flow.modal === "golfopedia" && (
         <DeferredSurface label={t("deferredSurface.golfopedia")}><GolfopediaModal
@@ -6454,7 +6462,7 @@ export default function App() {
         /></DeferredSurface>
       )}
       {activeTutorial && (
-        <Suspense fallback={<div role="status" aria-live="polite" aria-label={t("deferredSurface.loading", { surface: t(tutorialStep(activeTutorial).titleKey) })} style={{ position: "fixed", inset: 0, zIndex: 99990, pointerEvents: "auto", display: "grid", placeItems: "center", background: "rgba(18, 25, 18, .62)" }}><div style={{ padding: "12px 16px", borderRadius: 10, background: "#fff", color: "#27362b", fontWeight: 700 }}>{t("deferredSurface.loading", { surface: t(tutorialStep(activeTutorial).titleKey) })}</div></div>}>
+        <Suspense fallback={<div role="status" aria-live="polite" aria-label={t("deferredSurface.loading", { surface: t(tutorialStep(activeTutorial).titleKey) })} className="cc-tutorial-loading"><div className="cc-tutorial-loading-card">{t("deferredSurface.loading", { surface: t(tutorialStep(activeTutorial).titleKey) })}</div></div>}>
         <TutorialOverlay
           step={tutorialStep(activeTutorial)}
           progress={activeTutorial}
@@ -6910,7 +6918,7 @@ export default function App() {
             />}
             {playerPro.activeChallengeGroupRound && !showPlayerPro && !activeTutorial && playerShotAim && <ChallengeGroupHud career={playerPro} world={world} day={live.status.dayIndex} aim={playerShotAim} onAim={setPlayerShotAim} onWorld={(source, nextWorld) => { const current = gameSession.getState(); if (current.world === source && nextWorld !== source) void commitChallengeWorld(current, nextWorld); }} />}
             </Suspense>
-            {playerRoundLocksEditing && activePlayerRound?.phase !== "flight" && <div role="status" style={{ position: "absolute", left: "50%", top: 54, transform: "translateX(-50%)", zIndex: 112, padding: "6px 10px", borderRadius: 8, background: "rgba(54,69,48,.92)", color: "white", fontSize: 12 }}>{t("playerPro.round.editLocked")}</div>}
+            {playerRoundLocksEditing && activePlayerRound?.phase !== "flight" && <div role="status" className="cc-round-edit-lock">{t("playerPro.round.editLocked")}</div>}
             {showProgression && !activeTutorial && <Suspense fallback={null}><ProgressionPanel reputation={world.reputation} onClose={() => setShowProgression(false)} /></Suspense>}
             {showTournaments && !activeTutorial && <Suspense fallback={null}><TournamentPanel course={activeOperatingCourse} world={world} currentDay={live.status.dayIndex} liveTournament={live.status.tournament} operationsFocus={operationsFocus?.system === "tournaments" ? operationsFocus as { system: "tournaments"; nonce: number } : undefined} onSchedule={bookTournament} onClose={() => { setShowTournaments(false); setOperationsFocus(undefined); }} /></Suspense>}
             {showLandOffice && !activeTutorial && <DeferredSurface label={t("land.title")}><LandOfficePanel course={course} world={world} selectedParcelId={selectedParcelId} onSelect={(parcelId) => setSelectedParcelId(parcelId)} onCenter={(center) => setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }))} onPurchase={purchaseParcel} onClose={() => setShowLandOffice(false)} /></DeferredSurface>}
@@ -7089,7 +7097,7 @@ export default function App() {
               data-testid="golfer-inspector-loading"
               role="status"
               aria-live="polite"
-              style={{ position: "absolute", left: 14, top: 58, zIndex: 45, padding: "9px 12px", borderRadius: 10, background: "rgba(24, 33, 26, 0.92)", color: "#f5f5f0", boxShadow: "0 6px 22px rgba(0,0,0,0.35)", fontFamily: "Nunito, system-ui, sans-serif", fontSize: 12, fontWeight: 700 }}
+              className="cc-inspector-loading"
             >{t("loading.golferInspector")}</div>}><GolferInspector
               selected={live.status.selected}
               setupDifficulty={computeRatingForSetup(course, live.status.selected.teeSet, live.status.selected.pinRotation).pinDifficultyDelta}
@@ -7430,7 +7438,7 @@ export default function App() {
 
 function PwaUpdateToast(props: { onReload: () => void }) {
   const { t } = useI18n();
-  return <aside role="status" style={{ position: "fixed", right: 18, bottom: 72, zIndex: 100060, background: "#263b2d", color: "white", border: "2px solid #c99a32", borderRadius: 12, padding: 14, boxShadow: "0 10px 30px rgba(0,0,0,.3)" }}><div style={{ marginBottom: 8 }}>{t("pwa.update")}</div><button onClick={props.onReload}>{t("pwa.reload")}</button></aside>;
+  return <aside role="status" className="cc-update-toast"><div style={{ marginBottom: 8 }}>{t("pwa.update")}</div><button onClick={props.onReload}>{t("pwa.reload")}</button></aside>;
 }
 
 function BridgeLoanPrompt(props: { onAccept: () => void; onDecline: () => void }) {

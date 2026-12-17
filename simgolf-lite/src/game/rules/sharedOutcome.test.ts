@@ -283,6 +283,32 @@ describe("ZK-549 shared runtime ruling adapter", () => {
     expect(resolveSharedRules(args).relief).toMatchObject({ status: "unavailable", finalPosition: null });
   });
 
+  it("keeps the physical landing but drops away from a different hole's green", () => {
+    const tiles = Array<string>(60).fill("rough");
+    const rest = { x: 3.5, y: 1.5 }, hole = { x: 8, y: 1.5 };
+    tiles[12] = tiles[13] = tiles[18] = "green";
+    const holes = [{ pin: hole }, { pin: { x: 2, y: 1 } }];
+    const args = { rulesSnapshot: snapshotFor("red"), tiles, holes, holeId: "hole-1", hole,
+      previousPosition: { x: 1, y: 1 }, physicalRest: rest, rollPath: [rest], clubLengthTiles: 2,
+      holed: false, yardsPerTile: 3 };
+    const result = resolveSharedRules(args);
+    expect(result.relief.type).toBe("wrong_green_drop");
+    expect(result.ruling.penaltyStrokes).toBe(0);
+    expect(result.finalPosition).toEqual({ x: 3.5, y: .5 });
+    expect(result.relief.candidates[0].distanceFromReferenceYards).toBe(3);
+    expect(isValidReliefResolution(JSON.parse(JSON.stringify(result.relief)))).toBe(true);
+    expect(args.physicalRest).toEqual({ x: 3.5, y: 1.5 });
+    // Unassigned practice turf and older snapshots cannot prove a wrong green.
+    for (const pins of [undefined, [{ pin: hole }]]) {
+      expect(resolveSharedRules({ ...args, holes: pins }).finalPosition).toEqual(rest);
+    }
+    const unavailable = tiles.map(t => t === "rough" ? "path" : t);
+    expect(resolveSharedRules({ ...args, tiles: unavailable }).relief.status).toBe("unavailable");
+    // Completing a shared green, even with two pins, keeps the ball in play.
+    tiles.fill("green", 14, 18);
+    expect(resolveSharedRules(args).finalPosition).toEqual(rest);
+  });
+
   it("gives a direct path rest a stable free drop off the path, never nearer the pin", () => {
     const tiles = Array<string>(60).fill("path");
     const rest = { x: 3.5, y: 1.5 };

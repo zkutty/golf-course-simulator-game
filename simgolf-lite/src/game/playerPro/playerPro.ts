@@ -1234,6 +1234,7 @@ export function resolvePlayableShot(args: {
     && rawRest.x < args.snapshot.width && rawRest.y < args.snapshot.height
     && Math.hypot(rawRest.x - hole.pin.x, rawRest.y - hole.pin.y) <= cupRadius;
   const rules = resolveSharedRules({
+    holes: newModel ? args.snapshot.holes : undefined,
     tiles: args.snapshot.tiles, yardsPerTile: args.snapshot.yardsPerTile,
     rulesSnapshot: args.rulesSnapshot ?? args.snapshot.rulesSnapshot,
     holeId: args.holeId,
@@ -1307,7 +1308,11 @@ export function resolvePlayableShot(args: {
   // played putt, without changing the rules lie or gifting a hole-out.
   const fringe = individual && isShortFringePutt(trace.lieAfter, leaveDistanceYards, lieAt(args.snapshot, hole.pin), trace.penaltyStrokes,
     { snapshot: args.snapshot, rest: trace.rest, pin: hole.pin });
-  if (!trace.holed && (trace.lieAfter === "green" || fringe)) {
+  // A legacy penalty can also report unavailable relief. Preserve its
+  // recorded count-only finish. Only a blocked free drop stops play here.
+  const blockedDrop = rules.ruling.status === "in_play" && rules.relief.status === "unavailable"
+    && newModel && args.snapshot.holes.length > 1;
+  if (!trace.holed && !blockedDrop && (trace.lieAfter === "green" || fringe)) {
     const automaticPuttingPerformance = resolvePerformanceModifiers(args.performanceLoadout, { clubId: "putter", lie: "green", flightProfile: "standard", leaveDistanceYards });
     trace.greenPutting = resolveAutomaticPutts({
       ...(individual ? { owner: { shotId: trace.id, shotNumber: trace.shotNumber } } : {}),
@@ -1522,7 +1527,7 @@ function recommendedSelection(round: PlayerPlayableRound, skills: PlayerProSkill
     // a lofted wedge whose retained roll does not force that escape back out.
     const edgeDistance = Math.min(round.ball.x, round.ball.y,
       round.course.width - 1 - round.ball.x, round.course.height - 1 - round.ball.y);
-    if (edgeDistance < 2 || nearby.some((obstacle) => Math.hypot(obstacle.x - round.ball.x, obstacle.y - round.ball.y) < 1.2)) {
+    const addRecoveryFan = () => {
       const loftedRecovery = clubs.find((club) => club.name === "Sand Wedge") ?? clubs.find((club) => club.name === "Pitching Wedge");
       for (const distance of [2, 4]) for (let direction = 0; direction < 8; direction += 1) {
         const angle = direction * Math.PI / 4;
@@ -1530,10 +1535,22 @@ function recommendedSelection(round: PlayerPlayableRound, skills: PlayerProSkill
         add(recoveryClub.name, aim);
         if (loftedRecovery && loftedRecovery.name !== recoveryClub.name) add(loftedRecovery.name, aim, "normal", "high");
       }
-    }
+    };
+    let searchedRecoveryFan = edgeDistance < 2 || nearby.some((obstacle) => Math.hypot(obstacle.x - round.ball.x, obstacle.y - round.ball.y) < 1.2);
+    if (searchedRecoveryFan) addRecoveryFan();
     let best = fallback;
     let bestScore = Infinity;
-    for (const selection of candidates) {
+    let bestBlocked = true;
+    for (let index = 0; ; index += 1) {
+      if (index === candidates.length) {
+        if (searchedRecoveryFan || !bestBlocked) break;
+        // A bank can block every long approach without a nearby tree.
+        // Search the same physical escape fan only after that evidence.
+        searchedRecoveryFan = true;
+        addRecoveryFan();
+        if (index === candidates.length) break;
+      }
+      const selection = candidates[index];
       const preview = previewPlayableShot(round, skills, selection);
       if (!preview.available || !preview.expectedFlight || !preview.impact || !preview.shotEffects) continue;
       const expected = preview.expectedFlight;
@@ -1580,7 +1597,7 @@ function recommendedSelection(round: PlayerPlayableRound, skills: PlayerProSkill
       const score = remaining + preview.dispersionTiles * round.course.yardsPerTile * .12 + preview.expectedPenalty * 40
         + (blocked ? 500 : 0) + (hazard ? 2000 : 0) + (moved < .15 && length > 1 ? 300 : 0)
         + (clearance < .8 ? (.8 - clearance) * 30 : 0);
-      if (score < bestScore) { best = selection; bestScore = score; }
+      if (score < bestScore) { best = selection; bestScore = score; bestBlocked = blocked; }
     }
     return best;
   }

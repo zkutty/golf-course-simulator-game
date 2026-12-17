@@ -52,6 +52,24 @@ describe("cup companions", () => {
     }
   });
 
+  it("keeps a short chip's staged wait clear and preserves its real address and stroke", () => {
+    const f = fixture();
+    for (const g of f.players) {
+      g.segments[0].dur = .4;
+      g.segElapsed = .2;
+      const stroke = g.segments[2], motion = stroke.motion!;
+      stroke.motion = { ...motion, identity: { ...motion.identity, club: "Chip" } };
+      stroke.shot = "swing";
+    }
+    const before = JSON.stringify(f.state), rows = f.sample();
+    for (const row of rows) for (const g of f.players) readable(row, g.pos);
+    expect(JSON.stringify(f.state)).toBe(before);
+    for (const g of f.players) { g.segIndex = 1; g.segElapsed = 0; }
+    for (const [i, row] of f.sample().entries()) expect(row).toMatchObject({ ...f.players[i].pos, shot: "swing" });
+    for (const g of f.players) { g.segIndex = 2; g.segElapsed = 0; }
+    for (const [i, row] of f.sample().entries()) expect(row).toMatchObject({ ...f.players[i].pos, shot: "swing" });
+  });
+
   it("plans the same positions in any order and keeps them when partners finish or leave", () => {
     const a = fixture(), b = fixture();
     b.players.reverse();
@@ -78,6 +96,21 @@ describe("cup companions", () => {
       expect(distance(r, { x: longOrigin.x + t * dx, y: longOrigin.y + t * dy })).toBeGreaterThanOrEqual(.7);
     }
     for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) readable(rows[i], rows[j]);
+  });
+
+  it("keeps concurrent full-swing addresses clear without reserving distant future shots", () => {
+    const baseline = fixture().sample();
+    const sample = (startedAt: number) => {
+      const f = fixture(), origin = { x: baseline[0].x, y: baseline[0].y };
+      const shot = { ...f.players[0].segments[2], from: origin, dur: 3 };
+      shot.motion = { ...shot.motion!, identity: { ...shot.motion!.identity, club: "Sand Wedge" } };
+      f.players.push({ ...f.players[0], id: 5, groupStartedAt: startedAt,
+        pos: origin, segments: [shot], segIndex: 0, segElapsed: 0 });
+      return { rows: f.sample().slice(0, 4), origin };
+    };
+    const current = sample(0);
+    for (const row of current.rows) readable(row, current.origin);
+    expect(sample(100).rows.map(r => [r.x, r.y])).toEqual(baseline.map(r => [r.x, r.y]));
   });
 
   it("uses a safe alternate beside water or a tree and stays on the validated straight join", () => {
@@ -147,7 +180,7 @@ describe("continuous cup traffic", () => {
     expect(address).toMatchObject({ ...origin, shot: "putt", steppingAside: false });
   });
 
-  it("uses a little more of the wait when three earlier arrivals leave a longer detour", () => {
+  it("keeps a near-side detour continuous when three earlier arrivals reserve slots", () => {
     const f = fixture(), g = f.players[3], origin = g.pos;
     const from = { x: 8.8, y: 10.47 };
     g.segments.unshift({ kind: "walk", from, to: origin, dur: .24, holeIndex: 0 });
@@ -160,10 +193,11 @@ describe("continuous cup traffic", () => {
       const row = f.sample()[3];
       expect(distance(row, previous)).toBeLessThan(.8);
       expect([row.ballX, row.ballY]).toEqual([origin.x, origin.y]);
-      if (i === 5) expect(row.steppingAside).toBe(true);
+      if (i === 5) readable(row, cup);
       previous = row;
     }
-    expect(distance(previous, from)).toBeGreaterThan(2.5);
+    readable(previous, cup);
+    expect(companyPath(f.course, from, previous, true)).toBe(true);
     g.segIndex = 2; g.segElapsed = 0;
     expect(f.sample()[3]).toMatchObject({ ...origin, shot: "putt", steppingAside: false });
   });
@@ -216,6 +250,49 @@ describe("continuous cup traffic", () => {
     const row = f.sample()[0];
     expect(distance(row, origin)).toBeGreaterThan(.5);
     for (const other of f.players.slice(1)) readable(row, other.pos);
+  });
+
+  it("waits until reaching the ball to step aside when the incoming shortcut is blocked", () => {
+    const f = fixture(), g = f.players[0], ball = g.pos;
+    const from = { x: 7, y: 10 };
+    f.course.tiles[10 * f.course.width + 7] = "deep_rough";
+    g.segments.unshift({ kind: "walk", from, to: ball, holeIndex: 0, dur: .6 });
+    g.segElapsed = .6;
+    expect(f.sample()[0]).toMatchObject({ ...ball, steppingAside: false });
+    g.segIndex = 1;
+    let prior = ball;
+    for (let i = 0; i <= 40; i++) {
+      g.segElapsed = i / 20;
+      const r = f.sample()[0];
+      expect(distance(prior, r)).toBeLessThan(.6);
+      expect(companyPath(f.course, ball, r, true)).toBe(true);
+      expect([r.ballX, r.ballY]).toEqual([ball.x, ball.y]);
+      if (i === 20) {
+        expect(distance(r, ball)).toBeGreaterThan(1);
+        for (const other of f.players) readable(r, other.pos);
+      }
+      prior = r;
+    }
+    expect(prior).toMatchObject(ball);
+    g.segIndex = 2;
+    g.segElapsed = 0;
+    expect(f.sample()[0]).toMatchObject({ ...ball, shot: "putt", steppingAside: false });
+  });
+
+  it("narrows a crowded approach lane when the full shoulder would enter a tree", () => {
+    const f = fixture(), g = f.players[0], origin = g.pos;
+    const from = { x: 2, y: 10 };
+    g.segments.unshift({ kind: "walk", from, to: origin, dur: 2, holeIndex: 0 });
+    g.pos = { x: (from.x + origin.x) / 2, y: (from.y + origin.y) / 2 };
+    g.segElapsed = 1;
+    f.course.obstacles.push({ x: g.pos.x, y: g.pos.y - 1.6, type: "tree" });
+    const rows = liveRenderData(f.state, []);
+    rows[0].y -= 1.2;
+    expect(companyPath(f.course, g.pos, rows[0], true)).toBe(false);
+    spacePuttingPartners(f.players, rows, f.course);
+    expect(companyPath(f.course, g.pos, rows[0], true)).toBe(true);
+    expect(g.pos.y - rows[0].y).toBeCloseTo(.6);
+    expect(rows[0].steppingAside).toBe(true);
   });
 
   it("keeps the original heading before merging and faces along the lane-to-slot curve", () => {

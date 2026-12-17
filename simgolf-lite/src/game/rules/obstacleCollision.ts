@@ -69,6 +69,11 @@ export function overlapsTreeTrunk(point: Point, tree: Point): boolean {
   return Math.abs(point.x - tree.x) <= radius && Math.hypot(point.x - tree.x, point.y - tree.y) <= radius;
 }
 
+/** Ground contact uses the body footprint, never the outer canopy. */
+export function overlapsGroundObstacle(point: Point, obstacle: Point, type: ObstacleType): boolean {
+  return Math.hypot(point.x - obstacle.x, point.y - obstacle.y) <= VOLUMES[type][0].radiusTiles;
+}
+
 export interface FlightObstacle {
   x: number;
   y: number;
@@ -356,11 +361,16 @@ function obstacleEvidence(args: {
     const first = args.samples[0]!;
     const second = args.samples[1]!;
     const radial = { x: first.point.x - args.obstacle.x, y: first.point.y - args.obstacle.y };
-    const outward = Math.hypot(second.point.x - args.obstacle.x, second.point.y - args.obstacle.y)
-      > Math.hypot(radial.x, radial.y) + 1e-9;
+    // A step that crosses the center is inward, even if it ends farther away.
+    const outward = radial.x * (second.point.x - args.obstacle.x) + radial.y * (second.point.y - args.obstacle.y) >= 0
+      && Math.hypot(second.point.x - args.obstacle.x, second.point.y - args.obstacle.y)
+        > Math.hypot(radial.x, radial.y) + 1e-9;
+    // On a slope the ball can be on the fine surface just below the
+    // obstacle's center elevation. It still touches the same footprint.
     if (outward) for (const volume of volumes) {
       if (Math.hypot(radial.x, radial.y) <= volume.radiusTiles
-        && first.pathHeightYards >= baseHeight + volume.minHeightYards
+        && (first.pathHeightYards >= baseHeight + volume.minHeightYards
+          || volume.minHeightYards === 0 && first.pathHeightYards >= first.terrainHeightYards - 1e-6)
         && first.pathHeightYards <= baseHeight + volume.maxHeightYards) departing.add(volume);
     }
   }
@@ -375,7 +385,11 @@ function obstacleEvidence(args: {
         const upper = baseHeight + volume.maxHeightYards;
         const inside = distance <= volume.radiusTiles && sample.pathHeightYards >= lower && sample.pathHeightYards <= upper;
         if (departing.has(volume)) {
-          if (!inside) departing.delete(volume);
+          // Stay in departure mode below the root until we actually leave
+          // the footprint. A separate canopy or a later re-entry still hits.
+          if (volume.minHeightYards === 0 ? distance > volume.radiusTiles || sample.pathHeightYards > upper : !inside) {
+            departing.delete(volume);
+          }
           continue;
         }
         if (inside) {

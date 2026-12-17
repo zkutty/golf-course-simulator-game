@@ -223,6 +223,26 @@ describe("modern physical surface and contact departure", () => {
     expect(modern.collision.kind).toBe("none");
     expect(modern.samples[1]!.terrainHeightYards).toBe(10);
   });
+  it.each(["tree", "bush", "rock"] as const)("permits departure on the downhill side of a %s without losing incoming contact", (type) => {
+    const args = {
+      from: { x: 5.95, y: 5 }, to: { x: 1, y: 5 }, retainGeometry: true,
+      obstacles: [{ type, x: 6, y: 5 }],
+      terrainHeightAtYards: ({ x }: { x: number }) => Math.min(12.5, 12.5 - (6 - x) * .2),
+      endpointHeightsYards: { from: 12.49, to: 11.5 },
+    };
+    expect(resolve(args).collision.kind).toBe("none");
+    expect(resolve({ ...args, to: { x: 10, y: 5 }, endpointHeightsYards: { from: 12.49, to: 12.5 } })
+      .collision).toMatchObject({ kind: "obstacle", obstacleType: type });
+    // A separate obstacle is never covered by the origin exception.
+    expect(resolve({ ...args, obstacles: [...args.obstacles, { type: "tree", x: 4, y: 5 }] })
+      .collision).toMatchObject({ kind: "obstacle", obstacleType: "tree" });
+  });
+
+  it("detects inward contact even if the first sampling interval crosses the trunk center", () => {
+    expect(resolve({ from: { x: 5.99, y: 5 }, to: { x: 10, y: 5 }, retainGeometry: true,
+      obstacles: [{ type: "tree", x: 6, y: 5 }] }).collision).toMatchObject({ kind: "obstacle", distanceFromStartYards: 0 });
+  });
+
   it("permits an outward escape from sampled contact overlap while an inward strike still hits", () => {
     const obstacle = { type: "tree" as const, x: 6, y: 5 };
     const outward = { from: { x: 5.8, y: 5 }, to: { x: 1, y: 5 }, obstacles: [obstacle] };

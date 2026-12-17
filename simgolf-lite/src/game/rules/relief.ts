@@ -47,6 +47,7 @@ const TYPE_ORDER: Record<Exclude<ReliefType, "none">, number> = {
   lateral: 2,
   play_as_it_lies: 3,
   path_drop: 4,
+  wrong_green_drop: 5,
 };
 
 function finitePoint(point: unknown): point is Point {
@@ -202,10 +203,10 @@ export function resolveRelief(input: ReliefResolutionInput): ReliefResolution {
   };
 }
 
-/** A path is inside the boundary but has no playable clubs. Select the
+/** For a path or another hole’s putting surface, select the
  * nearest general-area cell center no closer to the pin. Row order breaks
  * ties. Never move the physical end of the shot or add a penalty. */
-export function pathDrop(snapshot: PenaltyRulesSnapshot, tiles: readonly string[], rest: Point, hole: Point, yardsPerTile: number): ReliefResolution {
+export function freeDrop(type: "wrong_green_drop" | "path_drop", snapshot: PenaltyRulesSnapshot, tiles: readonly string[], rest: Point, hole: Point, yardsPerTile: number): ReliefResolution {
   let best: Point | null = null;
   let bestSquared = Infinity;
   for (let i = 0; i < tiles.length; i++) {
@@ -219,8 +220,9 @@ export function pathDrop(snapshot: PenaltyRulesSnapshot, tiles: readonly string[
     }
   }
   if (!best) return { status: "unavailable", type: "none", candidates: [], selectedCandidateId: null, finalPosition: null };
-  return { status: "resolved", type: "path_drop", finalPosition: best, selectedCandidateId: "path",
-    candidates: [{ id: "path", type: "path_drop", position: best, legal: true, order: 0, distanceFromReferenceYards: Math.sqrt(bestSquared) * yardsPerTile }] };
+  const id = type === "path_drop" ? "path" : "wrong-green";
+  return { status: "resolved", type, finalPosition: best, selectedCandidateId: id,
+    candidates: [{ id, type, position: best, legal: true, order: 0, distanceFromReferenceYards: Math.sqrt(bestSquared) * yardsPerTile }] };
 }
 
 export function orderReliefCandidates(input: ReliefResolutionInput): readonly ReliefCandidate[] {
