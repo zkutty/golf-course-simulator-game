@@ -170,7 +170,7 @@ export const MARKER_COMMAND = String.raw`printf 'ZK1359_BUILD_V1 %s sha=%s run=%
 const MARKER_ARGS = '"$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB"';
 export const BUILD_SCRIPT = `${MARKER_COMMAND} BEGIN ${MARKER_ARGS}\nnpm run build\n${MARKER_COMMAND} END ${MARKER_ARGS}`;
 const WORKFLOW_CONTRACT_SHA256 = '4e7c9454bb144f1caf54da49c9540441345f1b76e18612b79b1b138a8f0d6889';
-const PACKAGE_CONTRACT_SHA256 = '6e651a323d4e5c81e046fced3fdc7180cbe9d7141ea5241b8764e2d11e1cff56';
+const PACKAGE_CONTRACT_SHA256 = '80c7f863f5f7c5ddf777155cd1baf5690689be816fcc9fc362c41670187d4e3f';
 export function verifyExecutionContract(repoRoot) {
   buildPhase('receipt-execution-contract');
   const workflow = readFileSync(join(repoRoot, WORKFLOW)), packageBytes = readFileSync(join(repoRoot, 'simgolf-lite/package.json'));
