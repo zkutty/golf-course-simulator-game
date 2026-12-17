@@ -178,7 +178,7 @@ import { constructionMilestone, courseNotice, pendingCourseMilestone, type Cours
 import { directTreeYards, recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview, type WeekCloseHoleReview } from "./game/m49/weekCloseReview";
 const TutorialOverlay = lazy(() => import("./ui/onboarding/TutorialOverlay").then((module) => ({ default: module.TutorialOverlay })));
 const OpeningKeepsakeAction = lazy(() => import("./ui/onboarding/OpeningKeepsakeAction").then(({ OpeningKeepsakeAction }) => ({ default: OpeningKeepsakeAction })));
-import { TutorialOffer } from "./ui/onboarding/TutorialOffer";
+const TutorialOffer = lazy(() => import("./ui/onboarding/TutorialOffer").then(({ TutorialOffer }) => ({ default: TutorialOffer })));
 import {
   advanceTutorialProgress,
   canWatchClassicInvitation,
@@ -1114,6 +1114,7 @@ export default function App() {
     if (normalizeCourseLayouts(course).layouts!.some((layout) => layout.id === architectureFilters.courseId)) return;
     setArchitectureFilters(defaultArchitectureFilters(course));
   }, [architectureFilters.courseId, course]);
+  const [openRecordBook, setOpenRecordBook] = useState(false);
   const [showLivingClub, setShowLivingClub] = useState(false);
   const [showSeasonsLegacy, setShowSeasonsLegacy] = useState(false);
   const [showCampaign, setShowCampaign] = useState(false);
@@ -2054,6 +2055,7 @@ export default function App() {
     );
     if (presentedMajor) setWorld((current) => acknowledgeStoryEvent(current, presentedMajor.id, true));
     setShowLivingClub(false);
+    setOpenRecordBook(false);
     if (majorStoryPausedRef.current) {
       majorStoryPausedRef.current = false;
       live.setSpeed(storyResumeSpeedRef.current);
@@ -6202,7 +6204,16 @@ export default function App() {
   const weekCloseHole = pendingWeekReport?.holeReview
     ? weekCloseReviewTarget(pendingWeekReport.holeReview, course, world.runSeed, pendingWeekReport.week)
     : null;
-  const jumpToEvent = useCallback((event: RetentionEvent) => {
+  const jumpToEvent = useCallback((event: RetentionEvent, fromTicker = false) => {
+    const shot = recordsRef.current.publicShot;
+    // Only a deliberate click can open the book. The optional moment
+    // camera and older records keep their existing map navigation.
+    if (fromTicker && event.type === "course-record" && shot && event.courseId === shot.courseId
+      && event.week === shot.week && event.day === shot.day && event.golferId === shot.golferId && event.golferName === shot.golfer) {
+      setOpenRecordBook(true);
+      setShowLivingClub(true);
+      return;
+    }
     if (event.type === "first-green-fee" || event.type === "first-facility-sale") {
       const guest = live.status.golfers.find(golfer => golfer.id === event.golferId
         && golfer.name === event.golferName && golfer.courseId === event.courseId);
@@ -6608,14 +6619,14 @@ export default function App() {
         </Suspense>
       )}
       {showTutorialOffer && !flow.paused && (
-        <TutorialOffer
+        <Suspense fallback={null}><TutorialOffer
           profile={world.experienceProfile ?? "classic"}
           onAccept={() => beginTutorial()}
           onSkip={() => {
             updateAppProfile({ tutorialOffered: true });
             setShowTutorialOffer(false);
           }}
-        />
+        /></Suspense>
       )}
       {primaryNotice === "advisor" && advisorMessage && (
         <Suspense fallback={null}><AdvisorCard
@@ -6863,7 +6874,7 @@ export default function App() {
                 disabled={{ courses: playerRoundLocksEditing, land: playerRoundLocksEditing }}
               /></Suspense>
             )}
-            {designDockVisible && (
+            {designDockVisible && !live.status.selected && (
               <DeferredSurface label={t("designDock.aria")}>
                 <DesignDock
                   fullPaintQuote={fullPaintQuote}
@@ -7006,6 +7017,7 @@ export default function App() {
               world={world}
               profile={appProfile}
               publicShot={records.publicShot}
+              openRecordBook={openRecordBook}
               activeGolferPersonIds={live.golfersRef.current.map((golfer) => ({ id: golfer.id, personId: golfer.personId }))}
               onProfile={handleProfileChange}
               onFollow={(golferId) => {
@@ -7033,6 +7045,7 @@ export default function App() {
                   nonce: (previous?.nonce ?? 0) + 1,
                 }));
                 setShowLivingClub(false);
+                setOpenRecordBook(false);
               }}
               onClose={closeLivingClub}
             /></DeferredSurface>}
@@ -7134,6 +7147,7 @@ export default function App() {
             {!activeTutorial && <Suspense fallback={null}><HoleMinimap
               key={viewMode}
               course={activeOperatingCourse}
+              following={followSelected && live.selectedId != null}
               closed={viewMode === "COZY" && (workspace === "operate" || (course.theme === "parkland" && !course.holes.some(hole => hole.tee || hole.green)))}
               viewport={minimapViewport}
               golfersRef={live.golfersRef}
@@ -7467,7 +7481,7 @@ export default function App() {
           )}
         </div>
         </div>
-        <Suspense fallback={null}><NewsTicker receipts={live.status.receipts} visible={!activeTutorial && !photoMode && appProfile.gameplay.tickerVisible} onJump={jumpToEvent} onHide={() => handleProfileChange({ ...appProfile, gameplay: { ...appProfile.gameplay, tickerVisible: false } })} /></Suspense>
+        <Suspense fallback={null}><NewsTicker receipts={live.status.receipts} visible={!activeTutorial && !photoMode && appProfile.gameplay.tickerVisible} onJump={(event) => jumpToEvent(event, true)} onHide={() => handleProfileChange({ ...appProfile, gameplay: { ...appProfile.gameplay, tickerVisible: false } })} /></Suspense>
         {pendingWeekReport && <DeferredSurface label={t("weekClose.title")}><WeekCloseReport week={pendingWeekReport.week} result={pendingWeekReport.result} course={course} world={world} biomeContext={contextualUiTheme} resumeSpeed={pendingWeekReport.resumeSpeed}
           showFollowup={!activeTutorial || activeTutorial.stage === "weekly-results"}
           holeReview={weekCloseHole && pendingWeekReport.holeReview ? { ...weekCloseHole, ...pendingWeekReport.holeReview } : undefined}

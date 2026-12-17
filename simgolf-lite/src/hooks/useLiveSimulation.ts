@@ -870,7 +870,10 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       if (ts - lastStatusAtRef.current >= STATUS_THROTTLE_MS) {
         lastStatusAtRef.current = ts;
         flushCash();
-        if (speedRef.current !== "paused" || selectedIdRef.current != null || statusDirtyRef.current) {
+        // A watched stroke holds the operating clock. Its ball is projected
+        // every frame, but the fee, pace and mobility reports cannot change
+        // until the next step. Still publish selections and speed changes.
+        if (statusDirtyRef.current || (!focusRef.current && (speedRef.current !== "paused" || selectedIdRef.current != null))) {
           publishStatus(live);
         }
       }

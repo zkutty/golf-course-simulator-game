@@ -54,7 +54,7 @@ export function CourseMilestoneNotice({ holes, onDismiss, onWatch, course, previ
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
     >
-      <div role="status"><strong>{holes === 9 ? t("firstFairway.frontNine") : t("tutorial.preview.milestone", { holes })}</strong>
+      <div role="status"><strong>{holes === 9 ? t("firstFairway.frontNine") : holes >= 6 && hole?.green ? t("opening.built", { hole: index + 1 }) : t("tutorial.preview.milestone", { holes })}</strong>
         {holes >= 6 && <>
           <div>{t(open ? "opening.public" : "opening.closed", { route: layout.name, count: valid.length })}</div>
           {link !== null && <div>{t("opening.transfer", { distance: link, hole: index + 1 })}</div>}
