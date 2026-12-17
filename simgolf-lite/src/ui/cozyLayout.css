@@ -792,7 +792,18 @@
 }
 
 /* Small-screen fallback: stack */
+.cc-achievement-toast {
+  top: 18px;
+}
+
 @media (max-width: 768px) {
+  /* In the stacked layout an incoming award can steal the first tap on
+     the design dock or minimap. Keep it over the sidebar, above the ticker. */
+  .cc-achievement-toast {
+    top: auto;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    box-sizing: border-box;
+  }
   .cc-app {
     padding: 10px;
   }

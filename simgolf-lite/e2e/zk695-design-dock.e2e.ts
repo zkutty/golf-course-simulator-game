@@ -136,6 +136,22 @@ test("narrow dock remains a bounded scrollable drawer with touch and keyboard af
   await page.screenshot({ path: path.join(evidenceDir, "narrow-expanded.png") });
 });
 
+test("a fresh achievement leaves the phone design toggle tappable", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await startCourse(page);
+  const toast = page.getByTestId("achievement-toast");
+  const dock = page.getByTestId("design-dock");
+  const expand = dock.getByRole("button", { name: "Expand design dock" });
+  await expect(toast).toBeVisible();
+  expect(overlaps(await box(toast), await box(expand))).toBe(false);
+  expect(overlaps(await box(toast), await box(page.locator(".cc-news")))).toBe(false);
+  await expand.tap();
+  await expect(dock).toHaveAttribute("data-collapsed", "false");
+  await expect(toast).toBeVisible();
+  await toast.tap();
+  await expect(dock).toHaveAttribute("data-collapsed", "false");
+});
+
 for (const [width, height] of [[1280, 720], [768, 850], [390, 844]]) {
   test(`open planting tray leaves the center and lower approach clickable at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
