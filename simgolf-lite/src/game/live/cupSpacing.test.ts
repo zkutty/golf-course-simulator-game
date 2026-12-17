@@ -156,6 +156,34 @@ describe("cup companions", () => {
 
 
 describe("continuous cup traffic", () => {
+  it("returns a tree-side lie through its booked endpoint without snapping or widening the unsafe gap", () => {
+    const f = fixture(), g = f.players[0], ball = g.pos;
+    const join = { x: ball.x, y: ball.y + .5 };
+    f.course.obstacles.push({ x: ball.x, y: ball.y - .32, type: "tree" });
+    g.segments.unshift({ kind: "walk", from: { x: join.x + 3, y: join.y }, to: join, dur: 1, holeIndex: 0 });
+    g.segIndex = 1; g.segElapsed = 0;
+    const before = JSON.stringify(g.segments);
+    let previous = join, moved = false;
+    for (let tick = 0; tick <= 400; tick++) {
+      g.segElapsed = tick / 200;
+      const row = f.sample()[0];
+      expect(distance(row, previous)).toBeLessThan(.12);
+      if (g.segElapsed <= 1.88) expect(companyPath(f.course, join, row, true)).toBe(true);
+      else {
+        expect(row.x).toBeCloseTo(ball.x);
+        expect(row.y).toBeGreaterThanOrEqual(ball.y);
+        expect(row.y).toBeLessThanOrEqual(join.y);
+      }
+      if (tick === 200) { readable(row, cup); moved = distance(row, join) > .5; }
+      expect([row.ballX, row.ballY]).toEqual([ball.x, ball.y]);
+      previous = row;
+    }
+    expect(moved).toBe(true);
+    expect(previous).toMatchObject(ball);
+    expect(JSON.stringify(g.segments)).toBe(before);
+    g.segIndex = 2; g.segElapsed = 0;
+    expect(f.sample()[0]).toMatchObject({ ...ball, shot: "putt", steppingAside: false });
+  });
   it("rounds a short corner before the partner's address and rejoins the booked stroke", () => {
     const f = fixture(), [g, partner] = f.players, ball = g.pos;
     f.players.length = 2;

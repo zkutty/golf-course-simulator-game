@@ -464,7 +464,13 @@ describe("tree escape in public rounds", () => {
         expectedStrokes: 1, variance: 0, hazardRisk: 0, nextShotQuality: 0, facts: [] } });
     expect(first.sharedOutcome?.collision.kind).toBe("obstacle");
     const next = { ...args, from: first.rest, obstacleRecoveryContext: true, recentOutcomes: [first], shotNumber: 1 };
-    const second = resolveLiveShot({ ...next, intent: followUpIntent(next), shotNumber: 2, seed: 706282453 });
+    // Replay the original failed escape so this case continues to exercise
+    // the retry even when the first escape planner finds a cleaner lane.
+    const failedEscape: ShotIntent = { id: "failed-escape", kind: "recovery", from: first.rest,
+      target: { x: 6.785038871015279, y: 23.88166012641021 }, club: "Pitching Wedge", power: .25,
+      technique: "normal", flightProfile: "low", style: "straight_run",
+      expectedStrokes: 1, variance: 0, hazardRisk: 0, nextShotQuality: 0, facts: [] };
+    const second = resolveLiveShot({ ...next, intent: failedEscape, shotNumber: 2, seed: 706282453 });
     expect(second.sharedOutcome?.collision.kind).toBe("obstacle");
     expect(second.rest).toEqual({ x: 6.215004, y: 23.893641 });
     const retry = { ...next, from: second.rest, recentOutcomes: [first, second], shotNumber: 2 };

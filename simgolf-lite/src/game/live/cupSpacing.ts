@@ -1,7 +1,7 @@
 import { smooth, pathClearOfPoint, distance as separation } from "./companyGeometry";
 import type { Course, Point } from "../models/types";
 import type { Golfer, Segment } from "./types";
-import { companyPath } from "./companyGround";
+import { companyGround, companyPath } from "./companyGround";
 
 // Only an extra staged wait, never a real address or a concession.
 // A short chip beside the cup needs the same sideline as a putter.
@@ -24,7 +24,7 @@ function clear(a: Point, b: Point): boolean {
     && Math.max(0, 26 - y * 32) * Math.max(0, 39 - x * 16) < 26 * 39 * .12;
 }
 export const CUP_TURN_TIME = .35;
-type WaitingSpot = Point & { afterArrival?: boolean; lead?: number };
+type WaitingSpot = Point & { afterArrival?: boolean; lead?: number; bookedJoin?: Point };
 const slots = new WeakMap<Segment, { course: Course; point?: WaitingSpot }>();
 
 /** Reserve the whole itinerary together, independent of render order, arrivals
@@ -60,7 +60,14 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
     const known = slots.get(segment);
     let point = known?.course === course ? known.point : undefined;
     if (known?.course !== course) {
-      const incoming = g.segments[i - 1]?.from ?? segment.from;
+      const approach = g.segments[i - 1];
+      const incoming = approach?.from ?? segment.from;
+      // Some retained lies sit inside a tree margin while the booked walk
+      // stops just outside it. Keep that original final gap, and use only
+      // the safe endpoint for the extra sideline trip.
+      const bookedJoin = approach?.kind === "walk" && separation(approach.to, segment.from) <= .6
+        && !companyGround(course, segment.from, true) && companyGround(course, approach.to, true)
+        ? approach.to : undefined;
       let best = Infinity, fallbackCost = Infinity;
       let fallback: WaitingSpot | undefined;
       for (const lanes of [32, 64, 128]) {
@@ -76,8 +83,8 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
             // Give it more weight than the walk into the waiting spot.
             const cost = 2 * distance + separation(candidate, incoming);
             if (cost >= best) continue;
-            if (!clear(candidate, stroke.to) || !companyPath(course, segment.from, candidate, true)) continue;
-            const afterArrival = !safeCupApproach(course, g.segments[i - 1], candidate);
+            if (!clear(candidate, stroke.to) || !companyPath(course, bookedJoin ?? segment.from, candidate, true)) continue;
+            const afterArrival = !!bookedJoin || !safeCupApproach(course, g.segments[i - 1], candidate);
             if (afterArrival && (segment.dur < .7 || distance > 2)) continue;
             const candidateStart = start + (afterArrival ? .45 : 0);
             if (reserved.some(r => r.id !== g.id && r.start <= end
@@ -105,7 +112,7 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
             } else if (!point && cost < fallbackCost) {
               // A tree or deep rough may block the shortcut. Only step out
               // from the ball if the wait allows a short round trip on turf.
-              fallbackCost = cost; fallback = { ...candidate, afterArrival: true };
+              fallbackCost = cost; fallback = { ...candidate, afterArrival: true, ...(bookedJoin ? { bookedJoin } : {}) };
             }
           }
           // Check farther rings unless the whole detour is already short.

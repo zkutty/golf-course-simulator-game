@@ -164,6 +164,22 @@ export function spacePuttingPartners(
     if (!point) continue;
     const approach = g.segments[index - 1];
     if (incoming && point.afterArrival) continue;
+    if (point.bookedJoin) {
+      // Start where the booked walk ended, then retrace that safe extra
+      // trip before taking precisely the original short gap to address.
+      const join = point.bookedJoin, remaining = wait.dur - g.segElapsed;
+      const tail = Math.min(.12, wait.dur / 4);
+      const step = Math.min(Math.max(.24, separation(point, join) * .14), (wait.dur - tail) / 2);
+      let from = join, to = point, t = Math.min(1, g.segElapsed / step);
+      if (remaining < tail) { from = join; to = g.pos; t = 1 - remaining / tail; }
+      else if (remaining < tail + step) { from = point; to = join; t = 1 - (remaining - tail) / step; }
+      const amount = smooth(Math.max(0, Math.min(1, t)));
+      r.x = from.x + (to.x - from.x) * amount;
+      r.y = from.y + (to.y - from.y) * amount;
+      r.steppingAside = t > 0 && t < 1;
+      if (r.steppingAside) { r.dirX = to.x - from.x; r.dirY = to.y - from.y; }
+      continue;
+    }
     const lead = point.lead ?? 0;
     const arrived = approach?.kind === "walk" && !point.afterArrival;
     // Give a longer detour more of the staged wait while reserving enough

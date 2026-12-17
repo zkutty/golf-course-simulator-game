@@ -93,3 +93,26 @@ it("holds the green from the uphill sand when the initial preview runs through",
     expect(result.sharedOutcome?.collision.kind).toBe("none");
   }
 });
+
+it("leaves room for dispersion when chipping back across a narrow uphill green", () => {
+  const course = normalizeCourseLayouts(createTournamentStandardsCourse());
+  course.activePinRotation = "A";
+  const hole = course.holes[10];
+  const personality = { skill: .7070000059530139, consistency: .7355421734973788,
+    patience: .5792348969914018, spendPropensity: .4934062283299863,
+    prefs: { difficulty: .3487405022978783, scenery: .26262099657207727, price: .09881402580067516 },
+    pacePreference: .7404125078767538 };
+  const capabilities = createGolferCapabilities({ personality, seed: 2536715185 });
+  const snapshot = liveCourseSnapshot({ course, teeSet: "championship", pinRotation: "A", capabilities,
+    modernShotModel: true, weather: { kind: "clear", temperatureF: 62, windMph: 19, rainInches: 0,
+      carryMultiplier: .97, dispersionMultiplier: 1.1440000000000001, paceMultiplier: 1,
+      environment: { version: 1, mode: "directional", speedMph: 19, bearingDegrees: 318 } } });
+  const from = { x: 100.142271, y: 34.309616 }, lie = "sand";
+  const intent = followUpIntent({ course, hole, from, lie, snapshot, personality, capabilities, shotNumber: 5 });
+  const attempts = Array.from({ length: 32 }, (_, i) => resolveLiveShot({
+    snapshot, capabilities, from, lie, intent, holeId: hole.id!, shotNumber: 6,
+    seed: (4152781174 + Math.imul(i, 0x9e3779b9)) >>> 0,
+  }));
+  expect(attempts.filter(shot => shot.lieAfter === "green" || shot.holed).length).toBeGreaterThanOrEqual(28);
+  expect(attempts.every(shot => !shot.penaltyStrokes)).toBe(true);
+});

@@ -104,3 +104,26 @@ it("clears a wooded bank when short terrain and trunk strikes alternate", () => 
       .toBeLessThan(Math.hypot(exit.rest.x - hole.green!.x, exit.rest.y - hole.green!.y));
   }
 });
+
+it("keeps a wider launch margin when a low wedge can brush the uphill tee", () => {
+  const course = normalizeCourseLayouts(createTournamentStandardsCourse());
+  course.activePinRotation = "A";
+  const hole = { ...course.holes[10], tee: { x: 6, y: 35 } };
+  const personality = { skill: .713990274197422, consistency: .877689511453112,
+    patience: .7381747772420446, spendPropensity: .5042265419165294,
+    prefs: { difficulty: .6587424519409736, scenery: .1901534094537298, price: .32774617582559584 },
+    pacePreference: .7609779281169174 };
+  const capabilities = createGolferCapabilities({ personality, seed: 1184319950 });
+  const snapshot = liveCourseSnapshot({ course, teeSet: "championship", pinRotation: "A", capabilities,
+    modernShotModel: true, weather: { kind: "cloudy", temperatureF: 58, windMph: 15, rainInches: 0,
+      carryMultiplier: .98, dispersionMultiplier: 1.096, paceMultiplier: 1,
+      environment: { version: 1, mode: "directional", speedMph: 15, bearingDegrees: 246 } } });
+  const intent = generateStrategicHolePlan({ course, hole, par: 3, capabilities, personality, snapshot }).chosen;
+  const strikes = Array.from({ length: 64 }, (_, i) => resolveLiveShot({
+    snapshot, capabilities, holeId: hole.id!, from: hole.tee, lie: "tee", shotNumber: 1, intent,
+    seed: (1284348127 + Math.imul(i, 0x9e3779b9)) >>> 0,
+  }));
+  expect(strikes[0].lieAfter).toBe("fairway");
+  expect(strikes[0].carryYards).toBeGreaterThan(30);
+  expect(strikes.filter(shot => shot.sharedOutcome?.collision.kind === "none")).toHaveLength(64);
+});
