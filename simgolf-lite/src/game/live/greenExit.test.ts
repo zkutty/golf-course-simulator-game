@@ -141,6 +141,20 @@ describe("party company after the green", () => {
     }
   });
 
+  it("uses a wider safe shoulder when retained balls occupy both sides of departure", () => {
+    const f = fixture(), putters = [{ x: 22.85, y: 23 }, { x: 22.85, y: 25 }, { x: 24, y: 24 }];
+    for (const [i, g] of f.state.golfers.slice(1).entries()) {
+      g.segments[1].from = putters[i];
+      g.segments[2].to = { x: 1, y: 23 };
+    }
+    const row = f.sample(.74)[0];
+    for (const putter of putters) for (const sign of [-1, 1]) {
+      const x = Math.abs(row.x - putter.x + sign * (row.y - putter.y));
+      const y = Math.abs(row.x - putter.x - sign * (row.y - putter.y));
+      expect(Math.max(0, 26 - x * 32) * Math.max(0, 39 - y * 16)).toBeLessThan(26 * 39 * .12);
+    }
+  });
+
   it("walks a longer transfer as a full four, then rejoins each real next action continuously", () => {
     const f = fixture(5, false);
     expect(f.sample(2.8).every(r => r.greenExit?.phase === "waiting")).toBe(true);

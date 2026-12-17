@@ -409,6 +409,41 @@ describe("tree escape in public rounds", () => {
     expect(from.x).toBeGreaterThan(15);
   });
 
+  it("takes a clear return lane after a rough wedge is replayed by a canopy strike", () => {
+    const course = normalizeCourseLayouts(createTournamentStandardsCourse());
+    course.activePinRotation = "A";
+    const personality = { skill: .7070000059530139, consistency: .7300164893642068,
+      patience: .5687612158991396, spendPropensity: .5281105272099376,
+      prefs: { difficulty: .4562985758855939, scenery: .2555579308234155, price: .014573669191449895 },
+      pacePreference: .7573004032298922 };
+    const capabilities = createGolferCapabilities({ personality, seed: 2536715185 });
+    const snapshot = liveCourseSnapshot({ course, teeSet: "championship", pinRotation: "A", capabilities,
+      modernShotModel: true, weather: { kind: "cloudy", temperatureF: 57, windMph: 14, rainInches: 0,
+        carryMultiplier: .9825, dispersionMultiplier: 1.084, paceMultiplier: 1,
+        environment: { version: 1, mode: "directional", speedMph: 14, bearingDegrees: 223 } } });
+    const hole = { ...course.holes[8] };
+    const from = { x: 3.486325, y: 29.61021 };
+    const args = { course, hole, snapshot, capabilities, personality, from, lie: "rough", shotNumber: 2 };
+    const first = resolveLiveShot({ ...args, holeId: hole.id!, shotNumber: 3, seed: 311445969,
+      intent: followUpIntent({ ...args, recentOutcomes: [{ from: { x: 6.049786, y: 29.003388 }, rest: from }] }) });
+    expect(first.sharedOutcome?.collision).toMatchObject({ kind: "obstacle", obstacleType: "tree" });
+    expect(first.rest).toEqual(from);
+    const retry = { ...args, shotNumber: 3, obstacleRecoveryContext: true, recentOutcomes: [first] };
+    const escape = resolveLiveShot({ ...retry, holeId: hole.id!, shotNumber: 4, seed: 805443282,
+      intent: followUpIntent(retry) });
+    expect(escape.penaltyStrokes).toBe(0);
+    expect(escape.sharedOutcome?.collision.kind).toBe("none");
+    expect(movement(from, escape.rest)).toBeGreaterThan(.4);
+    const returned = { ...args, from: escape.rest, lie: escape.lieAfter, shotNumber: 4,
+      recentOutcomes: [first, escape] };
+    const next = resolveLiveShot({ ...returned, holeId: hole.id!, shotNumber: 5, seed: 3065084049,
+      intent: followUpIntent(returned) });
+    expect(next.penaltyStrokes).toBe(0);
+    expect(next.sharedOutcome?.collision.kind).toBe("none");
+    expect(next.lieAfter).toBe("fairway");
+    expect(next.rest).toEqual(next.sharedOutcome?.physicalRest);
+  });
+
   it("finds a clear route after two tee shots strike neighboring trees", () => {
     const course = normalizeCourseLayouts(createTournamentStandardsCourse());
     course.activePinRotation = "A";

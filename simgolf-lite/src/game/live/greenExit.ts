@@ -259,9 +259,12 @@ function clearUnpairedDepartures(state: LiveState, renders: Map<number, GolferRe
     const progress = (own.prefix[g.segIndex] + g.segElapsed - leg.minute) / leg.duration;
     const travel = progress * leg.length;
     if (travel >= 5) continue;
-    // Open the wider shoulder over a full stride to keep the departure smooth.
+    // Preserve the first stride, then open extra shoulder width gradually.
+    // This clears later putters without increasing the initial lateral pace.
     const pointAt = (t: number, lane: number) => sample(member, t,
-      lane * (1 - ease((t * leg.length - 2) / 3)), .8);
+      Math.sign(lane) * (Math.min(Math.abs(lane), 1.6)
+        + Math.max(0, Math.abs(lane) - 1.6) * ease((t * leg.length - .8) / 1.2))
+        * (1 - ease((t * leg.length - 2) / 3)), .8);
     const segment = g.segments[leg.start];
     let cached = departureLanes.get(segment);
     if (cached?.course !== course) {
@@ -292,7 +295,7 @@ function clearUnpairedDepartures(state: LiveState, renders: Map<number, GolferRe
       const cost = (lane: number) => [.8, 1.4, 2.2].reduce((sum, at) =>
         sum + origins.reduce((n, p) => n + overlap(pointAt(Math.min(1, at / leg.length), lane), p), 0), 0);
       let lane = 0, best = cost(0);
-      for (const candidate of [-1.15, 1.15, -1.6, 1.6]) {
+      for (const candidate of [-1.15, 1.15, -1.6, 1.6, -1.95, 1.95, -2.3, 2.3]) {
         const value = cost(candidate);
         if (value >= best) continue;
         let previous = pointAt(0, candidate), safe = true;
