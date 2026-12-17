@@ -223,6 +223,54 @@ describe("ZK-549 shared runtime ruling adapter", () => {
     expect(outcome.flight.clearance).toMatchObject([{ relationship: "through", obstacleType: "tree" }]);
   });
 
+  it("rechecks editable classifications even when the snapshot is shallow frozen", () => {
+    const rulesSnapshot = snapshotFor("red");
+    const [hole] = rulesSnapshot.holeClassifications;
+    Object.freeze(hole);
+    Object.freeze(rulesSnapshot.holeClassifications);
+    Object.freeze(rulesSnapshot);
+    const resolve = () => resolveSharedRules({
+      rulesSnapshot,
+      holeId: "hole-1",
+      hole: { x: 8, y: 2 },
+      previousPosition: { x: 1, y: 2 },
+      physicalRest: { x: 4, y: 2 },
+      rollPath: [{ x: 1, y: 2 }, { x: 4, y: 2 }],
+      clubLengthTiles: 2,
+      holed: false,
+    });
+    expect(resolve().ruling.penaltyAreaClassification).toBe("red");
+    hole.yellow.push(...hole.red.splice(0));
+    expect(resolve().ruling.penaltyAreaClassification).toBe("yellow");
+    hole.red.push(-1);
+    expect(resolve().usedFrozenSnapshot).toBe(false);
+  });
+
+  it("shares immutable geometry while computing each shot's ruling and relief independently", () => {
+    const rulesSnapshot = snapshotFor("yellow");
+    for (const hole of rulesSnapshot.holeClassifications) {
+      Object.freeze(hole.red);
+      Object.freeze(hole.yellow);
+      Object.freeze(hole);
+    }
+    Object.freeze(rulesSnapshot.holeClassifications);
+    Object.freeze(rulesSnapshot);
+    for (const x of [4, 8, 11, 4]) {
+      const args = {
+        holeId: "hole-1",
+        hole: { x: 8, y: 2 },
+        previousPosition: { x: 1, y: 2 },
+        physicalRest: { x, y: 2 },
+        rollPath: [{ x: 1, y: 2 }, { x, y: 2 }],
+        clubLengthTiles: 2,
+        holed: false,
+      };
+      const result = resolveSharedRules({ ...args, rulesSnapshot });
+      expect(result.usedFrozenSnapshot).toBe(true);
+      expect(result).toEqual(resolveSharedRules({ ...args, rulesSnapshot: structuredClone(rulesSnapshot) }));
+    }
+  });
+
   it("ignores a flight-over-hazard when landing and rest are in bounds", () => {
     const result = resolveSharedRules({
       rulesSnapshot: snapshotFor("yellow"),
