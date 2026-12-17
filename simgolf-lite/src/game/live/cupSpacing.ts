@@ -23,7 +23,12 @@ function clear(a: Point, b: Point): boolean {
   return Math.max(0, 26 - x * 32) * Math.max(0, 39 - y * 16) < 26 * 39 * .12
     && Math.max(0, 26 - y * 32) * Math.max(0, 39 - x * 16) < 26 * 39 * .12;
 }
-export const CUP_TURN_TIME = .35;
+// Round the final corner close to the booked turn. Starting sooner can
+// cut across the next putter while partners are still level on approach.
+export const CUP_TURN_TIME = .25;
+export function cupTurnBlend(remaining: number): number {
+  return smooth(1 - remaining / CUP_TURN_TIME);
+}
 // Share the booked return pace between slot scoring and its rendered trip.
 export function cupReturnTime(distance: number): number {
   return Math.max(.17, distance * .11);
@@ -216,7 +221,7 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
           const t = 1 - remaining / incomingLeg.dur;
           const from = { x: incomingLeg.from.x + (incomingLeg.to.x - incomingLeg.from.x) * t,
             y: incomingLeg.from.y + (incomingLeg.to.y - incomingLeg.from.y) * t };
-          const weight = lead * smooth(1 - remaining / CUP_TURN_TIME);
+          const weight = lead * cupTurnBlend(remaining);
           const to = { x: from.x + (point.x - from.x) * weight, y: from.y + (point.y - from.y) * weight };
           clearLead = companyPath(course, from, to, true);
         }

@@ -3,7 +3,7 @@ import type { Course } from "../models/types";
 import type { Golfer, GolferRenderData } from "./types";
 import { companyGround, companyPath } from "./companyGround";
 import { companyWalkRun, sampleCompanyWalker, sharesCompanyWalk, companyWalkDeparture, needsCompanyQueue } from "./pathCompany";
-import { CUP_TURN_TIME, cupReturnTime, cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
+import { cupTurnBlend, cupReturnTime, cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 
 /** Keep a party's booked order across the whole walk, including real turns.
  * Positions here are presentation only; shots and the itinerary keep their clock. */
@@ -151,7 +151,7 @@ export function spacePuttingPartners(
       const slot = cupWaitingSlot(golfers, g, course, index + 1);
       if (slot?.lead) {
         const leg = g.segments[g.segIndex];
-        const weight = slot.lead * smooth(1 - (leg.dur - g.segElapsed) / CUP_TURN_TIME);
+        const weight = slot.lead * cupTurnBlend(leg.dur - g.segElapsed);
         const to = { x: r.x + (slot.x - r.x) * weight, y: r.y + (slot.y - r.y) * weight };
         if (weight > 0 && companyPath(course, g.pos, to, true)) {
           r.x = to.x; r.y = to.y; r.steppingAside = true;

@@ -5,7 +5,7 @@ import { createRetainedShotMotion } from "../rules/shotMotion";
 import { ISO_ROTATIONS, worldToIso } from "../render/iso";
 import { companyPath } from "./companyGround";
 import { spacePuttingPartners } from "./sharedWalkers";
-import { cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
+import { cupApproach, cupApproachBlend, cupTurnBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 import { createLiveState, liveRenderData } from "./simulation";
 import type { Golfer, Segment } from "./types";
 
@@ -42,6 +42,23 @@ function readable(a: Point, b: Point) {
 }
 
 describe("cup companions", () => {
+  it("keeps the rounded handoff clear of the next putter at address", () => {
+    // Layout 3158, seed 424242, second green, tick 480: the incoming
+    // company lane used to turn early across golfer 3's retained address.
+    const incoming = { x: 10.75178318163086, y: 34.04960840416977 };
+    const slot = { x: 8.565958394291847, y: 38.426819788082476 };
+    const putter = { x: 10.817022, y: 35.459 };
+    const weight = .333801989688881 * cupTurnBlend(2.268 - 2.1305184467793836);
+    const body = { x: incoming.x + (slot.x - incoming.x) * weight,
+      y: incoming.y + (slot.y - incoming.y) * weight };
+    for (const rotation of ISO_ROTATIONS) {
+      const p = worldToIso(body.x, body.y, 0, rotation), q = worldToIso(putter.x, putter.y, 0, rotation);
+      expect(Math.max(0, 26 - Math.abs(p.x - q.x)) * Math.max(0, 39 - Math.abs(p.y - q.y)) / (26 * 39)).toBeLessThan(.35);
+    }
+    expect(cupTurnBlend(.4)).toBe(0);
+    expect(cupTurnBlend(0)).toBe(1);
+  });
+
   it("opens a long approach shoulder before passing a partner's address", () => {
     const walk: Segment = { kind: "walk", from: { x: 24, y: 10 }, to: { x: 8, y: 10 }, dur: 2.6, holeIndex: 0 };
     const slot = { x: 6.6, y: 9.47 }, putter = { x: 10.82, y: 10.46 };
