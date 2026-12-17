@@ -177,7 +177,9 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
           // Check farther rings unless the whole detour is already short.
           if (point && best < 2) break;
         }
-        if (point || fallback) break;
+        // A coarse clear endpoint can still leave a crowded return. Compare
+        // the intermediate angles once before accepting that reservation.
+        if ((lanes >= 64 || separation(stroke.to, segment.from) > 2.5) && (point || fallback)) break;
       }
       point ??= fallback;
       // When two short legs meet beside a partner's address, round the corner

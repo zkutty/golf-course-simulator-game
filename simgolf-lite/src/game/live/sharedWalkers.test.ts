@@ -4,6 +4,7 @@ import type { Course } from "../models/types";
 import { createRetainedShotMotion } from "../rules/shotMotion";
 import { createLiveState, liveRenderData } from "./simulation";
 import { companyGround } from "./companyGround";
+import { cupWaitingSlot } from "./cupSpacing";
 import type { Golfer, Segment } from "./types";
 
 const origin = { x: 10, y: 10 };
@@ -312,6 +313,43 @@ describe("room for playing partners", () => {
     for (const r of liveRenderData(state, rows, course)) expect(r).toMatchObject({
       ...origin, ballX: 10, ballY: 10, shot: "putt", steppingAside: false,
     });
+  });
+  it("refines a clear cup shoulder to reduce crossings while returning for address", () => {
+    const { state, course, players } = party();
+    course.tiles.fill("green");
+    const ball = { x: 9.691052272984901, y: 8.840452113118133 };
+    const active = { x: 10.74140067192347, y: 9.187396133610338 };
+    const waiting = players[1], putter = players[0];
+    state.golfers = [waiting, putter];
+    const staged = shortPutt(waiting.id);
+    staged[0] = { ...staged[0], from: ball, to: ball, dur: 1 };
+    staged[1] = { ...staged[1], from: ball, to: ball };
+    staged[2] = { ...staged[2], from: ball, to: origin };
+    waiting.segments = [{ kind: "walk", from: { x: 11.662621488115905, y: 9.176480132705365 },
+      to: ball, dur: .4, holeIndex: 0 }, ...staged];
+    waiting.segIndex = 1; waiting.pos = ball;
+    const stroke = shortPutt(putter.id)[2];
+    putter.segments = [{ kind: "pause", from: active, to: active, dur: 2, holeIndex: 0 },
+      { ...stroke, from: active, to: origin }];
+    putter.segIndex = 0; putter.pos = active;
+    const booked = structuredClone(state.golfers);
+    const slot = cupWaitingSlot(state.golfers, waiting, course)!;
+    const step = Math.max(.17, Math.hypot(slot.x - ball.x, slot.y - ball.y) * .12);
+    let blocked = 0;
+    for (let sample = 0; sample <= 40; sample++) {
+      // Inspect the whole final step, including the retained address endpoint.
+      waiting.segElapsed = 1 - step * sample / 40;
+      putter.segElapsed = .4 + waiting.segElapsed;
+      const [a, b] = liveRenderData(state, [], course);
+      const dx = a.x - b.x, dy = a.y - b.y;
+      for (const sign of [-1, 1]) {
+        const overlap = Math.max(0, 26 - Math.abs(dx + sign * dy) * 32)
+          * Math.max(0, 39 - Math.abs(dx - sign * dy) * 16);
+        blocked += Number(overlap > 26 * 39 * .35);
+      }
+    }
+    expect(blocked).toBeLessThanOrEqual(2);
+    expect(state.golfers.map(g => g.segments)).toEqual(booked.map(g => g.segments));
   });
   it("does not stage concessions, a one-tick delay or a long putt", () => {
     const { state, course, players } = party();
