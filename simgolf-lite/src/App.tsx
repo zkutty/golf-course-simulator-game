@@ -174,7 +174,7 @@ import type { PlantId } from "./game/models/plantTypes";
 import { TooltipSurface } from "./ui/help/TooltipSurface";
 const AdvisorCard = lazy(() => import("./ui/onboarding/AdvisorCard").then(({ AdvisorCard }) => ({ default: AdvisorCard })));
 const CourseMilestoneNotice = lazy(() => import("./ui/onboarding/CourseMilestoneNotice").then(({ CourseMilestoneNotice }) => ({ default: CourseMilestoneNotice })));
-import { courseNotice, pendingCourseMilestone } from "./game/onboarding/courseNotice";
+import { constructionMilestone, courseNotice, pendingCourseMilestone, type CourseMilestone } from "./game/onboarding/courseNotice";
 import { directTreeYards, recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview, type WeekCloseHoleReview } from "./game/m49/weekCloseReview";
 const TutorialOverlay = lazy(() => import("./ui/onboarding/TutorialOverlay").then((module) => ({ default: module.TutorialOverlay })));
 const OpeningKeepsakeAction = lazy(() => import("./ui/onboarding/OpeningKeepsakeAction").then(({ OpeningKeepsakeAction }) => ({ default: OpeningKeepsakeAction })));
@@ -566,6 +566,9 @@ export default function App() {
   const BALANCE = getEffectiveBalance(economicPressure);
   const costMult = terrainCostMult(economicPressure);
 
+  const openingPeak = useRef(0);
+  const [openedHole, setOpenedHole] = useState<number>();
+  const [tutorialMilestoneQueue, setTutorialMilestoneQueue] = useState<CourseMilestone[]>([]);
   const placementReceipt = useRef<PlacementReceipt | null>(null);
   // Dispatch function for actions
   const dispatch = useCallback((action: Action) => {
@@ -586,6 +589,17 @@ export default function App() {
     ]).has(action.type);
     if (editingLocked && physicalEdit) return;
     const next = gameSession.dispatch(action);
+    if (action.type === "PLACE_HOLE" || action.type === "PLACE_GREEN" || action.type === "PLACE_TEE") {
+      const event = constructionMilestone(previous.course, next.course, openingPeak.current);
+      if (event) {
+        openingPeak.current = event.highWater;
+        const count = event.milestone;
+        if (count) {
+          setOpenedHole(action.holeIndex);
+          setTutorialMilestoneQueue([count]);
+        }
+      }
+    }
     if (next.course !== previous.course) {
       const placed = action.type === "PLACE_DECORATION" ? action.decoration
         : action.type === "PAINT_TILES" ? action.tiles.at(-1)
@@ -982,7 +996,6 @@ export default function App() {
       : null
   ), [activeTutorial]);
   const [tutorialSaveStatus, setTutorialSaveStatus] = useState<"saving" | "saved">("saving");
-  const [tutorialMilestoneQueue, setTutorialMilestoneQueue] = useState<Array<3 | 6 | 9>>([]);
   const [frontNineAcknowledged, setFrontNineAcknowledged] = useState(false);
   const tutorialSaveSequenceRef = useRef(0);
   const [showTutorialOffer, setShowTutorialOffer] = useState(false);
@@ -3051,6 +3064,8 @@ export default function App() {
     publicWeekReviewRef.current = null;
     setWatchGroup(null);
     setFrontNineAcknowledged(false);
+    openingPeak.current = 0;
+    setOpenedHole(undefined);
     setTutorialMilestoneQueue([]);
     setAchievementQueue([]);
     const worldWithPlayerPro = newWorld.playerPro ? newWorld : {
@@ -3124,7 +3139,7 @@ export default function App() {
     if (reconciled.progress === tutorialProgress) return;
     const priorMilestones = new Set(tutorialProgress.receipts.milestones.map((receipt) => receipt.holes));
     const milestones = reconciled.progress.receipts.milestones.filter((receipt) => !priorMilestones.has(receipt.holes)).map((receipt) => receipt.holes);
-    if (milestones.length) setTutorialMilestoneQueue((queue) => [...queue, ...milestones.filter((holes) => holes !== 9 || !frontNineAcknowledged)]);
+    if (milestones.length) setTutorialMilestoneQueue((queue) => [...queue, ...milestones.filter((holes) => !queue.includes(holes) && (holes !== 9 || !frontNineAcknowledged))]);
     setTutorialProgress(reconciled.progress);
     saveTutorialProgress(reconciled.progress);
     const nextStep = tutorialStep(reconciled.progress);
@@ -3236,6 +3251,8 @@ export default function App() {
     publicWeekReviewRef.current = null;
     setWatchGroup(null);
     setFrontNineAcknowledged(false);
+    openingPeak.current = 0;
+    setOpenedHole(undefined);
     setTutorialMilestoneQueue([]);
     setAchievementQueue([]);
     recordBugAction({ type: "LOAD_GAME", course: loaded.course, world: loaded.world });
@@ -6106,7 +6123,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [visibleAchievementId]);
 
-  function acknowledgeCourseMilestone(holes: 3 | 6 | 9) {
+  function acknowledgeCourseMilestone(holes: CourseMilestone) {
     if (holes === 9) {
       setFrontNineAcknowledged(true);
       setAchievementQueue((queue) => queue.filter((award) => award.id !== "front-nine"));
@@ -6439,6 +6456,13 @@ export default function App() {
       {primaryNotice === "achievement" && <Suspense fallback={null}><AchievementToasts queue={normalAchievements} biomeContext={contextualUiTheme} onDismiss={() => setAchievementQueue((queue) => queue.filter((award) => award.id !== visibleAchievementId))} /></Suspense>}
       {primaryNotice === "milestone" && upcomingMilestone && (
         <Suspense fallback={null}><CourseMilestoneNotice key={upcomingMilestone} holes={upcomingMilestone} onDismiss={() => acknowledgeCourseMilestone(upcomingMilestone)}
+          course={course} holeIndex={openedHole}
+          preview={tutorialPublicThreeHoleOperation(tutorialProgress, appProfile.tutorialCompleted, world)}
+          onInspect={(index) => {
+            acknowledgeCourseMilestone(upcomingMilestone);
+            selectWorkspace("design");
+            enterHoleEditMode(index);
+          }}
           onWatch={upcomingMilestone === 9 && live.status.golfers.length > 0 ? () => {
             acknowledgeCourseMilestone(upcomingMilestone);
             selectWorkspace("operate");

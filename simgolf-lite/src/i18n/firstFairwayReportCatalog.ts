@@ -1,6 +1,10 @@
 import { registerMessages } from "./core";
 
 export const firstFairwayReportEn = {
+  "opening.public": "{route} · taking public starts · {count} playable holes",
+  "opening.closed": "{route} · no public starts · {count} playable holes",
+  "opening.transfer": "{distance} yd straight from the previous cup to the Hole {hole} tee",
+  "opening.more": "Still needed for a full nine on this route · {count}",
   "edit.near": "Edited near Hole {holes}",
   "edit.shared": "Near holes {holes}",
   "edit.away": "Landscape edit",
@@ -15,7 +19,7 @@ export const firstFairwayReportEn = {
   "weekClose.holeObservation": "{frustrated} of {visits} recorded public visits to hole {hole} ended in a frustrated or unfair rating.",
   "weekClose.watchGroup": "Watch the next group",
   "weekClose.insufficientHoleEvidence": "This week’s feedback doesn’t point to a particular hole.",
-  "firstFairway.frontNine": "Your front nine is ready",
+  "firstFairway.frontNine": "Front nine built",
   "firstFairway.watchGroup": "Watch a group",
   "firstFairway.dismissMilestone": "Dismiss milestone",
 } as const;

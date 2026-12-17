@@ -1,9 +1,28 @@
+import type { Course } from "../models/types";
+import { scoreCourseHoles } from "../sim/holes";
+
+export type CourseMilestone = 3 | 6 | 7 | 8 | 9;
+
+function playableCount(course: Course) {
+  return scoreCourseHoles(course, "overview").holes.filter(h => h.isComplete && h.isValid).length;
+}
+
+/** A new construction event only. Loading a property, changing its open
+ * state, switching layouts and undoing an edit never create rewards. */
+export function constructionMilestone(before: Course, after: Course, highWater: number) {
+  if (highWater >= 9 || after === before || after.holes.filter(h => h.tee && h.green).length < 6) return null;
+  const prior = Math.max(highWater, playableCount(before));
+  const count = playableCount(after);
+  return { highWater: Math.max(prior, count), milestone: count > prior && (count === 6 || count === 7 || count === 8 || count === 9)
+    ? count as CourseMilestone : null };
+}
+
 export function courseNotice({
   blocked, inspecting, milestone, achievement, teeOffer, placingMarker, advisor,
 }: {
   blocked: boolean;
   inspecting: boolean;
-  milestone: 3 | 6 | 9 | undefined;
+  milestone: CourseMilestone | undefined;
   achievement: boolean;
   teeOffer: boolean;
   placingMarker: boolean;
@@ -20,10 +39,10 @@ export function courseNotice({
 }
 
 export function pendingCourseMilestone(
-  receipts: readonly (3 | 6 | 9)[],
+  receipts: readonly (CourseMilestone)[],
   frontNinePending: boolean,
   frontNineAcknowledged: boolean,
-): 3 | 6 | 9 | undefined {
+): CourseMilestone | undefined {
   if (!frontNineAcknowledged && (frontNinePending || receipts.includes(9))) return 9;
   return receipts.find((holes) => holes !== 9);
 }
