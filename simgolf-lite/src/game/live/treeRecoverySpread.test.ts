@@ -20,7 +20,7 @@ const cases = [
       environment: {version: 1, mode: "directional", speedMph: 15, bearingDegrees: 246}},
   },
   {
-    number: 18, golferSeed: 2519937566, driveSeed: 341019313, chipSeed: null,
+    number: 18, returnSeed: 3765046899, golferSeed: 2519937566, driveSeed: 341019313, chipSeed: null,
     strikeSeed: 1367478396, from: {x: 100.155375, y: 55.863168},
     personality: {skill: 0.8014406018843874, consistency: 0.908746578929325, patience: 0.660579098748664,
       spendPropensity: 0.5506601910417279,
@@ -104,6 +104,16 @@ it.each(cases)("keeps the recovery on $number clear across independent strikes",
   const args = { ...setup, from: last.rest, lie: last.lieAfter, recentOutcomes,
     obstacleRecoveryContext: recentOutcomes.length === 1 };
   const intent = followUpIntent({ ...args, shotNumber: recentOutcomes.length });
+  if ("returnSeed" in fixture) {
+    // A clean escape is only useful if the next swing gets out of the grove.
+    const chip = resolveLiveShot({ ...args, intent, seed: fixture.strikeSeed, shotNumber: 2 });
+    const next = { ...setup, from: chip.rest, lie: chip.lieAfter, recentOutcomes: [first, chip] };
+    const swing = followUpIntent({ ...next, shotNumber: 2 });
+    const back = resolveLiveShot({ ...next, intent: swing, seed: fixture.returnSeed, shotNumber: 3 });
+    expect(back.sharedOutcome?.collision.kind).toBe("none");
+    expect(back.lieAfter).toBe("fairway");
+    expect(back.carryYards).toBeGreaterThan(30);
+  }
   for (let i = 0; i < 96; i++) {
     const seed = (fixture.strikeSeed + Math.imul(i, 0x9e3779b9)) >>> 0;
     const shot = resolveLiveShot({ ...args, intent, seed, shotNumber: recentOutcomes.length + 1 });

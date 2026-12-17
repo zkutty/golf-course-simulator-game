@@ -1506,7 +1506,11 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
   const teeChip = longRoughContact && latest.lieBefore === "tee";
   let refine = false;
   for (let pass = 0; pass < 3; pass++) {
-    if (pass === 1 && best && !(teeReturn && best.blockedReturn > 0)) continue;
+    // The spread check can disqualify the original exit and leave a
+    // short fallback against another trunk. Try the longer bearings when
+    // most previewed follow-ups from that fallback are still blocked.
+    if (pass === 1 && best && !(teeReturn && best.blockedReturn > 0)
+      && !(teeChip && (refine || widerCheck && best.blockedReturn >= 2))) continue;
     if (pass === 2 && (!teeChip || !refine)) break;
     const routes = pass === 0 ? bearings.map(degrees => ({ degrees, reach: .8 }))
       : (pass === 1 ? [2, 4] : [2, 3, 4]).flatMap(reach => Array.from({ length: 16 }, (_, index) =>
@@ -1604,15 +1608,15 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
         ? returnedDistances.reduce((sum, leave) => sum + leave, 0) / returnedDistances.length : remaining;
       const corner = teeChip && blockedReturn === samples.length && afterReturn >= remaining - 3
         && samples.some(({ rest: { x, y } }) => Math.min(x, y, snapshot.width - x, snapshot.height - y) < 3);
-      // A rolling chip can bend away after landing. Widen only a narrow
-      // exit that also leaves the player within half a tile of a trunk.
+      // Check the entire roll past the neighboring trunk. A clean landing
+      // can still roll across the wood before bending away.
       // Preserve a clean short follow-up. Committing a full swing from
       // a tight lie or facing another blocked shot warrants the detour.
-      const grazes = teeChip && reach < 1 && clearance < .5
+      const grazes = teeChip && reach < 1 && clearance < .7
         && (blockedReturn > 0 || afterReturn < remaining * .5) && obstacles.some(tree =>
         tree !== blocker && tree.type === "tree"
         && samples.every(shot => segmentDistance(tree, from, shot.rest).distance < .24)
-        && samples.filter(shot => segmentDistance(tree, from, shot.landing).distance < .5).length > samples.length / 2);
+        && samples.filter(shot => segmentDistance(tree, from, shot.landing).distance < .65).length > samples.length / 2);
       const cost = remaining * .6 + afterReturn * .4
         + Math.max(0, 1.2 - clearance) * 4 + (bank ? 2 : 0) + blockedReturn * 3 + (corner || grazes ? 10 : 0);
       if (!best || (teeReturn && blockedReturn !== best.blockedReturn ? blockedReturn < best.blockedReturn : cost < best.cost)) {
@@ -1806,7 +1810,9 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
   const legacy = !verifyReturn && (!treeCorridor || roughReturn) ? legacyBest : ranked.slice(0, 4).find(candidate =>
     (!(escaped || chipReturn) || candidate.cost < ranked[0].cost + allowance) && clear(candidate));
   let best = legacy;
-  if (verifyReturn && !best) {
+  // If the whole return corridor is blocked, keep a safe chip in reserve
+  // while checking for a wider carry out of the grove.
+  if (verifyReturn && (!best || escaped && contacts === outcomes.length && best.intent.club === "Chip")) {
     const screenedCount = candidates.length;
     for (const reach of [1, .8, .65, .4]) {
       for (const offset of reach === .8 ? [0, -1.5, 1.5, -3, 3, -4.5, 4.5] : [-4.5, 4.5]) {
@@ -1838,7 +1844,7 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
     const reference = escaped && legacyBest ? legacyBest : ranked[0];
     best = ranked.slice(0, 8).find(candidate =>
       (candidate.cost < reference.cost + allowance || trapped && candidate.cost < leave - .4)
-      && clear(candidate)) ?? legacyBest;
+      && clear(candidate)) ?? best ?? legacyBest;
   }
   return best ? { ...best.intent, facts: [...best.intent.facts.slice(0, 11),
     { code: "context", detail: "escape:tree-return-clearance" }] } : null;
