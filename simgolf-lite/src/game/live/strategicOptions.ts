@@ -2132,7 +2132,7 @@ function repeatedRoughChip(args: FollowUpArgs, selected: ShotIntent): ShotIntent
     || distance(recentOutcomes[0].rest, recentOutcomes[1].from) >= .1
     || distance(recentOutcomes[1].rest, from) >= .1) return null;
   const [prior, last] = recentOutcomes;
-  const yards = (shot: LiveShotOutcome) => distance(shot.from, shot.rest) * snapshot.yardsPerTile;
+  const yards = (shot: Pick<LiveShotOutcome, "from" | "rest">) => distance(shot.from, shot.rest) * snapshot.yardsPerTile;
   const leave = distance(from, pin);
   if (last.club !== "Chip" || yards(last) >= 24 || leave * snapshot.yardsPerTile < 100) return null;
   const shortTeeExit = prior.lieBefore === "tee" && prior.lieAfter === "rough"
