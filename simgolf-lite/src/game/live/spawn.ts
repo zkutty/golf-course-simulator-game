@@ -79,7 +79,8 @@ export function starterSheetPolicy(course: Course, world: World) {
   // Occupancy does not include the whole approach from the clubhouse. Keep
   // the observed starter-route floor and extend it for slower bottlenecks.
   const clearance = Math.min(45, Math.max(33, ...clearances));
-  return { adaptive, eligible, automated, clearance, previous, built, operations };
+  const measured = clearances.length ? Math.max(0, ...clearances) : undefined;
+  return { adaptive, eligible, automated, clearance, measured, previous, built, operations };
 }
 
 /**

@@ -31,3 +31,10 @@
   .cc-live-overview-body article > select { max-width: 100% !important; }
   .cc-live-overview-body li > span { flex-wrap: wrap; }
 }
+.cc-tee-sheet, .cc-tee-sheet > div { display: grid; gap: .375rem; }
+.cc-tee-sheet { padding: .625rem; background: #243429; border-radius: .5rem; font-size: .75rem; }
+.cc-tee-sheet > div { padding-block: .375rem; border-block: 1px solid #49654d; }
+.cc-tee-sheet > div b { font-variant-numeric: tabular-nums; }
+.cc-tee-sheet > label, .cc-tee-sheet > footer { display: flex; gap: .5rem; align-items: center; justify-content: space-between; }
+.cc-tee-sheet input[type="number"] { width: 5rem; }
+.cc-tee-sheet .cc-tee-warning { color: #ffd77a; }

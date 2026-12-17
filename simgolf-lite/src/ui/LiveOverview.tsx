@@ -4,12 +4,13 @@ import { GameTabs } from "./gameui/GameTabs";
 import { IconUi } from "../assets/icons/IconUi";
 import { useI18n } from "../i18n/useI18n";
 import "./LiveOverview.css";
+import { TeeSheetPreview } from "./TeeSheetPreview";
 import { PacePresetPicker } from "./PacePresetPicker";
 import type { CourseOperationsPatch, LiveStatus } from "../hooks/useLiveSimulation";
 import { unlockedStaffRoles } from "../game/progression/progression";
 import { translateCurrent } from "../i18n/core";
 import { formatCurrency } from "../i18n/format";
-import type { Course, CourseOperations, PacePreset, StaffMember } from "../game/models/types";
+import type { Course, CourseOperations, PacePreset, StaffMember, World } from "../game/models/types";
 import type { SystemControlVisibility } from "../game/experience/systemControl";
 import { formatStaffShiftMinute, liveOverviewTabs, staffShiftInputMinute, staffShiftInputValue, type LiveOverviewTab } from "./liveOverviewPresentation";
 import { visitEvent } from "../game/retention/visitEvents";
@@ -81,7 +82,7 @@ function MobilityProductEditor(props: {
   </article>;
 }
 
-export function LiveOverview(props: { course?: Course; cash?: number; reservedMobilityFleetUnitIds?: readonly string[]; operationsFocus?: { system: "staffing" | "pace" | "mobility"; nonce: number }; status: LiveStatus; reputation: number; staffLevel: number; staffRoster?: StaffMember[]; courses?: Array<{ id: string; name: string }>; paceVisibility: SystemControlVisibility; mobilityVisibility: SystemControlVisibility; staffingVisibility: SystemControlVisibility; onOperationsFocusHandled?: (nonce: number) => void; onAssignStaff?: (staffId: string, courseId: string) => void; onScheduleStaff?: (staffId: string, shiftStart: number, shiftEnd: number) => void; onConfigureMobility?: (buildingId: string, mode: PaidMobilityMode, policy: { enabled: boolean; price: number }) => void; onPurchaseMobility?: (buildingId: string, mode: PaidMobilityMode, quantity: number) => void; onSalvageMobility?: (buildingId: string, mode: PaidMobilityMode, quantity: number) => void; onSelectGolfer: (id: number) => void; onFocusHole?: (holeId: string) => void; onSetPacePreset?: (preset: PacePreset) => void; onUpdatePaceOperations?: (patch: CourseOperationsPatch) => void; onClose: () => void }) {
+export function LiveOverview(props: { course?: Course; world?: World; publicThreeHoleOperation?: boolean; onReturnPace?: () => void; cash?: number; reservedMobilityFleetUnitIds?: readonly string[]; operationsFocus?: { system: "staffing" | "pace" | "mobility"; nonce: number }; status: LiveStatus; reputation: number; staffLevel: number; staffRoster?: StaffMember[]; courses?: Array<{ id: string; name: string }>; paceVisibility: SystemControlVisibility; mobilityVisibility: SystemControlVisibility; staffingVisibility: SystemControlVisibility; onOperationsFocusHandled?: (nonce: number) => void; onAssignStaff?: (staffId: string, courseId: string) => void; onScheduleStaff?: (staffId: string, shiftStart: number, shiftEnd: number) => void; onConfigureMobility?: (buildingId: string, mode: PaidMobilityMode, policy: { enabled: boolean; price: number }) => void; onPurchaseMobility?: (buildingId: string, mode: PaidMobilityMode, quantity: number) => void; onSalvageMobility?: (buildingId: string, mode: PaidMobilityMode, quantity: number) => void; onSelectGolfer: (id: number) => void; onFocusHole?: (holeId: string) => void; onSetPacePreset?: (preset: PacePreset) => void; onUpdatePaceOperations?: (patch: CourseOperationsPatch) => void; onClose: () => void }) {
   const { t } = useI18n();
   const id = useId();
   const operationsFocus = props.operationsFocus;
@@ -148,9 +149,14 @@ export function LiveOverview(props: { course?: Course; cash?: number; reservedMo
         <span>{translateCurrent("live.pace.groupsOnCourse")}</span><b>{props.status.pace.groupsOnCourse}</b>
         <span>{translateCurrent("live.pace.averageWait")}</span><b>{props.status.pace.groupsOnCourse ? translateCurrent("live.pace.minutes", { minutes: props.status.pace.averageWaitMinutes.toFixed(1) }) : "—"}</b>
       </section>
+      {props.course && props.world && <TeeSheetPreview
+        key={[props.course.activeCourseId, props.status.dayIndex, props.status.pace.preset, props.status.pace.teeIntervalMinutes].join("/")}
+        course={props.course} world={props.world} dayIndex={props.status.dayIndex}
+        publicThreeHoleOperation={!!props.publicThreeHoleOperation} full={props.paceVisibility === "full"}
+        onApply={props.onUpdatePaceOperations} onReturnPace={props.onReturnPace} />}
       {props.paceVisibility === "full" && <>
       <PacePresetPicker currentPreset={props.status.pace.preset} onApply={props.onSetPacePreset} />
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 7 }}><label style={{ display: "grid", gap: 3, fontSize: "0.6875rem" }}>{translateCurrent("live.pace.teeInterval")}<input aria-label={translateCurrent("live.pace.teeIntervalAria")} type="number" min={7} max={15} value={props.status.pace.teeIntervalMinutes} onChange={(event) => props.onUpdatePaceOperations?.({ teeIntervalMinutes: Number(event.target.value) })}/></label><label style={{ display: "grid", gap: 3, fontSize: "0.6875rem" }}>{translateCurrent("live.pace.beverageService")}<select aria-label={translateCurrent("live.pace.beverageService")} value={props.status.pace.beverageMenu} onChange={(event) => props.onUpdatePaceOperations?.({ beverage: { menu: event.target.value as CourseOperations["beverage"]["menu"] } })}><option value="off">{translateCurrent("common.off")}</option><option value="refreshments">{translateCurrent("live.pace.refreshments")}</option><option value="beer_wine">{translateCurrent("live.pace.beerWine")}</option></select></label></div>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 7 }}>{(!props.course || !props.world) && <label style={{ display: "grid", gap: 3, fontSize: "0.6875rem" }}>{translateCurrent("live.pace.teeInterval")}<input aria-label={translateCurrent("live.pace.teeIntervalAria")} type="number" min={7} max={15} value={props.status.pace.teeIntervalMinutes} onChange={(event) => props.onUpdatePaceOperations?.({ teeIntervalMinutes: Number(event.target.value) })}/></label>}<label style={{ display: "grid", gap: 3, fontSize: "0.6875rem" }}>{translateCurrent("live.pace.beverageService")}<select aria-label={translateCurrent("live.pace.beverageService")} value={props.status.pace.beverageMenu} onChange={(event) => props.onUpdatePaceOperations?.({ beverage: { menu: event.target.value as CourseOperations["beverage"]["menu"] } })}><option value="off">{translateCurrent("common.off")}</option><option value="refreshments">{translateCurrent("live.pace.refreshments")}</option><option value="beer_wine">{translateCurrent("live.pace.beerWine")}</option></select></label></div>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 7 }}>
         <label style={{ display: "grid", gap: 3, fontSize: "0.6875rem" }}>{translateCurrent("live.pace.lastTee")}<input aria-label={translateCurrent("live.pace.lastTee")} type="number" min={240} max={720} step={15} value={props.status.pace.lastTeeMinute} onChange={(event) => props.onUpdatePaceOperations?.({ lastTeeMinute: Number(event.target.value) })}/></label>
         <label style={{ display: "grid", gap: 3, fontSize: "0.6875rem" }}>{translateCurrent("live.pace.daylight")}<select aria-label={translateCurrent("live.pace.daylight")} value={props.status.pace.daylightPolicy} onChange={(event) => props.onUpdatePaceOperations?.({ daylightPolicy: event.target.value as CourseOperations["daylightPolicy"] })}><option value="finish_started">{translateCurrent("live.pace.finishStarted")}</option><option value="strict_sunset">{translateCurrent("live.pace.strictSunset")}</option></select></label>

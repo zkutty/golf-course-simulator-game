@@ -82,6 +82,7 @@ export function PacePresetPicker(props: { currentPreset?: PacePreset; onApply?: 
       onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } }}>
       <h3 ref={heading} tabIndex={-1} id={`${id}-title`}>{translateCurrent("pacePreview.title", { preset: translateCurrent(`live.pace.preset.${selected}`) })}</h3>
       <p id={`${id}-warning`}>{translateCurrent("pacePreview.warning")}</p>
+      {selected !== "brisk" && <p>{translateCurrent("sheet.preset")}</p>}
       <dl>{Object.entries(previewRows(PACE_PRESETS[selected])).map(([setting, row]) => <div key={setting} data-setting={setting}>
         <dt>{translateCurrent(row.label)}</dt><dd>{row.value}</dd>
       </div>)}</dl>
