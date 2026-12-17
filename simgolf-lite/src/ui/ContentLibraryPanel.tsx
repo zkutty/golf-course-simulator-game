@@ -1,6 +1,6 @@
-import { lazy, Suspense, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { Course, World } from "../game/models/types";
-import { useI18n } from "../i18n/useI18n";
+import { ContentLibraryPanelContent } from "./ContentLibraryPanelContent";
 
 export type ContentLibraryPanelProps = {
   course: Course;
@@ -9,10 +9,7 @@ export type ContentLibraryPanelProps = {
   onClose: () => void;
 };
 
-const ContentLibraryPanelContent = lazy(() => import("./ContentLibraryPanelContent").then(({ ContentLibraryPanelContent: Component }) => ({ default: Component })));
-
 export function ContentLibraryPanel(props: ContentLibraryPanelProps) {
-  const { t } = useI18n();
   const openerRef = useRef<HTMLElement | null>(null);
   const openerCapturedRef = useRef(false);
   const focusReturnFrameRef = useRef<number | null>(null);
@@ -39,9 +36,5 @@ export function ContentLibraryPanel(props: ContentLibraryPanelProps) {
     };
   }, []);
 
-  return (
-    <Suspense fallback={<div role="status" aria-live="polite" style={{ position: "absolute", top: 54, left: 10, zIndex: 190, padding: 14, borderRadius: 10, border: "2px solid #8a6826", background: "#fbf4df", color: "#253126" }}>{t("deferredSurface.loading", { surface: t("content.title") })}</div>}>
-      <ContentLibraryPanelContent {...props} />
-    </Suspense>
-  );
+  return <ContentLibraryPanelContent {...props} />;
 }

@@ -70,7 +70,7 @@ export interface NaturalPropsTickInput {
 
 export interface NaturalPropsSceneSystem extends RenderSceneSystem {
   readonly id: "naturalProps";
-  tick(input: NaturalPropsTickInput): void;
+  tick(input: NaturalPropsTickInput): ReturnType<typeof indexGolferOcclusion> | null;
   contentCount(): number;
   habitatDetailCount(): number;
   habitatMassDiagnostics(): readonly HabitatMassDiagnostics[];
@@ -697,8 +697,8 @@ export function createNaturalPropsSceneSystem(
   const render = (snapshot: RenderSnapshot) => {
     rebuilds++;
     clear();
-    if (!snapshot.showObstacles) return;
     occlusionProjection = { rotation: snapshot.rotation, surfaceHeightAt: snapshot.surfaceHeightAt, reducedMotion: snapshot.reducedMotion };
+    if (!snapshot.showObstacles) return;
     const course = snapshot.course;
     const firstFairway = snapshot.firstFairway && course.theme === "parkland";
     const seasonalClimate = seasonalPlantClimate(snapshot.seasonalVisualState);
@@ -1128,7 +1128,7 @@ export function createNaturalPropsSceneSystem(
             ? Math.sin(t * entry.sway.speed + entry.swayPhase) * entry.sway.amplitude
             : 0;
         }
-        const blocksSelection = input.focus ? shouldFadeTallProp({
+        const blocksSelection = !coversGolfer && input.focus ? shouldFadeTallProp({
           tall: entry.tall,
           propX: entry.sprite.position.x,
           propY: entry.sprite.position.y,
@@ -1152,7 +1152,7 @@ export function createNaturalPropsSceneSystem(
           const elapsed = Math.max(0, input.nowMs - entry.lastGolferOcclusionMs);
           if (blocksGolfer || input.animationsEnabled && !occlusionProjection?.reducedMotion && elapsed < 160) {
             const remaining = blocksGolfer ? 1 : 1 - elapsed / 160;
-            golferAlpha = entry.baseAlpha - (entry.baseAlpha - Math.min(entry.baseAlpha, .24)) * remaining * remaining;
+            golferAlpha = entry.baseAlpha - (entry.baseAlpha - Math.min(entry.baseAlpha, .14)) * remaining * remaining;
           } else entry.lastGolferOcclusionMs = null;
         }
         sprite.alpha = Math.min(
@@ -1177,6 +1177,7 @@ export function createNaturalPropsSceneSystem(
           propX: sprite.position.x, propY: sprite.position.y, propWidth: sprite.width, propHeight: sprite.height,
           focusX: input.focus.x, focusY: input.focus.y }) ? Math.min(baseAlpha, 0.25) : baseAlpha;
       }
+      return coversGolfer;
     },
     contentCount: () => entries.size + groveAccents.size,
     habitatDetailCount: () => habitatDetails.length,

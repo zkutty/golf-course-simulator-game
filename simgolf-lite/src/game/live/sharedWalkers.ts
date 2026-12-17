@@ -1,8 +1,9 @@
+import { smooth, distance as separation } from "./companyGeometry";
 import type { Course } from "../models/types";
 import type { Golfer, GolferRenderData } from "./types";
 import { companyGround, companyPath } from "./companyGround";
 import { companyWalkRun, sampleCompanyWalker, sharesCompanyWalk, companyWalkDeparture, needsCompanyQueue } from "./pathCompany";
-import { cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
+import { CUP_TURN_TIME, cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 
 /** Keep a party's booked order across the whole walk, including real turns.
  * Positions here are presentation only; shots and the itinerary keep their clock. */
@@ -21,6 +22,7 @@ export function separateSharedWalkers(
   }
   for (const members of groups.values()) {
     if (members.length < 2) continue;
+    members.sort((a, b) => golfers[a].id - golfers[b].id);
     const parties = new Map<string, number[]>();
     for (const i of members) {
       const g = golfers[i], r = display[i], run = companyWalkRun(g);
@@ -38,7 +40,13 @@ export function separateSharedWalkers(
         separateNearbyWalker(golfers, display, course, members, i);
         continue;
       }
-      const sample = sampleCompanyWalker(course, g, companions.indexOf(i), companions.length);
+      // Different ball endpoints can split one walking party into exact-route
+      // subsets. Reserve their booked side across those subsets; otherwise a
+      // middle walker changes sides when only one partner shares the bend.
+      // Transfers retain departure order, including partners finishing early.
+      const slots = companions.length < members.length && g.segments[g.segIndex].holeIndex >= 0
+        ? members : companions;
+      const sample = sampleCompanyWalker(course, g, slots.indexOf(i), slots.length);
       if (!sample) continue;
       r.x = sample.point.x; r.y = sample.point.y;
       r.dirX = sample.direction.x; r.dirY = sample.direction.y;
@@ -51,9 +59,9 @@ export function separateSharedWalkers(
 function separateNearbyWalker(golfers: readonly Golfer[], display: GolferRenderData[], course: Course, members: number[], i: number) {
   const g = golfers[i], r = display[i], s = g.segments[g.segIndex];
   if (s?.kind !== "walk" || s.holeIndex < 0 || !companyGround(course, g.pos, true)) return;
-  const length = Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y);
+  const length = separation(s.to, s.from);
   if (length < 2) return;
-  const ease = (d: number, width = 1.35) => { const t = Math.max(0, Math.min(1, d / width)); return t * t * (3 - 2 * t); };
+  const ease = (d: number, width = 1.35) => smooth(d / width);
   let proximity = 0;
   for (const j of members) {
     const peer = golfers[j], other = display[j];
@@ -66,35 +74,64 @@ function separateNearbyWalker(golfers: readonly Golfer[], display: GolferRenderD
       while (previous >= 0 && peer.segments[previous].kind !== "walk") previous--;
       const incoming = peer.segments[previous];
       if (!incoming || incoming.holeIndex !== s.holeIndex) continue;
-      const length = Math.hypot(incoming.to.x - incoming.from.x, incoming.to.y - incoming.from.y) || 1;
+      const length = separation(incoming.to, incoming.from) || 1;
       dx = (incoming.to.x - incoming.from.x) / length; dy = (incoming.to.y - incoming.from.y) / length;
     }
     // Partners taking a diagonal fork are still beside us. Fade their
     // influence across the turn instead of dropping the whole lane at once.
     const follow = ease(r.dirX * dx + r.dirY * dy - .4, .4);
     if (!follow) continue;
-    proximity = Math.max(proximity, follow * ease(2.2 - Math.hypot(peer.pos.x - g.pos.x, peer.pos.y - g.pos.y)));
+    proximity = Math.max(proximity, follow * ease(2.2 - separation(peer.pos, g.pos)));
   }
   const edge = g.segIndex === 0 ? 1 - r.segT : Math.min(r.segT, 1 - r.segT);
   const scale = proximity * ease(length * edge);
   if (!scale) return;
-  const rank = [...members].sort((a, b) => golfers[a].id - golfers[b].id).indexOf(i);
+  const rank = members.indexOf(i);
   const lateral = (rank - (members.length - 1) / 2) * .92, stagger = rank % 2 === 0 ? -.12 : .12;
   const dx = (r.dirX * stagger - r.dirY * lateral) * scale;
   const dy = (r.dirY * stagger + r.dirX * lateral) * scale;
   // A full outside lane can open or close in one tick beside a hazard.
-  // Check a stride in both directions before fanning out near the cup.
+  // Check a stride ahead and behind along the whole approach. Otherwise
+  // the outside walker snaps back when their lane reaches the next tree.
   const green = course.holes[s.holeIndex]?.green;
   let room = 1;
-  if (Math.abs(lateral) > 1 && green && Math.hypot(g.pos.x - green.x, g.pos.y - green.y) < 3.5) {
-    for (const step of [-.34, .34]) {
+  if (Math.abs(lateral) > 1 && green) {
+    for (const step of [-.4, .4]) {
       const p = { x: g.pos.x + r.dirX * step, y: g.pos.y + r.dirY * step };
-      if (!companyPath(course, p, { x: p.x + dx, y: p.y + dy }, true)) room = .7;
+      if (!companyGround(course, p, true)) room = .5;
+      else if (!companyPath(course, p, { x: p.x + dx, y: p.y + dy }, true)) room = Math.min(room, .7);
     }
   }
-  for (const span of [room, .6, .3]) {
-    const point = { x: g.pos.x + dx * span, y: g.pos.y + dy * span };
-    if (companyPath(course, g.pos, point, true)) { r.x = point.x; r.y = point.y; break; }
+  for (const span of room > .6 ? [room, .6, .3] : [room, .3]) {
+    // Retain stride separation as the outside lane folds beside its partner.
+    const fold = stagger * (1 - span) * 4.25 * scale;
+    const point = { x: g.pos.x + dx * span + r.dirX * fold, y: g.pos.y + dy * span + r.dirY * fold };
+    if (companyPath(course, g.pos, point, true)) {
+      // Keep alternate strides apart when a side lane folds. Retain the
+      // booked footprint at hazards and ease the extra stride at both ends.
+      // Preserve the gentle first stride, then open enough room for partners
+      // who draw level before the full six-tile approach has unfolded.
+      const edgeDistance = length * edge;
+      // Keep the tee's backward stagger compact on straight releases, then
+      // join the established mid-walk stride after the clearing fan fades.
+      const straight = green?.x === s.from.x || green?.y === s.from.y;
+      const release = straight ? 1 - 1.5 * smooth((5 - length * r.segT) / 1.5) : 1;
+      // Diagonal lanes project onto the short screen axis. Add a little
+      // stride room once the compact tee release has cleared, retaining the
+      // same booked side and the existing fade at arrivals and hazards.
+      const diagonal = 2 * Math.abs(r.dirX * r.dirY);
+      const stride = .38 + .22 * diagonal * smooth((edgeDistance - 4) / 2);
+      const lead = (rank % 2 === 0 ? -stride : stride) * release * smooth((room - .5) / .2)
+        * span * scale * ease(edgeDistance + 3 * smooth((edgeDistance - 1.5) / 2.5), 6);
+      const spaced = { x: point.x + r.dirX * lead, y: point.y + r.dirY * lead };
+      if (companyPath(course, g.pos, spaced, true)) { r.x = spaced.x; r.y = spaced.y; }
+      else { r.x = point.x; r.y = point.y; }
+      break;
+    }
+    // A bunker behind the walker can block the stagger while leaving the
+    // side step clear. Keep that width before trying a tighter lane.
+    const narrow = { x: g.pos.x + dx * span, y: g.pos.y + dy * span };
+    if (fold && companyPath(course, g.pos, narrow, true)) { r.x = narrow.x; r.y = narrow.y; break; }
   }
 }
 
@@ -110,36 +147,78 @@ export function spacePuttingPartners(
       || (r.mobilityTravelMode ?? r.mobilityUnitMode) === "riding_cart") continue;
     const incoming = r.segKind === "walk";
     const index = g.segIndex + Number(incoming), wait = g.segments[index], putt = stagedCupPutt(g, index);
+    if (incoming && wait?.kind === "walk" && wait.dur < .6 && stagedCupPutt(g, index + 1)) {
+      const slot = cupWaitingSlot(golfers, g, course, index + 1);
+      if (slot?.lead) {
+        const leg = g.segments[g.segIndex];
+        const weight = slot.lead * smooth(1 - (leg.dur - g.segElapsed) / CUP_TURN_TIME);
+        const to = { x: r.x + (slot.x - r.x) * weight, y: r.y + (slot.y - r.y) * weight };
+        if (weight > 0 && companyPath(course, g.pos, to, true)) {
+          r.x = to.x; r.y = to.y; r.steppingAside = true;
+        }
+      }
+      continue;
+    }
     if (!putt || !incoming && r.segKind !== "pause") continue;
     const point = cupWaitingSlot(golfers, g, course, index);
     if (!point) continue;
     const approach = g.segments[index - 1];
-    const arrived = approach?.kind === "walk";
+    if (incoming && point.afterArrival) continue;
+    if (point.bookedJoin) {
+      // Start where the booked walk ended, then retrace that safe extra
+      // trip before taking precisely the original short gap to address.
+      const join = point.bookedJoin, remaining = wait.dur - g.segElapsed;
+      const tail = Math.min(.12, wait.dur / 4);
+      const step = Math.min(Math.max(.24, separation(point, join) * .14), (wait.dur - tail) / 2);
+      let from = join, to = point, t = Math.min(1, g.segElapsed / step);
+      if (remaining < tail) { from = join; to = g.pos; t = 1 - remaining / tail; }
+      else if (remaining < tail + step) { from = point; to = join; t = 1 - (remaining - tail) / step; }
+      const amount = smooth(Math.max(0, Math.min(1, t)));
+      r.x = from.x + (to.x - from.x) * amount;
+      r.y = from.y + (to.y - from.y) * amount;
+      r.steppingAside = t > 0 && t < 1;
+      if (r.steppingAside) { r.dirX = to.x - from.x; r.dirY = to.y - from.y; }
+      continue;
+    }
+    const lead = point.lead ?? 0;
+    const arrived = approach?.kind === "walk" && !point.afterArrival;
     // Give a longer detour more of the staged wait while reserving enough
     // time to return for address. Only take a direct walk over clear turf.
     const carry = arrived ? Math.min(wait.dur + approach.dur - .21,
-      Math.max(.24, Math.hypot(point.x - approach.from.x, point.y - approach.from.y) * .1)) : 0;
+      Math.max(.24, separation(point, approach.from) * .1)) : 0;
     const spill = arrived && carry > approach.dur && companyPath(course, approach.from, point, true)
       ? carry - approach.dur : 0;
     if (spill && (incoming || g.segElapsed < spill)) {
       const t = (g.segElapsed + (incoming ? 0 : approach.dur)) / carry;
       r.dirX = point.x - approach.from.x; r.dirY = point.y - approach.from.y;
-      r.x = approach.from.x + r.dirX * t * t * (3 - 2 * t);
-      r.y = approach.from.y + r.dirY * t * t * (3 - 2 * t);
+      // The booked retrieval already has a walking stride. Keep its first
+      // pace, then settle at the shoulder without lingering beside the putter.
+      const stride = lead + (1 - lead) * t * (1.5 - .5 * t * t);
+      r.x = approach.from.x + r.dirX * stride;
+      r.y = approach.from.y + r.dirY * stride;
       r.steppingAside = true;
       continue;
     }
     if (incoming) {
       const segment = g.segments[g.segIndex];
-      const target = cupApproach(segment, point, r.segT);
+      const curve = cupApproach(segment, point, r.segT);
       const blend = cupApproachBlend(segment, r.segT);
-      target.x += (r.x - g.pos.x) * (1 - blend);
-      target.y += (r.y - g.pos.y) * (1 - blend);
-      if (!companyPath(course, g.pos, target, true)) continue;
+      // A wide lane can clip a tree even when the reserved approach is
+      // clear. Fold toward that curve before giving up the full detour.
+      const target = { ...curve };
+      const width = [1, .5, 0].find(scale => {
+        target.x = curve.x + (r.x - g.pos.x) * (1 - blend) * scale;
+        target.y = curve.y + (r.y - g.pos.y) * (1 - blend) * scale;
+        // The planner validates the full-length curve itself. The cross-cut
+        // from the booked route can still cross rough the curve goes around.
+        return !scale && segment.dur >= .24 ? companyGround(course, target, true)
+          : companyPath(course, g.pos, target, true);
+      });
+      if (width === undefined) continue;
       if (blend > 0) {
         const nextT = Math.min(1, r.segT + .001), dt = nextT - r.segT;
         const dx = segment.to.x - segment.from.x, dy = segment.to.y - segment.from.y;
-        const along = Math.hypot(dx, dy), retain = 1 - cupApproachBlend(segment, nextT);
+        const along = Math.hypot(dx, dy), retain = (1 - cupApproachBlend(segment, nextT)) * width;
         const ahead = cupApproach(segment, point, nextT);
         // Carry the existing lane and its forward heading into the same blend.
         // Comparing the offset body with a centerline sample points sideways.
@@ -153,13 +232,14 @@ export function spacePuttingPartners(
       r.steppingAside = true;
       continue;
     }
-    if (Math.hypot(putt.from.x - g.pos.x, putt.from.y - g.pos.y) > .01
+    if (separation(putt.from, g.pos) > .01
       || !companyPath(course, g.pos, point, true)) continue;
     // Shorter returns need less lead time. Leave the slot gently while the
     // last ball rolls and settle at the retained address with zero speed.
     const remaining = wait.dur - g.segElapsed;
-    const step = arrived ? Math.min(wait.dur - spill, Math.max(.17, Math.hypot(point.x - g.pos.x, point.y - g.pos.y) * .13))
-      : Math.min(.24, wait.dur / 2);
+    const distance = separation(point, g.pos);
+    const step = arrived ? Math.min(wait.dur - spill, Math.max(.17, distance * .12))
+      : Math.min(point.afterArrival ? Math.max(.24, distance * .14) : .24, wait.dur / 2);
     const t = Math.max(0, Math.min(1, arrived ? 1 : g.segElapsed / step, remaining / step));
     const amount = arrived ? t * (2 - t - 2 * (1 - t) ** 6) : t * t * (3 - 2 * t), dir = remaining < step ? -1 : 1;
     r.x += (point.x - g.pos.x) * amount;

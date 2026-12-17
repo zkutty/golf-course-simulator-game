@@ -1,10 +1,10 @@
+import { smooth as ease, distance, pathClearOfPoint } from "./companyGeometry";
 import type { Course, Point } from "../models/types";
 import type { Golfer, GolferRenderData, LiveState, Segment } from "./types";
 import { companyGround, companyPath } from "./companyGround";
 import { clubhouseProgress } from "./clubhouseProgress";
+import { cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 
-const ease = (t: number) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
-const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 type Leg = { start: number; end: number; minute: number; duration: number; length: number; hole: number; key: string };
 type Route = { prefix: number[]; legs: Leg[] };
 const routes = new WeakMap<Segment[], Route>();
@@ -42,7 +42,7 @@ function straight(a: Segment, b: Segment): boolean {
   const bx = b.to.x - b.from.x, by = b.to.y - b.from.y;
   return distance(a.to, b.from) < .001 && Math.abs(ax * by - ay * bx) < .001 && ax * bx + ay * by > 0;
 }
-function sample(member: Member, progress: number, lane: number): Point {
+function sample(member: Member, progress: number, lane: number, entrance = .65): Point {
   const { g, leg } = member;
   let elapsed = Math.max(0, Math.min(1, progress)) * leg.duration;
   for (let i = leg.start; i <= leg.end; i++) {
@@ -54,7 +54,7 @@ function sample(member: Member, progress: number, lane: number): Point {
     const before = i > leg.start && straight(g.segments[i - 1], s);
     const after = i < leg.end && straight(s, g.segments[i + 1]);
     const close = i === leg.end && s.holeIndex < 0 ? 1.4 : .65;
-    const offset = lane * ease(Math.min(before ? 1 : length * t / .65, after ? 1 : length * (1 - t) / close));
+    const offset = lane * ease(Math.min(before ? 1 : length * t / entrance, after ? 1 : length * (1 - t) / close));
     return { x: s.from.x + dx * t - dy / length * offset, y: s.from.y + dy * t + dx / length * offset };
   }
   return g.segments[leg.end].to;
@@ -63,9 +63,7 @@ function sample(member: Member, progress: number, lane: number): Point {
 function awayFromPutts(p: Point, members: Member[]): boolean {
   return members.every(({ g, leg }) => g.segments.every(s => {
     if (s.kind !== "flight" || s.holeIndex !== leg.hole || s.shot !== "putt" && s.motion?.identity.club !== "Putter") return true;
-    const dx = s.to.x - s.from.x, dy = s.to.y - s.from.y, length = dx * dx + dy * dy;
-    const t = length ? Math.max(0, Math.min(1, ((p.x - s.from.x) * dx + (p.y - s.from.y) * dy) / length)) : 0;
-    return distance(p, { x: s.from.x + dx * t, y: s.from.y + dy * t }) >= .65;
+    return pathClearOfPoint(s.from, s.to, p, .65);
   }));
 }
 
@@ -141,7 +139,11 @@ export function applyGreenExit(state: LiveState, display: GolferRenderData[], co
       batch.waitStart = Math.max(...batch.members.map(member => member.start)) + batch.clear;
       batch.release += batch.waitStart - previousWaitStart;
     }
-    if (episode.batches.length) episode.until = Math.max(...episode.batches.flatMap(batch => batch.members.map(member => member.end)));
+    // Preserve the original horizon for walkers without a shared slot.
+    // Otherwise the first pair's retirement can restart a later walk.
+    for (const batch of episode.batches) for (const member of batch.members) {
+      episode.until = Math.max(episode.until, member.end);
+    }
     if (episode.until < state.dayMinute) retained.delete(key);
   }
   for (const g of state.golfers) {
@@ -238,5 +240,95 @@ export function applyGreenExit(state: LiveState, display: GolferRenderData[], co
         ...(waiting ? { waitElapsed: state.dayMinute - batch.waitStart,
           waitRemaining: batch.release - state.dayMinute } : {}) };
     }
+  }
+  clearUnpairedDepartures(state, renders, course);
+}
+
+// A partner may already be on the next-hole walk while the rest still putt.
+// Keep that first departure beside the line until the party is clear of the
+// green. The itinerary, contact point, and paired exit clock stay untouched.
+const departureLanes = new WeakMap<Segment, { course: Course; lane: number; entrance: number }>();
+function clearUnpairedDepartures(state: LiveState, renders: Map<number, GolferRenderData>, course: Course) {
+  for (const g of state.golfers) {
+    const r = renders.get(g.id);
+    if (!r || r.segKind !== "walk" || r.greenExit || r.shot || r.heldForGroup || !g.groupId
+      || (r.mobilityTravelMode ?? r.mobilityUnitMode) === "riding_cart") continue;
+    const own = route(g), leg = own.legs.find(l => g.segIndex >= l.start && g.segIndex <= l.end);
+    if (!leg) continue;
+    const member: Member = { g, r, leg, start: 0, end: leg.duration };
+    const progress = (own.prefix[g.segIndex] + g.segElapsed - leg.minute) / leg.duration;
+    const travel = progress * leg.length;
+    if (travel >= 5) continue;
+    // Preserve the first stride, then open extra shoulder width gradually.
+    // This clears later putters without increasing the initial lateral pace.
+    const pointAt = (t: number, lane: number, entrance = .8) => sample(member, t,
+      Math.sign(lane) * (Math.min(Math.abs(lane), 1.6)
+        + Math.max(0, Math.abs(lane) - 1.6) * ease((t * leg.length - .8) / 1.2))
+        * (1 - ease((t * leg.length - 2) / 3)), entrance);
+    const segment = g.segments[leg.start];
+    let cached = departureLanes.get(segment);
+    if (cached?.course !== course) {
+      const peers = state.golfers.filter(p => p.id !== g.id && p.groupId === g.groupId && p.courseId === g.courseId);
+      // Score each address only while its golfer is there. A later tap-in
+      // near the cup must not steer an earlier departure into the current putter.
+      const origins: { point: Point; start: number; end: number }[] = [];
+      const departAt = (g.groupStartedAt ?? 0) + leg.minute;
+      for (const peer of peers) {
+        let minute = peer.groupStartedAt ?? 0;
+        for (const [index, segment] of peer.segments.entries()) {
+          const end = minute + segment.dur;
+          if (segment.holeIndex === leg.hole && end >= departAt && minute <= departAt + leg.duration) {
+            if (segment.kind === "flight" && (segment.shot === "putt" || segment.motion?.identity.club === "Putter")) {
+              const address = peer.segments[index - 1];
+              origins.push({ point: segment.from, start: minute - (address?.kind === "pause" ? address.dur : 0), end });
+            }
+            if (stagedCupPutt(peer, index)) {
+              const slot = cupWaitingSlot(state.golfers, peer, course, index);
+              if (slot) origins.push({ point: slot, start: minute, end });
+            }
+          }
+          minute = end;
+        }
+      }
+      if (!origins.length) continue;
+      const overlap = (p: Point, q: Point) => {
+        const a = Math.abs(p.x - q.x + p.y - q.y), b = Math.abs(p.x - q.x - p.y + q.y);
+        return Math.max(Math.max(0, 26 - a * 32) * Math.max(0, 39 - b * 16),
+          Math.max(0, 26 - b * 32) * Math.max(0, 39 - a * 16));
+      };
+      const cost = (lane: number, entrance: number) => [.2, .4, .6, .8, 1.1, 1.4, 1.8, 2.2].reduce((sum, at) =>
+        sum + origins.reduce((n, origin) => {
+          const minute = departAt + at / leg.length * leg.duration;
+          return n + (origin.start <= minute && minute <= origin.end
+            ? overlap(pointAt(Math.min(1, at / leg.length), lane, entrance), origin.point) : 0);
+        }, 0), 0);
+      let lane = 0, entrance = .8, best = cost(0, entrance);
+      // A slower opening can stay below a blocked shoulder until the walker
+      // is clear of it, rather than forcing the lane toward a partner.
+      for (const opening of [.8, 1.5]) for (const candidate of [-1.15, 1.15, -1.6, 1.6, -1.95, 1.95, -2.3, 2.3]) {
+        const value = cost(candidate, opening);
+        if (value >= best) continue;
+        let previous = pointAt(0, candidate, opening), safe = true;
+        for (let i = 1; i <= 32; i++) {
+          const t = Math.min(1, 5 / leg.length) * i / 32, p = pointAt(t, candidate, opening);
+          if (!companyPath(course, previous, p, true) || !companyPath(course, sample(member, t, 0), p, true)) { safe = false; break; }
+          previous = p;
+        }
+        if (safe) { best = value; lane = candidate; entrance = opening; }
+      }
+      cached = { course, lane, entrance };
+      departureLanes.set(segment, cached);
+    }
+    if (!cached.lane) continue;
+    const point = pointAt(progress, cached.lane, cached.entrance), merge = ease((travel - 2) / 3);
+    const offset = { x: r.x - g.pos.x, y: r.y - g.pos.y };
+    point.x += offset.x * merge; point.y += offset.y * merge;
+    if (!companyPath(course, g.pos, point, true)) continue;
+    const next = Math.min(1, progress + .001), ahead = pointAt(next, cached.lane, cached.entrance);
+    ahead.x += offset.x * ease((next * leg.length - 2) / 3);
+    ahead.y += offset.y * ease((next * leg.length - 2) / 3);
+    r.x = point.x; r.y = point.y;
+    const length = distance(point, ahead) || 1;
+    r.dirX = (ahead.x - point.x) / length; r.dirY = (ahead.y - point.y) / length;
   }
 }

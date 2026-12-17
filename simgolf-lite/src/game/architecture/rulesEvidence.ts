@@ -136,6 +136,7 @@ function reconstruct(evidence: ArchitectureShotEvidence, context: RulesContext |
   const hole = context.holes.get(evidence.holeId);
   if (!hole) return emptyEvidence(evidence, "current", "unavailable");
   const resolved = resolveSharedRules({
+    holes: Array.from(context.holes.values(), pin => ({ pin })),
     tiles: context.tiles, yardsPerTile: context.yardsPerTile,
     rulesSnapshot: context.snapshot,
     holeId: evidence.holeId,

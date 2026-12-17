@@ -796,6 +796,10 @@ describe("natural props scene ownership", () => {
       expect(sprite.alpha).toBeLessThanOrEqual(.18);
       scene.tick({ ...tick, golfers: [] });
       expect(sprite.alpha).toBe(baseAlpha);
+      const front = isoToWorld(sprite.position.x, sprite.position.y, rotation);
+      scene.tick({ ...tick, focus: { x: sprite.position.x, y: sprite.position.y - sprite.height * .6 },
+        golfers: [{ x: front.x - .5, y: front.y - .5 }] });
+      expect(sprite.alpha).toBe(baseAlpha);
       expect(scene.rebuildCount()).toBe(rebuilds);
       scene.destroy!();
     }
@@ -822,10 +826,10 @@ describe("natural props scene ownership", () => {
       const golfers = [{ x: point.x - .5, y: point.y - .5 }];
       const tick = { nowMs: 1000, animationsEnabled: true, treeSway: false, focus: null, golfers };
       scene.tick(tick);
-      expect(trees.map(tree => tree.alpha)).toEqual([.24, .24]);
+      expect(trees.map(tree => tree.alpha)).toEqual([.14, .14]);
       scene.tick({ ...tick, nowMs: 1080, golfers: [] });
       if (reducedMotion) expect(trees.map(tree => tree.alpha)).toEqual([1, 1]);
-      else for (const tree of trees) expect(tree.alpha).toBeCloseTo(.81);
+      else for (const tree of trees) expect(tree.alpha).toBeCloseTo(.785);
       scene.tick({ ...tick, nowMs: 1090, golfers: [], coversEdit: () => true });
       expect(trees.map(tree => tree.alpha)).toEqual([.18, .18]);
       scene.tick({ ...tick, nowMs: 1160, golfers: [] });

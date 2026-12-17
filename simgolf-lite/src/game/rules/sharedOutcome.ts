@@ -26,7 +26,7 @@ import {
   type ObstacleCollisionInput,
 } from "./obstacleCollision";
 import {
-  pathDrop, resolveRelief,
+  freeDrop, resolveRelief,
   type ReliefCandidateSeed,
 } from "./relief";
 
@@ -156,11 +156,29 @@ export interface SharedRulesResolution {
   usedFrozenSnapshot: boolean;
 }
 
+// A disconnected patch is only a wrong green if it contains another pin.
+// A shared putting surface remains playable from either end.
+function wrongGreen(tiles: readonly string[], width: number, rest: Point, pin: Point, holes: readonly { pin: Point }[]): boolean {
+  const cell = (p: Point) => Math.floor(p.y) * width + Math.floor(p.x);
+  const target = cell(pin);
+  if (holes.length < 2 || tiles[target] !== "green" || cell(rest) === target) return false;
+  const cells = new Set([cell(rest)]);
+  for (const i of cells) {
+    if (i === target) return false;
+    const x = i % width;
+    for (const j of [i - width, i + width, x ? i - 1 : i, x + 1 < width ? i + 1 : i]) {
+      if (tiles[j] === "green") cells.add(j);
+    }
+  }
+  return holes.some(h => cells.has(cell(h.pin)));
+}
+
 /** Resolve the frozen map and relief contract without throwing on old saves. */
 export function resolveSharedRules(args: {
   rulesSnapshot?: unknown;
   /** Frozen effective surfaces, using the same cell convention as the next shot. */
   tiles?: readonly string[];
+  holes?: readonly { pin: Point }[];
   yardsPerTile?: number;
   holeId: string;
   hole: Point;
@@ -209,8 +227,12 @@ export function resolveSharedRules(args: {
     ? generateReliefCandidateSeeds({ ...args, ruling })
     : [];
   const tileAt = (p: Point) => args.tiles?.[Math.floor(p.y) * rulesSnapshot.width + Math.floor(p.x)];
-  const relief = ruling.status === "in_play" && args.tiles && tileAt(args.physicalRest) === "path"
-    ? pathDrop(rulesSnapshot, args.tiles, args.physicalRest, args.hole, args.yardsPerTile ?? 1)
+  const surface = tileAt(args.physicalRest);
+  const otherGreen = surface === "green" && args.tiles && args.holes
+    && wrongGreen(args.tiles, rulesSnapshot.width, args.physicalRest, args.hole, args.holes);
+  const relief = ruling.status === "in_play" && args.tiles && (surface === "path" || otherGreen)
+    ? freeDrop(otherGreen ? "wrong_green_drop" : "path_drop", rulesSnapshot, args.tiles,
+      args.physicalRest, args.hole, args.yardsPerTile ?? 1)
     : resolveRelief({
       canPlay: point => !args.tiles || isPlayableShotLie(tileAt(point) ?? ""),
       snapshot: rulesSnapshot,

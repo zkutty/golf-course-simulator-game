@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as cupSpacing from "./cupSpacing";
+import { createRetainedShotMotion } from "../rules/shotMotion";
 import { DEFAULT_WORLD } from "../models/defaults";
 import type { Course, Point } from "../models/types";
-import { companyGround } from "./companyGround";
+import { companyGround, companyPath } from "./companyGround";
 import { applyGreenExit } from "./greenExit";
 import { createLiveState } from "./simulation";
 import type { Golfer, GolferRenderData, Segment } from "./types";
@@ -75,6 +77,123 @@ describe("party company after the green", () => {
     expect(a.slice(0, 2).every((r, i) => distance(r, b[i]) > .3)).toBe(true);
     expect(a.every(r => companyGround(f.course, r, true))).toBe(true);
   });
+  it("leaves room for a putter when an early finisher has no matching exit partner", () => {
+    const f = fixture(1.782, false), putter = { x: 24.038747, y: 24.98627 };
+    for (const g of f.state.golfers.slice(1)) {
+      g.segments[1].from = putter;
+      g.segments[2].to = { x: 25, y: 35 };
+    }
+    const row = f.sample(.66)[0];
+    expect(row.greenExit).toBeUndefined();
+    for (const sign of [-1, 1]) {
+      const x = Math.abs(row.x - putter.x + sign * (row.y - putter.y));
+      const y = Math.abs(row.x - putter.x - sign * (row.y - putter.y));
+      expect(Math.max(0, 26 - x * 32) * Math.max(0, 39 - y * 16)).toBeLessThan(26 * 39 * .35);
+    }
+    let previous = f.sample(.5)[0];
+    for (let minute = .525; minute < 1.35; minute += .025) {
+      const current = f.sample(minute)[0];
+      expect(distance(current, previous)).toBeLessThan(.5);
+      expect(companyGround(f.course, current, true)).toBe(true);
+      previous = current;
+    }
+    const retained = f.sample(.66)[0];
+    f.state.golfers = f.state.golfers.slice(0, 1);
+    expect(distance(retained, f.sample(.685)[0])).toBeLessThan(.5);
+    // The detour must rejoin an existing fairway lane, rather than vanish
+    // back to the centreline when its five-tile envelope ends.
+    const handoff = f.sample(.5 + 4.95 / 11 * 1.782);
+    const normal = f.state.golfers[0].pos.x + .85;
+    handoff[0].x = normal;
+    applyGreenExit(f.state, handoff, f.course);
+    expect(Math.abs(handoff[0].x - normal)).toBeLessThan(.01);
+    f.course.tiles.fill("water");
+    expect(f.sample(.66)[0]).toMatchObject({ x: 24, y: 24 + .16 / 1.782 * 11 });
+  });
+
+  it("clears a reserved spectator on the held-out 27001 westbound departure", () => {
+    // Layout 506, frame 334: the waiting partner is west of the cup, while
+    // the first finisher's booked route also leaves west toward the gate.
+    const f = fixture(), ball = { x: 24.287182, y: 24.056309 };
+    const spectator = { x: 22.472711069672307, y: 24.117612097674403 };
+    const motion = createRetainedShotMotion({
+      identity: { shotId: "held-out", holeId: "one", shotNumber: 5, seed: 27001, club: "Putter", style: "stock", modelVersion: "test" },
+      yardsPerTile: 10, from: { point: ball, heightYards: 0 }, landing: { point: ball, heightYards: 0 },
+      physicalRest: { point: f.from, heightYards: 0 }, flight: null,
+      rollPath: [{ point: ball, heightYards: 0 }, { point: f.from, heightYards: 0 }], holed: true,
+    })!;
+    for (const g of f.state.golfers.slice(1)) {
+      const wait: Segment = { kind: "pause", from: ball, to: ball, holeIndex: 0, dur: 2.5 };
+      g.segments = [wait, { ...wait, dur: .3 },
+        { kind: "flight", from: ball, to: f.from, holeIndex: 0, dur: .3, shot: "putt", motion }];
+    }
+    const reservation = vi.spyOn(cupSpacing, "cupWaitingSlot").mockReturnValue(spectator);
+    try {
+      const row = f.sample(.6518783088422724)[0];
+      for (const sign of [-1, 1]) {
+        const x = Math.abs(row.x - spectator.x + sign * (row.y - spectator.y));
+        const y = Math.abs(row.x - spectator.x - sign * (row.y - spectator.y));
+        expect(Math.max(0, 26 - x * 32) * Math.max(0, 39 - y * 16)).toBeLessThan(26 * 39 * .35);
+      }
+      expect(reservation).toHaveBeenCalled();
+    } finally {
+      reservation.mockRestore();
+    }
+  });
+
+  it("opens a safe slower lane past a current putter beside a blocked cup shoulder", () => {
+    // Layout 506, seed 27005: a fast northward opening would clip deep
+    // rough, while the old southward alternative crosses the next address.
+    const f = fixture(), ball = { x: 23.074679, y: 24.657335 };
+    const later = { x: 23.98112308845912, y: 24.021855340887086 };
+    f.course.tiles[23 * f.course.width + 24] = "deep_rough";
+    f.state.golfers = f.state.golfers.slice(0, 2);
+    const peer = f.state.golfers[1];
+    const stroke = (from: Point, to: Point): Segment => {
+      const endpoint = (point: Point) => ({ point, heightYards: 0 });
+      const motion = createRetainedShotMotion({
+        identity: { shotId: String(from.x), holeId: "one", shotNumber: 3, seed: 27005,
+          club: "Putter", style: "stock", modelVersion: "test" },
+        yardsPerTile: 10, from: endpoint(from), landing: endpoint(from), physicalRest: endpoint(to),
+        flight: null, rollPath: [endpoint(from), endpoint(to)], holed: true,
+      })!;
+      return { kind: "flight", shot: "putt", from, to, holeIndex: 0, dur: .3, motion };
+    };
+    const pause = (from: Point, dur: number): Segment => ({ kind: "pause", from, to: from, holeIndex: 0, dur });
+    peer.segments = [pause(ball, .46), pause(ball, .3), stroke(ball, later),
+      { kind: "walk", from: ball, to: later, holeIndex: 0, dur: .17 },
+      pause(later, .3), pause(later, .3), stroke(later, f.from)];
+    const row = f.sample(.5 + .039098431899040484)[0];
+    expect(row.y).toBeLessThan(f.from.y);
+    for (const sign of [-1, 1]) {
+      const x = Math.abs(row.x - ball.x + sign * (row.y - ball.y));
+      const y = Math.abs(row.x - ball.x - sign * (row.y - ball.y));
+      expect(Math.max(0, 26 - x * 32) * Math.max(0, 39 - y * 16)).toBeLessThan(26 * 39 * .35);
+    }
+    let previous = f.sample(.5)[0];
+    for (let tick = 1; tick <= 30; tick++) {
+      const current = f.sample(.5 + tick * .025)[0];
+      expect(companyGround(f.course, current, true)).toBe(true);
+      expect(companyPath(f.course, previous, current, true)).toBe(true);
+      expect(distance(previous, current)).toBeLessThan(.5);
+      previous = current;
+    }
+  });
+
+  it("uses a wider safe shoulder when retained balls occupy both sides of departure", () => {
+    const f = fixture(), putters = [{ x: 22.85, y: 23 }, { x: 22.85, y: 25 }, { x: 24, y: 24 }];
+    for (const [i, g] of f.state.golfers.slice(1).entries()) {
+      g.segments[1].from = putters[i];
+      g.segments[2].to = { x: 1, y: 23 };
+    }
+    const row = f.sample(.74)[0];
+    for (const putter of putters) for (const sign of [-1, 1]) {
+      const x = Math.abs(row.x - putter.x + sign * (row.y - putter.y));
+      const y = Math.abs(row.x - putter.x - sign * (row.y - putter.y));
+      expect(Math.max(0, 26 - x * 32) * Math.max(0, 39 - y * 16)).toBeLessThan(26 * 39 * .12);
+    }
+  });
+
   it("walks a longer transfer as a full four, then rejoins each real next action continuously", () => {
     const f = fixture(5, false);
     expect(f.sample(2.8).every(r => r.greenExit?.phase === "waiting")).toBe(true);
@@ -163,6 +282,23 @@ describe("party company after the green", () => {
     for (let a = 0; a < rows.length; a++) for (let b = a + 1; b < rows.length; b++)
       expect(distance(rows[a], rows[b])).toBeGreaterThan(.7);
   });
+  it("does not pull an unpaired walker back when the earlier pair retires", () => {
+    const f = fixture();
+    const [, , solo, late] = f.state.golfers;
+    solo.segments[0].dur = 2.8;
+    late.segments[0].dur = 3.5;
+    // The last player is unavailable when the first pair takes its lanes.
+    f.state.golfers.pop();
+    expect(f.sample(.6)[0].greenExit).toBeDefined();
+    f.state.golfers.push(late);
+    const before = f.sample(4.55).find(row => row.id === solo.id)!;
+    expect(before.greenExit).toBeUndefined();
+    f.state.golfers.splice(0, 2);
+    const after = f.sample(4.6)[0];
+    expect(distance(before, after)).toBeLessThan(.5);
+    expect(after.x).toBeLessThan(before.x);
+  });
+
   it("keeps walking smooth when an earlier partner retires or render objects are replaced", () => {
     for (const [duration, gate] of [[3.45, true], [1.8, false]] as const) {
       const f = fixture(duration, gate);
