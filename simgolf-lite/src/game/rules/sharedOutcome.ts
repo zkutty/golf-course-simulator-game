@@ -1,3 +1,4 @@
+import { ballTerrainAt } from "../geometry/bunkerContact";
 import { isPlayableShotLie } from "./shotEffects";
 import type { ClubImpactV1 } from "./shotStyles";
 import type { Point } from "../models/types";
@@ -228,8 +229,15 @@ export function resolveSharedRules(args: {
     : [];
   const tileAt = (p: Point) => args.tiles?.[Math.floor(p.y) * rulesSnapshot.width + Math.floor(p.x)];
   const surface = tileAt(args.physicalRest);
-  const otherGreen = surface === "green" && args.tiles && args.holes
-    && wrongGreen(args.tiles, rulesSnapshot.width, args.physicalRest, args.hole, args.holes);
+  // A ball beyond the curved lip can sit on the adjoining green while its
+  // rules cell still says sand. Use the same surface as the next shot, and
+  // only project the cell for the connectivity check. Relief starts at rest.
+  const greenLip = surface === "sand" && args.tiles && args.holes
+    && args.holes.length > 1 && ballTerrainAt({ tiles: args.tiles, width: rulesSnapshot.width,
+      height: rulesSnapshot.height }, args.physicalRest) === "green";
+  const otherGreen = (surface === "green" || greenLip) && args.tiles && args.holes && wrongGreen(args.tiles, rulesSnapshot.width,
+    greenLip ? { x: args.physicalRest.x + .5, y: args.physicalRest.y + .5 } : args.physicalRest,
+    args.hole, args.holes);
   const relief = ruling.status === "in_play" && args.tiles && (surface === "path" || otherGreen)
     ? freeDrop(otherGreen ? "wrong_green_drop" : "path_drop", rulesSnapshot, args.tiles,
       args.physicalRest, args.hole, args.yardsPerTile ?? 1)

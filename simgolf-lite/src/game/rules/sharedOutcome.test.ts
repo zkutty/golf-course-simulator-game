@@ -309,6 +309,25 @@ describe("ZK-549 shared runtime ruling adapter", () => {
     expect(resolveSharedRules(args).finalPosition).toEqual(rest);
   });
 
+  it("checks the playable side of a rounded bunker against the adjoining green", () => {
+    const tiles = Array<string>(60).fill("rough");
+    const hole = { x: 8, y: 1 }, neighbor = { x: 2, y: 1 };
+    tiles[2] = "sand";
+    tiles[12] = tiles[18] = "green";
+    const shot = (y: number, pin = hole) => resolveSharedRules({
+      rulesSnapshot: snapshotFor("red"), tiles, holes: [{ pin: hole }, { pin: neighbor }],
+      holeId: "hole-1", hole: pin, previousPosition: { x: 1, y: 1 },
+      physicalRest: { x: 2.2, y }, rollPath: [{ x: 2.2, y }], clubLengthTiles: 2,
+      holed: false, yardsPerTile: 3,
+    });
+    const bank = shot(.8);
+    expect(bank.relief.type).toBe("wrong_green_drop");
+    expect(bank.ruling.penaltyStrokes).toBe(0);
+    expect(bank.finalPosition).not.toEqual({ x: 2.2, y: .8 });
+    expect(shot(.8, neighbor).finalPosition).toEqual({ x: 2.2, y: .8 });
+    expect(shot(.1).finalPosition).toEqual({ x: 2.2, y: .1 });
+  });
+
   it("gives a direct path rest a stable free drop off the path, never nearer the pin", () => {
     const tiles = Array<string>(60).fill("path");
     const rest = { x: 3.5, y: 1.5 };

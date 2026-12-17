@@ -39,12 +39,14 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
   const members = golfers.filter(g => g.groupId && g.courseId === golfer.courseId);
   // Both reservations use the same booked clock, including group delays.
   const waits: { g: Golfer; i: number; segment: Segment; stroke: Segment; start: number; end: number }[] = [];
+  const travel: { g: Golfer; segment: Segment; start: number; end: number }[] = [];
   const origins = members.flatMap(g => {
     let time = g.groupStartedAt ?? 0;
     return g.segments.flatMap((s, i) => {
       const start = time - (g.segments[i - 1]?.kind === "pause" ? g.segments[i - 1].dur : 0);
       time += s.dur;
       if (s.holeIndex !== putt.holeIndex) return [];
+      if (s.kind === "walk") travel.push({ g, segment: s, start: time - s.dur, end: time });
       const stroke = stagedCupPutt(g, i);
       if (stroke && separation(stroke.to, green) <= 2.5) {
         waits.push({ g, i, segment: s, stroke, start: time - s.dur - .45, end: time });
@@ -81,7 +83,7 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
             const distance = separation(candidate, segment.from);
             // The last leg back to the ball is time-limited by address.
             // Give it more weight than the walk into the waiting spot.
-            const cost = 2 * distance + separation(candidate, incoming);
+            let cost = 2 * distance + separation(candidate, incoming);
             if (cost >= best) continue;
             if (!clear(candidate, stroke.to) || !companyPath(course, bookedJoin ?? segment.from, candidate, true)) continue;
             const afterArrival = !!bookedJoin || !safeCupApproach(course, g.segments[i - 1], candidate);
@@ -117,6 +119,46 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
                 return !pathClearOfPoint(from, to, candidate, .7);
               });
             })) continue;
+            // Reserve the trip as well as its endpoint. A clear shoulder can
+            // still send the returning partner across the previous putter.
+            // Score the whole scheduled approach and return, so constrained
+            // greens retain a safe fallback without changing booked time.
+            const returnStep = Math.min(segment.dur, Math.max(.17, distance * .12));
+            for (let sample = 1; sample <= 16; sample++) {
+              const t = sample / 16;
+              const amount = t * (2 - t - 2 * (1 - t) ** 6);
+              const body = { x: segment.from.x + (candidate.x - segment.from.x) * amount,
+                y: segment.from.y + (candidate.y - segment.from.y) * amount };
+              const time = end - returnStep * t;
+              if (origins.some(o => o.segment !== stroke && o.segment.shot === "putt"
+                && o.start <= time && o.end >= time && !clear(body, o.segment.from))) cost += .25;
+              if (reserved.some(r => r.id !== g.id && r.start <= time && r.end >= time
+                && !clear(body, r.point))) cost += .25;
+              if (afterArrival) {
+                const body = { x: segment.from.x + (candidate.x - segment.from.x) * smooth(t),
+                  y: segment.from.y + (candidate.y - segment.from.y) * smooth(t) };
+                const time = candidateStart + Math.min(Math.max(.24, distance * .14), segment.dur / 2) * t;
+                if (origins.some(o => o.segment !== stroke && o.segment.shot === "putt"
+                  && o.start <= time && o.end >= time && !clear(body, o.segment.from))) cost += .25;
+                if (reserved.some(r => r.id !== g.id && r.start <= time && r.end >= time
+                  && !clear(body, r.point))) cost += .25;
+              }
+              if (!afterArrival && approach?.kind === "walk") {
+                const time = start + .45 - approach.dur * (1 - t);
+                const body = cupApproach(approach, candidate, t);
+                if (origins.some(o => o.segment !== stroke && o.segment.shot === "putt"
+                  && o.start <= time && o.end >= time && !clear(body, o.segment.from))) cost += .25;
+                if (reserved.some(r => r.id !== g.id && r.start <= time && r.end >= time
+                  && !clear(body, r.point))) cost += .25;
+                if (travel.some(w => {
+                  if (w.g === g || time < w.start || time > w.end) return false;
+                  const t = (time - w.start) / w.segment.dur;
+                  return !clear(body, { x: w.segment.from.x + (w.segment.to.x - w.segment.from.x) * t,
+                    y: w.segment.from.y + (w.segment.to.y - w.segment.from.y) * t });
+                })) cost += .25;
+              }
+            }
+            if (cost >= best) continue;
             // Prefer the same side as the incoming walk and the real ball,
             // so the golfer can step up without crossing a partner at the cup.
             if (!afterArrival) {
@@ -143,7 +185,17 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
           && separation(o.segment.from, turn.from) < 1.45)) {
         const lead = Math.min(.7, 1.24 / Math.max(.1, separation(point, turn.from)));
         const corner = { ...point, lead };
-        if (companyPath(course, turn.from, point, true) && safeCupApproach(course, turn, corner)) point = corner;
+        let clearLead = true;
+        for (let sample = 0; sample <= 24 && clearLead; sample++) {
+          const remaining = CUP_TURN_TIME * sample / 24;
+          const t = 1 - remaining / incomingLeg.dur;
+          const from = { x: incomingLeg.from.x + (incomingLeg.to.x - incomingLeg.from.x) * t,
+            y: incomingLeg.from.y + (incomingLeg.to.y - incomingLeg.from.y) * t };
+          const weight = lead * smooth(1 - remaining / CUP_TURN_TIME);
+          const to = { x: from.x + (point.x - from.x) * weight, y: from.y + (point.y - from.y) * weight };
+          clearLead = companyPath(course, from, to, true);
+        }
+        if (clearLead && companyPath(course, turn.from, point, true) && safeCupApproach(course, turn, corner)) point = corner;
       }
       slots.set(segment, { course, point });
     }

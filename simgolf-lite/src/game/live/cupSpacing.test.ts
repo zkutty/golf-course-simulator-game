@@ -212,6 +212,33 @@ describe("continuous cup traffic", () => {
     g.segIndex = 2; g.segElapsed = 0;
     expect(f.sample()[0]).toMatchObject({ ...ball, shot: "putt", steppingAside: false });
   });
+  it("keeps an incoming partner off the active putter through the last stride", () => {
+    const f = fixture();
+    f.players.splice(2);
+    const [putter, partner] = f.players;
+    const address = { x: 8.980359, y: 8.838667 };
+    const ball = { x: 9.887323, y: 8.91364 };
+    for (const [g, from] of [[putter, address], [partner, ball]] as const) {
+      g.ball = { ...from };
+      g.pos = { ...from };
+      g.segments = g.segments.map(s => ({ ...s, from, to: s.kind === "flight" ? cup : from }));
+    }
+    putter.segments.shift();
+    putter.groupStartedAt = 2;
+    partner.groupStartedAt = .2;
+    partner.segments[0].dur = 3.03;
+    partner.segments.unshift({ kind: "walk", from: { x: 1, y: 9 }, to: { x: 10, y: 9 }, dur: 1.95, holeIndex: 0 });
+    partner.segIndex = 1;
+    for (let step = 0; step <= 14; step++) {
+      partner.segElapsed = step / 100;
+      putter.segElapsed = .15 + partner.segElapsed;
+      const [active, waiting] = f.sample();
+      expect(active).toMatchObject({ ...address, shot: "putt" });
+      readable(active, waiting);
+      expect([waiting.ballX, waiting.ballY]).toEqual([ball.x, ball.y]);
+    }
+  });
+
   it("rounds a short corner before the partner's address and rejoins the booked stroke", () => {
     const f = fixture(), [g, partner] = f.players, ball = g.pos;
     f.players.length = 2;
