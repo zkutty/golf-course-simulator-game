@@ -7,6 +7,7 @@ import { T } from "../../i18n/T";
 import { useI18n } from "../../i18n/useI18n";
 import type { OpeningPlaybackFrame } from "../../game/onboarding/openingDemo";
 import { useFocusTrap } from "../accessibility/useFocusTrap";
+import "./TutorialOverlay.css";
 
 const OpeningDemoDetails = lazy(() => import("./OpeningDemoDetails").then(({ OpeningDemoDetails }) => ({ default: OpeningDemoDetails })));
 
