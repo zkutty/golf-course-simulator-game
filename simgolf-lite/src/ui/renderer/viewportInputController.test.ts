@@ -148,6 +148,17 @@ function keyEvent(key: string, code: string): Event {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("ViewportInputController", () => {
+  it("returns to the player's framing after following a practice guest", () => {
+    const { config, controller, advance } = harness({ cameraSmoothing: false });
+    controller.initializeDefault();
+    const start = controller.cameraSnapshot();
+    controller.update({ ...config, followGolferId: "regular-4" });
+    controller.followTarget({ x: 8, y: 7 });
+    advance(16);
+    expect(controller.cameraSnapshot()).not.toEqual(start);
+    controller.update(config);
+    expect(controller.cameraSnapshot()).toEqual(start);
+  });
   const puttFocus = { id: "putt-1", points: [
     { x: 18.5, y: 11.5, elevation: 0 }, { x: 20.5, y: 12.5, elevation: 0 },
   ] };

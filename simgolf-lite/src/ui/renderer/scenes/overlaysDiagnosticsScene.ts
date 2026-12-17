@@ -1,5 +1,4 @@
-import { createPracticeNeighborScene, type NeighborClock, type NeighborFrame } from "./practiceNeighborScene";
-import type { Translator } from "../../../i18n/context";
+import { createPracticeNeighborScene, type PracticeInput, type NeighborFrame } from "./practiceNeighborScene";
 import { passingPair, practicePath } from "../practicePassers";
 import { practiceResponse } from "../practiceConversation";
 import type { GreenTreeHighlight } from "../../greenTreeReviewModel";
@@ -81,7 +80,7 @@ export interface TerrainPreviewRenderDiagnostics {
 }
 
 export interface OverlayTickInput {
-  readonly practice?: { dtMs: number; zoom: number; passers: boolean; t: Translator; clock?: { current: NeighborClock | null } };
+  readonly practice?: PracticeInput;
   readonly viewportSize?: { width: number; height: number };
   reviewedTree?: GreenTreeHighlight | null;
   firstFairway?: boolean;
@@ -463,7 +462,7 @@ export function createOverlaysDiagnosticsSceneSystem(
       || (round.phase !== "flight" && round.phase !== "awaiting_shot")
       || !(dependencies.atlasReady ?? golfersAtlasReady)()) return;
     if (authority && !authority.openingMarker) {
-      neighborFrames = neighbors.tick(authority, practice.dtMs, input.viewportSize, practice.clock);
+      neighborFrames = neighbors.tick(authority, practice, input.viewportSize);
       if (neighborFrames) return;
     }
     if (!path) return;
@@ -490,6 +489,7 @@ export function createOverlaysDiagnosticsSceneSystem(
     tendedHole = undefined;
     if (speech) speech.visible = false;
     const background = tickPath(input);
+    if (playerShotOverlay) playerShotOverlay.visible = !input.practice?.following;
     const size = input.practice ? Math.min(1.4, Math.max(1, .94 / input.practice.zoom)) : 1;
     const round = authority?.playerRound;
     const pending = round?.phase === "flight" ? round.pendingShot : null;
@@ -497,7 +497,7 @@ export function createOverlaysDiagnosticsSceneSystem(
     const strokeIndex = frame?.strokeIndex ?? 0;
     const motion = strokeIndex ? pending?.greenPutting?.strokes?.[strokeIndex - 1] : pending?.sharedOutcome?.motion;
     const active = pending && frame?.shotId === pending.id && isValidRetainedShotMotionV1(motion);
-    const expected = round?.phase === "awaiting_shot" ? input.playerShotPreview : null;
+    const expected = !input.practice?.following && round?.phase === "awaiting_shot" ? input.playerShotPreview : null;
     const physicalHeightAt = (point: Point) => frozenHeightAt?.(point) ?? input.surfaceHeightAt(point.x + .5, point.y + .5);
     if (!active && !restingPair && !expected?.expectedFlight && !movingOverlay) return;
     ensurePlayerMotionDisplays();

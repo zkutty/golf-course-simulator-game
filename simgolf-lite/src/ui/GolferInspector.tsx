@@ -1,5 +1,7 @@
 import { refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
 import type { SelectedGolferDetail } from "../hooks/useLiveSimulation";
+import type { RegularGolfer } from "../game/livingClub/types";
+import type { Hole } from "../game/models/types";
 import { formatCurrency } from "../i18n/format";
 import { ARCHETYPES } from "../game/live/archetypes";
 import type { GolferArchetypeName } from "../game/live/types";
@@ -38,15 +40,29 @@ function moodLabel(m: number): string {
 // Reads the throttled detail from useLiveSimulation; no per-frame work here.
 export function GolferInspector(props: {
   selected: SelectedGolferDetail | null;
+  regular?: RegularGolfer;
+  holes?: readonly Hole[];
   onClose: () => void;
   following?: boolean;
   onToggleFollow?: () => void;
   setupDifficulty?: number;
 }) {
   const { selected, onClose } = props;
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   if (!selected) return null;
 
+  // A live actor ID is local to a tee sheet. Only its persistent person ID
+  // can identify a club record, even when two guests have the same name.
+  const regular = selected.personId && selected.personId === props.regular?.id ? props.regular : undefined;
+  const status = regular ? t(regular.member ? "practice.people.member" : "practice.people.regular")
+    : selected.personId?.startsWith("guest-") ? t("practice.people.visitor") : undefined;
+  const favorite = regular?.favoriteHoleId ? props.holes?.findIndex(hole => hole.id === regular.favoriteHoleId) : undefined;
+  const history = regular && [
+    t("practice.people.visits", { count: regular.visits }),
+    regular.rounds > 0 && regular.bestToPar !== 99 && Number.isFinite(regular.bestToPar)
+      && t("practice.people.best", { score: toPar(regular.bestToPar) }),
+    favorite != null && favorite >= 0 && t("practice.people.favorite", { hole: props.holes?.[favorite]?.name || favorite + 1 }),
+  ].filter(Boolean).join(" · ");
   const arch = ARCHETYPES[selected.archetype as GolferArchetypeName];
   const moodHue = Math.round(120 * Math.max(0, Math.min(1, selected.mood)));
   const mood = moodLabel(selected.mood);
@@ -69,7 +85,10 @@ export function GolferInspector(props: {
         <span className="cc-golfer-swatch" style={{ background: selected.color }} aria-hidden="true" />
         <div className="cc-golfer-identity">
           <h2>{selected.name}</h2>
-          <div className="cc-golfer-secondary">{arch ? translateCurrent(`livingClub.archetype.${arch.name}`) : selected.archetype}</div>
+          <div className="cc-golfer-secondary">
+            {status && <strong className="cc-golfer-accent" data-testid="golfer-club-status">{status} · </strong>}
+            {arch ? translateCurrent(`livingClub.archetype.${arch.name}`) : selected.archetype}
+          </div>
         </div>
         <button type="button" className="cc-golfer-close" onClick={onClose}
           aria-label={translateCurrent("auto.ui.golferinspector.close")} title={translateCurrent("auto.ui.golferinspector.close")}>
@@ -78,6 +97,8 @@ export function GolferInspector(props: {
           </svg>
         </button>
       </header>
+
+      {history && <div className="cc-golfer-section" data-testid="golfer-club-history">{history}</div>}
 
       <dl className="cc-golfer-stats">
         <Stat name="position" value={holeText} />

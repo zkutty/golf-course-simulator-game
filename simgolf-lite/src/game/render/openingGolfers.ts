@@ -277,10 +277,14 @@ export interface OpeningTransfer {
 
 /** Start the leading walker first on a shared fairway or narrow bridge.
  * Evaluate once at route creation, never from previous frames or wall time. */
-function stagger(a: OpeningTransfer, b: OpeningTransfer) {
+function stagger(a: OpeningTransfer, b: OpeningTransfer, betweenHoles: boolean) {
   if (!a.route || !b.route) return;
   let best = -1;
-  for (const delay of [.16, -.16, .25, -.25, .36, -.36]) {
+  // A full-hole walk can be much longer than a green transfer. Try a
+  // shorter head start first to keep both guests in the camera together.
+  const delays = [.16, -.16, .25, -.25, .36, -.36];
+  if (betweenHoles) delays.unshift(.04, -.04, .08, -.08);
+  for (const delay of delays) {
     const startA = .2 + Math.max(0, -delay);
     const startB = .2 + Math.max(0, delay);
     const span = .8 - Math.abs(delay);
@@ -323,7 +327,7 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
   }
   const active = transfers.get(marker.golferId);
   const other = marker.partner && transfers.get(marker.partner.golferId);
-  if (active && other && marker.index !== 0) stagger(active, other);
+  if (active && other && marker.index !== 0) stagger(active, other, marker.index < 0);
   return transfers;
 }
 

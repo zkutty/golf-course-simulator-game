@@ -101,3 +101,9 @@
 @media (max-width: 768px) {
   .cc-player-pro-panel { position: fixed; }
 }
+
+/* Following a practice guest borrows the shot viewport. The decision stays
+   mounted with its club, power and aim intact until the player returns. */
+.cc-course-pane:has(.cc-practice-people[data-following="true"]) [data-testid="player-shot-hud"] {
+  display: none !important;
+}

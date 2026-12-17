@@ -1,3 +1,4 @@
+import { lieLabel } from "./playerPro/lieLabel";
 import { partnerCard } from "../game/playerPro/practicePartner";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { playerStrokeTimeline } from "../game/playerPro/shotPlayback";
@@ -92,20 +93,6 @@ function constrainedFlight(technique: PlayerShotTechnique): ShotFlightProfile | 
 
 function pointLabel(point: PlayerProPoint | null | undefined): string {
   return point ? `(${point.x.toFixed(1)}, ${point.y.toFixed(1)})` : "—";
-}
-
-const LIE_LABELS: Readonly<Partial<Record<string, MessageKey>>> = {
-  tee: "designDock.terrain.tee", fairway: "designDock.terrain.fairway",
-  rough: "designDock.terrain.rough", deep_rough: "designDock.terrain.deepRough",
-  sand: "designDock.terrain.sand", waste_area: "designDock.terrain.wasteArea",
-  green: "designDock.terrain.green", path: "designDock.terrain.path",
-  water: "designDock.terrain.water", wetland: "designDock.terrain.wetland",
-  cup: "playerPro.shot.lie.cup", out_of_bounds: "playerPro.shot.lie.out_of_bounds",
-};
-
-function lieLabel(lie: string, t: Translator): string {
-  const key = LIE_LABELS[lie];
-  return key ? t(key) : lie;
 }
 
 function rulingLabel(ruling: ShotRuling | null | undefined, t: Translator, trace?: PlayerShotTrace): string {

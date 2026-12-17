@@ -8,10 +8,10 @@ import { openingGolferKit } from "../../openingGolferKit";
 
 const edge = 0x172e30;
 
-function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean) {
+function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kitId?: string) {
   const { feet, waist, chest, head, arms, look, club, grip, bag } = actor;
   const alpha = actor.opacity;
-  const colors = openingGolferKit(actor.golferId, alternate);
+  const colors = openingGolferKit(kitId ?? actor.golferId, alternate);
   const line = (a: Point, b: Point, width: number, color: number) => {
     g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width, color, alpha, cap: "round" });
   };
@@ -109,7 +109,7 @@ export function createOpeningGolfers(alternate = false) {
   return {
     clear() { cache = undefined; },
     draw(g: Graphics, snapshot: Pick<RenderSnapshot,
-      "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion">, ballOffset: number) {
+      "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion">, ballOffset: number, kitIds?: readonly string[]) {
       const { openingMarker: marker, course, rotation, surfaceHeightAt, reducedMotion } = snapshot;
       if (!marker) return;
       if (cache?.course !== course || cache.tiles !== snapshot.effectiveTiles) {
@@ -149,7 +149,8 @@ export function createOpeningGolfers(alternate = false) {
         g.ellipse(actor.center.x + 1.4, actor.center.y + .7, 7.5, 2.8).fill({ color: 0x10291f, alpha: .25 * actor.opacity });
         for (const { ankle } of actor.feet) g.ellipse(ankle.x, ankle.y, 2.4, .88).fill({ color: 0x10291f, alpha: .39 * actor.opacity });
       }
-      for (const actor of group) drawBody(g, actor, alternate);
+      for (const actor of group) drawBody(g, actor, alternate,
+        kitIds && String(kitIds.indexOf(actor.golferId)));
       return group;
     },
   };

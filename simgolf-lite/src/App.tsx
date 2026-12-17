@@ -8,6 +8,7 @@ import { perfProfiler } from "./utils/performanceProfiler";
 import { lastItem } from "./utils/array";
 import "./ui/cozyLayout.css";
 import "./App.css";
+import { practiceRegulars } from "./game/playerPro/neighborRoster";
 import { usePlayerShotPlayback } from "./ui/playerPro/usePlayerShotPlayback";
 import { createPlayerShotPreviewReceiver } from "./ui/playerPro/shotPreviewReceiver";
 import { isValidRetainedShotMotionV1 } from "./game/rules/shotMotion";
@@ -178,7 +179,7 @@ import { courseNotice, pendingCourseMilestone } from "./game/onboarding/courseNo
 import { directTreeYards, recordPublicWeekReview, selectWeekCloseHoleReview, weekCloseReviewTarget, type PublicWeekReview, type WeekCloseHoleReview } from "./game/m49/weekCloseReview";
 const TutorialOverlay = lazy(() => import("./ui/onboarding/TutorialOverlay").then((module) => ({ default: module.TutorialOverlay })));
 const OpeningKeepsakeAction = lazy(() => import("./ui/onboarding/OpeningKeepsakeAction").then(({ OpeningKeepsakeAction }) => ({ default: OpeningKeepsakeAction })));
-const TutorialOffer = lazy(() => import("./ui/onboarding/TutorialOffer").then(({ TutorialOffer }) => ({ default: TutorialOffer })));
+import { TutorialOffer } from "./ui/onboarding/TutorialOffer";
 import {
   advanceTutorialProgress,
   canWatchClassicInvitation,
@@ -1242,6 +1243,8 @@ export default function App() {
     [playerPro, playerProSocialBuilder, world],
   );
   const activePlayerRound = playerPro.activeRound;
+  const practicePeople = useMemo(() => practiceRegulars({ livingClub: world.livingClub, enterprise: world.enterprise }),
+    [world.livingClub, world.enterprise]);
   const playerRoundLocksEditing = (!!activePlayerRound && activePlayerRound.phase !== "round_complete" && activePlayerRound.phase !== "conceded") || Boolean(playerPro.activeChallengeGroupRound);
   useEffect(() => {
     if (screen !== "game" || playerRoundLocksEditing) return;
@@ -2531,8 +2534,17 @@ export default function App() {
         }
         return;
       }
-      if (editingOrControl || flow.modal || flow.paused || flow.base !== "in-game") return;
+      if (flow.modal || flow.paused || flow.base !== "in-game") return;
       const bindings = appProfile.accessibility.keybindings;
+      if (editingOrControl) {
+        // Follow keeps keyboard focus on its button during long walks. Leave
+        // every other control shortcut alone, including in text fields.
+        if (target?.closest(".cc-practice-people") && eventMatchesBinding(event, bindings.quicksave)) {
+          event.preventDefault();
+          void quickSave();
+        }
+        return;
+      }
       if (eventMatchesBinding(event, bindings.pause)) {
         event.preventDefault();
         toggleClock();
@@ -6538,16 +6550,14 @@ export default function App() {
         </Suspense>
       )}
       {showTutorialOffer && !flow.paused && (
-        <Suspense fallback={<LoadingCard label={t("tutorial.offer.title")} context={contextualUiTheme} />}>
-          <TutorialOffer
-            profile={world.experienceProfile ?? "classic"}
-            onAccept={() => beginTutorial()}
-            onSkip={() => {
-              updateAppProfile({ tutorialOffered: true });
-              setShowTutorialOffer(false);
-            }}
-          />
-        </Suspense>
+        <TutorialOffer
+          profile={world.experienceProfile ?? "classic"}
+          onAccept={() => beginTutorial()}
+          onSkip={() => {
+            updateAppProfile({ tutorialOffered: true });
+            setShowTutorialOffer(false);
+          }}
+        />
       )}
       {primaryNotice === "advisor" && advisorMessage && (
         <Suspense fallback={null}><AdvisorCard
@@ -6738,6 +6748,7 @@ export default function App() {
                 playerRound={activePlayerRound}
                 playerShotAim={playerShotAim}
                 practiceClock={playerPlayback.practiceClock}
+                practicePeople={practicePeople}
                 practicePaused={flow.paused || Boolean(flow.modal) || showPlayerPro || screen !== "game"}
                 playerShotPlaybackRef={playerPlayback.frameRef}
                 playerShotFirstPaintRef={playerPlayback.firstPaintRef}
@@ -7099,6 +7110,8 @@ export default function App() {
               style={{ position: "absolute", left: 14, top: 58, zIndex: 45, padding: "9px 12px", borderRadius: 10, background: "rgba(24, 33, 26, 0.92)", color: "#f5f5f0", boxShadow: "0 6px 22px rgba(0,0,0,0.35)", fontFamily: "Nunito, system-ui, sans-serif", fontSize: 12, fontWeight: 700 }}
             >{t("loading.golferInspector")}</div>}><GolferInspector
               selected={live.status.selected}
+              holes={course.holes}
+              regular={practicePeople.find(person => person.id === live.status.selected?.personId)}
               setupDifficulty={computeRatingForSetup(course, live.status.selected.teeSet, live.status.selected.pinRotation).pinDifficultyDelta}
               following={followSelected}
               onToggleFollow={() => setFollowSelected((following) => !following)}

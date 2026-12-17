@@ -163,8 +163,21 @@ export interface PlayerRoundOpponent {
   projectedStrokes: number;
 }
 
-/** A private neighboring group saves only its deterministic playback cursor. */
+/** Scores are ordered by the two stable golfer IDs. A pickup is never scored as a hole-out. */
+export interface NeighborScore {
+  holeId: string;
+  index: number;
+  par: number;
+  strokes: [number | null, number | null];
+}
+
+/** The shot plan is rebuilt from the practice round and the pair's visit. */
 export interface NeighborCursor {
+  slot?: number;
+  golferIds?: [string, string];
+  legacy?: boolean;
+  card?: NeighborScore[];
+  transferProgress?: number;
   holeId: string;
   visit: number;
   turn: number;

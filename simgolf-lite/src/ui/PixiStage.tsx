@@ -1,3 +1,6 @@
+import { PracticeGolferInspector, type PracticeGolferDetail } from "./playerPro/PracticeGolferInspector";
+import { pickPracticeGolfer, type PracticeGallery } from "./playerPro/practiceGallery";
+import type { RegularGolfer } from "../game/livingClub/types";
 import type { GreenTreeHighlight } from "./greenTreeReviewModel";
 import { indexPaintPreview } from "../game/render/parklandSightlines";
 import type { PlacementContext, PlacementReceipt } from "../game/render/placementFeedback";
@@ -592,6 +595,7 @@ export interface PixiStageProps {
   playerRound?: PlayerPlayableRound | null;
   playerShotAim?: PlayerProPoint | null;
   practicePaused?: boolean;
+  practicePeople?: readonly RegularGolfer[];
   practiceClock?: { current: import("./renderer/scenes/practiceNeighborScene").NeighborClock | null };
   playerShotPlaybackRef?: React.RefObject<PlayerShotPlaybackFrame | null>;
   playerShotFirstPaintRef?: { current: PlayerShotPlaybackFrame | null };
@@ -1497,6 +1501,31 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const worldPointToScreen = useCallback((x: number, y: number, elevation = 0) =>
     viewportInputControllerRef.current?.worldPointToScreen(x, y, elevation) ?? { x: 0, y: 0 }, []);
 
+  const [guests, setGuests] = useState<PracticeGolferDetail[]>([]);
+  const [inspected, setInspected] = useState<string | null>(null);
+  const [followingGuest, setFollowingGuest] = useState(false);
+  const guestRound = props.playerRound?.practicePartner && props.showGolfers !== false
+    && !props.reducedMotion && props.animationsEnabled !== false
+    && (props.playerRound.phase === "flight" || props.playerRound.phase === "awaiting_shot")
+    ? props.playerRound.id : null;
+  const gallery = useMemo<PracticeGallery>(() => ({ targets: [], selected: null, publish: setGuests,
+    roundId: guestRound }), [guestRound]);
+  const selectGuest = useCallback((id: string | null) => {
+    setInspected(id);
+    setFollowingGuest(false);
+  }, []);
+  const picked = guestRound && guests.some(person => person.id === inspected) ? inspected : null;
+  const tracking = followingGuest && !cameraState && !props.referenceCamera ? picked : null;
+  useLayoutEffect(() => {
+    gallery.selected = picked;
+    if (inspected && !picked) selectGuest(null);
+  }, [gallery, inspected, picked, selectGuest]);
+  useLayoutEffect(() => {
+    gallery.targets.length = 0;
+    setGuests([]);
+    selectGuest(null);
+  }, [gallery, guestRound, selectGuest]);
+
   const viewportInputConfig = useMemo<ViewportInputConfig>(() => ({
     course,
     rotation,
@@ -1515,8 +1544,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
       ? props.openingMarker.ball ?? props.openingMarker.golfer
       : null,
     onOpeningFollowCanceled: props.onOpeningFollowCanceled,
-    followGolferId: props.followSelected && !cameraState && !props.referenceCamera ? props.selectedGolferId : null,
-    onGolferFollowCanceled: props.onGolferFollowCanceled,
+    followGolferId: tracking ?? (props.followSelected && !cameraState && !props.referenceCamera ? props.selectedGolferId : null),
+    onGolferFollowCanceled: tracking ? () => setFollowingGuest(false) : props.onGolferFollowCanceled,
     puttCloseUp: Boolean(props.puttCloseUp && props.playerRound?.phase === "flight"
       && !props.reducedMotion && !props.referenceCamera && !showGridOverlays),
     onPuttCloseUpCanceled: props.onPuttCloseUpCanceled,
@@ -1526,6 +1555,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
     onViewChange,
     onFlyoverEnd: () => setFlyoverCard(null),
     onPrimaryPointer: (event, controller) => {
+      if (guestRound && !props.practicePaused) {
+        const id = pickPracticeGolfer(gallery.targets, event.global);
+        if (id) { selectGuest(id); return; }
+        if (tracking) return;
+      }
       if (props.showGolfers !== false && onPickGolfer && !cameraState && liveActive && golfersRef?.current?.length) {
         const iso = controller.screenToIsoPlane(event.global.x, event.global.y);
         if (iso) {
@@ -1594,6 +1628,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     onCommitTerrainStroke, onPreviewFineGreenStroke, onPreviewSurfaceFeatureEdit,
     onPreviewTerrainStroke, onViewChange, onPickGolfer, props.animationsEnabled, props.cameraSmoothing, props.reducedMotion, props.edgeScroll,
     props.edgeScrollSpeed, props.graphicsQuality, props.keybindings, props.onCameraUpdate,
+    tracking, guestRound, props.practicePaused, gallery, selectGuest,
     props.onOpeningFollowCanceled, props.followSelected, props.selectedGolferId, props.referenceCamera, props.onGolferFollowCanceled, onSurfaceFeatureSelectionChange, props.openingWatch, props.openingFollow, props.openingMarker,
     props.puttCloseUp, props.onPuttCloseUpCanceled, props.playerRound?.phase,
     props.playableShotMode, props.resolutionScale, props.showGolfers, rotation,
@@ -1642,7 +1677,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         return hudBounds;
       },
       followOcclusion: () => {
-        const inspector = element.closest(".cc-course-pane")?.querySelector(".cc-golfer-inspector") ?? null;
+        const inspector = element.closest(".cc-course-pane")?.querySelector('.cc-golfer-inspector, .cc-practice-window[data-open="true"]') ?? null;
         if (!inspector) return null;
         const now = performance.now();
         const viewport = `${app.screen.width}:${app.screen.height}`;
@@ -1680,6 +1715,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     if (import.meta.env.MODE !== "e2e" || !appReady) return;
     const api = {
       viewportInputState: () => viewportInputControllerRef.current?.snapshot() ?? null,
+      practiceTargets: () => gallery.targets,
       fitWholeCourse: () => fitWholeCourse(true),
       fitDefaultView: () => fitDefaultView(true),
       sceneComposition: () => courseSceneComposition ?? null,
@@ -1959,6 +1995,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     };
   }, [
     activeShotRoute,
+    gallery,
     appReady,
     applyCamera,
     atlasContext,
@@ -4179,12 +4216,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
       // The camera moves under a stationary pointer during Follow. An idle
       // paint price can otherwise cover the ball. Active strokes keep their quote.
       const followingShot = tickerFollowSelected && selectedGolfer?.ballMotion?.active;
-      const paintTarget = !followingShot && editorMode === "PAINT" && onCommitTerrainStroke && paintHover.current?.quote === onPreviewTerrainStroke
+      const paintTarget = !guestRound && !followingShot && editorMode === "PAINT" && onCommitTerrainStroke && paintHover.current?.quote === onPreviewTerrainStroke
         ? paintHover.current : null;
       if (props.firstFairway && paintTarget?.tile !== lastHover) {
         lastHover = paintTarget?.tile;
         hoverMask = lastHover ? indexPaintPreview([lastHover], projectEdit) : undefined;
       }
+      gallery.targets.length = 0;
       overlaysDiagnostics?.tick({
         viewportSize: app.screen,
         reviewedTree: props.reviewedTree,
@@ -4219,11 +4257,19 @@ export function PixiStage(requestedProps: PixiStageProps) {
         practice: currentRenderSnapshotRef.current.playerRound?.practicePartner ? {
           dtMs: props.practicePaused || document.hidden || playerShotFirstPaintRef?.current ? 0 : dtMs,
           passers: tickerShowGolfers !== false && !(liveActive && golfersRef?.current?.length),
-          zoom: viewportCamera().zoom, t, clock: props.practiceClock,
+          zoom: viewportCamera().zoom, t, clock: props.practiceClock, people: props.practicePeople, gallery, following: !!tracking,
         } : undefined,
         playerShotPlayback: playerShotPlaybackRef?.current ?? null,
         playerShotPreview: tickerPlayerShotPreview,
       });
+      if (tracking) {
+        const actor = gallery.targets.find(p => p.id === tracking);
+        if (actor) {
+          const point = actor.ball ?? actor.foot;
+          const x = point.x + .5, y = point.y + .5;
+          controller?.followTarget({ x, y }, { elevation: surfaceHeightAt(x, y), movingBall: !!actor.ball });
+        }
+      }
       const displayedShot = overlaysDiagnostics?.playerShotPlayback() ?? null;
       if (displayedShot && playerShotFirstPaintRef?.current && playerShotFirstPaintRef.current === playerShotPlaybackRef?.current) {
         playerShotFirstPaintRef.current = null;
@@ -4373,7 +4419,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     return () => {
       app.ticker?.remove(tick);
     };
-  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerReadLivePopulation, tickerOnFrameTime, props.practiceClock, props.practicePaused, t, viewportCamera, playerShotPlaybackRef, playerShotFirstPaintRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
+  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerReadLivePopulation, tickerOnFrameTime, guestRound, gallery, tracking, props.practicePeople, props.practiceClock, props.practicePaused, t, viewportCamera, playerShotPlaybackRef, playerShotFirstPaintRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
 
   useEffect(() => {
     const app = appRef.current;
@@ -4463,6 +4509,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
           touchAction: "none",
         }}
       />
+      {guestRound && !props.practicePaused && guests.length > 0 && (
+        <PracticeGolferInspector golfers={guests} selectedId={picked} following={!!tracking}
+          onSelect={selectGuest} onFollow={setFollowingGuest} />
+      )}
       {!rendererPresented && !rendererError && <LoadingCard embedded label={t("renderer.loading")} />}
       {rendererError && (
         <div

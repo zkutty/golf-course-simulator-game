@@ -1,12 +1,26 @@
+import { MAX_ESTATE_HOLES } from "../models/courseLayouts";
 import type { NeighborCursor } from "../models/playerProTypes";
 
 export const GAP = 5200;
 export const MAX_VISITS = 100000;
 
+const fraction = (v: number) => Number.isFinite(v) && v >= 0 && v <= 1;
+const validId = (id: string) => typeof id === "string" && id.length > 0 && id.length <= 512;
+
 export function validNeighbor(cursor: NeighborCursor) {
-  return cursor && typeof cursor.holeId === "string" && cursor.holeId.length > 0
-    && Number.isSafeInteger(cursor.visit) && cursor.visit > 0 && cursor.visit <= MAX_VISITS
-    && Number.isSafeInteger(cursor.turn) && cursor.turn >= 0 && cursor.turn <= 256
-    && Number.isFinite(cursor.phase) && cursor.phase >= 0 && cursor.phase <= 1
-    && Number.isFinite(cursor.waitMs) && cursor.waitMs >= 0 && cursor.waitMs <= GAP;
+  if (!cursor || !validId(cursor.holeId)
+    || !Number.isSafeInteger(cursor.visit) || cursor.visit < 1 || cursor.visit > MAX_VISITS
+    || !Number.isSafeInteger(cursor.turn) || cursor.turn < 0 || cursor.turn > 256
+    || !fraction(cursor.phase) || !Number.isFinite(cursor.waitMs) || cursor.waitMs < 0 || cursor.waitMs > GAP) return false;
+  const { slot, golferIds, card, legacy, transferProgress } = cursor;
+  // Pre-scorecard saves carry the original visitors' turn and phase only.
+  if (slot === undefined) return golferIds === undefined && card === undefined && legacy === undefined && transferProgress === undefined;
+  if ((slot !== 0 && slot !== 1) || (legacy !== undefined && legacy !== true)
+    || !Array.isArray(golferIds) || golferIds.length !== 2 || !golferIds.every(validId) || golferIds[0] === golferIds[1]
+    || !Array.isArray(card) || card.length > MAX_ESTATE_HOLES
+    || (transferProgress !== undefined && (!fraction(transferProgress) || !card.length || cursor.turn || cursor.phase || cursor.waitMs))) return false;
+  return card.every(row => row && validId(row.holeId) && Number.isInteger(row.index) && row.index >= 0 && row.index < MAX_ESTATE_HOLES
+    && Number.isInteger(row.par) && row.par > 0 && row.par <= 10
+    && Array.isArray(row.strokes) && row.strokes.length === 2
+    && row.strokes.every(s => s === null || (Number.isInteger(s) && s > 0 && s <= 256)));
 }

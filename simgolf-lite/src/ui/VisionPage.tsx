@@ -6,7 +6,7 @@ import "./VisionPage.css";
 
 registerVisionIntroCatalog();
 
-const AdvisorPortrait = lazy(() => import("./onboarding/AdvisorPresenter").then(({ AdvisorPortrait }) => ({ default: AdvisorPortrait })));
+const AdvisorPortrait = lazy(() => import("./onboarding/AdvisorPortrait").then(({ AdvisorPortrait }) => ({ default: AdvisorPortrait })));
 
 // The portrait sheet is shared with the tutorial and sits below the biome
 // gallery. Reserve its space, then request it as the reader approaches.

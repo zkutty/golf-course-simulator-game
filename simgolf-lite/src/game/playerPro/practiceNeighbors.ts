@@ -1,41 +1,108 @@
 import { GAP, MAX_VISITS, validNeighbor } from "./neighborCursor";
+import { legacyNeighborRoster, neighborRoster, type NeighborIdentity } from "./neighborRoster";
 import { stableGolferSeed } from "../live/capabilities";
+import type { RegularGolfer } from "../livingClub/types";
 import type { Course, Point } from "../models/types";
-import type { NeighborCursor, PlayerPlayableRound } from "../models/playerProTypes";
+import type { NeighborCursor, NeighborScore, PlayerPlayableRound } from "../models/playerProTypes";
 import { resolveCourseSetup } from "../models/courseSetup";
 import { planSelectedPair } from "../onboarding/invitedPreview";
 import { localHoleEligibility } from "../onboarding/localHole";
 import { advanceOpeningPlaybackPhase, openingShots, projectOpeningTurn } from "../onboarding/openingDemo";
 
+const TEE_INTERVAL_MS = 2700;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+type Roster = [NeighborIdentity, NeighborIdentity];
+type Stop = { id: string; index: number; par: number; tee: Point; pin: Point; seed: number };
 
-function plan(course: Course, index: number, par: number, seed: number, visit: number) {
-  const pair = planSelectedPair(course, { runSeed: seed }, index, true, { par, visits: visit, golferNamespace: "neighbor-" + index });
+function plan(course: Course, stop: Stop, visit: number, players?: Roster) {
+  const pair = planSelectedPair(course, { runSeed: stop.seed }, stop.index, true, {
+    par: stop.par, visits: visit, ...(players ? { players } : { golferNamespace: "neighbor-" + stop.index }),
+  });
   if (!pair) return;
   const shots = openingShots(pair.evidence);
   if (!shots.length || shots.some(row => !row.shot.motion)) return;
-  return { evidence: pair.evidence, shots };
+  const scores = pair.evidence.group.map(player => ({
+    name: player.name, strokes: player.strokes,
+    holed: shots.filter(s => s.golferId === player.id).at(-1)?.shot.motion?.events.at(-1)?.kind === "hole_out",
+  }));
+  return { evidence: pair.evidence, shots, scores };
 }
 
 export interface NeighborGroup {
   course: Course;
+  slot: number;
   index: number;
   par: number;
   seed: number;
+  roster: Roster;
+  rosterFor: (visit: number) => Roster;
+  route: Stop[];
   cursor: NeighborCursor;
   exhausted?: boolean;
+  previous?: ReturnType<typeof priorHole>;
   plan: NonNullable<ReturnType<typeof plan>>;
 }
 
-/** The public simulation still owns its own tee sheet. Only draw private
- * practice on other open holes of this layout, never a second copy of ours. */
-export function startNeighbors(course: Course, round: PlayerPlayableRound, runSeed: number) {
+function priorHole(index: number, played: NeighborGroup["plan"]) {
+  return { index, shots: played.shots, thoughts: played.evidence.group.map(g => g.thought) };
+}
+
+function score(group: NeighborGroup): NeighborScore {
+  const [a, b] = group.plan.scores;
+  return { holeId: group.cursor.holeId, index: group.index, par: group.par,
+    strokes: [a.holed ? a.strokes : null, b.holed ? b.strokes : null] };
+}
+
+function golferIds([a, b]: Roster): [string, string] { return [a.id, b.id]; }
+
+/** Recreate the same pair even if their first hole has already been vacated. */
+function createGroup(course: Course, route: Stop[], slot: number, rosterFor: NeighborGroup["rosterFor"], saved?: NeighborCursor) {
+  const cursor: NeighborCursor = saved ? { ...saved } : {
+    holeId: route[0]!.id, visit: 1, turn: 0, phase: 0, waitMs: slot * TEE_INTERVAL_MS,
+  };
+  const legacy = saved && (saved.slot === undefined || saved.legacy);
+  const card = cursor.card ?? [];
+  const pos = route.findIndex(stop => stop.id === cursor.holeId);
+  if (pos < 0 || card.length < pos || card.length > pos + 1 || card.some((row, i) => {
+    const stop = route[i];
+    return !stop || stop.id !== row.holeId || stop.index !== row.index || stop.par !== row.par;
+  })) return;
+  const stop = route[pos]!;
+  const original = legacy ? plan(course, route[0]!, cursor.visit) : undefined;
+  if (legacy && !original) return;
+  const roster = original ? legacyNeighborRoster(original.evidence, cursor.visit) : rosterFor(cursor.visit);
+  if (cursor.golferIds?.some((id, i) => id !== roster[i]!.id)) return;
+  const current = original && !pos ? original : plan(course, stop, cursor.visit, roster);
+  if (!current || cursor.turn > current.shots.length) return;
+  const finished = cursor.turn === current.shots.length;
+  if (saved?.slot !== undefined && card.length !== pos + Number(finished)) return;
+  if ((cursor.transferProgress !== undefined && !pos) || (cursor.waitMs && !finished && (pos || cursor.turn || cursor.phase))) return;
+  cursor.slot = slot;
+  cursor.golferIds = golferIds(roster);
+  if (legacy) cursor.legacy = true;
+  const group: NeighborGroup = { course, slot, route, index: stop.index, par: stop.par, seed: stop.seed,
+    cursor, roster, rosterFor, plan: current };
+  if (pos > 0) {
+    // Keep the same recent-shot history across a mid-walk save. Only the
+    // previous stop is needed, regardless of the length of the circuit.
+    const stopBefore = route[pos - 1]!;
+    const prior = pos === 1 && original ? original : plan(course, stopBefore, cursor.visit, roster);
+    if (prior) group.previous = priorHole(stopBefore.index, prior);
+  }
+  // Treat rows as immutable so a later score cannot change a prior quicksave.
+  cursor.card = finished ? [...card.slice(0, pos), score(group)] : card;
+  return group;
+}
+
+/** Only use open, published holes in this layout. The two nearest eligible
+ * starts feed a shared circuit in published order, skipping the player's hole. */
+export function startNeighbors(course: Course, round: PlayerPlayableRound, runSeed: number, regulars: readonly RegularGolfer[] = []) {
   const home = round.course.holes[round.currentHoleIndex];
-  const groups: NeighborGroup[] = [];
-  if (!home?.tee || !home.pin || !round.opponent || !round.practicePartner || round.kind !== "exhibition"
-    || course.holes.length < 2) return groups;
+  const opponent = round.opponent;
+  if (!home?.tee || !home.pin || !opponent || !round.practicePartner || round.kind !== "exhibition"
+    || course.holes.length < 2) return [];
   const layout = course.layouts?.find(row => row.id === round.course.courseId);
-  if (course.layouts?.length && layout?.state !== "open") return groups;
+  if (course.layouts?.length && layout?.state !== "open") return [];
   const occupied = [home.tee, home.pin];
   const candidates = course.holes.flatMap((hole, index) => {
     const id = hole.id ?? `hole-${index + 1}`;
@@ -45,50 +112,112 @@ export function startNeighbors(course: Course, round: PlayerPlayableRound, runSe
     const near = Math.min(...occupied.flatMap(p => [distance(tee, p), distance(pin, p)]));
     return near <= 36 ? [{ index, id, tee, pin, near }] : [];
   }).sort((a, b) => a.near - b.near);
+  const stops: Stop[] = [];
   for (const { index, id, tee, pin } of candidates) {
-    if (groups.length >= 2) break;
-    if (occupied.some(p => distance(tee, p) < 4 || distance(pin, p) < 4)) continue;
+    if (stops.some(stop => stop.id === id) || occupied.some(p => distance(tee, p) < 4 || distance(pin, p) < 4)) continue;
     const safety = localHoleEligibility(course, index);
     if (!safety.canOpen) continue;
     const seed = stableGolferSeed(`${runSeed}:${round.id}:${id}`, runSeed);
-    const saved = Array.isArray(round.neighbors) && round.neighbors.find(row => validNeighbor(row) && row.holeId === id);
-    const cursor = saved ? { ...saved } : { holeId: id, visit: 1, turn: 0, phase: 0, waitMs: groups.length * 2700 };
-    const first = plan(course, index, safety.par, seed, cursor.visit);
-    if (!first) continue;
-    if (cursor.turn > first.shots.length) { cursor.turn = 0; cursor.phase = 0; cursor.waitMs = 0; }
     occupied.push(tee, pin);
-    groups.push({ course, index, seed, par: safety.par, cursor, plan: first });
+    stops.push({ id, index, tee, pin, seed, par: safety.par });
   }
-  return groups;
+  const starts = stops.slice(0, 2);
+  const order = (s: Stop) => layout ? layout.publishedHoleIds.indexOf(s.id) : s.index;
+  stops.sort((a, b) => order(a) - order(b));
+  const seed = stableGolferSeed(`${runSeed}:${round.id}`, runSeed);
+  const create = (saved?: NeighborCursor[]) => starts.flatMap((first, slot) => {
+    const start = stops.indexOf(first);
+    const route = [...stops.slice(start), ...stops.slice(0, start)];
+    const cursor = saved?.find(row => row.slot === undefined ? row.holeId === first.id : row.slot === slot);
+    if (saved && !cursor) return [];
+    const group = createGroup(course, route, slot, visit => neighborRoster(regulars, opponent.id, seed, slot, visit), cursor);
+    return group ? [group] : [];
+  });
+  const saved = round.neighbors;
+  if (Array.isArray(saved) && saved.length === starts.length && saved.every(validNeighbor)
+    && new Set(saved.map(c => c.holeId)).size === saved.length) {
+    const restored = create(saved);
+    if (restored.length === starts.length) return restored;
+  }
+  return create();
 }
 
-/** Each group owns its own clock. A rest is shown before a handoff, and
- * a new visit never inherits an old player's strokes or ball. */
-export function advanceNeighbor(group: NeighborGroup, dtMs: number) {
-  if (group.exhausted) return;
+function transfer(group: NeighborGroup) {
+  const { cursor, route } = group;
+  const progress = cursor.transferProgress;
+  if (progress === undefined) return;
+  const i = cursor.card!.length;
+  return { from: route[i - 1]!.pin, to: route[i]!.tee, progress };
+}
+
+function advanceTurn(group: NeighborGroup, dt: number) {
   const c = group.cursor;
-  const dt = Number.isFinite(dtMs) ? Math.max(0, Math.min(100, dtMs)) : 0;
-  if (dt && c.waitMs > 0) c.waitMs = Math.max(0, c.waitMs - dt);
-  else if (dt && c.turn === group.plan.shots.length) {
-    const next = c.visit < MAX_VISITS && plan(group.course, group.index, group.par, group.seed, c.visit + 1);
-    // A missing retained shot cannot be repaired by re-solving the same
-    // deterministic visit on every render frame.
-    if (!next) { group.exhausted = true; return; }
-    group.plan = next;
-    c.visit++; c.turn = 0; c.phase = 0;
-  } else if (dt && c.phase >= 1) {
+  const trip = transfer(group);
+  if (trip) {
+    const duration = Math.max(1600, distance(trip.from, trip.to) * (220 + group.slot * 18));
+    const progress = trip.progress + dt / duration;
+    if (progress >= 1) delete c.transferProgress;
+    else c.transferProgress = progress;
+  } else if (c.waitMs > 0) c.waitMs = Math.max(0, c.waitMs - dt);
+  else if (c.turn === group.plan.shots.length) return;
+  else if (c.phase >= 1) {
     c.turn++; c.phase = 0;
-    if (c.turn === group.plan.shots.length) c.waitMs = GAP;
-  } else if (dt) {
-    c.phase = advanceOpeningPlaybackPhase(group.plan.shots, c.turn, c.phase, dt, 1.22);
+    if (c.turn === group.plan.shots.length) {
+      c.card = [...c.card!, score(group)];
+      c.waitMs = GAP;
+    }
+  } else c.phase = advanceOpeningPlaybackPhase(group.plan.shots, c.turn, c.phase, dt, 1.22);
+}
+
+function changeHole(group: NeighborGroup) {
+  const c = group.cursor;
+  const leg = c.card!.length % group.route.length;
+  const next = group.route[leg]!;
+  const visit = c.visit + Number(!leg);
+  const roster = leg ? group.roster : group.rosterFor(visit);
+  const current = visit <= MAX_VISITS && plan(group.course, next, visit, roster);
+  if (!current) { group.exhausted = true; return; }
+  group.previous = leg ? priorHole(group.index, group.plan) : undefined;
+  if (leg) c.transferProgress = 0;
+  else {
+    delete c.legacy;
+    c.card = [];
+    c.visit = visit;
+    c.waitMs = group.slot * TEE_INTERVAL_MS;
+    c.golferIds = golferIds(roster);
+    group.roster = roster;
   }
-  if (!c.turn && c.waitMs) return;
-  const { evidence, shots } = group.plan;
+  c.holeId = next.id;
+  c.turn = 0;
+  c.phase = 0;
+  group.index = next.index;
+  group.par = next.par;
+  group.seed = next.seed;
+  group.plan = current;
+}
+
+function frame(group: NeighborGroup) {
+  const c = group.cursor;
+  if (group.exhausted || (!c.turn && c.waitMs)) return;
+  const { evidence, shots, scores } = group.plan;
   const marker = projectOpeningTurn(evidence, shots, c.turn, c.phase);
   if (!marker) return;
-  const scores = marker.complete ? evidence.group.map(player => ({
-    name: player.name, strokes: player.strokes,
-    holed: shots.filter(s => s.golferId === player.id).at(-1)?.shot.motion?.events.at(-1)?.kind === "hole_out",
-  })) : undefined;
-  return { marker, scores, alpha: marker.complete ? Math.min(1, c.waitMs / 800) : 1 };
+  const leaving = marker.complete && c.card!.length === group.route.length;
+  return { marker, transfer: transfer(group), scores: marker.complete ? scores : undefined,
+    alpha: leaving ? Math.min(1, c.waitMs / 800) : 1 };
+}
+
+/** Each pair owns its clock. Reserve the next holes before moving anyone so
+ * two finished pairs can exchange greens without ever sharing a tee time. */
+export function advanceNeighbors(groups: NeighborGroup[], dtMs: number) {
+  const dt = Number.isFinite(dtMs) ? Math.max(0, Math.min(100, dtMs)) : 0;
+  if (dt) {
+    for (const group of groups) if (!group.exhausted) advanceTurn(group, dt);
+    const ready = groups.filter(g => !g.exhausted && !g.cursor.waitMs && g.cursor.turn === g.plan.shots.length);
+    for (const group of ready) {
+      const next = group.route[group.cursor.card!.length % group.route.length]!;
+      if (!groups.some(g => !g.exhausted && !ready.includes(g) && g.cursor.holeId === next.id)) changeHole(group);
+    }
+  }
+  return groups.map(frame);
 }

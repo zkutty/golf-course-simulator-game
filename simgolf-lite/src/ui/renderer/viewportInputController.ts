@@ -148,7 +148,7 @@ export interface ViewportInputConfig {
   openingFocus?: Point | null;
   onOpeningFollowCanceled?: () => void;
   /** Set only after an explicit public-golfer Follow action. */
-  followGolferId?: number | null;
+  followGolferId?: number | string | null;
   onGolferFollowCanceled?: () => void;
   puttCloseUp?: boolean;
   onPuttCloseUpCanceled?: () => void;
@@ -377,7 +377,8 @@ export class ViewportInputController {
   private watchId?: string;
   private watchReturn?: ViewportInputFrame;
   private openingSaved: { cx: number; cy: number; zoom: number } | null = null;
-  private followedGolferId: number | null = null;
+  private followedGolferId: number | string | null = null;
+  private practiceReturn: ViewportInputFrame | null = null;
   private golferFollowCanceled = false;
   private liveFollowFocus: { point: Point; elevation: number; movingBall: boolean; leading: boolean } | null = null;
   private followPreferredZoom: number | null = null;
@@ -441,6 +442,17 @@ export class ViewportInputController {
     }
     if (config.cameraState || config.openingWatch || config.openingFollow || config.followGolferId != null) this.endPuttCloseUp();
     if (config.followGolferId !== this.config.followGolferId) {
+      // Practice shares the viewport with a playable shot. Closing Follow
+      // restores its framing unless the player deliberately took the camera.
+      if (typeof config.followGolferId === "string") {
+        this.hover = null;
+        this.ports.overlay()?.setHover(null);
+        this.config.updateCursor?.(null);
+        this.practiceReturn ??= { center: { x: this.camera.cx, y: this.camera.cy }, zoom: this.camera.zoom };
+      } else if (this.practiceReturn) {
+        if (!config.cameraState && !this.golferFollowCanceled) this.setFrame(this.practiceReturn, true, true);
+        this.practiceReturn = null;
+      }
       this.followedGolferId = null;
       this.liveFollowFocus = null;
       this.followPreferredZoom = null;
@@ -1305,6 +1317,7 @@ export class ViewportInputController {
     if (this.config.followGolferId == null || this.golferFollowCanceled) return;
     // Latch immediately: the live renderer may tick before React receives the
     // cancellation, and must not pull a manual pan back to the golfer.
+    this.practiceReturn = null;
     this.golferFollowCanceled = true;
     this.followedGolferId = null;
     this.liveFollowFocus = null;
@@ -1858,8 +1871,8 @@ export class ViewportInputController {
   };
 
   private handleStagePointerMove = (event: PIXI.FederatedPointerEvent): void => {
-    // Recorded play is read-only. Keep the editor diamond off the shot.
-    if (this.config.openingWatch) return;
+    // Do not display an editor quote while watching a shot or guest.
+    if (this.config.openingWatch || typeof this.config.followGolferId === "string") return;
     const tile = this.screenToTile(event.global.x, event.global.y);
     this.hover = tile;
     const changed = this.ports.overlay()?.setHover(tile) ?? true;
