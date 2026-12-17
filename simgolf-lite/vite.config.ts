@@ -44,6 +44,21 @@ export default defineConfig({
   base: process.env.VITE_BASE ?? "/",
   plugins: [
     pruneRootAudioFromBuild(),
+    {
+      name: "coursecraft-early-loading-screen",
+      apply: "build",
+      // Vite inserts blocking app styles in the head. Put them after the
+      // static status so a delayed stylesheet cannot hide the retry link.
+      transformIndexHtml: {
+        order: "post",
+        handler(html) {
+          const styles = /<link\s+rel="stylesheet"[^>]*>/g;
+          const links = html.match(styles);
+          if (!links) return html;
+          return html.replace(styles, "").replace("</body>", () => links.join("\n") + "\n  </body>");
+        },
+      },
+    },
     react(),
     ...(sentryBuildEnabled ? [sentryVitePlugin({
       org: process.env.SENTRY_ORG,

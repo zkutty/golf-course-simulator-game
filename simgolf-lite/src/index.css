@@ -48,6 +48,7 @@
 
 
 :root {
+  --course-entry-ready: 1;
   --font-heading: "Merriweather", Georgia, serif;
   --font-body: "Nunito", system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
 
