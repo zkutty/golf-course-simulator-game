@@ -1051,7 +1051,11 @@ function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: Pla
   // surfaces keep their existing landing search across multiple cells.
   const edge = course.yardsPerTile >= 8 && yards <= 40
     && ((from.x >= x + 1 && !green(x + 1, y)) || (from.y >= y + 1 && !green(x, y + 1)));
-  if (!stalled && !exposed && !seam && !narrow && !edge && (green(x - 1, y) || green(x + 1, y) || green(x, y - 1) || green(x, y + 1))) return null;
+  // A short bunker return still needs a physical landing search when the
+  // cup has neighboring green cells; the bank can occupy the approach side.
+  const bunker = lie === "sand" && yards <= 8
+    && !green(Math.floor(from.x), Math.floor(from.y));
+  if (!stalled && !bunker && !exposed && !seam && !narrow && !edge && (green(x - 1, y) || green(x + 1, y) || green(x, y - 1) || green(x, y + 1))) return null;
   const center = { x: x + .5, y: y + .5 };
   const line = unit(from, center);
   // Reserve about half the chip’s full rollout for a partial shot. The
@@ -1350,6 +1354,7 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent | nu
           || !playable.has(snapshot.tiles[Math.floor(b) * snapshot.width + Math.floor(a)])));
       // An exit needs a playable return as well as room beside the trunk.
       // Use independent follow-up evidence before committing to that lane.
+      const returnedDistances: number[] = [];
       const blockedReturn = lie === "tee" ? 0 : samples.filter(outcome => {
         if (outcome.holed || outcome.lieAfter === "green") return false;
         const next = { ...args, from: outcome.rest, lie: outcome.lieAfter, shotNumber: shotNumber + 1,
@@ -1357,9 +1362,14 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent | nu
         const intent = ordinaryFollowUp(next);
         const returned = resolveLivePlanningShot({ ...next, snapshot, holeId, intent,
           seed: stableHash(`${capabilities.seed}:return-check`) });
-        return returned.penaltyStrokes > 0 || distance(returned.rest, outcome.rest) < .4;
+        returnedDistances.push(distance(returned.rest, pin));
+        return returned.penaltyStrokes > 0 || distance(returned.rest, outcome.rest) < .4
+          || returned.sharedOutcome?.collision.kind === "obstacle";
       }).length;
-      const cost = remaining + Math.max(0, 1.2 - clearance) * 4 + (bank ? 2 : 0) + blockedReturn * 3;
+      const afterReturn = returnedDistances.length
+        ? returnedDistances.reduce((sum, leave) => sum + leave, 0) / returnedDistances.length : remaining;
+      const cost = remaining * .6 + afterReturn * .4
+        + Math.max(0, 1.2 - clearance) * 4 + (bank ? 2 : 0) + blockedReturn * 3;
       if (!best || cost < best.cost) best = { intent: { ...intent,
         id: `${args.hole.id ?? "hole"}-follow-${shotNumber}-escape-${index}`,
         facts: [...intent.facts.slice(0, 11), { code: "context", detail: "escape:" + blocker.type + "-clearance" }] }, cost };
@@ -1429,7 +1439,7 @@ function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
   const pin = args.hole.green!;
   const leave = distance(from, pin);
   if (last?.sharedOutcome?.collision.kind === "terrain" && frozen && usesClubShotModel(frozen.shotModel)
-    && distance(last.rest, from) < .1 && distance(last.from, from) < .6
+    && distance(last.rest, from) < .1 && distance(last.from, from) <= 1
     && (lie === "fairway" || recoveryLies.has(lie)) && leave * course.yardsPerTile > 15) {
     const profile = profileFor(capabilities, course, frozen);
     const reach = Math.min(1, 45 / course.yardsPerTile / leave);
@@ -1473,13 +1483,15 @@ function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
     // Beside the green even one contact warrants the extra check; farther
     // out require both samples so useful long escapes retain their rank.
     const snapshot = args.snapshot;
-    if (modernShortObstacleRecovery && snapshot && [1, 2].filter(index => {
+    if ((modernShortObstacleRecovery || args.obstacleRecoveryContext && usesClubShotModel(snapshot?.shotModel))
+      && snapshot && [1, 2].filter(index => {
       const sample = resolveLivePlanningShot({ snapshot, capabilities: args.capabilities,
         holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1", shotNumber: args.shotNumber,
         from: args.from, lie: args.lie, intent: chosen,
         seed: stableHash(`${args.capabilities.seed}:${chosen.id}:${index}`) });
       return sample.sharedOutcome?.collision.kind === "obstacle"
-        && sample.sharedOutcome.collision.obstacleType === "tree";
+        && sample.sharedOutcome.collision.obstacleType === "tree"
+        || sample.sharedOutcome?.collision.kind === "terrain" && distance(sample.rest, args.from) < .5;
     }).length >= (distance(args.from, target) <= 4 ? 1 : 2)) {
       chosen = generateRecoveryCandidates({ ...args, sampleCount: 3 })[0] ?? chosen;
     }

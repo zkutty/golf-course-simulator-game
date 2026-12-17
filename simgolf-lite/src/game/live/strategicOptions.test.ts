@@ -687,6 +687,13 @@ describe("recovering from a blocked uphill launch", () => {
     const next = { ...args, from: first.rest, lie: first.lieAfter };
     const intent = followUpIntent({ ...next, course, hole, personality, recentOutcomes: [first] });
     expect(intent.club).toBe(lie === "tee" ? "Pitching Wedge" : "Sand Wedge");
+    if (lie === "fairway") {
+      // Rolling most of a tile before hitting the bank still needs loft.
+      const rolled = { ...first, from: { ...first.rest, x: first.rest.x - .85 } };
+      const retry = followUpIntent({ ...next, course, hole, personality, recentOutcomes: [rolled] });
+      expect(retry.technique).toBe("flop");
+      expect(retry.previewRest).toEqual(intent.previewRest);
+    }
     const out = resolveLiveShot({ ...next, shotNumber: 2, intent, seed: intent.previewSeed! });
     expect(out.sharedOutcome?.collision.kind).toBe("none");
     expect(out.penaltyStrokes).toBe(0);
