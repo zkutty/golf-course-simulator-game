@@ -4,7 +4,7 @@ import type { Course, Terrain } from "../models/types";
 import { recordLivingClubRound } from "../livingClub/livingClub";
 import { createLiveState, liveRenderData, stepLive } from "./simulation";
 import { restoreLiveSimulation, snapshotLiveSimulation } from "./persistence";
-import { inviteReturningPair, invitationStatus, courseRemark, offerRefreshment, witnessDrive } from "./courseEncounters";
+import { confirmJointStart, inviteReturningPair, invitationStatus, courseRemark, offerRefreshment, witnessDrive } from "./courseEncounters";
 import type { CompletedRound } from "../retention/types";
 import { refreshmentNote, sharedShotNote } from "../../ui/courseEncounterNotes";
 
@@ -49,6 +49,8 @@ describe("witnessed play and refreshment stops", () => {
     expect(restored.golfers[0].sharedShot).toEqual(a.sharedShot);
     const hitter = a.sharedShot!.hitterId === a.personId ? a : b;
     const watcher = hitter === a ? b : a;
+    expect(sharedShotNote(hitter.sharedShot!)).toContain("watched my drive");
+    expect(sharedShotNote(watcher.sharedShot!)).toContain("’s drive finish");
     const drive = hitter.segments.find(s => s.kind === "flight")!;
     const old = { ...hitter.sharedShot!, surface: "rough" as const };
     hitter.lastSharedShot = old;
@@ -163,7 +165,16 @@ it("separates a named invitation, shared booking, and actual start without addin
   expect(seats.map(s => s.personId)).toEqual(["a", "b", undefined]);
   expect(invitationStatus({ arrivals: seats })).toEqual({ stage: "accepted", host: "Lee", partner: "Sam" });
   const group = { ...live.groups![0], courseId: a.courseId!, id: "pair", startedAt: 5, golferIds: [1, 2] };
-  expect(invitationStatus({ arrivals: seats, groups: [group] })?.stage).toBe("arrived");
-  expect(invitationStatus({ arrivals: seats, groups: [{ ...group, startedAt: null, finishedAt: 9 }] })?.stage).toBe("accepted");
+  expect(invitationStatus({ arrivals: seats, groups: [group] })?.stage).toBe("accepted");
+  const separate = structuredClone(seats);
+  separate[1].groupId = "other";
+  expect(invitationStatus({ arrivals: separate })?.stage).toBe("separate");
+  confirmJointStart(seats, [a, { ...b, personId: "namesake" }]);
+  expect(invitationStatus({ arrivals: seats })?.stage).toBe("accepted");
+  confirmJointStart(seats, [a, b]);
+  expect(invitationStatus({ arrivals: JSON.parse(JSON.stringify(seats)), groups: [group] })?.stage).toBe("arrived");
+  const coincidence = seats.slice(0, 2).map(s => ({ ...s, invitedPartner: undefined }));
+  inviteReturningPair(coincidence, people);
+  expect(invitationStatus({ arrivals: coincidence })).toBeUndefined();
   expect(invitationStatus({ arrivals: live.arrivals })).toBeUndefined();
 });

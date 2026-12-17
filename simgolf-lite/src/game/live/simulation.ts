@@ -1,4 +1,4 @@
-import { courseRemark, witnessDrive, offerRefreshment } from "./courseEncounters";
+import { confirmJointStart, courseRemark, witnessDrive, offerRefreshment } from "./courseEncounters";
 import { recordFacilityVisit, recordFirstFee } from "./visitReceipts";
 import { stageGroupTurns } from "./groupTurns";
 import type { Course, Point, World } from "../models/types";
@@ -508,6 +508,7 @@ export function stepLive(
     const golfers = batch.map((arrival) => spawnGolfer(state, course, { ...arrival, groupId }));
     const mobility = reserveGroupMobility(state, course, golfers);
     stageGroupTurns(golfers);
+    confirmJointStart(batch, golfers);
     state.golfers.push(...golfers);
     if (mobility.concessionTransactions.length) {
       state.concessionTransactions.push(...mobility.concessionTransactions);

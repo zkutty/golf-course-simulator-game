@@ -77,7 +77,7 @@ export function witnessDrive(state: LiveState, course: Course, hitter: Golfer, s
   const repeated = prior?.partnerId === witness.personId && prior.holeId === holeId && prior.courseId === hitter.courseId
     && witness.lastSharedShot?.partnerId === hitter.personId && witness.lastSharedShot.holeId === holeId
     && witness.lastSharedShot.courseId === hitter.courseId && witness.lastSharedShot.encounterId === prior.encounterId;
-  const changed = repeated && course.tiles[prior.y * course.width + prior.x] === "fairway"
+  const changed = repeated && prior.x < course.width && prior.y < course.height && course.tiles[prior.y * course.width + prior.x] === "fairway"
     && (prior.surface === "rough" || prior.surface === "deep_rough");
   const evidence = {
     encounterId: [state.seed, state.bookingWeek ?? 0, state.dayIndex, hitter.id, witness.id, holeId].join("-"),
@@ -142,7 +142,7 @@ export function offerRefreshment(state: LiveState, g: Golfer, policy: CourseOper
   return price;
 }
 
-export type CourseRemark = "welcome" | "again" | "fairway" | "sand" | "drive" | "thanks" | "drink" | "request" | "served";
+export type CourseRemark = "welcome" | "again" | "fairway" | "sand" | "drive" | "striped" | "rough" | "green" | "recover" | "distance" | "thanks" | "drink" | "request" | "served";
 
 /** The captions run off the live clock and expire across a seek. Skipping a
  * caption never loses a receipt or refires the transaction on reload. */
@@ -157,8 +157,17 @@ export function courseRemark(g: Golfer, minute: number): CourseRemark | undefine
   if (!shot || minute < shot.minute || minute >= shot.minute + 5) return;
   const reply = minute >= shot.minute + 2.5;
   if ((g.personId === shot.hitterId) !== reply) return;
-  if (reply) return shot.previous ? "again" : "thanks";
-  return shot.fairwayExtended ? "fairway" : shot.previous ? "welcome" : shot.surface === "sand" ? "sand" : "drive";
+  if (reply) {
+    if (shot.previous) return "again";
+    if (["sand", "rough", "deep_rough"].includes(shot.surface)) return "recover";
+    return g.archetype === "pro" || g.archetype === "lowHandicap" ? "distance" : "thanks";
+  }
+  if (shot.fairwayExtended) return "fairway";
+  if (shot.previous) return "welcome";
+  if (shot.surface === "fairway") return "striped";
+  if (shot.surface === "rough" || shot.surface === "deep_rough") return "rough";
+  if (shot.surface === "green") return "green";
+  return shot.surface === "sand" ? "sand" : "drive";
 }
 
 
@@ -172,12 +181,15 @@ export function inviteReturningPair(arrivals: Arrival[], regulars: readonly { id
       || !regulars.some(p => p.id === host.personId)) continue;
     const partner = regulars.find(p => p.id === shot.partnerId && p.id !== host.personId);
     if (!partner) continue;
-    host.invitedPartner = { id: partner.id, name: partner.name };
     const guest = arrivals.find(a => a.personId === partner.id && !a.tournament && a.courseId === host.courseId);
-    if (!guest || guest.groupId === host.groupId || guest.lastSharedShot?.encounterId !== shot.encounterId
+    // Already sharing a time is not a referral.
+    if (guest && guest.groupId === host.groupId) continue;
+    host.invitedPartner = { id: partner.id, name: partner.name };
+    if (!guest || guest.lastSharedShot?.encounterId !== shot.encounterId
       || guest.lastSharedShot.partnerId !== host.personId) return;
     const seat = arrivals.find(a => !a.personId && !a.tournament && a.courseId === host.courseId && a.groupId === host.groupId);
     if (!seat) return;
+    host.invitedPartner.accepted = true;
     const oldGuest = { ...guest };
     arrivals[arrivals.indexOf(guest)] = { ...seat, atMinute: guest.atMinute, groupId: guest.groupId };
     arrivals[arrivals.indexOf(seat)] = { ...oldGuest, atMinute: seat.atMinute, groupId: seat.groupId };
@@ -185,13 +197,22 @@ export function inviteReturningPair(arrivals: Arrival[], regulars: readonly { id
   }
 }
 
+/** Only the actual spawn batch can confirm a joint start. Keep it on the
+ * booking so that one partner leaving early cannot erase the encounter. */
+export function confirmJointStart(batch: readonly Arrival[], golfers: readonly Golfer[]) {
+  const host = batch.find(a => a.invitedPartner?.accepted && a.personId && a.groupId && !a.tournament);
+  if (!host?.invitedPartner) return;
+  const started = (id: string) => golfers.some(g => g.personId === id && !g.tournamentId
+    && g.groupId === host.groupId && g.courseId === host.courseId);
+  if (started(host.personId!) && started(host.invitedPartner.id)) host.invitedPartner.startedTogether = true;
+}
+
 export function invitationStatus(state: Pick<LiveState, "arrivals" | "groups">) {
   const host = state.arrivals.find(a => a.invitedPartner && a.personId && a.groupId && !a.tournament);
   if (!host?.invitedPartner || !host.name) return;
-  const accepted = state.arrivals.some(a => a.personId === host.invitedPartner!.id && !a.tournament
+  const invite = host.invitedPartner;
+  const together = state.arrivals.some(a => a.personId === invite.id && !a.tournament
     && a.groupId === host.groupId && a.courseId === host.courseId && a.personId !== host.personId);
-  const group = state.groups?.find(g => g.id === host.groupId && g.courseId === host.courseId);
-  const started = accepted && group?.startedAt != null && group.golferIds.length >= 2;
-  const stage = started ? "arrived" : accepted ? "accepted" : "invited";
-  return { host: host.name, partner: host.invitedPartner.name, stage } as const;
+  const stage = invite.startedTogether ? "arrived" : !invite.accepted ? "invited" : together ? "accepted" : "separate";
+  return { host: host.name, partner: invite.name, stage } as const;
 }

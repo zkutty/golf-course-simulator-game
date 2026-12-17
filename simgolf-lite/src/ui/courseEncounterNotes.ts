@@ -9,7 +9,8 @@ export function refreshmentNote(stop: Refreshment): string {
 }
 
 export function sharedShotNote(shot: SharedShot): string {
-  return t(shot.fairwayExtended ? "live.pair.extended" : shot.previous ? "live.pair.recall" : "live.pair.first", {
-    partner: shot.partner, hole: shot.hole,
-  });
+  const visit = shot.fairwayExtended ? "live.pair.extended" : shot.previous ? "live.pair.recall" : null;
+  const drive = shot.partnerId === shot.hitterId ? "live.pair.watched" : "live.pair.played";
+  const facts = { partner: shot.partner, hole: shot.hole, lie: t(`opening.lie.${shot.surface}`) };
+  return visit ? t(visit, facts) : t(drive, facts);
 }

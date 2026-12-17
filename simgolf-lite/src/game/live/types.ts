@@ -144,7 +144,7 @@ export interface Golfer {
 }
 
 export interface Arrival {
-  invitedPartner?: { id: string; name: string };
+  invitedPartner?: { id: string; name: string; accepted?: true; startedTogether?: true };
   lastSharedShot?: import("./courseEncounters").SharedShot;
   returningPersonality?: Personality;
   firstBooking?: boolean;

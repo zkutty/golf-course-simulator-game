@@ -281,6 +281,8 @@ function arrival(value: unknown): value is Arrival {
   if (value.invitedPartner !== undefined && (!isRecord(value.invitedPartner)
     || typeof value.invitedPartner.id !== "string" || typeof value.invitedPartner.name !== "string"
     || !value.invitedPartner.name.trim() || !value.invitedPartner.id || value.invitedPartner.id === value.personId
+    || (value.invitedPartner.accepted !== undefined && value.invitedPartner.accepted !== true)
+    || (value.invitedPartner.startedTogether !== undefined && (value.invitedPartner.startedTogether !== true || !value.invitedPartner.accepted))
     || value.invitedPartner.name.length > 128 || value.invitedPartner.id.length > 512)) return false;
   if (value.returningPersonality !== undefined && !validReturningPersonality(value.returningPersonality)) return false;
   if (value.returningSeed !== undefined && !finite(value.returningSeed)) return false;
