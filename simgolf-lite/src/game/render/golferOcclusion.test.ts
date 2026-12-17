@@ -51,6 +51,21 @@ describe("localized live golfer canopy occlusion", () => {
     }
   });
 
+  it("reveals solid building corners and lamps only when their real depth hides a body", () => {
+    for (const rotation of ISO_ROTATIONS) {
+      const prop = { ...tree, solid: true };
+      const golfer = golferAt(39, -22, rotation, 3);
+      const covers = indexGolferOcclusion([golfer], rotation, () => 3);
+      expect(covers(prop)).toBe(true);
+      expect(covers({ ...prop, solid: false })).toBe(false);
+      expect(covers({ ...prop, depth: -100 })).toBe(false);
+      expect(covers({ ...prop, x: 100 })).toBe(false);
+      const lamp = { ...prop, x: 39, y: 0, width: 5, height: 60 };
+      expect(covers(lamp)).toBe(true);
+      expect(covers({ ...lamp, x: 80 })).toBe(false);
+    }
+  });
+
   it("finds nearby golfers across negative cell boundaries without sampling per tree", () => {
     let samples = 0;
     const golfers = Array.from({ length: 300 }, (_, i) => golferAt(-130 + i * 200, -140, 0));

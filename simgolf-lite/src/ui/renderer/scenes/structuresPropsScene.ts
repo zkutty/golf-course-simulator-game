@@ -1,3 +1,4 @@
+import type { indexGolferOcclusion } from "../../../game/render/golferOcclusion";
 import { drawCrossing } from "./timberCrossing";
 import * as PIXI from "pixi.js";
 import { getBiomeDefinition } from "../../../game/models/biomes";
@@ -28,6 +29,7 @@ interface StructuresPropsEntry {
   readonly sprite: PIXI.Sprite | PIXI.Graphics;
   shadow: PIXI.Graphics | null;
   foundation: PIXI.Graphics | null;
+  baseAlpha?: number;
 }
 
 export interface StructuresPropsSceneDependencies {
@@ -42,6 +44,7 @@ export interface StructuresPropsSceneDependencies {
 
 export interface StructuresPropsSceneSystem extends RenderSceneSystem {
   readonly id: "structuresProps";
+  tick(coversGolfer: ReturnType<typeof indexGolferOcclusion> | null): void;
   contentCount(): number;
   rebuildCount(): number;
 }
@@ -216,6 +219,7 @@ export function createStructuresPropsSceneSystem(
         const logicalWidth = TILE_W * visual.scale;
         sprite.width = logicalWidth * (seasonal?.scaleX ?? 1);
         sprite.height = logicalWidth * texture.height / texture.width * (seasonal?.scaleY ?? 1);
+        sprite.label = `structure-prop:decoration:${decoration.kind}`;
         sprite.tint = seasonal?.tint ?? 0xffffff;
         sprite.alpha = seasonal?.alpha ?? 1;
         if ((decoration.rotation + snapshot.rotation) % 2 === 1) sprite.scale.x *= -1;
@@ -252,6 +256,21 @@ export function createStructuresPropsSceneSystem(
     create: render,
     update: render,
     destroy: clear,
+    tick(coversGolfer) {
+      for (const entry of entries) {
+        const { sprite } = entry;
+        // Deck graphics stay at ground level; only atlas props can cover people.
+        if (!("anchor" in sprite)) continue;
+        entry.baseAlpha ??= sprite.alpha;
+        // The upper fifth of the building frame is sky and roof trim.
+        // A golfer visible above the roof should leave the facade intact.
+        const height = entry.foundation ? sprite.height * .8 : sprite.height;
+        sprite.alpha = coversGolfer?.({
+          x: sprite.position.x, y: sprite.position.y, width: sprite.width, height,
+          anchorX: sprite.anchor.x, anchorY: sprite.anchor.y, depth: sprite.zIndex, solid: true,
+        }) ? Math.min(entry.baseAlpha, .14) : entry.baseAlpha;
+      }
+    },
     contentCount: () => entries.length,
     rebuildCount: () => rebuilds,
   };

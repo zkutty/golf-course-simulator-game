@@ -3,7 +3,7 @@ import type { Course } from "../models/types";
 import type { Golfer, GolferRenderData } from "./types";
 import { companyGround, companyPath } from "./companyGround";
 import { companyWalkRun, sampleCompanyWalker, sharesCompanyWalk, companyWalkDeparture, needsCompanyQueue } from "./pathCompany";
-import { cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
+import { CUP_TURN_TIME, cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 
 /** Keep a party's booked order across the whole walk, including real turns.
  * Positions here are presentation only; shots and the itinerary keep their clock. */
@@ -147,11 +147,24 @@ export function spacePuttingPartners(
       || (r.mobilityTravelMode ?? r.mobilityUnitMode) === "riding_cart") continue;
     const incoming = r.segKind === "walk";
     const index = g.segIndex + Number(incoming), wait = g.segments[index], putt = stagedCupPutt(g, index);
+    if (incoming && wait?.kind === "walk" && wait.dur < .6 && stagedCupPutt(g, index + 1)) {
+      const slot = cupWaitingSlot(golfers, g, course, index + 1);
+      if (slot?.lead) {
+        const leg = g.segments[g.segIndex];
+        const weight = slot.lead * smooth(1 - (leg.dur - g.segElapsed) / CUP_TURN_TIME);
+        const to = { x: r.x + (slot.x - r.x) * weight, y: r.y + (slot.y - r.y) * weight };
+        if (weight > 0 && companyPath(course, g.pos, to, true)) {
+          r.x = to.x; r.y = to.y; r.steppingAside = true;
+        }
+      }
+      continue;
+    }
     if (!putt || !incoming && r.segKind !== "pause") continue;
     const point = cupWaitingSlot(golfers, g, course, index);
     if (!point) continue;
     const approach = g.segments[index - 1];
     if (incoming && point.afterArrival) continue;
+    const lead = point.lead ?? 0;
     const arrived = approach?.kind === "walk" && !point.afterArrival;
     // Give a longer detour more of the staged wait while reserving enough
     // time to return for address. Only take a direct walk over clear turf.
@@ -164,7 +177,7 @@ export function spacePuttingPartners(
       r.dirX = point.x - approach.from.x; r.dirY = point.y - approach.from.y;
       // The booked retrieval already has a walking stride. Keep its first
       // pace, then settle at the shoulder without lingering beside the putter.
-      const stride = t * (1.5 - .5 * t * t);
+      const stride = lead + (1 - lead) * t * (1.5 - .5 * t * t);
       r.x = approach.from.x + r.dirX * stride;
       r.y = approach.from.y + r.dirY * stride;
       r.steppingAside = true;

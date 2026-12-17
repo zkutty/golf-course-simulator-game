@@ -1,9 +1,10 @@
+import { indexGolferOcclusion } from "../../../game/render/golferOcclusion";
 import { describe, expect, it, vi } from "vitest";
 import type * as PIXI from "pixi.js";
 import { DEFAULT_STATE } from "../../../game/gameState";
 import type { Course, Decoration, LandTheme, Terrain } from "../../../game/models/types";
 import { plantDefinition } from "../../../game/models/plantRegistry";
-import { TILE_W, worldToIso } from "../../../game/render/iso";
+import { ISO_ROTATIONS, isoToWorld, TILE_W, worldToIso } from "../../../game/render/iso";
 import { DECORATION_KINDS, decorationTiles } from "../../../game/models/decorations";
 import {
   seasonalDecorationPlantForm,
@@ -459,6 +460,37 @@ describe("bridge and boardwalk camera span orientation", () => {
         expect(scene.sprites[0].scale.y).toBe(1);
       } finally { scene.system.destroy!(); }
       expect(scene.texture.destroy).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("live people behind authored structures", () => {
+  it("reveals foreground buildings and lamps using projected bounds and restores them without rebuilding", () => {
+    for (const rotation of ISO_ROTATIONS) for (const building of [false, true]) {
+      const objects = new FakeContainer();
+      const scene = createStructuresPropsSceneSystem(
+        objects as unknown as PIXI.Container, new FakeContainer() as unknown as PIXI.Container, undefined,
+        { getAtlasTexture: () => ({ width: 20, height: 80 } as PIXI.Texture), createSprite: fakeSprite, createGraphics: fakeGraphics },
+      );
+      const authored = course("parkland", building ? [] : [{ kind: "lamp", x: 8, y: 9, rotation: 0, origin: "player" }]);
+      if (building) authored.buildings = [{ id: "club", type: "clubhouse", x: 8, y: 9 }];
+      scene.create!(snapshot(1, { rotation, course: authored }));
+      const lamp = objects.children[0] as PIXI.Sprite;
+      const baseAlpha = lamp.alpha;
+      if (building) {
+        const above = isoToWorld(lamp.position.x, lamp.position.y - lamp.height * .83, rotation);
+        scene.tick(indexGolferOcclusion([{ x: above.x - .5, y: above.y - .5 }], rotation, () => 0));
+        expect(lamp.alpha).toBe(baseAlpha);
+      }
+      const point = isoToWorld(lamp.position.x, lamp.position.y - lamp.height * .6, rotation);
+      const cover = indexGolferOcclusion([{ x: point.x - .5, y: point.y - .5 }], rotation, () => 0);
+      scene.tick(cover);
+      expect(lamp.alpha).toBe(.14);
+      const rebuilds = scene.rebuildCount();
+      scene.tick(null);
+      expect(lamp.alpha).toBe(baseAlpha);
+      expect(scene.rebuildCount()).toBe(rebuilds);
+      scene.destroy!();
     }
   });
 });

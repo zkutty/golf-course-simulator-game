@@ -23,7 +23,8 @@ function clear(a: Point, b: Point): boolean {
   return Math.max(0, 26 - x * 32) * Math.max(0, 39 - y * 16) < 26 * 39 * .12
     && Math.max(0, 26 - y * 32) * Math.max(0, 39 - x * 16) < 26 * 39 * .12;
 }
-type WaitingSpot = Point & { afterArrival?: boolean };
+export const CUP_TURN_TIME = .35;
+type WaitingSpot = Point & { afterArrival?: boolean; lead?: number };
 const slots = new WeakMap<Segment, { course: Course; point?: WaitingSpot }>();
 
 /** Reserve the whole itinerary together, independent of render order, arrivals
@@ -113,6 +114,18 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
         if (point || fallback) break;
       }
       point ??= fallback;
+      // When two short legs meet beside a partner's address, round the corner
+      // toward the reserved spot before walking through the active putter.
+      const incomingLeg = g.segments[i - 2], turn = g.segments[i - 1];
+      if (point && !point.afterArrival && incomingLeg?.kind === "walk" && turn?.kind === "walk"
+        && turn.dur < .6 && incomingLeg.dur > CUP_TURN_TIME && incomingLeg.holeIndex === segment.holeIndex
+        && separation(incomingLeg.to, turn.from) < .05 && separation(turn.from, point) < 3.5
+        && origins.some(o => o.segment.shot === "putt" && o.start <= start + .45 && o.end >= start - turn.dur
+          && separation(o.segment.from, turn.from) < 1.45)) {
+        const lead = Math.min(.7, 1.24 / Math.max(.1, separation(point, turn.from)));
+        const corner = { ...point, lead };
+        if (companyPath(course, turn.from, point, true) && safeCupApproach(course, turn, corner)) point = corner;
+      }
       slots.set(segment, { course, point });
     }
     if (point) reserved.push({ id: g.id, point, start: start + (point.afterArrival ? .45 : 0), end });
@@ -126,10 +139,12 @@ export function cupApproachBlend(segment: Segment, t: number): number {
   if (length < 2.8) return t * (1 + t * (1 - t));
   return smooth(1 - (1 - t) * Math.max(1, length / 2.8));
 }
-export function cupApproach(segment: Segment, point: Point, t: number): Point {
+export function cupApproach(segment: Segment, point: WaitingSpot, t: number): Point {
   const blend = cupApproachBlend(segment, t);
-  return { x: segment.from.x + (segment.to.x - segment.from.x) * t + (point.x - segment.to.x) * blend,
-    y: segment.from.y + (segment.to.y - segment.from.y) * t + (point.y - segment.to.y) * blend };
+  const x = segment.from.x + (segment.to.x - segment.from.x) * t + (point.x - segment.to.x) * blend;
+  const y = segment.from.y + (segment.to.y - segment.from.y) * t + (point.y - segment.to.y) * blend;
+  const weight = (point.lead ?? 0) * (1 - smooth(t));
+  return { x: x + (point.x - x) * weight, y: y + (point.y - y) * weight };
 }
 function safeCupApproach(course: Course, segment: Segment | undefined, point: Point): boolean {
   if (segment?.kind !== "walk") return true;

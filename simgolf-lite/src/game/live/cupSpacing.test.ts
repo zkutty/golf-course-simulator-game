@@ -156,6 +156,30 @@ describe("cup companions", () => {
 
 
 describe("continuous cup traffic", () => {
+  it("rounds a short corner before the partner's address and rejoins the booked stroke", () => {
+    const f = fixture(), [g, partner] = f.players, ball = g.pos;
+    f.players.length = 2;
+    const turn = partner.pos, from = { x: turn.x - 3, y: turn.y };
+    partner.segments[0].dur = .85;
+    g.segments.unshift({ kind: "walk", from, to: turn, dur: 1, holeIndex: 0 },
+      { kind: "walk", from: turn, to: ball, dur: .1, holeIndex: 0 });
+    let previous: Point = from;
+    for (let tick = 0; tick <= 110; tick++) {
+      g.segIndex = tick < 100 ? 0 : 1;
+      g.segElapsed = tick / 100 - g.segIndex;
+      const leg = g.segments[g.segIndex], t = g.segElapsed / leg.dur;
+      g.pos = { x: leg.from.x + (leg.to.x - leg.from.x) * t, y: leg.from.y + (leg.to.y - leg.from.y) * t };
+      const row = f.sample()[0];
+      expect(distance(row, previous)).toBeLessThan(.15);
+      if (tick < 65) expect(distance(row, g.pos)).toBeLessThan(.001);
+      if (tick === 100) expect(distance(row, turn)).toBeGreaterThan(.85);
+      expect(companyPath(f.course, g.pos, row, true)).toBe(true);
+      previous = row;
+    }
+    g.pos = ball; g.segIndex = 3; g.segElapsed = 0;
+    expect(f.sample()[0]).toMatchObject({ ...ball, shot: "putt", steppingAside: false });
+  });
+
   it("carries a tiny retrieval into the wait without a jump or a late address", () => {
     const f = fixture(), g = f.players[0], origin = g.pos;
     const from = { x: origin.x - .16, y: origin.y };
