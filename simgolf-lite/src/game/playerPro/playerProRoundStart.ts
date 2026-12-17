@@ -33,6 +33,7 @@ function snapshotCourse(course: Course, world: World, day: number, layoutId: str
   const holes = view.holes.map((hole, index) => {
     const setup = resolveCourseSetup(hole, teeSet, pinRotation);
     if (!setup.tee || !setup.pin) return null;
+    if (!isOwnedTile(course, setup.tee.x, setup.tee.y) || !isOwnedTile(course, setup.pin.x, setup.pin.y)) return null;
     const parSetting = getParSetting(hole, setup.teeSet);
     const scored = practiceHoleId || parSetting.mode === "AUTO" ? scoreSelectedCourseHole(resolvedView, index) : null;
     if (practiceHoleId && (!scored?.isValid || setup.usedTeeFallback || setup.usedPinFallback)) return null;

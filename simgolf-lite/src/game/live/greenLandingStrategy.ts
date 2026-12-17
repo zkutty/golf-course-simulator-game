@@ -1,3 +1,4 @@
+import { isOwnedTile } from "../estate/estate";
 import { usesClubShotModel } from "../rules/shotModelSnapshot";
 import type { Course, Hole, Point, Terrain } from "../models/types";
 import { plannerDistanceProfile } from "../rules/plannerClubProjection";
@@ -146,12 +147,14 @@ function boundedZones(course: Course, hole: Hole, pin: Point, local: boolean): r
   return result;
 }
 
-function neighborhoodRisk(snapshot: PlayerRoundCourseSnapshot, point: Point, dispersion: number): number {
+function neighborhoodRisk(course: Course, snapshot: PlayerRoundCourseSnapshot, point: Point, dispersion: number): number {
   const vectors = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
   const radius = Math.max(.65, dispersion);
   let risk = 0;
   for (const [dx, dy] of vectors) {
-    const terrain = terrainAt(snapshot.tiles, snapshot.width, snapshot.height, { x: point.x + dx * radius, y: point.y + dy * radius });
+    const sample = { x: point.x + dx * radius, y: point.y + dy * radius };
+    const terrain = isOwnedTile(course, Math.floor(sample.x), Math.floor(sample.y))
+      ? terrainAt(snapshot.tiles, snapshot.width, snapshot.height, sample) : "out_of_bounds";
     risk += terrain === "water" || terrain === "wetland" || terrain === "out_of_bounds" ? 1
       : terrain === "sand" || terrain === "waste_area" ? .52
         : terrain === "deep_rough" ? .38
@@ -204,7 +207,8 @@ export function planGreenLandingZones(args: {
   if (!pin) return [];
   const maximumCarryYards = plannerDistanceProfile(args.snapshot)?.clubCarryYards.driver
     ?? 270 * (.84 + args.capabilities.power / 480);
-  const zones = boundedZones(args.course, args.hole, pin, usesClubShotModel(args.snapshot.shotModel));
+  const zones = boundedZones(args.course, args.hole, pin, usesClubShotModel(args.snapshot.shotModel))
+    .filter(point => isOwnedTile(args.course, Math.floor(point.x), Math.floor(point.y)));
   const greenZones = zones.filter((point) => terrainAt(args.snapshot.tiles, args.snapshot.width, args.snapshot.height, point) === "green");
   const center = (greenZones.length ? greenZones : zones).reduce((sum, point) => ({ x: sum.x + point.x, y: sum.y + point.y }), { x: 0, y: 0 });
   center.x /= Math.max(1, greenZones.length || zones.length);
@@ -254,14 +258,15 @@ export function planGreenLandingZones(args: {
       rollout,
       skills: skill,
     });
-    const hazardRisk = neighborhoodRisk(args.snapshot, target, dispersion);
+    const hazardRisk = neighborhoodRisk(args.course, args.snapshot, target, dispersion);
     const pinDirectionLength = distance(target, pin);
     const pinDirection = pinDirectionLength > .001
       ? { x: (pin.x - target.x) / pinDirectionLength, y: (pin.y - target.y) / pinDirectionLength }
       : approach;
     const shortDepth = greenDepth(args.snapshot, pin, pinDirection);
     const shortSidedRisk = distance(target, pin) <= 3.5 ? clamp((1.75 - shortDepth) / 1.75) : 0;
-    const restTerrain = terrainAt(args.snapshot.tiles, args.snapshot.width, args.snapshot.height, rollout.rest);
+    const restTerrain = isOwnedTile(args.course, Math.floor(rollout.rest.x), Math.floor(rollout.rest.y))
+      ? terrainAt(args.snapshot.tiles, args.snapshot.width, args.snapshot.height, rollout.rest) : "out_of_bounds";
     const rollOffRisk = restTerrain === "green" ? 0 : restTerrain === "fairway" || restTerrain === "rough" ? .48 : 1;
     const angleQuality = clamp(greenDepth(args.snapshot, target, approach) / 4);
     const centerQuality = clamp(1 - distance(target, center) / 7);

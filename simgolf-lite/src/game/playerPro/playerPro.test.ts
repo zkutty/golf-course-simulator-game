@@ -1,3 +1,5 @@
+import { normalizeLivingClub } from "../livingClub/livingClub";
+import { partnerCard } from "./practicePartner";
 import { startArchitectureTestPlayerRound } from "../competition/equipmentMentor";
 import { settleRound } from "./playerProRoundLifecycle";
 import type { GameState } from "../gameState";
@@ -13,6 +15,7 @@ import {
   caddieShotGuidance,
   caddieRecommendation,
   commitPlayerShot,
+  concedePlayerRound,
   createDefaultPlayerPro,
   createPlayerChallenge,
   finishPlayerShot,
@@ -33,6 +36,7 @@ import {
   exportSlot,
   importSave,
   loadSlot,
+  loadSlotResult,
 } from "../../utils/saveStore";
 import {
   createGreenProgram,
@@ -991,6 +995,93 @@ describe("One-hole practice", () => {
     if (!result.ok) throw new Error(result.reason);
     return result;
   };
+  function pairedPractice(id = "regular-a") {
+    const course = threeHoleCourse();
+    const hole = course.holes[1];
+    hole.teeBoxes!.forward = { x: 12, y: 15 };
+    hole.pinPositions!.B = { x: 40, y: 16 };
+    const livingClub = normalizeLivingClub({ regulars: [{ id, name: "Jamie Park", skill: .66 }] });
+    const current = { ...world(), livingClub };
+    const result = startArchitectureTestPlayerRound({ course, world: current, layoutId: "slice",
+      holeId: "hole-2", teeSet: "forward", pinRotation: "B", day: 0, partnerId: id });
+    if (!result.ok) throw new Error(result.reason);
+    return { ...result, course, round: result.career.activeRound! };
+  }
+
+  it("gives a regular a separate turn, retained putts and score without posting either card", () => {
+    const { round, career, course, world: current } = pairedPractice();
+    const human = commitPlayerShot(round, career.skills, caddieRecommendation(round, career.skills));
+    const turn = finishPlayerShot(human);
+    expect(turn.practicePartner).toMatchObject({ status: "playing", shots: [] });
+    expect(turn.pendingShot?.from).toEqual({ x: 12, y: 15 });
+    expect(turn.pendingShot?.id).not.toBe(human.pendingShot?.id);
+    expect(turn.pendingShot?.seed).not.toBe(human.pendingShot?.seed);
+    expect(turn.shots).toEqual([human.pendingShot]);
+    const resume = normalizePlayerPro(JSON.parse(JSON.stringify({ ...career, activeRound: {
+      ...turn, shotPresentation: { ...turn.shotPresentation, progress: .4 },
+    } })), { seed: current.runSeed });
+    expect(resume.activeRound?.shotPresentation?.progress).toBe(.4);
+    const finished = autoFinishPlayerRound(resume.activeRound!, resume.skills);
+    const solo = autoFinishPlayerRound({ ...round, opponent: undefined, practicePartner: undefined }, career.skills);
+    expect(finished.phase).toBe("round_complete");
+    expect(finished.shots).toEqual(solo.shots);
+    expect(finished.scorecard).toEqual(solo.scorecard);
+    expect(finished.rngCursor).toBe(solo.rngCursor);
+    const partner = finished.practicePartner!;
+    expect(partner.status).toBe("holed");
+    expect(partner.shots).toEqual(autoFinishPlayerRound(round, career.skills).practicePartner?.shots);
+    expect(partner.shots.every(shot => shot.holeId === "hole-2" && !!shot.sharedOutcome?.motion)).toBe(true);
+    expect(partner.shots.at(-1)?.greenPutting?.cup).toEqual({ x: 40, y: 16 });
+    expect(partner.shots.at(-1)?.greenPutting?.strokes?.at(-1)?.events.at(-1)?.kind).toBe("hole_out");
+    const card = partnerCard(partner.shots);
+    expect(card.total).toBe(partner.shots.length + card.penalties + card.putts);
+    const settled = settleRound({ course, world: { ...current, playerPro: { ...career, activeRound: finished } } } as GameState, finished, 0)!;
+    expect(settled.cash).toBe(current.cash);
+    expect(settled.playerPro?.rounds).toHaveLength(0);
+    expect(settled.playerPro?.handicapProfile).toEqual(career.handicapProfile);
+    expect(settled.playerPro?.skillXp).toEqual(career.skillXp);
+    expect(settled.playerPro?.challenges).toEqual(career.challenges);
+  });
+
+  it("autosaves both sides of a partner handoff and resumes the same individual putts", async () => {
+    const { round, career, course, world: current } = pairedPractice();
+    const restore = async (activeRound: typeof round) => {
+      __resetSaveStoreForTests();
+      const slot = await autosave({ course, world: { ...current, playerPro: { ...career, activeRound } } });
+      const durable = await loadSlotResult(slot.id);
+      if (!durable.ok) throw new Error(durable.error.message);
+      const resumed = durable.payload.world.playerPro?.activeRound;
+      expect(resumed?.practicePartner).toEqual(activeRound.practicePartner);
+      expect(resumed?.pendingShot).toEqual(activeRound.pendingShot);
+      expect(resumed?.rngCursor).toBe(activeRound.rngCursor);
+      return resumed!;
+    };
+    const turn = finishPlayerShot(commitPlayerShot(round, career.skills, caddieRecommendation(round, career.skills)));
+    const handoff = await restore(finishPlayerShot(await restore(turn)));
+    expect(handoff.phase).toBe("awaiting_shot");
+    expect(handoff.practicePartner?.shots).toEqual([turn.pendingShot]);
+    const finished = await restore(autoFinishPlayerRound(handoff, career.skills));
+    expect(finished.practicePartner).toEqual(autoFinishPlayerRound(round, career.skills).practicePartner);
+    expect(finished.practicePartner?.status).toBe("holed");
+    const tampered = JSON.parse(JSON.stringify(finished));
+    tampered.practicePartner.shots.at(-1).greenPutting.strokes[0].identity.shotId = "wrong-owner";
+    expect(normalizePlayerPro({ ...career, activeRound: tampered }, { seed: current.runSeed }).activeRound).toBeNull();
+  });
+
+  it("isolates equal-length partner IDs, validates saved turns and preserves legacy projections", () => {
+    const { round, career } = pairedPractice();
+    const playFirst = (start: typeof round) => finishPlayerShot(commitPlayerShot(start, career.skills, caddieRecommendation(start, career.skills)));
+    const a = playFirst(round), b = playFirst(pairedPractice("regular-b").round);
+    expect(a.shots).toEqual(b.shots);
+    expect(a.pendingShot!.seed).not.toBe(b.pendingShot!.seed);
+    const restore = (activeRound: typeof round) => normalizePlayerPro(JSON.parse(JSON.stringify({ ...career, activeRound })), { seed: 360037 }).activeRound;
+    expect(restore({ ...a, practicePartner: undefined })).toBeNull();
+    expect(restore({ ...a, practicePartner: { ...a.practicePartner!, status: "waiting" } })).toBeNull();
+    expect(restore({ ...a, pendingShot: b.pendingShot })).toBeNull();
+    expect(restore(concedePlayerRound(a))?.phase).toBe("conceded");
+    expect(restore({ ...round, practicePartner: undefined, opponent: { ...round.opponent!, projectedStrokes: 6 } })?.opponent?.projectedStrokes).toBe(6);
+  });
+
   it("plays a draft, restores the selected hole and never posts a practice card", () => {
     const course = threeHoleCourse();
     course.layouts![0].publishedHoleIds = [];

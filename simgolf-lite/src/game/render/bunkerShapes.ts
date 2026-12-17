@@ -249,14 +249,14 @@ function connectedBunkerRing(
 }
 
 /**
- * Infers a presentation-only bunker family from authoritative cells and
+ * Infers the bunker family from authoritative cells and
  * context. The result is deterministic and save-neutral: one-cell hazards
  * become pot bunkers, hazards close to a green receive a steeper greenside
  * treatment, and elongated/distant hazards use the shallower fairway profile.
  */
 export function classifyBunkerVisualType(
   cells: readonly number[],
-  tiles: readonly Terrain[],
+  tiles: readonly string[],
   width: number,
   height: number,
 ): BunkerVisualType {
@@ -283,9 +283,8 @@ export function classifyBunkerVisualType(
 }
 
 /**
- * Produces presentation-only sand contours. Gameplay remains tied to the
- * authoritative cells, while the connected renderer paints rough beneath
- * those cells and reveals sand only through this organic mask.
+ * Produces organic sand contours. Physical contacts and the renderer use
+ * the same quality-independent source rings from bunkerContact.
  */
 export function buildBunkerVisualRings(
   rings: readonly (readonly SurfacePoint[])[],
@@ -305,7 +304,7 @@ export function buildBunkerVisualRings(
 
 /**
  * Returns the sole presentation contour for every recessed natural hazard.
- * The authoritative cells continue to own gameplay and picking, while this
+ * The authoritative cells continue to own editing and picking, while this
  * dense deterministic ring is shared by the floor mask, bank, lip, and
  * shoreline details. Water and wetland use slower asymmetrical bays than a
  * bunker, avoiding both raw tile staircases and a generic rounded plate.

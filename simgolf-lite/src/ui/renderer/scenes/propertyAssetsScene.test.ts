@@ -350,4 +350,46 @@ describe("arrival character", () => {
     expect(JSON.stringify(parking)).toBe(before);
     scene.destroy?.();
   });
+
+  it.each([0, 90, 180, 270] as const)("keeps the entrance silhouette on the saved walk at %i degrees", (rotation) => {
+    const objects = container();
+    const scene = createPropertyAssetsSceneSystem(objects as unknown as PIXI.Container, {
+      createGraphics: () => graphics() as unknown as PIXI.Graphics,
+    });
+    const parking = asset("property-parking-starter", "parking", "access", 3, {
+      surface: "gravel", width: 6, height: 5,
+      pedestrianRoute: { id: "walk", points: [{ x: 5, y: 1 }, { x: 5, y: 0 }] },
+    });
+    const frame = snapshot(1, [parking], () => 1);
+    const types = ["clubhouse", "pro_shop", "snack_bar", "cart_rental"] as const;
+    const draw = (size: number, fee = 35, quality: "high" | "low" = "low") => {
+      const buildings = types.slice(0, size).map((type, x) => ({ type, x, y: 12 }));
+      const course = { ...frame.course, theme: "parkland" as const, buildings, baseGreenFee: fee };
+      scene.update?.({ ...frame, course, rotation, graphicsQuality: quality, firstFairway: true });
+      return (objects.children[0] as FakeGraphics).operations;
+    };
+    const arrival = draw(1);
+    const club = draw(3);
+    const resort = draw(4);
+    expect(draw(3, 145, "high")).toEqual(club);
+    expect(draw(4, 145, "high")).toEqual(resort);
+    expect(draw(1, 145)).toEqual(arrival);
+    const roof = worldToIso(5.5, 1.805, 1, rotation);
+    expect(resort).toContainEqual(["circle", expect.closeTo(roof.x, 7), expect.closeTo(roof.y - 61, 7), 3.4]);
+    for (const x of [4.85, 6.15]) {
+      const post = worldToIso(x, 1.805, 1, rotation);
+      expect(club).toContainEqual(["circle", expect.closeTo(post.x, 7), expect.closeTo(post.y - 35, 7), 6]);
+    }
+    for (const ops of [club, resort]) {
+      const markers = ops.findIndex(([kind]) => kind === "circle");
+      const joints = ops.findIndex(([kind, arg]) => kind === "stroke" && (arg as { color: number }).color === 0x806749);
+      expect(joints).toBeGreaterThan(-1);
+      expect(markers).toBeGreaterThan(joints);
+    }
+    expect(arrival.some(([kind]) => kind === "circle")).toBe(false);
+    // A redirected walk must not have a post across its new path.
+    parking.pedestrianRoute!.points[1] = { x: 6, y: 1 };
+    expect(draw(4).some(([kind]) => kind === "circle")).toBe(false);
+    scene.destroy?.();
+  });
 });

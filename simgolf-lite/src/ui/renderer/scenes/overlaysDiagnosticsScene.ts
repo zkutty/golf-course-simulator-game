@@ -22,8 +22,9 @@ import type {
   Terrain,
 } from "../../../game/models/types";
 import type { SeasonalVisualState } from "../../../game/presentation/seasonalVisualState";
-import { buildBunkerVisualRings, classifyBunkerVisualType } from "../../../game/render/bunkerShapes";
-import { TILE_H, TILE_W, worldToIso, type IsoRotation } from "../../../game/render/iso";
+import { classifyBunkerVisualType } from "../../../game/render/bunkerShapes";
+import { bunkerContactRings, bunkerDepthAtWorld } from "../../../game/render/bunkerContact";
+import { ELEVATION_STEP_PX, TILE_H, TILE_W, worldToIso, type IsoRotation } from "../../../game/render/iso";
 import { ELEVATION_STEP_YARDS, sampleAuthoritativeFlightGeometry } from "../../../game/rules/obstacleCollision";
 import { isValidRetainedShotMotionV1, sampleRetainedShotMotion } from "../../../game/rules/shotMotion";
 import { PLAYER_SHOT_CONTACT_FRACTION, type PlayerShotPlaybackFrame } from "../../../game/playerPro/shotPlayback";
@@ -229,7 +230,7 @@ export function createOverlaysDiagnosticsSceneSystem(
         elevations: round.course.elevations, greenSurface: round.course.greenSnapshot?.surface,
         holes: round.course.holes.map((hole) => ({ id: hole.id, green: hole.pin })) };
       const sample = createGreenRolloutSurfaceSampler(course, course.greenSurface);
-      frozenHeightAt = (point) => sample(point).height;
+      frozenHeightAt = (point) => sample(point).height - bunkerDepthAtWorld(course, point.x + .5, point.y + .5);
     }
 
     const next = createContainer();
@@ -240,7 +241,9 @@ export function createOverlaysDiagnosticsSceneSystem(
     const moving = round.phase === "flight" && retained;
     const settled = retained && round.phase !== "flight" ? retained.physicalRest : null;
     const ballPoint = settled?.point ?? round.ball;
-    const ballElevation = settled ? settled.heightYards / ELEVATION_STEP_YARDS : snapshot.surfaceHeightAt(ballPoint.x + 0.5, ballPoint.y + 0.5);
+    const ballElevation = settled
+      ? settled.heightYards / ELEVATION_STEP_YARDS - (round.course ? bunkerDepthAtWorld(round.course, ballPoint.x + .5, ballPoint.y + .5) : 0)
+      : snapshot.surfaceHeightAt(ballPoint.x + 0.5, ballPoint.y + 0.5);
     const ball = worldToIso(ballPoint.x + 0.5, ballPoint.y + 0.5, ballElevation, snapshot.rotation);
     if (!moving) {
     graphics.circle(ball.x, ball.y - 2, retained ? 3 : 7);
@@ -248,6 +251,21 @@ export function createOverlaysDiagnosticsSceneSystem(
     graphics.stroke({ width: 2.5, color: 0x253c2b, alpha: 1 });
     graphics.circle(ball.x, ball.y - 2, retained ? 7 : 11);
     graphics.stroke({ width: 2, color: 0xfff0a0, alpha: 0.75 });
+    }
+
+    // Keep the other ball visible when a practice partner takes their turn.
+    const partner = round.practicePartner;
+    if (partner && (partner.status === "waiting" || partner.status === "playing")) {
+      const otherBall = partner.status === "playing"
+        ? (round.scorecard[0].complete ? null : round.ball)
+        : partner.shots.at(-1)?.rest ?? round.course.holes[0].tee;
+      if (otherBall && (moving || otherBall.x !== ballPoint.x || otherBall.y !== ballPoint.y)) {
+        const height = frozenHeightAt?.(otherBall) ?? snapshot.surfaceHeightAt(otherBall.x + .5, otherBall.y + .5);
+        const point = worldToIso(otherBall.x + .5, otherBall.y + .5, height, snapshot.rotation);
+        graphics.circle(point.x, point.y - 2, 3);
+        graphics.fill({ color: 0xffffff, alpha: .95 });
+        graphics.stroke({ width: 2.5, color: partner.status === "playing" ? 0x467449 : 0x236b9a, alpha: 1 });
+      }
     }
 
     if (retained?.reliefPosition && round.phase !== "flight") {
@@ -275,7 +293,7 @@ export function createOverlaysDiagnosticsSceneSystem(
     if (trace && !moving) {
       const from = worldToIso(trace.from.x + 0.5, trace.from.y + 0.5, snapshot.surfaceHeightAt(trace.from.x + 0.5, trace.from.y + 0.5), snapshot.rotation);
       const restPoint = retained?.physicalRest.point ?? trace.rest;
-      const rest = worldToIso(restPoint.x + 0.5, restPoint.y + 0.5, retained ? retained.physicalRest.heightYards / ELEVATION_STEP_YARDS
+      const rest = worldToIso(restPoint.x + 0.5, restPoint.y + 0.5, retained ? ballElevation
         : snapshot.surfaceHeightAt(restPoint.x + 0.5, restPoint.y + 0.5), snapshot.rotation);
       graphics.moveTo(from.x, from.y - 5);
       if (retained) {
@@ -287,7 +305,11 @@ export function createOverlaysDiagnosticsSceneSystem(
           const sample = sampleAuthoritativeFlightGeometry(retained.flight.geometry, index / 24 * retained.flight.endSampleIndex / retained.flight.sampleDivisions);
           append(sample.point, sample.pathHeightYards);
         }
-        for (const vertex of [...retained.postCollisionPath, ...retained.groundPath]) append(vertex.point, vertex.heightYards);
+        for (const vertex of retained.postCollisionPath) append(vertex.point, vertex.heightYards);
+        for (const vertex of retained.groundPath) {
+          const drop = round.course ? bunkerDepthAtWorld(round.course, vertex.point.x + .5, vertex.point.y + .5) : 0;
+          append(vertex.point, vertex.heightYards - drop * ELEVATION_STEP_YARDS);
+        }
       } else if (trace.greenRollout?.path.length) {
         const landing = worldToIso(
           trace.greenRollout.landing.x + 0.5,
@@ -401,21 +423,29 @@ export function createOverlaysDiagnosticsSceneSystem(
     const groundHeight = physicalHeightAt(pose.point);
     const shadow = worldToIso(pose.point.x + .5, pose.point.y + .5, groundHeight, input.rotation);
     const ball = worldToIso(pose.point.x + .5, pose.point.y + .5, pose.heightYards / ELEVATION_STEP_YARDS, input.rotation);
+    if (round?.course && (pose.phase === "launch" || pose.phase === "first_contact" || pose.phase === "rest" || pose.phase === "rollout")) {
+      ball.y += bunkerDepthAtWorld(round.course, pose.point.x + .5, pose.point.y + .5) * ELEVATION_STEP_PX;
+    }
     if (pose.reboundYards) ball.y = shadow.y - reboundHeightPx(pose.reboundYards);
     movingBall.visible = movingShadow.visible = pose.phase !== "hole_out";
     movingBall.position.set(ball.x, ball.y); movingShadow.position.set(shadow.x, shadow.y);
     let golferFrame: string | null = null;
     if (golferBase && golferTint) {
-      const origin = worldToIso(motion.from.point.x + .5, motion.from.point.y + .5, motion.from.heightYards / ELEVATION_STEP_YARDS, input.rotation);
+      const drop = round?.course ? bunkerDepthAtWorld(round.course, motion.from.point.x + .5, motion.from.point.y + .5) : 0;
+      const origin = worldToIso(motion.from.point.x + .5, motion.from.point.y + .5,
+        motion.from.heightYards / ELEVATION_STEP_YARDS - drop, input.rotation);
       const aim = strokeIndex ? motion.physicalRest.point : pending.aim;
       const spritePose = playerShotGolferPose(frame, motion.identity.club,
         { x: aim.x - motion.from.point.x, y: aim.y - motion.from.point.y }, input.rotation);
-      const frameName = golferFrameName(0, spritePose, false);
+      const playingPartner = round?.practicePartner?.status === "playing";
+      const variant = playingPartner ? 1 : 0;
+      golferTint.tint = playingPartner ? 0x236b9a : 0x467449;
+      const frameName = golferFrameName(variant, spritePose, false);
       golferFrame = frameName;
       if (golferFrame !== lastGolferFrame) {
         lastGolferFrame = golferFrame;
         const getFrame = dependencies.golferFrame ?? getGolferFrame;
-        const texture = getFrame(frameName), tint = getFrame(golferFrameName(0, spritePose, true));
+        const texture = getFrame(frameName), tint = getFrame(golferFrameName(variant, spritePose, true));
         if (texture) golferBase.texture = texture;
         if (tint) golferTint.texture = tint;
       }
@@ -431,7 +461,8 @@ export function createOverlaysDiagnosticsSceneSystem(
       if ((event.kind === "first_contact" || event.kind === "collision") && event.time <= frame.motionProgress) { contact = event; break; }
     }
     if (contact && motion.identity.club !== "Putter" && frame.motionProgress - contact.time < .08 && !input.reducedMotion) {
-      const at = worldToIso(contact.point.x + .5, contact.point.y + .5, contact.heightYards / ELEVATION_STEP_YARDS, input.rotation);
+      const drop = round?.course ? bunkerDepthAtWorld(round.course, contact.point.x + .5, contact.point.y + .5) : 0;
+      const at = worldToIso(contact.point.x + .5, contact.point.y + .5, contact.heightYards / ELEVATION_STEP_YARDS - drop, input.rotation);
       const fade = 1 - (frame.motionProgress - contact.time) / .08;
       contactEffect.ellipse(at.x, at.y, 5 + (1 - fade) * 8, 2 + (1 - fade) * 3);
       contactEffect.stroke({ color: 0xfff2bf, width: 1.5, alpha: fade * .7 });
@@ -673,7 +704,7 @@ export function createOverlaysDiagnosticsSceneSystem(
               ? classifyBunkerVisualType(component.cells, localTiles, localWidth, localHeight)
               : null;
             const rings = bunkerType
-              ? buildBunkerVisualRings(component.rings, component.topologyKey, component.cells.length, bunkerType)
+              ? bunkerContactRings(component.cells, localWidth, localHeight, bunkerType)
               : component.rings;
             for (const ring of rings) {
               const points = ring.map((point) => {

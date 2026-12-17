@@ -1,4 +1,3 @@
-import { projectedOpponentStrokes } from "../playerPro/playerProSettlement";
 import type { Course, PinRotation, TeeSet, World } from "../models/types";
 import type { PlayerPlayableRound, PlayerProCareer, PlayerShotTrace, PlayerTournamentRecord } from "../models/playerProTypes";
 import { courseGeometryVersion, normalizeLivingClub } from "../livingClub/livingClub";
@@ -263,10 +262,7 @@ export function startArchitectureTestPlayerRound(args: {
   // Review compares against the entire routing, even when the card has a single hole.
   const reviewed = courseForLayout(args.course, layout.id, !layout.publishedHoleIds.length);
   started.round.course = { ...started.round.course, geometryVersion: courseGeometryVersion(reviewed) };
-  if (partner && started.round.opponent) {
-    started.round.opponent = { ...started.round.opponent,
-      projectedStrokes: projectedOpponentStrokes(started.round, partner.skill, partner.id.length) };
-  }
+  if (partner) started.round.practicePartner = { version: 1, status: "waiting", shots: [] };
   const nextCareer = { ...career, activeRound: started.round };
   const living = normalizeLivingClub(args.world.livingClub);
   return { ok: true, career: nextCareer, world: { ...args.world, livingClub: { ...living, architecture: { ...living.architecture, testSession: session, comparison: null } }, playerPro: nextCareer } };

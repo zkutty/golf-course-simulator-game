@@ -1,3 +1,4 @@
+import { bunkerDepthAtWorld } from "../../../game/render/bunkerContact";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -154,7 +155,7 @@ function renderInputs(course: Course, quality: "low" | "medium" | "high", plan: 
   })();
   const surfaceHeightAt = stageArrow<(x: number, y: number) => number>("surfaceHeightAt", "continuousPathGroundHeight", {
     course, effectiveTiles, props: { graphicsQuality: quality }, pathScenePlan, pathContactHeightAt, visualHeightfield,
-    landscapeComponentByCell: byCell, isMaintained, continuousPathGroundHeight, sampleVisualHeight, sampleLandscapeSurfaceHeight,
+    landscapeComponentByCell: byCell, bunkerDepthAtWorld, isMaintained, continuousPathGroundHeight, sampleVisualHeight, sampleLandscapeSurfaceHeight,
   });
   return { effectiveTiles, visualHeightfield, surfaceHeightAt };
 }

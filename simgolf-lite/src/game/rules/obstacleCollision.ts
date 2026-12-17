@@ -1,3 +1,4 @@
+import { ballTerrainAt } from "../render/bunkerContact";
 import type { ObstacleType, Point, Terrain } from "../models/types";
 import type { ShotClearanceEvidence, ShotCollision, ShotFlightProfile } from "./contracts";
 
@@ -450,7 +451,11 @@ export function resolveObstacleCollision(args: ObstacleCollisionInput): Obstacle
   for (let sampleIndex = 1; sampleIndex < samples.length - 1; sampleIndex += 1) {
     const sample = samples[sampleIndex]!;
     if (sample.pathHeightYards < sample.terrainHeightYards) {
-      const terrain = terrainAt(args, sample.point).terrain;
+      const nearest = terrainAt(args, sample.point).terrain;
+      const contact = args.tiles
+        ? ballTerrainAt({ width: args.width, height: args.height, tiles: args.tiles }, sample.point) as Terrain
+        : nearest;
+      const terrain = nearest === "sand" || contact === "sand" ? contact : nearest;
       candidates.push({
         t: sample.t,
         sampleIndex,

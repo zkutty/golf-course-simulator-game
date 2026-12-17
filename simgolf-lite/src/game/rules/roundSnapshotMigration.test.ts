@@ -81,6 +81,29 @@ function fixture() {
 }
 
 describe("v20 active-round snapshot migration", () => {
+  it("restores only the installed practice setup without opening a draft for competition", () => {
+    const { playerPro, course } = fixture();
+    course.layouts![0].publishedHoleIds = [];
+    const activeRound = { ...playerPro.activeRound, id: "practice-1-course-a-hole-1#1",
+      kind: "exhibition", teeSet: "member", pinRotation: "A" };
+    const status = (changes = {}) => migratePlayerProActiveRoundSnapshotV20({
+      ...playerPro, activeRound: { ...activeRound, ...changes },
+    }, course).status;
+    course.estate!.ownedParcelIds = [];
+    expect(status()).toBe("invalidated"); // Unowned tee or pin.
+    course.estate = undefined;
+    expect(status()).toBe("migrated");
+    expect(status({ kind: "casual" })).toBe("invalidated");
+    expect(status({ teeSet: "forward" })).toBe("invalidated");
+    expect(status({ pinRotation: "B" })).toBe("invalidated");
+    activeRound.course.holes[0].pin.x -= 1;
+    expect(status()).toBe("invalidated");
+    activeRound.course.holes[0].pin.x += 1;
+    course.layouts![0].draftHoleIds = [];
+    expect(status()).toBe("invalidated");
+    expect(course.layouts![0].publishedHoleIds).toEqual([]);
+  });
+
   it("derives deterministic bounds and penalty components from saved ownership and terrain", () => {
     const first = fixture();
     const second = fixture();

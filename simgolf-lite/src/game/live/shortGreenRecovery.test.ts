@@ -29,6 +29,32 @@ function fixedInsetIntent(args: ReturnType<typeof fixture>, from: Point, selecte
 }
 
 describe("small-green physical landing selection", () => {
+  it.each(["fairway", "rough"] as const)("changes line after two stalled %s chips on a broad green", (lie) => {
+    const args = fixture(lie);
+    const { course, hole, capabilities } = args;
+    for (let y = 9; y <= 11; y++) for (let x = 16; x <= 18; x++) {
+      course.tiles[y * course.width + x] = "green";
+    }
+    const snapshot = liveCourseSnapshot({ course, teeSet: "member", pinRotation: "A", modernShotModel: true, capabilities });
+    const from = { x: 15.89, y: 9.72 };
+    const input = { ...args, snapshot, from, holeId: hole.id! };
+    const normal = followUpIntent(input);
+    const shot = resolveLiveShot({ ...input, intent: normal, seed: 70603 });
+    const aim = { x: 16, y: 10 };
+    const other = { x: 15.8, y: 10.34 };
+    const first = { ...shot, from, rest: other, aim, club: "Chip", penaltyStrokes: 0 };
+    const second = { ...first, from: other, rest: from };
+    const retry = followUpIntent({ ...input, recentOutcomes: [first, second] });
+    expect(retry.club).toBe("Chip");
+    expect(retry.target).not.toEqual(normal.target);
+    expect(followUpIntent({ ...input, recentOutcomes: [second] })).toEqual(normal);
+    expect(followUpIntent({ ...input, recentOutcomes: [{ ...first, penaltyStrokes: 1 }, second] })).toEqual(normal);
+    expect(followUpIntent({ ...input, recentOutcomes: [{ ...first, aim: other }, second] })).toEqual(normal);
+    const played = resolveLiveShot({ ...input, intent: retry, seed: retry.previewSeed! });
+    expect(played.rest).toEqual(retry.previewRest);
+    expect(played.lieAfter).toBe("green");
+  });
+
   it.each([
     { approach: "side", from: { x: 14.8, y: 10.5 } },
     { approach: "corner", from: { x: 15.35, y: 9.35 } },

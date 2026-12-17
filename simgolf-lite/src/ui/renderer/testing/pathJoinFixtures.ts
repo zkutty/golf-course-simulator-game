@@ -9,6 +9,7 @@ import { corridorFeature } from "../../../game/models/surfaceIntent";
 import { courseWithEffectiveSurfaces } from "../../../game/conditions/surfaceCare";
 import { buildVisualHeightfield, createLandscapeComponentCache, sampleLandscapeSurfaceHeight, sampleVisualHeight, type LandscapeComponent, type VisualHeightfield } from "../../../game/render/landscapeGeometry";
 import { buildHazardVisualRings, classifyBunkerVisualType } from "../../../game/render/bunkerShapes";
+import { bunkerContactRings } from "../../../game/render/bunkerContact";
 import { buildHazardBankFacePlan } from "../../../game/render/hazardDepth";
 import { worldToIso, type IsoRotation } from "../../../game/render/iso";
 import { isMaintained } from "../../../game/render/materialFields";
@@ -43,7 +44,7 @@ export function pathJoinFixture(kind: "saved-boundary" | "legacy") {
 }
 
 // Only frozen consumed fragments are pinned: unrelated Stage actor/contact work
-// may change concurrently. Every fragment below matches integration4fca382.
+// may change concurrently. ZK-1677 updated only the sand arm of high.visualRings from 4fca382.
 const STAGE_PINS: Record<string, string> = {
   "landscapeOptionsForQuality": "97050e99bd9ba0fc5a40d09ca97bda4ae964d38338ea9682d1d34f5d89d7cecb",
   "effectiveSurfaceTilesForRenderer": "c54a53ec35142d53584a6f9e23770fb28cec06dfb6c5af9d56399f50f41834fc",
@@ -63,7 +64,7 @@ const STAGE_PINS: Record<string, string> = {
   "high.mesh": "a75b6c5f04989b57cec6f88f5a2963ac6a34228146d2f6b4a5faf38b2cccc302",
   "high.isSand": "857b96c841097a3486ef08d88212a07d26b657f835bd6c42501a3f42843db287",
   "high.bunkerVisualType": "b82d805265a36fb016a3820cae1239fad6d16e12e5b0085cf84a41ee9409f9d4",
-  "high.visualRings": "2639b30ebc1e5732f5b67e392939fcc6187e1c0b750d1f703a361746a96a1a28",
+  "high.visualRings": "f78f8ffb96f4418202bf695658aaf36f03a4128de208f5a9c01f06356e6da7e4",
   "high.hazardPlans": "08e7effd5edffff56ec41635b57fd25bea9e33311a8398a0d207f0f5e716a781",
   "high.maskRings": "2dc12725ee2b1c956f365846f3b298d2ed58c6f19beb7bc8b1106bb4c9087dfa",
   "high.mask": "7249c9926b7c67ae16cb756a669b0def43a46e99cdbb3e15cb2dc1d0668548b2",
@@ -152,7 +153,7 @@ export function renderPathJoinComponent(course: Course, plan: ContinuousPathPlan
   const composableActive = execute<boolean>("composableActive", { composableSources });
   if (composableActive || composableSources !== null || subdivisions !== (quality === "low" ? 1 : 4)) throw new Error("B1_SETUP wrong actual Links geometry/material branch");
   const scope: Record<string, unknown> = { composableRuntime, course, component, quality, subdivisions, composableActive, project, heightfield, rotation, worldToIso, sampleLandscapeSurfaceHeight,
-    textureFor: () => PIXI.Texture.WHITE, buildHazardVisualRings, classifyBunkerVisualType, presentationTiles, buildHazardBankFacePlan };
+    textureFor: () => PIXI.Texture.WHITE, bunkerContactRings, buildHazardVisualRings, classifyBunkerVisualType, presentationTiles, buildHazardBankFacePlan };
   let topMesh: PIXI.Mesh | null, mask: PIXI.Graphics;
   if (execute<boolean>("lowPredicate", scope)) {
     topMesh = execute<PIXI.Mesh | null>("low.mesh", scope); mask = execute<PIXI.Graphics>("low.mask", scope);

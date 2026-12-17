@@ -80,6 +80,9 @@ test("ZK-1114 visible restart and skip leave the opening economy and reward unto
   });
   await page.goto("/");
   await page.getByRole("button", { name: /First-hole operator demo/ }).click();
+  // The click can return while the title screen still exposes its default
+  // balance. Compare both sides of restart on the loaded welcome step.
+  await expect(page.getByTestId("tutorial-overlay")).toHaveAttribute("data-step-id", "welcome");
   const before = await page.evaluate(() => JSON.parse(window.render_game_to_text!()));
   await page.getByRole("button", { name: "Restart guide", exact: true }).click();
   await expect(page.getByTestId("tutorial-overlay")).toHaveAttribute("data-step-id", "welcome");

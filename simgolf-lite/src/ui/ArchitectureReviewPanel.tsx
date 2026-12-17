@@ -1,3 +1,4 @@
+import { practiceSetupBlocker } from "../game/playerPro/practiceSetup";
 import { openingLie, openingRests } from "../game/architecture/openingRests";
 import { useMemo, useRef, useState } from "react";
 import { IconUi } from "../assets/icons/IconUi";
@@ -43,6 +44,12 @@ export function ArchitectureReviewPanel(props: {
   const holes = useMemo(() => props.review.filters.kind === "routing"
     ? courseForLayout(props.course, props.review.filters.courseId, props.review.filters.routingOrder === "draft" || (!props.review.filters.routingOrder && !layoutById(props.course, props.review.filters.courseId)?.publishedHoleIds.length)).holes
     : props.course.holes.filter(hole => hole.id), [props.course, props.review.filters.kind, props.review.filters.courseId, props.review.filters.routingOrder]);
+  const { holeId, teeSet, pinRotation } = props.review.filters;
+  const practiceHole = holeId === "all"
+    ? courseForLayout(props.course, props.review.filters.courseId).holes.find(h => h.tee && h.green)
+    : props.course.holes.find(h => h.id === holeId);
+  const practiceBlocker = practiceSetupBlocker(props.course, practiceHole,
+    teeSet === "all" ? "member" : teeSet, pinRotation === "all" ? "A" : pinRotation);
   const set = <K extends keyof ArchitectureReviewFilters>(key: K, value: ArchitectureReviewFilters[K]) =>
     props.onFilters({ ...props.review.filters, [key]: value });
   const routing = useMemo(() => buildArchitectureRouting(props.course, props.review.filters), [props.course, props.review.filters]);
@@ -298,10 +305,10 @@ export function ArchitectureReviewPanel(props: {
     </section>}
 
     <div style={{ display: "flex", gap: 7, marginTop: 12 }}>
-      <button data-testid="architecture-practice-round" onClick={() => {
+      <button data-testid="architecture-practice-round" disabled={!!practiceBlocker} onClick={() => {
         void props.onPracticeRound(props.review.filters.courseId).then((reason) => setMessage(reason ?? t("architecture.review.practiceStarted")));
       }}>{t("architecture.review.practice")}</button>
-      {message && <span role="status" style={{ fontSize: "0.75rem" }}>{message}</span>}
+      {(practiceBlocker || message) && <span role="status" style={{ fontSize: "0.75rem" }}>{practiceBlocker ? t(practiceBlocker) : message}</span>}
     </div>
   </aside>;
 }

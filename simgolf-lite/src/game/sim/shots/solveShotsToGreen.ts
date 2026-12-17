@@ -1,3 +1,4 @@
+import { isOwnedTile } from "../../estate/estate";
 import type { Course, Point, Terrain } from "../../models/types";
 import { calculateLieEffect, isPlayableShotLie, shotClub } from "../../rules/shotEffects";
 import { LEGACY_SOLVER_CLUB_PROFILES } from "../../rules/dispersionRegistry";
@@ -39,7 +40,9 @@ function tileAt(course: Course, p: Point): Terrain {
 }
 
 function inBounds(course: Course, p: Point) {
-  return p.x >= 0 && p.y >= 0 && p.x < course.width && p.y < course.height;
+  // Only the endpoints of a flight must be playable. A legal carry can
+  // cross another parcel without touching it.
+  return isOwnedTile(course, Math.floor(p.x), Math.floor(p.y));
 }
 
 class MinHeap<T> {

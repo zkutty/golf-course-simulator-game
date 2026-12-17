@@ -28,7 +28,7 @@ export function isCoursePlayable(course: Course): boolean {
 /** Shared by the live tee sheet and the selected route's opening status. */
 export function acceptsPublicStarts(view: Course, layout: CourseLayout, threeHolePreview = false): boolean {
   return layout.state === "open" && layout.publishedHoleIds.length > 0 && (
-    layout.legacyPartial === true
+    (layout.legacyPartial === true && scoreCourseHoles(view).holes.some(hole => hole.isValid))
     || isCoursePlayable(view)
     || (threeHolePreview && scoreCourseHoles(view).holes.filter((hole) => hole.isComplete && hole.isValid).length >= 3)
   );

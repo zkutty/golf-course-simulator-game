@@ -1,3 +1,4 @@
+import { ballTerrainAt } from "../../../game/render/bunkerContact";
 import { translateCurrent } from "../../../i18n/core";
 import { crossingSurface } from "../../../game/render/crossingSurface";
 import { destroySceneSubtree } from "../../../game/render/destroySceneSubtree";
@@ -720,7 +721,11 @@ export function createLiveEntitiesSceneSystem(
           entry.motionLastImpact = key;
           if (!animationsEnabled) continue;
           if (fx === "splash") appendBoundedEffect(ripples, { x: event.point.x, y: event.point.y, e: event.heightYards / ELEVATION_STEP_YARDS, t0: nowMs }, MAX_ACTIVE_RIPPLES);
-          else appendBoundedEffect(impacts, { kind: fx, x: event.point.x, y: event.point.y, e: event.heightYards / ELEVATION_STEP_YARDS, t0: nowMs }, MAX_ACTIVE_IMPACTS);
+          else appendBoundedEffect(impacts, {
+            kind: fx, x: event.point.x, y: event.point.y,
+            e: terrain === "sand" ? surfaceHeightAt(event.point.x + .5, event.point.y + .5) : event.heightYards / ELEVATION_STEP_YARDS,
+            t0: nowMs,
+          }, MAX_ACTIVE_IMPACTS);
           showEmote(hazardEmote(fx));
           startleAtmosphere(event.point, nowMs);
         }
@@ -757,9 +762,10 @@ export function createLiveEntitiesSceneSystem(
           : to;
         const restX = Math.floor(impact.x + 0.5);
         const restY = Math.floor(impact.y + 0.5);
-        const restTerrain = restX >= 0 && restY >= 0 && restX < course.width && restY < course.height
-          ? effectiveTiles[restY * course.width + restX]
-          : null;
+        const nearest = restX >= 0 && restY >= 0 && restX < course.width && restY < course.height
+          ? effectiveTiles[restY * course.width + restX] : null;
+        const contact = ballTerrainAt({ width: course.width, height: course.height, tiles: effectiveTiles }, impact);
+        const restTerrain = nearest === "sand" || contact === "sand" ? contact as Terrain : nearest;
         const behavior = landingBehavior(restTerrain);
         const shot = golfer.shot ?? "swing";
         let x = golfer.ballX;
@@ -805,6 +811,11 @@ export function createLiveEntitiesSceneSystem(
           ? tileCenterIso(x, y, retainedMotion.pose.heightYards / ELEVATION_STEP_YARDS, rotation)
           : { x: ground.x, y: ground.y - heightPx };
         if (retainedMotion?.active) {
+          const phase = retainedMotion.pose.phase;
+          if ((phase === "first_contact" || phase === "rollout" || phase === "rest")
+            && ballTerrainAt({ width: course.width, height: course.height, tiles: effectiveTiles }, { x, y }) === "sand") {
+            ballPosition.y = ground.y;
+          }
           if (retainedMotion.pose.reboundYards) ballPosition.y = ground.y - reboundHeightPx(retainedMotion.pose.reboundYards);
           heightPx = ground.y - ballPosition.y;
           shadowScale = Math.max(.2, 1 - Math.max(0, heightPx) / 160);

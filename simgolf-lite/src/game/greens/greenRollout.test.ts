@@ -327,12 +327,19 @@ describe("retained solver step times", () => {
   });
 
   it("keeps sand entry evidence and records a first-step water stop at the terminal sample", () => {
-    const sand = resolve(course(Array.from({ length: 3 }, () => ["green", "green", "sand", "sand", "sand"])), {
-      landing: { x: 1.75, y: 1.5 },
-    });
+    const bank = course(Array.from({ length: 3 }, () => ["green", "green", "sand", "sand", "sand"]));
+    // The former start projects to world x=2.25, already inside the lip.
+    const alreadyInSand = resolve(bank, { landing: { x: 1.75, y: 1.5 }, requestedRollYards: 3 });
+    expect(alreadyInSand.lieAfter).toBe("sand");
+    expect(alreadyInSand.transitions).toEqual([]);
+    const sand = resolve(bank, { landing: { x: 1.25, y: 1.5 } });
     const entry = sand.transitions[0]!;
-    expect(entry).toMatchObject({ step: 2, from: "green", to: "sand" });
-    expect(sampleRetainedShotMotion(retain(sand), entry.step / sand.evidence.steps)!.point).toEqual(entry.at);
+    // The marker now reaches the rough collar before the inset sand lip.
+    expect(entry).toMatchObject({ step: 2, from: "green", to: "rough" });
+    expect(sand.transitions[1]).toMatchObject({ step: 4, from: "rough", to: "sand" });
+    for (const transition of sand.transitions) {
+      expect(sampleRetainedShotMotion(retain(sand), transition.step / sand.evidence.steps)!.point).toEqual(transition.at);
+    }
     expect(sand.lieAfter).toBe("sand");
 
     const wet = resolve(course(Array.from({ length: 3 }, () => ["green", "green", "water", "water"])), {

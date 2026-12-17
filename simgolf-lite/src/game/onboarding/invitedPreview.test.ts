@@ -1,3 +1,4 @@
+import archivedPreviews from "./legacyInvitedPreviews.json";
 import { describe, expect, it } from "vitest";
 import { hashCanonicalValue } from "../../utils/canonical";
 import { createNewGame } from "../gen/newGame";
@@ -27,7 +28,9 @@ function oneHoleCourse(): ReturnType<typeof createNewGame> {
   for (let x = tee.x; x <= green.x; x++) tiles[tee.y * width + x] = "fairway";
   tiles[tee.y * width + tee.x] = "tee";
   for (let y = green.y - 1; y <= green.y + 1; y++) for (let x = green.x - 1; x <= green.x + 1; x++) tiles[y * width + x] = "green";
-  game.course = { ...course, tiles, holes: [{ ...course.holes[0], id: "preview-hole", tee, green, parMode: "MANUAL", parManual: 3 }] };
+  // This synthetic test hole sits in Northwest Meadow, outside the starter parcel.
+  const estate = course.estate!;
+  game.course = { ...course, estate: { ...estate, ownedParcelIds: [...estate.ownedParcelIds, "parcel-1"] }, tiles, holes: [{ ...course.holes[0], id: "preview-hole", tee, green, parMode: "MANUAL", parManual: 3 }] };
   return game;
 }
 
@@ -56,9 +59,9 @@ describe("invited first-hole preview authority", () => {
     const evidence = createInvitedPreviewEvidence(course, world, false)!;
     const legacy = { ...evidence, group: evidence.group.map(({ scoreEvidence: _scoreEvidence, ...golfer }) => golfer) };
 
-    // Recorded on develop fe8d9436 before score evidence was added.
-    expect(evidence.id).toBe("invited-preview:686:1ee701bf");
-    expect(hashCanonicalValue(legacy)).toBe("1e786751");
+    // Replayed with the fixture parcel owned on 441cba17, before admission changed.
+    expect(evidence.id).toBe("invited-preview:686:5f1f1389");
+    expect(hashCanonicalValue(legacy)).toBe("4697f8f9");
     expect(hashCanonicalValue(world)).toBe("3b3056bb");
     expect(normalizeInvitedPreviewEvidence(copy(evidence))).toEqual(evidence);
     expect(normalizeInvitedPreviewEvidence(copy(legacy))).toEqual(legacy);
@@ -67,11 +70,28 @@ describe("invited first-hole preview authority", () => {
     const restored = applyInvitedPreviewReward(world, { status: "observed", evidence: legacy, rewardReceipt: null }, course);
     expect(current.applied).toBe(true);
     expect(restored.applied).toBe(true);
-    expect(hashCanonicalValue(current.preview.rewardReceipt)).toBe("0d0931ff");
+    expect(hashCanonicalValue(current.preview.rewardReceipt)).toBe("845af075");
     expect(restored.preview.rewardReceipt).toEqual(current.preview.rewardReceipt);
     expect(restored.world).toEqual(current.world);
     expect(world.cash).toBe(200_000);
     expect(current.world.cash).toBe(200_750);
+  });
+
+  // Captured on 441cba17 with the original unowned endpoints. Keep the
+  // records readable without admitting a new invalid round to recreate them.
+  it("preserves historical preview and receipt bytes without issuing a new reward on unowned land", () => {
+    const { course, world } = oneHoleCourse();
+    const estate = course.estate!;
+    const unowned = { ...course, estate: { ...estate, ownedParcelIds: [estate.starterParcelId] } };
+    const evidence = normalizeInvitedPreviewEvidence(archivedPreviews[0])!;
+    expect(evidence.id).toBe("invited-preview:686:1ee701bf");
+    const legacy = { ...evidence, group: evidence.group.map(({ scoreEvidence: _scoreEvidence, ...golfer }) => golfer) };
+    expect(hashCanonicalValue(legacy)).toBe("1e786751");
+    expect(normalizeInvitedPreviewEvidence(legacy)).toEqual(legacy);
+    const preview = { status: "observed" as const, evidence, rewardReceipt: null };
+    expect(hashCanonicalValue(grantInvitedPreviewReward(preview).rewardReceipt)).toBe("0d0931ff");
+    expect(createInvitedPreviewEvidence(unowned, world, false)).toBeNull();
+    expect(applyInvitedPreviewReward(world, preview, unowned).applied).toBe(false);
   });
 
   it.each([
@@ -80,19 +100,7 @@ describe("invited first-hole preview authority", () => {
   ])("balances a par 3 with recorded swings, penalties and automatic putts (seed $seed)", (fixture) => {
     // Seed 2 reproduces the shape of the video report on available terrain data:
     // a high score follows fairway leaves, then the attempt cap ends the hole.
-    const { course, world } = oneHoleCourse();
-    const tee = course.holes[0].tee!;
-    const green = course.holes[0].green!;
-    course.tiles.fill("fairway");
-    course.elevations?.fill(0);
-    course.obstacles = [];
-    course.tiles[tee.y * course.width + tee.x] = "tee";
-    for (let y = green.y - 1; y <= green.y + 1; y++) {
-      for (let x = green.x - 1; x <= green.x + 1; x++) course.tiles[y * course.width + x] = "green";
-    }
-    world.runSeed = fixture.seed;
-
-    const evidence = createInvitedPreviewEvidence(course, world, false)!;
+    const evidence = normalizeInvitedPreviewEvidence(archivedPreviews.find(item => item.runSeed === fixture.seed))!;
     expect(evidence.id).toBe(fixture.id);
     expect(evidence.group.map(({ strokes }) => strokes)).toEqual(fixture.scores);
     expect(evidence.group.map(({ par }) => par)).toEqual([3, 3]);
@@ -117,8 +125,7 @@ describe("invited first-hole preview authority", () => {
   });
 
   it("keeps historical and inconsistent evidence explicit even when totals happen to add up", () => {
-    const { course, world } = oneHoleCourse();
-    const evidence = createInvitedPreviewEvidence(course, world)!;
+    const evidence = normalizeInvitedPreviewEvidence(archivedPreviews[0])!;
     const [current, other] = evidence.group;
     const { scoreEvidence: _scoreEvidence, ...legacy } = current;
     const breakdown = invitedPreviewScoreBreakdown(legacy);

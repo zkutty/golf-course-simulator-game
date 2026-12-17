@@ -109,6 +109,7 @@ import {
 } from "../game/render/landscapeGeometry";
 import { createWasteAreaFieldCache } from "../game/render/wasteAreaField";
 import { createBankRamp, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
+import { bunkerContactRings, bunkerDepthAtWorld } from "../game/render/bunkerContact";
 import { BANK_RAMP_SIZE, bankExposure, parklandBunkerRamp } from "../game/render/parklandBankFinish";
 import { buildHazardBankFacePlan, hazardChunkUnderlay, hazardDepthProfile, isInteriorBankFacingViewer } from "../game/render/hazardDepth";
 import { buildLandscapeBoundaryRuns } from "../game/render/landscapeEdges";
@@ -1070,6 +1071,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     if (pathHeight !== null) return pathHeight;
     const index = Math.max(0, Math.min(course.height - 1, Math.floor(y))) * course.width
       + Math.max(0, Math.min(course.width - 1, Math.floor(x)));
+    const drop = bunkerDepthAtWorld({ width: course.width, height: course.height, tiles: effectiveTiles }, x, y);
+    if (drop > 0 || effectiveTiles[index] === "sand") return sampleVisualHeight(visualHeightfield, x, y) - drop;
     if (props.graphicsQuality === "low" && !isMaintained(effectiveTiles[index])) {
       return continuousPathGroundHeight(
         pathScenePlan, effectiveTiles, course.width, course.height, x, y,
@@ -3373,29 +3376,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
             course.height,
           )
           : undefined;
-        const authoredRings = buildHazardVisualRings(
-          hazardComponent.terrain,
-          hazardComponent.rings,
-          hazardComponent.topologyKey,
-          hazardComponent.cells.length,
-          visualType,
-        );
-        const visualRings = authoredRings.map((ring) => {
-          // Pond rings are already filtered by world distance. Repeated
-          // averaging here would collapse small ponds and dry islands.
-          if (!isSand) return ring;
-          let smoothed = ring.map((point) => ({ ...point }));
-          for (let pass = 0; pass < 2 && smoothed.length >= 3; pass++) {
-            smoothed = smoothed.flatMap((point, index) => {
-              const next = smoothed[(index + 1) % smoothed.length];
-              return [
-                { x: point.x * 0.75 + next.x * 0.25, y: point.y * 0.75 + next.y * 0.25 },
-                { x: point.x * 0.25 + next.x * 0.75, y: point.y * 0.25 + next.y * 0.75 },
-              ];
-            });
-          }
-          return smoothed;
-        });
+        const visualRings = visualType
+          ? bunkerContactRings(hazardComponent.cells, course.width, course.height, visualType)
+          : buildHazardVisualRings(
+            hazardComponent.terrain, hazardComponent.rings, hazardComponent.topologyKey, hazardComponent.cells.length,
+          );
         const plans = visualRings.map((ring) => buildHazardBankFacePlan(
           hazardComponent.terrain,
           hazardComponent.cells.length,
@@ -3418,7 +3403,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         );
         if (!hazardMesh) continue;
         const mask = composableRuntime!.createLandscapeRingMask(
-          visualRings.map((ring, index) => plans[index]?.innerRing ?? ring),
+          visualRings.map((ring, index) => isSand ? ring : plans[index]?.innerRing ?? ring),
           project,
         );
         hazardMesh.eventMode = "none";
@@ -3486,19 +3471,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
           course.height,
         )
         : null;
-      // One deterministic organic contour is shared by the hazard floor,
-      // bank, lip, and boundary dressing. Gameplay/picking remain whole-cell.
-      const visualRings = bunkerVisualType != null
-        || component.terrain === "water"
-        || component.terrain === "wetland"
-        ? buildHazardVisualRings(
-          component.terrain,
-          component.rings,
-          component.topologyKey,
-          component.cells.length,
-          bunkerVisualType ?? undefined,
-        )
-        : component.rings;
+      // Sand contacts, lip, bank and floor share a quality-independent
+      // outline. The whole painted cell remains the edit/pick target.
+      const visualRings = bunkerVisualType
+        ? bunkerContactRings(component.cells, course.width, course.height, bunkerVisualType)
+        : component.terrain === "water" || component.terrain === "wetland"
+          ? buildHazardVisualRings(component.terrain, component.rings, component.topologyKey, component.cells.length)
+          : component.rings;
       const isPond = component.terrain === "water" || component.terrain === "wetland";
       const sculptedSand = isSand && course.theme === "parkland";
       let bankRamp = terrainScene.landscapeMaterialTextures.get(sculptedSand ? "sand-bank" : "pond-bank");
@@ -3519,7 +3498,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         buildHazardBankFacePlan(component.terrain, component.cells.length, ring)
       ));
       // Narrow paths are installed separately from these terrain components;
-      // all authoritative gameplay and picking coverage stays whole-cell.
+      // editing and picking coverage stays whole-cell.
       if (mesh) {
         mesh.tint = seasonalByTerrain[presentationTerrain]?.textureTint ?? 0xffffff;
         mesh.eventMode = "none";

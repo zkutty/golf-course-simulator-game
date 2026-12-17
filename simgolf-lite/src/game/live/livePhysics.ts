@@ -1,3 +1,4 @@
+import { ballTerrainAt } from "../render/bunkerContact";
 import { calculateShotStyleEffects, defaultShotStyle, isShotStyleId, shotStyleForTechnique, SHOT_STYLES } from "../rules/shotStyles";
 import { dispersionClub, dispersionClubIdForLabel } from "../rules/dispersionRegistry";
 import type { ShotLie } from "../rules/contracts";
@@ -14,7 +15,7 @@ import { resolvePlayableShot, type PlayerShotSelection } from "../playerPro/play
 import { capabilitiesToPlayerSkills, stableGolferHandedness } from "./capabilities";
 import type { GolferCapabilities, LiveShotOutcome, ShotIntent } from "./m47Types";
 import { biomeCompatibilityMetadataFor, getBiomeDefinition } from "../models/biomes";
-import { effectiveSurfaceTiles, resolveEffectiveSurface } from "../conditions/surfaceCare";
+import { effectiveSurfaceTiles } from "../conditions/surfaceCare";
 import { createGreenRoundSnapshot } from "../greens/greenSurface";
 import { shotSlopeEvidenceFacts, shotSlopeExplanation } from "../models/shotSlopeEvidence";
 import { createBivariateDispersionRoundSnapshotV1 } from "../rules/dispersionSnapshot";
@@ -229,5 +230,7 @@ function resolveLiveShotInternal(args: ResolveLiveShotInput, planningProbe?: tru
 export const previewLiveShot = resolveLiveShot;
 
 export function terrainAt(course: Course, point: Point): Terrain {
-  return resolveEffectiveSurface(course, point.x, point.y).effectiveTerrain;
+  return ballTerrainAt({
+    width: course.width, height: course.height, tiles: effectiveSurfaceTiles(course),
+  }, point) as Terrain;
 }

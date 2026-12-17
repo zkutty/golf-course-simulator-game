@@ -1,0 +1,253 @@
+/* The existing presenter hooks are shared by the opening guide. Only its
+ * presentation changes: all instructions, evidence and commands stay in DOM
+ * order, and camera/atlas/shot authority remain untouched. */
+[data-testid="tutorial-card"] > section {
+  max-width: 100%;
+}
+
+[data-testid="opening-current-shot"] {
+  padding: 8px 10px;
+  border: 1px solid var(--ui-state-border);
+  border-left: 3px solid var(--ui-action-selected);
+  border-radius: 4px;
+  background: var(--ui-surface-raised);
+  color: var(--ui-text);
+  font-weight: 700;
+}
+
+[data-testid="opening-evidence-context"] {
+  color: var(--ui-text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+[data-testid="opening-comparison"] th,
+[data-testid="opening-comparison"] td {
+  border-bottom: 1px solid var(--ui-state-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* ZK-1112 deliberately scopes its art direction to a live private opening.
+ * It reuses DOM/evidence/command order from ZK-1107, so course authority,
+ * responsive geometry, and all normal game surfaces stay untouched. Crisp
+ * keylines and stepped shadows read as game UI without shrinking body copy. */
+[data-testid="tutorial-card"][data-opening-treatment="true"] > section {
+  gap: 8px;
+}
+
+[data-testid="tutorial-card"][data-opening-treatment="true"] > section > div:not([role="img"]) {
+  border: 3px solid #392719 !important;
+  border-radius: 6px !important;
+  background: #fff8df !important;
+  box-shadow: inset 0 0 0 2px #f9eab6, 4px 4px 0 #392719, 0 0 0 2px #c89d4f !important;
+}
+
+[data-testid="tutorial-card"][data-opening-treatment="true"] > section > div > div:first-child {
+  color: #745021 !important;
+  letter-spacing: .14em !important;
+}
+
+[data-testid="tutorial-card"][data-opening-treatment="true"] > section > div > div:nth-child(2) {
+  color: #263a2d;
+  text-shadow: 1px 1px 0 #fffdf0;
+}
+
+[data-testid="opening-demo-details"] {
+  min-width: 0;
+}
+
+[data-testid="opening-demo-details"] [role="status"],
+[data-testid="opening-demo-details"] [data-testid="opening-diagnosis"] {
+  border: 2px solid #a87b34;
+  border-radius: 4px;
+  background: #fffdf1;
+  box-shadow: inset 0 0 0 1px #f0ddb0;
+}
+
+[data-testid="opening-demo-details"] [data-testid="opening-diagnosis"] {
+  padding: 7px 8px;
+  color: #27382e;
+  font-weight: 700;
+}
+
+[data-testid="opening-demo-details"]:not(.cc-watch-strip) button {
+  min-height: 34px;
+  border: 2px solid #25352a !important;
+  border-radius: 4px !important;
+  background: #435d43 !important;
+  box-shadow: inset 0 0 0 1px #78906a, 2px 2px 0 #26351f;
+  color: #fff9d7 !important;
+  font: 800 .82rem/1.15 var(--font-body) !important;
+}
+
+[data-testid="opening-demo-details"]:not(.cc-watch-strip) button[aria-pressed="true"] {
+  background: #775221 !important;
+  border-color: #382617 !important;
+  box-shadow: inset 0 0 0 1px #f2d385, 2px 2px 0 #382617;
+}
+
+[data-testid="opening-demo-details"]:not(.cc-watch-strip) button:not(:disabled):hover,
+[data-testid="opening-demo-details"]:not(.cc-watch-strip) button:not(:disabled):focus-visible {
+  background: #587651 !important;
+  color: #fffde9 !important;
+}
+
+[data-testid="opening-demo-details"]:not(.cc-watch-strip) button:active:not(:disabled) {
+  box-shadow: inset 0 0 0 1px #1f301f;
+  transform: translate(2px, 2px);
+}
+
+[data-testid="opening-demo-details"]:not(.cc-watch-strip) button:disabled {
+  border-color: #7f7b69 !important;
+  background: #cfccb9 !important;
+  box-shadow: inset 0 0 0 1px #e9e5cf;
+}
+
+[data-testid="opening-demo-details"]:has([data-testid="opening-comparison"]) {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border: 3px solid #3b2b1b;
+  border-radius: 5px;
+  background: #fff8df;
+  box-shadow: inset 0 0 0 2px #eddb9e;
+}
+
+[data-testid="opening-demo-details"] [data-testid="opening-comparison-state"] {
+  padding: 5px 7px;
+  border-left: 4px solid #745221;
+  background: #ede0b9;
+  font-weight: 800;
+}
+
+[data-testid="opening-demo-details"] [data-testid="opening-comparison"] {
+  border: 2px solid #aa803d;
+  background: #fffdf1;
+}
+
+[data-testid="opening-demo-details"] [data-testid="opening-comparison"] th,
+[data-testid="opening-demo-details"] [data-testid="opening-comparison"] td {
+  padding: 5px;
+  border-color: #d7bb78;
+}
+
+body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-course-frame {
+  border: 3px solid #3b2a19;
+  border-radius: 8px;
+  padding: 8px;
+  background: #ddc17a;
+  box-shadow: inset 0 0 0 2px #fff0ae, 5px 5px 0 #3b2a19, 0 12px 28px rgba(0, 0, 0, .24);
+}
+
+body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-course-frame::before {
+  background: linear-gradient(90deg, rgba(255,255,255,.2) 0 2px, transparent 2px 100%);
+  mix-blend-mode: screen;
+}
+
+body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-course-pane {
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 2px rgba(255, 247, 194, .75);
+}
+
+body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-design-dock__shell,
+body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-minimap {
+  border-radius: 4px;
+  backdrop-filter: none;
+}
+
+body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-design-dock__shell {
+  box-shadow: inset 0 0 0 2px #fff4c9, 4px 4px 0 #35271b, 0 10px 20px rgba(0, 0, 0, .26);
+}
+
+body:has([data-testid="tutorial-overlay"] [data-opening-treatment="true"]) .cc-design-card[aria-selected="true"] {
+  border-color: #b67a24;
+  background: #fff0b6;
+  box-shadow: inset 0 0 0 1px #5e3c17, 2px 2px 0 #5e3c17;
+}
+
+@media (max-width: 600px) {
+  [data-testid="tutorial-card"][data-opening-treatment="true"] > section {
+    gap: 6px;
+  }
+
+  [data-testid="opening-demo-details"]:not(.cc-watch-strip) button {
+    min-height: 32px;
+    padding: 7px 9px !important;
+  }
+
+  [data-testid="tutorial-card"] {
+    /* A bounded guide leaves the upper course available for the shot and
+     * authoring target; overflowing evidence remains keyboard-scrollable. */
+    max-height: min(46dvh, 390px) !important;
+    overscroll-behavior: contain;
+  }
+
+  [data-testid="tutorial-card"] > section {
+    gap: 8px !important;
+    align-items: flex-start !important;
+  }
+
+  [data-testid="tutorial-card"] > section > [role="img"] {
+    width: 40px !important;
+    height: 40px !important;
+    flex-basis: 40px !important;
+  }
+
+  [data-testid="tutorial-card"] > section > div:last-child {
+    padding: 12px !important;
+    border-radius: 7px !important;
+  }
+}
+
+@media (max-width: 480px) {
+  [data-testid="tutorial-card"][data-opening-treatment="true"] {
+    scroll-padding-block: 8px;
+    scrollbar-width: thin;
+  }
+}
+
+/* Keep the next action reachable when the evidence itself needs scrolling. */
+[data-testid="tutorial-card"][data-opening-treatment="true"] .cc-advisor-actions {
+  gap: 5px !important;
+  margin-top: 6px !important;
+  padding-block: 6px;
+}
+@media (min-width: 600px) and (min-height: 540px) {
+  [data-testid="tutorial-card"][data-opening-treatment="true"] .cc-advisor-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: #fff8df;
+    box-shadow: 0 -5px 6px #fff8df;
+  }
+  [data-testid="tutorial-card"][data-opening-treatment="true"] {
+    scroll-padding-bottom: 105px;
+  }
+}
+@media (max-width: 599px) {
+  [data-testid="tutorial-card"][data-opening-treatment="true"] .cc-advisor-actions {
+    flex-direction: row-reverse;
+    justify-content: flex-start !important;
+  }
+  [data-testid="tutorial-card"][data-opening-treatment="true"] [data-testid="tutorial-primary-action"] {
+    order: -1;
+  }
+}
+
+/* The redesign wrapper extends over the course. Keep the portrait and
+   advice panel interactive without intercepting the empty space above it. */
+[data-testid="tutorial-overlay"][data-step-id="improve-hole"] [data-testid="tutorial-card"] > section > div {
+  pointer-events: auto;
+}
+
+/* Leave the expanded terrain tools reachable while editing a watched hole. */
+@media (min-width: 1050px) {
+  body:has([data-testid="design-dock"][data-collapsed="false"])
+  [data-testid="tutorial-overlay"][data-step-id="improve-hole"] [data-opening-treatment="true"] {
+    left: auto !important;
+    right: 20px !important;
+    top: 20px;
+    bottom: auto !important;
+  }
+}

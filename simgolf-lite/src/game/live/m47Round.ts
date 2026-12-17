@@ -1,3 +1,4 @@
+import { isOwnedTile } from "../estate/estate";
 import { isPlayableShotLie } from "../rules/shotEffects";
 import type { Course, PinRotation, Point, TeeSet } from "../models/types";
 import { scoreCourseHoles } from "../sim/holes";
@@ -29,7 +30,7 @@ interface StrategicRoundHoleSummary {
 }
 
 function inBounds(course: Course, point: Point): boolean {
-  return point.x >= 0 && point.y >= 0 && point.x < course.width && point.y < course.height;
+  return isOwnedTile(course, Math.floor(point.x), Math.floor(point.y));
 }
 
 function explicitManualPar(courseHole: Course["holes"][number], teeSet: TeeSet): number | null {

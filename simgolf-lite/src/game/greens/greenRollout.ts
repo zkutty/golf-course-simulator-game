@@ -1,3 +1,4 @@
+import { ballTerrainAt } from "../render/bunkerContact";
 import { capturesPutt } from "./cup";
 import type { AuthoritativeFlightGeometryV1, RetainedFlightResolutionV1 } from "../rules/obstacleCollision";
 import type { ClubImpactV1 } from "../rules/shotStyles";
@@ -158,9 +159,7 @@ function inBounds(course: FrozenGreenRolloutCourse, point: Point): boolean {
 
 function terrainAt(course: FrozenGreenRolloutCourse, point: Point): string {
   if (!inBounds(course, point)) return "out_of_bounds";
-  const x = clamp(Math.floor(point.x), 0, course.width - 1);
-  const y = clamp(Math.floor(point.y), 0, course.height - 1);
-  return String(course.tiles[y * course.width + x] ?? "rough");
+  return String(ballTerrainAt(course, point));
 }
 
 function coarseHeight(course: FrozenGreenRolloutCourse, x: number, y: number): number {
@@ -184,9 +183,12 @@ function fineHeight(
   surfaceTiles: ReadonlyMap<number, readonly number[]>,
   point: Point,
 ): number | null {
-  if (terrainAt(course, point) !== "green") return null;
-  const x = clamp(Math.floor(point.x), 0, course.width - 1);
-  const y = clamp(Math.floor(point.y), 0, course.height - 1);
+  // Height samples belong to the authored green grid. Projecting a ball
+  // onto the bank must not move a green's height field onto an adjacent
+  // sand cell or introduce a false slope at the cup.
+  if (!inBounds(course, point)) return null;
+  const x = Math.floor(point.x), y = Math.floor(point.y);
+  if (String(course.tiles[y * course.width + x] ?? "rough") !== "green") return null;
   const offsets = surfaceTiles.get(y * course.width + x);
   const localX = clamp(point.x - x, 0, 0.999999) * SAMPLE_DIVISIONS;
   const localY = clamp(point.y - y, 0, 0.999999) * SAMPLE_DIVISIONS;
@@ -318,11 +320,12 @@ function legacyWeatherRollMultiplier(kind: string): number {
   return 1;
 }
 
-function lineTouchesGreen(course: FrozenGreenRolloutCourse, from: Point, direction: Point, distanceTiles: number): boolean {
+function lineTouchesGreen(course: FrozenGreenRolloutCourse, from: Point, direction: Point, distanceTiles: number, includeSand = false): boolean {
   const samples = Math.min(96, Math.max(1, Math.ceil(distanceTiles * 4)));
   for (let index = 0; index <= samples; index++) {
     const distance = distanceTiles * index / samples;
-    if (terrainAt(course, { x: from.x + direction.x * distance, y: from.y + direction.y * distance }) === "green") return true;
+    const terrain = terrainAt(course, { x: from.x + direction.x * distance, y: from.y + direction.y * distance });
+    if (terrain === "green" || (includeSand && terrain === "sand")) return true;
   }
   return false;
 }
@@ -498,10 +501,9 @@ function resolvePreparedGreenRollout(input: ResolveGreenRolloutInput, prepared: 
   let steps = 0;
   let workloadCapped = false;
   const fineInteraction = Boolean(input.impact) || initialTerrain === "green"
-    || lineTouchesGreen(input.course, landing, direction, legacyRequestedTiles);
-  // Preserve the established non-green physical line exactly when a shot
-  // never interacts with a green. The same resolver still owns the result;
-  // green entry, exit, and re-entry switch to the bounded fine-surface solver.
+    || lineTouchesGreen(input.course, landing, direction, legacyRequestedTiles, true);
+  // Keep the legacy line off greens and bunkers. A green or sand crossing
+  // needs timed samples so the local material can slow the ball.
   if (!fineInteraction) {
     rest = roundedPoint({
       x: landing.x + direction.x * legacyRequestedTiles,
@@ -696,6 +698,13 @@ function clearReboundSegment(course: FrozenGreenRolloutCourse, obstacles: readon
   const left = Math.min(a.x, b.x), right = Math.max(a.x, b.x);
   const top = Math.min(a.y, b.y), bottom = Math.max(a.y, b.y);
   if (right - left > 1 || bottom - top > 1) return false;
+  // A curved lip may enter this segment without crossing a raw tile edge.
+  // Sand has no rebound. Conservatively end a hop at any projected sand cell.
+  for (let x = Math.floor(left + .5); x <= Math.floor(right + .5) && x < course.width; x++) {
+    for (let y = Math.floor(top + .5); y <= Math.floor(bottom + .5) && y < course.height; y++) {
+      if (x >= 0 && y >= 0 && course.tiles[y * course.width + x] === "sand") return false;
+    }
+  }
   for (let x = Math.floor(left); x <= Math.floor(right); x++) {
     for (let y = Math.floor(top); y <= Math.floor(bottom); y++) {
       if (terrainAt(course, { x, y }) !== terrain) return false;
