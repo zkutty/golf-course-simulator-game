@@ -3,7 +3,7 @@ import * as cupSpacing from "./cupSpacing";
 import { createRetainedShotMotion } from "../rules/shotMotion";
 import { DEFAULT_WORLD } from "../models/defaults";
 import type { Course, Point } from "../models/types";
-import { companyGround } from "./companyGround";
+import { companyGround, companyPath } from "./companyGround";
 import { applyGreenExit } from "./greenExit";
 import { createLiveState } from "./simulation";
 import type { Golfer, GolferRenderData, Segment } from "./types";
@@ -138,6 +138,45 @@ describe("party company after the green", () => {
       expect(reservation).toHaveBeenCalled();
     } finally {
       reservation.mockRestore();
+    }
+  });
+
+  it("opens a safe slower lane past a current putter beside a blocked cup shoulder", () => {
+    // Layout 506, seed 27005: a fast northward opening would clip deep
+    // rough, while the old southward alternative crosses the next address.
+    const f = fixture(), ball = { x: 23.074679, y: 24.657335 };
+    const later = { x: 23.98112308845912, y: 24.021855340887086 };
+    f.course.tiles[23 * f.course.width + 24] = "deep_rough";
+    f.state.golfers = f.state.golfers.slice(0, 2);
+    const peer = f.state.golfers[1];
+    const stroke = (from: Point, to: Point): Segment => {
+      const endpoint = (point: Point) => ({ point, heightYards: 0 });
+      const motion = createRetainedShotMotion({
+        identity: { shotId: String(from.x), holeId: "one", shotNumber: 3, seed: 27005,
+          club: "Putter", style: "stock", modelVersion: "test" },
+        yardsPerTile: 10, from: endpoint(from), landing: endpoint(from), physicalRest: endpoint(to),
+        flight: null, rollPath: [endpoint(from), endpoint(to)], holed: true,
+      })!;
+      return { kind: "flight", shot: "putt", from, to, holeIndex: 0, dur: .3, motion };
+    };
+    const pause = (from: Point, dur: number): Segment => ({ kind: "pause", from, to: from, holeIndex: 0, dur });
+    peer.segments = [pause(ball, .46), pause(ball, .3), stroke(ball, later),
+      { kind: "walk", from: ball, to: later, holeIndex: 0, dur: .17 },
+      pause(later, .3), pause(later, .3), stroke(later, f.from)];
+    const row = f.sample(.5 + .039098431899040484)[0];
+    expect(row.y).toBeLessThan(f.from.y);
+    for (const sign of [-1, 1]) {
+      const x = Math.abs(row.x - ball.x + sign * (row.y - ball.y));
+      const y = Math.abs(row.x - ball.x - sign * (row.y - ball.y));
+      expect(Math.max(0, 26 - x * 32) * Math.max(0, 39 - y * 16)).toBeLessThan(26 * 39 * .35);
+    }
+    let previous = f.sample(.5)[0];
+    for (let tick = 1; tick <= 30; tick++) {
+      const current = f.sample(.5 + tick * .025)[0];
+      expect(companyGround(f.course, current, true)).toBe(true);
+      expect(companyPath(f.course, previous, current, true)).toBe(true);
+      expect(distance(previous, current)).toBeLessThan(.5);
+      previous = current;
     }
   });
 

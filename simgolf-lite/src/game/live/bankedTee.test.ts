@@ -33,3 +33,37 @@ it("takes a legal side exit before driving into a wooded tee bank", () => {
     expect(Math.hypot(exit.rest.x - hole.tee.x, exit.rest.y - hole.tee.y)).toBeGreaterThan(.4);
   }
 });
+
+it("opens a fairway lane without removing the tree on a championship tee", () => {
+  const course = normalizeCourseLayouts(createTournamentStandardsCourse());
+  course.activePinRotation = "A";
+  const hole = { ...course.holes[15], tee: { x: 103, y: 50 } };
+  const personality = { skill: .6557468361360952, consistency: .7062524992413819,
+    patience: .6009328502975404, spendPropensity: .42493885684758426,
+    prefs: { difficulty: .29539082763716584, scenery: .33806578485295175, price: .1092040614411235 },
+    pacePreference: .6522565648332238 };
+  const capabilities = createGolferCapabilities({ personality, seed: 1251430426 });
+  const weather = { kind: "rain" as const, temperatureF: 54, windMph: 11, rainInches: .14,
+    carryMultiplier: .9602999999999999, dispersionMultiplier: 1.1004, paceMultiplier: 1.08,
+    environment: { version: 1 as const, mode: "directional" as const, speedMph: 11, bearingDegrees: 122 } };
+  const snapshot = liveCourseSnapshot({ course, teeSet: "championship", pinRotation: "A",
+    capabilities, modernShotModel: true, weather });
+  const args = { course, hole, personality, capabilities, snapshot, par: 3 };
+  const play = (intent: ReturnType<typeof generateStrategicHolePlan>["chosen"], seed: number) =>
+    resolveLiveShot({ snapshot, capabilities, holeId: hole.id!, shotNumber: 1, from: hole.tee, lie: "tee", intent, seed });
+  const original = generateStrategicHolePlan({ ...args, includeSelectedPreview: false }).chosen;
+  const drive = play(original, 2755796042);
+  expect(drive.sharedOutcome?.collision.kind).toBe("terrain");
+  expect(Math.abs(drive.rest.x - hole.tee.x)).toBeLessThan(.1);
+  const plan = generateStrategicHolePlan(args);
+  expect(plan.rejected.some(option => option.intentId === original.id)).toBe(true);
+  for (const seed of [2755796042, 1471, 8552, 349218]) {
+    const escape = play(plan.chosen, seed);
+    expect(escape.penaltyStrokes).toBe(0);
+    expect(escape.sharedOutcome?.collision.kind).toBe("none");
+    expect(escape.lieAfter).toBe("fairway");
+    expect(escape.rest.x).toBeLessThan(hole.tee.x - 6);
+    expect(escape.rest).toEqual(escape.sharedOutcome?.physicalRest);
+  }
+  expect(snapshot.obstacles).toContainEqual({ ...hole.tee, type: "tree" });
+});

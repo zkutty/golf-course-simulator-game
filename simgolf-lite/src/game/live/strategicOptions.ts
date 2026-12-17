@@ -1171,9 +1171,9 @@ function physicalShortGreenChip(args: {
           || (onBank && Math.round(rollout.rest.x) === pinX
             && Math.round(rollout.rest.y) === pinY));
       let landing = target;
-      // A repeated short bank return needs its sidehill carry included in
-      // the landing spread to avoid aiming back onto the lip.
-      if (args.stalled && onBank) {
+      // A short bank return needs its sidehill carry included in the
+      // landing spread to avoid aiming back onto the lip.
+      if (onBank) {
         const slope = analyzeShotSlope({ course: args.course, from: args.from, to: target,
           yardsPerTile: args.snapshot.yardsPerTile, handedness: stableGolferHandedness(args.capabilities.seed) });
         const curve = resolveShotCurve({ shotSlope: slope, shotLengthTiles: distance(args.from, target),
@@ -1236,7 +1236,9 @@ function physicalShortGreenChip(args: {
       if (dx === 0 && dy === 0) continue; // Center already sampled above.
       evaluate({ x: center.x + (args.pin.x - center.x) * dx, y: center.y + (args.pin.y - center.y) * dy });
     }
-    if (onBank) for (const dx of [-.24, 0, .24]) for (const dy of [-.24, 0, .24]) {
+    // A sidehill can shift a short landing almost half a tile. Include
+    // that compensation while staying beside the same pin.
+    if (onBank) for (const dx of [-.5, -.24, 0, .24, .5]) for (const dy of [-.5, -.24, 0, .24, .5]) {
       evaluate({ x: args.pin.x + dx, y: args.pin.y + dy });
     }
     // Two bounded corrections account for cross-slope ground break.
@@ -1299,22 +1301,47 @@ interface FollowUpArgs {
   recentOutcomes?: readonly (Pick<LiveShotOutcome, "from" | "rest" | "sharedOutcome"> & Partial<Pick<LiveShotOutcome, "aim" | "club" | "penaltyStrokes" | "lieAfter">>)[];
 }
 
-// A wooded rise immediately in front of the tee can stop every drive
-// inside the launch cell. Check independent strikes before playing to
-// the side. The previews never enter the round or consume its strike RNG.
+// A tree can share the tee itself, or sit just ahead on the uphill face.
+// Keep the normal drive unless its preview and three fresh strikes all
+// stop inside half a tile and within two yards of the launch.
 function bankedTeeExit(args: FollowUpArgs & { snapshot: PlayerRoundCourseSnapshot }, drive: ShotIntent): ShotIntent | null {
   const { from, snapshot, capabilities } = args;
-  if (!usesClubShotModel(snapshot.shotModel) || !drive.previewRest || distance(drive.previewRest, from) >= .1) return null;
+  const pin = args.hole.green;
+  const stalled = (rest: Point) => distance(rest, from) < Math.min(.5, 2 / snapshot.yardsPerTile);
+  if (!pin || !usesClubShotModel(snapshot.shotModel) || !drive.previewRest || !stalled(drive.previewRest)) return null;
   const height = (p: Point) => snapshot.elevations[Math.floor(p.y) * snapshot.width + Math.floor(p.x)];
   const uphill = snapshot.obstacles.some(o => o.type === "tree" && distance(o, from) <= 1.05 && height(o) > height(from)
     && (o.x - from.x) * (drive.target.x - from.x) + (o.y - from.y) * (drive.target.y - from.y) > 0);
-  if (!uphill) return null;
-  const previews = [0, 1, 2].map(index => resolveLivePlanningShot({
-    snapshot, capabilities, holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1",
-    shotNumber: 1, from, lie: args.lie, intent: drive, seed: stableHash(`${capabilities.seed}:banked-tee:${index}`),
-  }));
-  if (!previews.every(p => p.sharedOutcome?.collision.kind === "terrain" && distance(p.rest, from) < .1)) return null;
-  return pinnedEscape(drive, args, previews[0]);
+  if (!uphill && !snapshot.obstacles.some(o => o.type === "tree" && overlapsTreeTrunk(from, o))) return null;
+  const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
+  const simulate = (intent: ShotIntent, seed: number) => resolveLivePlanningShot({
+    snapshot, capabilities, holeId, shotNumber: 1, from, lie: args.lie, intent, seed,
+  });
+  const previews = [0, 1, 2].map(i => simulate(drive, stableHash(`${capabilities.seed}:banked-tee:${i}`)));
+  if (!previews.every(p => p.sharedOutcome?.collision.kind === "terrain" && stalled(p.rest))) return null;
+
+  // A diagonal wedge can find fairway before a sideways escape is needed.
+  // Require the retained preview and three independent strikes to agree.
+  const leave = distance(from, pin);
+  const reach = 36 / snapshot.yardsPerTile;
+  if (leave > reach * 2) {
+    const profile = profileFor(capabilities, args.course, snapshot);
+    const seeds = [0, 1, 2].map(i => stableHash(`${capabilities.seed}:rise-clear:${i}`));
+    for (const side of [.25, .5, -.33, -.25, -.42, .42, -.5, .33]) {
+      const target = pointAt(from, pin, reach / leave, reach * side);
+      if (!inBounds(args.course, target) || terrainAt(args.course, target) !== "fairway") continue;
+      const wedge = recoveryCandidate({ ...args, profile, lie: "tee", sampleCount: 1,
+        spec: { route: "safe", shape: "around", technique: "normal", flightProfile: "low",
+          target, club: "Pitching Wedge", key: "rise-" + side } });
+      if (wedge?.previewSeed == null) continue;
+      if ([wedge.previewSeed, ...seeds].every(seed => {
+        const shot = simulate(wedge, seed);
+        return !shot.penaltyStrokes && shot.sharedOutcome?.collision.kind === "none"
+          && shot.lieAfter === "fairway" && distance(shot.rest, pin) < leave - reach / 2;
+      })) return wedge;
+    }
+  }
+  return uphill ? pinnedEscape(drive, args, previews[0]) : null;
 }
 
 // A ball can stop inside the trunk volume. The physical resolver permits
@@ -1375,11 +1402,14 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
   const outward = distance(blocker, from) > .001 ? unit(blocker, from) : unit(pin, from);
   const obstacles = snapshot.obstacles.filter(o => o.type === "tree" || o.type === "bush" || o.type === "rock");
   const profile = profileFor(capabilities, args.course, snapshot);
-  let best: { intent: ShotIntent; cost: number } | null = null;
+  // A realized tee escape must also leave a return lane. Keep this
+  // bounded check separate from the pre-tee launch search.
+  const teeReturn = lie === "tee" && !!contact && !teePreview && !repeatTree;
+  let best: { intent: ShotIntent; cost: number; blockedReturn: number } | null = null;
   // Favor the established near exits. Only search longer lanes if none
   // survives the three independent checks (e.g. a minimum-power wedge).
   const bearings = stalled || trapped ? [-22.5, 22.5, -45, 45, 0] : [-67.5, 67.5, -45, 45, 0];
-  for (let pass = 0; pass < 2 && !best; pass++) {
+  for (let pass = 0; pass < 2 && (!best || teeReturn && best.blockedReturn > 0); pass++) {
     const routes = pass === 0 ? bearings.map(degrees => ({ degrees, reach: .8 }))
       : [2, 4].flatMap(reach => Array.from({ length: 16 }, (_, index) => ({ degrees: index * 22.5, reach })));
     for (const [index, { degrees, reach }] of routes.entries()) {
@@ -1412,17 +1442,19 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
       // An exit needs a playable return as well as room beside the trunk.
       // Use independent follow-up evidence before committing to that lane.
       const returnedDistances: number[] = [];
-      const blockedReturn = lie === "tee" && !teePreview ? 0 : samples.filter(outcome => {
+      const returnBlocked = (outcome: LiveShotOutcome) => {
         if (outcome.holed || outcome.lieAfter === "green") return false;
         const next = { ...args, from: outcome.rest, lie: outcome.lieAfter, shotNumber: shotNumber + 1,
           recentOutcomes: teePreview ? [outcome] : [latest, outcome], obstacleRecoveryContext: false };
         const intent = ordinaryFollowUp(next);
-        const returned = resolveLivePlanningShot({ ...next, snapshot, holeId, intent,
-          seed: stableHash(`${capabilities.seed}:return-check`) });
-        returnedDistances.push(distance(returned.rest, pin));
-        return returned.penaltyStrokes > 0 || distance(returned.rest, outcome.rest) < .4
-          || returned.sharedOutcome?.collision.kind === "obstacle";
-      }).length;
+        const returns = (teeReturn ? [0, 1, 2] : [0]).map(index => resolveLivePlanningShot({ ...next, snapshot, holeId, intent,
+          seed: stableHash(index === 0 ? `${capabilities.seed}:return-check` : `${capabilities.seed}:return-check:${index}`) }));
+        returnedDistances.push(distance(returns[0].rest, pin));
+        return returns.some(returned => returned.penaltyStrokes > 0 || distance(returned.rest, outcome.rest) < .4
+          || returned.sharedOutcome?.collision.kind === "obstacle");
+      };
+      const blockedReturn = lie === "tee" && !teePreview && !teeReturn ? 0
+        : teeReturn ? Number(samples.some(returnBlocked)) : samples.filter(returnBlocked).length;
       // Moving behind the same crown is useful only if the next ordinary
       // shot clears it. Continue the wider search when near exits do not.
       if (remoteTree && blockedReturn > 0) continue;
@@ -1430,9 +1462,12 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
         ? returnedDistances.reduce((sum, leave) => sum + leave, 0) / returnedDistances.length : remaining;
       const cost = remaining * .6 + afterReturn * .4
         + Math.max(0, 1.2 - clearance) * 4 + (bank ? 2 : 0) + blockedReturn * 3;
-      if (!best || cost < best.cost) best = { intent: { ...intent,
+      if (!best || (teeReturn && blockedReturn !== best.blockedReturn ? blockedReturn < best.blockedReturn : cost < best.cost)) best = { intent: { ...intent,
         id: `${args.hole.id ?? "hole"}-follow-${shotNumber}-escape-${index}`,
-        facts: [...intent.facts.slice(0, 11), { code: "context", detail: "escape:" + blocker.type + "-clearance" }] }, cost };
+        facts: [...intent.facts.slice(0, 11), { code: "context", detail: "escape:" + blocker.type + "-clearance" }] }, cost, blockedReturn };
+      // Stop the widened search as soon as an exit and its return clear
+      // the independent strikes; near exits retain their usual ranking.
+      if (teeReturn && pass > 0 && blockedReturn === 0) break;
     }
   }
   return best?.intent ?? null;
@@ -1499,6 +1534,27 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
   intent.style = chip.style;
   const direct = open && !routeObstacle(args.course, from, chip.target);
   const selected = withSelectedPreview({ ...args, intent });
+  // On a short bunker shot the first bounce can carry over a narrow
+  // tongue of green. If the preview misses, try the other side of the
+  // pin and accept only a shot that holds across independent strikes.
+  if (args.lie === "sand" && direct && distance(from, target) * snapshot.yardsPerTile <= 8
+    && selected.previewRest && terrainAt(args.course, selected.previewRest) !== "green") {
+    const seeds = [0, 1, 2].map(i => stableHash(`${args.capabilities.seed}:bunker-return:${i}`));
+    for (const dx of [0, -.5, .5]) for (const dy of [0, -.5, .5]) {
+      const aim = { x: target.x + dx, y: target.y + dy };
+      if (!inBounds(args.course, aim) || routeObstacle(args.course, from, aim)) continue;
+      const option = evaluateIntent({ ...args, kind, profile }, from, aim, club, "normal");
+      const alternative = { ...option, id: intent.id, style: chip.style, flightProfile: chip.flightProfile };
+      const holds = seeds.every(seed => {
+        const result = resolveLivePlanningShot({ snapshot, capabilities: args.capabilities,
+          holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1", shotNumber: args.shotNumber,
+          from, lie: args.lie, intent: alternative, seed });
+        return !result.penaltyStrokes && result.sharedOutcome?.collision.kind === "none"
+          && (result.holed || result.lieAfter === "green" && distance(result.rest, target) * snapshot.yardsPerTile <= 5);
+      });
+      if (holds) return withSelectedPreview({ ...args, intent: alternative });
+    }
+  }
   // A landing search does not model airborne contact with a raised face.
   // Independently verify chips climbing out of a cut bank before accepting
   // the otherwise open line; recovery selection can then use wedge loft.
