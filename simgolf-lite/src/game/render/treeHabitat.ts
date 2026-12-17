@@ -72,6 +72,15 @@ export function treeHabitatKind(
   return "leaf_litter";
 }
 
+/** Resolve density before allocating a bed's lobes, roots and litter. */
+export function treeHabitatSource(frame: NaturalPropFrame, obstacle: Obstacle, worldSeed: number) {
+  if (obstacle.type !== "tree") return null;
+  const kind = treeHabitatKind(frame);
+  if (!kind) return null;
+  const seed = hashString(`${worldSeed}:${frame}:${obstacle.x},${obstacle.y}`);
+  return { kind, seed, rank: random01(seed, 130) };
+}
+
 /**
  * Builds a bounded, original procedural ground treatment for a natural prop.
  * It has no gameplay state: the frame, world seed, and obstacle coordinate
@@ -83,10 +92,14 @@ export function deriveTreeHabitat(
   worldSeed: number,
   scale: number,
 ): TreeHabitatPatch | null {
-  if (obstacle.type !== "tree") return null;
-  const kind = treeHabitatKind(frame);
-  if (!kind) return null;
-  const seed = hashString(`${worldSeed}:${frame}:${obstacle.x},${obstacle.y}`);
+  const source = treeHabitatSource(frame, obstacle, worldSeed);
+  return source ? buildTreeHabitat(source, scale) : null;
+}
+
+export function buildTreeHabitat(
+  { kind, seed, rank }: NonNullable<ReturnType<typeof treeHabitatSource>>,
+  scale: number,
+): TreeHabitatPatch {
   const lobeCount = 4 + Math.floor(random01(seed, 0) * 2);
   const detailCount = kind === "dry_soil" ? 7 : 10;
   const rootCount = kind === "pine_straw" ? 3 : 4;
@@ -138,6 +151,6 @@ export function deriveTreeHabitat(
     lobes,
     details,
     roots,
-    rank: random01(seed, 130),
+    rank,
   };
 }

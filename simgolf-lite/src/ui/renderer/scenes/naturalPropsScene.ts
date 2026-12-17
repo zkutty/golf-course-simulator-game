@@ -22,7 +22,8 @@ import {
   type SeasonalPlantPresentation,
 } from "../../../game/render/seasonalPlants";
 import {
-  deriveTreeHabitat,
+  buildTreeHabitat,
+  treeHabitatSource,
   type TreeHabitatPatch,
 } from "../../../game/render/treeHabitat";
 import {
@@ -766,12 +767,8 @@ export function createNaturalPropsSceneSystem(
         obstacle,
         selected,
         seasonal,
-        habitat: deriveTreeHabitat(
-          selected.variant.frame,
-          obstacle,
-          snapshot.worldSeed,
-          selected.scale,
-        ),
+        // First Fairway uses canopy scale for shadows and its own woodland floor.
+        habitat: firstFairway ? null : treeHabitatSource(selected.variant.frame, obstacle, snapshot.worldSeed),
       };
     });
     const habitatBudget = snapshot.graphicsQuality === "high"
@@ -931,7 +928,7 @@ export function createNaturalPropsSceneSystem(
       // do not emit the former per-tree ground pad.
       const habitatGraphic = legacyHabitatEnabled && selectedHabitat ? createGraphics() : null;
       if (habitatGraphic && selectedHabitat) {
-        drawHabitat(habitatGraphic, selectedHabitat);
+        drawHabitat(habitatGraphic, buildTreeHabitat(selectedHabitat, selected.scale));
         habitatGraphic.position.set(placement.position.x, placement.position.y - TILE_H / 2 + 1);
         terrainDecals.addChild(habitatGraphic);
       }

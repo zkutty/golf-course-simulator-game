@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NaturalPropFrame } from "./naturalProps";
-import { deriveTreeHabitat, treeHabitatKind } from "./treeHabitat";
+import { buildTreeHabitat, deriveTreeHabitat, treeHabitatKind, treeHabitatSource } from "./treeHabitat";
 
 describe("tree habitat beds", () => {
   it("maps conifers, broadleaf trees, and desert trees to distinct ground", () => {
@@ -26,6 +26,18 @@ describe("tree habitat beds", () => {
     expect(first?.roots.length).toBeLessThanOrEqual(4);
     expect(first?.rank).toBeGreaterThanOrEqual(0);
     expect(first?.rank).toBeLessThanOrEqual(1);
+  });
+
+  it("can rank trees for shadows without building a ground patch", () => {
+    const tree = { x: 7, y: 9, type: "tree" as const };
+    for (const frame of ["parkland_tree_pine", "links_tree_hawthorn", "desert_tree_palm"] as const) {
+      const source = treeHabitatSource(frame, tree, 42)!;
+      expect(Object.keys(source).sort()).toEqual(["kind", "rank", "seed"]);
+      const patch = buildTreeHabitat(source, 0.85);
+      expect(patch).toEqual(deriveTreeHabitat(frame, tree, 42, 0.85));
+      expect(patch.rank).toBe(source.rank);
+    }
+    expect(treeHabitatSource("parkland_tree_oak", { ...tree, type: "bush" }, 42)).toBeNull();
   });
 
   it("does not add tree beds beneath bushes or rocks", () => {
