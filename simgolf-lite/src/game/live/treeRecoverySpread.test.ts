@@ -5,8 +5,8 @@ import { liveCourseSnapshot, resolveLiveShot } from "./livePhysics";
 import { createGolferCapabilities } from "./capabilities";
 import { followUpIntent, generateStrategicHolePlan } from "./strategicOptions";
 
-// Reproduce the original tree strike and, on 6, the clean chip beside
-// the bunker. Use separate seeds to test the next decision.
+// Reproduce the original tree strike and, where applicable, the chip
+// out of trouble. Use separate seeds to test the next decision.
 const cases = [
   {
     number: 14, golferSeed: 1184319950, driveSeed: 265113706, chipSeed: null,
@@ -41,6 +41,39 @@ const cases = [
       carryMultiplier: 0.98, dispersionMultiplier: 1.096, paceMultiplier: 1,
       environment: {version: 1, mode: "directional", speedMph: 15, bearingDegrees: 246}},
   },
+  {
+    number: 4, longReturn: true, golferSeed: 1251430426, driveSeed: 4287252519, chipSeed: 564342278,
+    strikeSeed: 1748038330, from: {x: 101.212435, y: 12.44489},
+    personality: {skill: 0.6557468361360952, consistency: 0.7027155176550149, patience: 0.6612680834531783,
+      spendPropensity: 0.5077413328550756,
+      prefs: {difficulty: 0.45760108094662433, scenery: 0.34771799385547636, price: 0.06839357092976571},
+      pacePreference: 0.7729897854849697},
+    weather: {kind: "clear", temperatureF: 58, windMph: 18, rainInches: 0,
+      carryMultiplier: 0.9725, dispersionMultiplier: 1.1320000000000001, paceMultiplier: 1,
+      environment: {version: 1, mode: "directional", speedMph: 18, bearingDegrees: 165}},
+  },
+  {
+    number: 8, longReturn: true, golferSeed: 1201097569, driveSeed: 2546913159, chipSeed: 1445206672,
+    strikeSeed: 2016348029, from: {x: 102.080941, y: 25.250877},
+    personality: {skill: 0.8027117641549557, consistency: 0.7792320633679628, patience: 0.6463589650765061,
+      spendPropensity: 0.5273416125401854,
+      prefs: {difficulty: 0.3680874349921942, scenery: 0.3593161426857114, price: 0.15505413368344306},
+      pacePreference: 0.6780677042528986},
+    weather: {kind: "clear", temperatureF: 63, windMph: 21, rainInches: 0,
+      carryMultiplier: 0.965, dispersionMultiplier: 1.168, paceMultiplier: 1,
+      environment: {version: 1, mode: "directional", speedMph: 21, bearingDegrees: 277}},
+  },
+  {
+    number: 12, longReturn: true, golferSeed: 2486382328, driveSeed: 2002855656, chipSeed: 1695359552,
+    strikeSeed: 3706912481, from: {x: 102.267494, y: 36.220409},
+    personality: {skill: 0.8450572847900912, consistency: 0.62, patience: 0.29893333275802436,
+      spendPropensity: 0.6997221951466053,
+      prefs: {difficulty: -0.3844212150480598, scenery: 0.45111902213655414, price: -0.0856832212302834},
+      pacePreference: 0.5726687445770949},
+    weather: {kind: "rain", temperatureF: 54, windMph: 11, rainInches: 0.14,
+      carryMultiplier: 0.9602999999999999, dispersionMultiplier: 1.1004, paceMultiplier: 1.08,
+      environment: {version: 1, mode: "directional", speedMph: 11, bearingDegrees: 122}},
+  },
 ] as const;
 
 it.each(cases)("keeps the recovery on $number clear across independent strikes", fixture => {
@@ -74,7 +107,15 @@ it.each(cases)("keeps the recovery on $number clear across independent strikes",
   for (let i = 0; i < 96; i++) {
     const seed = (fixture.strikeSeed + Math.imul(i, 0x9e3779b9)) >>> 0;
     const shot = resolveLiveShot({ ...args, intent, seed, shotNumber: recentOutcomes.length + 1 });
-    expect(shot.sharedOutcome?.collision.kind).toBe("none");
+    if ("longReturn" in fixture) {
+      // A distant ground bounce is fine. A second tree hit or a short
+      // rebound near the launch is not a playable way back to the fairway.
+      expect(shot.sharedOutcome?.collision.kind).not.toBe("obstacle");
+      const distanceToPin = (p: typeof shot.rest) => Math.hypot(p.x - hole.green!.x, p.y - hole.green!.y);
+      expect((distanceToPin(last.rest) - distanceToPin(shot.rest)) * snapshot.yardsPerTile).toBeGreaterThan(20);
+    } else {
+      expect(shot.sharedOutcome?.collision.kind).toBe("none");
+    }
     expect(shot.penaltyStrokes).toBe(0);
     expect(Math.hypot(shot.rest.x - last.rest.x, shot.rest.y - last.rest.y)).toBeGreaterThan(.4);
   }

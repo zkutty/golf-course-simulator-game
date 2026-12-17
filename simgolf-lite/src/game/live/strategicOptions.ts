@@ -1813,6 +1813,13 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
         addLoftedLane(reach, offset);
       }
     }
+    // After a short escape, try wider angles only if most ordinary
+    // strikes still hit an obstacle and the first lanes failed validation.
+    if (escaped && contacts >= outcomes.length / 2) {
+      for (const reach of [.65, .4]) {
+        for (const offset of [-6, 6, -8, 8]) addLoftedLane(reach, offset);
+      }
+    }
     // Probe the gaps between the original bearings only for trapped
     // returns. A safe short shot can be preferable to a blocked wedge.
     for (let index = 0; index < 16; index++) {
@@ -1825,11 +1832,12 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
     }
     screen(candidates.slice(screenedCount));
     ranked.sort((a, b) => a.cost - b.cost);
-    // A long carry that fails the wider check should not veto every
-    // shorter route when the usual shot hits a tree most of the time.
     const trapped = !legacyBest && contacts >= outcomes.length / 2;
+    // An ambitious new carry can fail validation. Its projected distance
+    // must not exclude a clear route comparable to the original fallback.
+    const reference = escaped && legacyBest ? legacyBest : ranked[0];
     best = ranked.slice(0, 8).find(candidate =>
-      (candidate.cost < ranked[0].cost + allowance || trapped && candidate.cost < leave - .4)
+      (candidate.cost < reference.cost + allowance || trapped && candidate.cost < leave - .4)
       && clear(candidate)) ?? legacyBest;
   }
   return best ? { ...best.intent, facts: [...best.intent.facts.slice(0, 11),
@@ -2223,14 +2231,18 @@ function repeatedRoughChip(args: FollowUpArgs, selected: ShotIntent): ShotIntent
   if (!shortTeeExit && (prior.club !== "Chip" || yards(prior) >= 24)) return null;
   const profile = profileFor(capabilities, course, snapshot);
   const seeds = Array.from({ length: 16 }, (_, i) => stableHash(`${capabilities.seed}:rough-carry:${i}`));
-  // Try the straightest lane first. Bound the lateral miss too, so the
+  // A short tee exit can stop outside the fairway beyond the normal
+  // return envelope. Allow a wider diagonal after its first failed chip.
+  // every sampled carry must still return cleanly to fairway and advance.
+  const lateralLimit = shortTeeExit ? 12 : 8;
+  // Try the straightest lane first and bound the lateral miss so the
   // carry cannot cut across several neighboring fairways.
   const sides = [0, -.15, .15, -.3, .3, -.45, .45, -.6, .6, -.5, .5, -2 / 3, 2 / 3, -1, 1];
   const carries = [90, 60, 42, 30, 36, 24];
   for (const flightProfile of ["high", "low"] as const) for (const side of sides) for (const yards of carries) {
     const reach = yards / snapshot.yardsPerTile;
     const target = pointAt(from, pin, reach / leave, reach * side);
-    if (Math.abs(reach * side) > 8 || !inBounds(course, target) || terrainAt(course, target) !== "fairway") continue;
+    if (Math.abs(reach * side) > lateralLimit || !inBounds(course, target) || terrainAt(course, target) !== "fairway") continue;
     const carry = recoveryCandidate({ ...args, snapshot, profile, lie: "rough", sampleCount: 1,
       spec: { route: "advance", shape: "over", technique: "normal", flightProfile, target,
         club: "Pitching Wedge", key: "rough-carry" } });
@@ -2239,7 +2251,7 @@ function repeatedRoughChip(args: FollowUpArgs, selected: ShotIntent): ShotIntent
       const shot = resolveLivePlanningShot({ snapshot, capabilities, holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1",
         shotNumber: args.shotNumber, from, lie: "rough", intent: carry, seed });
       return !shot.penaltyStrokes && shot.sharedOutcome?.collision.kind === "none" && shot.lieAfter === "fairway"
-        && segmentDistance(shot.rest, from, pin).distance <= 8 && distance(shot.rest, pin) < leave - reach / 2;
+        && segmentDistance(shot.rest, from, pin).distance <= lateralLimit && distance(shot.rest, pin) < leave - reach / 2;
     })) return carry;
   }
   return null;
@@ -2280,14 +2292,18 @@ function bankEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent | null
   // A long strike can finish at the foot of a rise. Judge the next
   // launch at the new lie even when the previous ball travelled far.
   const fullReach = Math.min(leave, 36 / snapshot.yardsPerTile);
-  const strikes = Array.from({ length: !hitBank || advance >= .1 ? 12 : 3 }, (_, i) => stableHash(`${capabilities.seed}:bank-clear:${i}`));
+  // The lofted exit must clear both the rise and the tree just escaped.
+  const afterTree = !hitBank && args.recentOutcomes?.at(-2)?.sharedOutcome?.collision.kind === "obstacle";
+  const sampleCount = !hitBank || advance >= .1 ? 12 : 3;
+  const loftStrikes = Array.from({ length: afterTree ? 32 : sampleCount }, (_, i) =>
+    stableHash(`${capabilities.seed}:bank-clear:${i}`));
   for (const reach of hitBank ? [fullReach] : [fullReach, fullReach / 2]) for (const side of [0, .25, -.25, .5, -.5, 1, -1]) {
     const target = pointAt(from, pin, reach / leave, reach * side);
     if (!inBounds(course, target) || !playable.has(terrainAt(course, target))) continue;
     const exit = recoveryCandidate({ ...args, snapshot, profile, lie: lie as ShotLie, sampleCount: 1,
       spec: { route: "safe", shape: "over", technique: "normal", flightProfile: "high", target, club: "Pitching Wedge", key: "rise" } });
     if (!exit?.previewRest || distance(exit.previewRest, pin) >= leave - reach / 3) continue;
-    if (strikes.every(seed => {
+    if (loftStrikes.every(seed => {
       const shot = resolveLivePlanningShot({ snapshot, capabilities, holeId, shotNumber: args.shotNumber,
         from, lie: lie as ShotLie, intent: exit, seed });
       return !shot.penaltyStrokes && shot.sharedOutcome?.collision.kind === "none" &&
@@ -2298,7 +2314,7 @@ function bankEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent | null
   // An escape can stop at a bank in the next gap between trunks.
   // Keep the first playable chip in reserve when checking the wider
   // dispersion for another glancing tree impact.
-  const afterTree = !hitBank && args.recentOutcomes?.at(-2)?.sharedOutcome?.collision.kind === "obstacle";
+  const strikes = loftStrikes.slice(0, sampleCount);
   let fallback: ShotIntent | undefined;
   for (const forward of [2, 0, -2]) for (const offset of [-2, 2, -4, 4]) {
     // A sideways lane that already cleared the initial sample is safer
@@ -2323,8 +2339,8 @@ function bankEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent | null
     if (!afterTree) return exit;
     // Leave sand avoidance to the landing check that follows this search.
     let clipped = false;
-    for (let i = strikes.length; i < 32; i++) {
-      const shot = strike(stableHash(`${capabilities.seed}:bank-clear:${i}`));
+    for (let i = strikes.length; i < loftStrikes.length; i++) {
+      const shot = strike(loftStrikes[i]);
       if (shot.sharedOutcome?.collision.kind === "obstacle") {
         clipped = true;
         break;
