@@ -77,6 +77,37 @@ describe("modern short recovery routes", () => {
     expect(chosen.expectedStrokes).toBe(safe.expectedStrokes);
   });
 
+  it.each([{ x: 4, y: 10 }, { x: 28, y: 10 }])("advances toward an unobstructed cup from $x without circling it", (from) => {
+    const args = fixture(from, []);
+    const selected = followUpIntent(args);
+    expect(selected.kind).toBe("recovery");
+    expect(selected.target.y).toBe(from.y);
+    expect(Math.abs(selected.target.x - from.x)).toBe(4);
+    expect(Math.abs(selected.target.x - args.hole.green!.x)).toBe(8);
+    const played = resolveLiveShot({ ...args, holeId: args.hole.id!, intent: selected, seed: 1300 });
+    expect(played.penaltyStrokes).toBe(0);
+    expect(Math.hypot(played.rest.x - 16, played.rest.y - 10)).toBeLessThan(12);
+
+    // Recorded saves keep their established lateral recovery and preview.
+    const snapshot = liveCourseSnapshot({ course: args.course, teeSet: "member", pinRotation: "A" });
+    const legacy = followUpIntent({ ...args, snapshot });
+    expect(legacy.target.y).toBe(7);
+    expect(Math.abs(legacy.target.x - from.x)).toBe(3);
+    // Rotate the same safe shot toward the hole, allowing for tile rounding.
+    const oldDistance = Math.hypot(legacy.target.x - from.x, legacy.target.y - from.y);
+    expect(Math.abs(selected.target.x - from.x)).toBe(Math.round(oldDistance));
+    expect(followUpIntent({ ...args, snapshot })).toEqual(legacy);
+  });
+
+  it("keeps a better side exit when the straight recovery would stop in sand", () => {
+    const args = fixture({ x: 4, y: 10 }, []);
+    args.course.tiles[10 * args.course.width + 8] = "sand";
+    args.course.tiles[7 * args.course.width + 7] = "fairway";
+    const safe = generateRecoveryCandidates({ ...args, sampleCount: 1 })
+      .find(candidate => candidate.id.endsWith("safe-around"));
+    expect(safe?.target).toEqual({ x: 7, y: 7 });
+  });
+
   it("preserves unobstructed short recovery selection and preview behavior", () => {
     const args = fixture({ x: 8, y: 10 }, []);
     const candidates = generateRecoveryCandidates({ ...args, sampleCount: 1 });

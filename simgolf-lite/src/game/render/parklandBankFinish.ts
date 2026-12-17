@@ -11,10 +11,10 @@ export function parklandBunkerRamp(): Uint8Array {
       const depth = row / (n - 1);
       const cap = .09 + sun * .06;
       const roll = Math.max(0, Math.min(1, (depth - .29) * 1.75));
-      const shade = (.69 + .31 * sun) * (1 - .26 * Math.max(0, (depth - .88) / .12));
+      const shade = .76 + .24 * sun;
       const color = depth < cap ? [102, 137, 57]
         : depth < cap + .13 ? [88, 63, 35]
-          : [152 + 97 * roll, 115 + 102 * roll, 74 + 78 * roll];
+          : [166 + 77 * roll, 128 + 101 * roll, 78 + 111 * roll];
       for (let i = 0; i < 3; i++) data[(row * n + col) * 4 + i] = Math.round(color[i] * shade);
       data[(row * n + col) * 4 + 3] = 255;
     }
@@ -41,4 +41,18 @@ export function fairwayUnderSand(cells: readonly number[], tiles: readonly strin
     }
   }
   return anchor;
+}
+
+/** Lift the existing seamless mineral grain into sunlit sand, once per cache. */
+export function sunlitBunkerFloor(source: CanvasImageSource, width: number, height: number): HTMLCanvasElement | null {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  context.drawImage(source, 0, 0, width, height);
+  context.globalCompositeOperation = "screen";
+  context.fillStyle = "#9c865c";
+  context.fillRect(0, 0, width, height);
+  return canvas;
 }

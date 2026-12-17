@@ -146,6 +146,7 @@ export interface OverlaysDiagnosticsSceneSystem extends RenderSceneSystem {
   markPerf(name: string): void;
   finishFrame(nowMs: number, dtMs: number, diagnostics: () => PerfHudFrameDiagnostics): void;
   terrainPreview(): TerrainPreviewRenderDiagnostics | null;
+  tendedHoleId(): string | undefined;
   playerShotPlayback(): PlayerShotRenderDiagnostics | null;
 }
 
@@ -371,7 +372,9 @@ export function createOverlaysDiagnosticsSceneSystem(
     layers.fx.addChild(expectedOverlay);
   };
 
+  let tendedHole: string | undefined;
   const tickPlayerMotion = (input: OverlayTickInput) => {
+    tendedHole = undefined;
     const round = authority?.playerRound;
     const pending = round?.phase === "flight" ? round.pendingShot : null;
     const frame = input.playerShotPlayback;
@@ -420,6 +423,8 @@ export function createOverlaysDiagnosticsSceneSystem(
     if (!active || !motion || !frame || !pending) { playerDiagnostics = null; return; }
     const pose = sampleRetainedShotMotion(motion, frame.motionProgress);
     if (!pose) return;
+    // A retained approach can hand off to several putts within the same shot.
+    if (motion.identity.club === "Putter") tendedHole = motion.identity.holeId;
     const groundHeight = physicalHeightAt(pose.point);
     const shadow = worldToIso(pose.point.x + .5, pose.point.y + .5, groundHeight, input.rotation);
     const ball = worldToIso(pose.point.x + .5, pose.point.y + .5, pose.heightYards / ELEVATION_STEP_YARDS, input.rotation);
@@ -906,6 +911,7 @@ export function createOverlaysDiagnosticsSceneSystem(
     beginFrame,
     markPerf,
     finishFrame,
+    tendedHoleId: () => tendedHole,
     playerShotPlayback: () => playerDiagnostics ? { ...playerDiagnostics, point: { ...playerDiagnostics.point }, ball: { ...playerDiagnostics.ball }, shadow: { ...playerDiagnostics.shadow } } : null,
     terrainPreview: () => previewDiagnostics
       ? {

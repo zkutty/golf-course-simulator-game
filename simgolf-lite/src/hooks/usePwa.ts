@@ -23,11 +23,23 @@ export function usePwa() {
   const [updateWorker, setUpdateWorker] = useState<ServiceWorker | null>(null);
   const [storagePersistent, setStoragePersistent] = useState<boolean | null>(null);
   useEffect(() => {
+    let disposed = false;
+    let stopReplay: (() => void) | undefined;
     const install = (event: Event) => { event.preventDefault(); setInstallPrompt(event as InstallPromptEvent); };
     window.addEventListener("beforeinstallprompt", install);
     if ("storage" in navigator && navigator.storage.persist) void navigator.storage.persist().then(setStoragePersistent).catch(() => setStoragePersistent(false));
-    if ("serviceWorker" in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then((registration) => observeServiceWorkerUpdates(registration, setUpdateWorker)).catch(() => undefined);
-    return () => window.removeEventListener("beforeinstallprompt", install);
+    if ("serviceWorker" in navigator && import.meta.env.PROD) {
+      // Load separately so first-visit recovery stays outside the startup bundle.
+      void import("../pwa/replayRequestedMedia").then(({ replayRequestedMedia }) => {
+        if (!disposed) stopReplay = replayRequestedMedia();
+      }).catch(() => undefined);
+      void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then((registration) => observeServiceWorkerUpdates(registration, setUpdateWorker)).catch(() => undefined);
+    }
+    return () => {
+      disposed = true;
+      stopReplay?.();
+      window.removeEventListener("beforeinstallprompt", install);
+    };
   }, []);
   return {
     canInstall: installPrompt != null,

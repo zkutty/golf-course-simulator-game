@@ -18,7 +18,7 @@ export interface HoleMarkersSceneDependencies {
 
 export interface HoleMarkersSceneSystem extends RenderSceneSystem {
   readonly id: "holeMarkers";
-  tick(nowMs: number, golfers?: readonly LivePosition[]): void;
+  tick(nowMs: number, golfers?: readonly LivePosition[], tendedHoleId?: string): void;
   markerCount(): number;
   flagCount(): number;
   rebuildCount(): number;
@@ -87,12 +87,19 @@ export function createHoleMarkersSceneSystem(
     graphic.stroke({ width: 1, color: 0xe9efe4, alpha: 0.85 * alpha });
   };
 
-  const drawFlag = (graphic: PIXI.Graphics, snapshot: RenderSnapshot, holeIndex: number, nowMs: number, golfers?: readonly LivePosition[]) => {
+  const drawFlag = (graphic: PIXI.Graphics, snapshot: RenderSnapshot, holeIndex: number, nowMs: number, golfers?: readonly LivePosition[], tendedHoleId?: string) => {
     const phase = snapshot.animationsEnabled ? nowMs / 160 + holeIndex * 1.3 : 0;
     const waveOne = Math.sin(phase) * 2.8;
     const waveTwo = Math.sin(phase + 0.9) * 4;
     const flagColor = snapshot.flagColor ?? "#d9534f";
     graphic.clear();
+    if (tendedHoleId && snapshot.holes[holeIndex].id === tendedHoleId) {
+      // Keep just the lip on the putting surface, even with editor markers off.
+      graphic.ellipse(0, 0, 4.5, 2.2);
+      graphic.fill(0x1c2b1c);
+      graphic.stroke({ width: 1, color: 0xe9efe4, alpha: .85 });
+      return;
+    }
     graphic.circle(0, 0, 4.5);
     graphic.fill({ color: 0x173f31, alpha: 0.78 });
     graphic.stroke({ width: 1.5, color: 0xfff4ba, alpha: 0.95 });
@@ -232,7 +239,7 @@ export function createHoleMarkersSceneSystem(
     },
     update: render,
     destroy,
-    tick(nowMs, golfers) {
+    tick(nowMs, golfers, tendedHoleId) {
       if (!current) return;
       if (liveDecks.size) {
         // The player at address can use a different deck from the inspector.
@@ -246,7 +253,7 @@ export function createHoleMarkersSceneSystem(
           for (const pad of pads) pad.marker.alpha = pad === occupied ? 1 : .73;
         }
       }
-      for (const [holeIndex, graphic] of flags) drawFlag(graphic, current, holeIndex, nowMs, golfers);
+      for (const [holeIndex, graphic] of flags) drawFlag(graphic, current, holeIndex, nowMs, golfers, tendedHoleId);
     },
     markerCount: () => activeMarkerCount,
     flagCount: () => flags.size,
