@@ -105,6 +105,7 @@ export function buildStrategicGolferRound(args: {
   drainageLevel?: number;
   modernShotModel?: boolean;
   individualPlayback?: boolean;
+  allowPublicGimme?: boolean;
   /** A single locally admitted hole. Keep struck balls when the builder
    * changes the lies available to subsequent swings. */
   practice?: { par: number; committed: readonly LiveShotOutcome[] };
@@ -182,6 +183,7 @@ export function buildStrategicGolferRound(args: {
       const seed = (args.rng() * 0xffffffff) >>> 0;
       const outcome = practice?.committed[shotNumber] ?? resolveLiveShot({
         individualPlayback: args.individualPlayback,
+        allowPublicGimme: args.allowPublicGimme && !practice,
         snapshot,
         capabilities: args.capabilities,
         holeId,
@@ -232,6 +234,15 @@ export function buildStrategicGolferRound(args: {
         }
       }
       from = { ...(strokes?.at(-1)?.physicalRest.point ?? outcome.rest) };
+      if (outcome.greenPutting?.gimme) {
+        // The walking router can finish at the rounded cell. Close the last
+        // step to the real pickup so the walk off the green starts there.
+        const last = itinerary.segments.at(-1);
+        if (last?.kind === "walk" && distance(last.to, from) > 0) {
+          itinerary.segments.push({ kind: "walk", from: last.to, to: from, holeIndex,
+            dur: distance(last.to, from) * LIVE.pace.walkPerTile });
+        }
+      }
       lie = practice && shotNumber + 1 === practice.committed.length
         ? ballTerrainAt(snapshot, from) : outcome.lieAfter;
       holed = outcome.holed || !!outcome.greenPutting;

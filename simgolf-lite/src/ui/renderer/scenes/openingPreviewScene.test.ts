@@ -78,7 +78,7 @@ describe("Opening preview endpoint markers", () => {
     expect(layer.children).toEqual([]);
   });
 
-  it("removes a holed ball and next-lie square, but preserves an automatic-putt leave", () => {
+  it("keeps the grounded ball unboxed on an automatic-putt leave, then clears a holed ball", () => {
     const layer = new PIXI.Container();
     const host = new SceneSystemHost([createOpeningPreviewSceneSystem(layer)]);
     const from = { x: 3, y: 2 }, rest = { x: 4, y: 2 };
@@ -96,7 +96,13 @@ describe("Opening preview endpoint markers", () => {
     expect(rect).not.toHaveBeenCalled();
     host.sync(frame(3, "green"));
     expect(circle.mock.calls.some(([, , radius]) => radius === 2.45)).toBe(true);
-    expect(rect).toHaveBeenCalled();
+    expect(rect).not.toHaveBeenCalled();
+    const stroke = vi.spyOn(graphic, "stroke");
+    const drop = frame(4, "penalty-relief");
+    host.sync({ ...drop, openingMarker: { ...drop.openingMarker!, landing: from,
+      shot: { ...drop.openingMarker!.shot, penaltyStrokes: 1, landing: from } } });
+    expect(rect).not.toHaveBeenCalled();
+    expect(stroke).toHaveBeenCalledWith(expect.objectContaining({ color: 0xffe6a3, cap: "round" }));
     host.dispose();
   });
 

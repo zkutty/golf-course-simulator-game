@@ -1,3 +1,4 @@
+import { drawReliefSpot } from "./reliefSpot";
 import { createOpeningGolfers } from "./openingGolferArt";
 import * as PIXI from "pixi.js";
 import { tileDiamondCorners, tileCenterIso } from "../../../game/render/iso";
@@ -148,9 +149,11 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
         const t = (marker.transferProgress ?? 0) / .24;
         graphics.ellipse(rest.x, rest.y, 5 + t * 6, 2.5 + t * 3).stroke({ color: 0xffe6a3, width: 1.5, alpha: 1 - t });
       }
-      if (atRest && !holed) {
-        graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0x172e30, width: 2.6 });
-        graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0xffe6a3, width: 1.3 });
+      // The grounded ball is its own marker. Only a separate legal drop
+      // needs a cue, including when the original ball sank in water.
+      if (atRest && !holed && (pose?.hasReliefMarker || marker.shot.penaltyStrokes > 0)
+        && (rest.x !== ball.x || rest.y !== ball.y)) {
+        drawReliefSpot(graphics, rest.x, rest.y);
       }
       if (!sunk && !holed) {
         graphics.ellipse(ball.x + .6, ball.y, 3, 1.55).fill({ color: 0x10241a, alpha: .68 - lift * .005 });

@@ -109,6 +109,7 @@ export function liveCourseSnapshot(args: {
 
 interface ResolveLiveShotInput {
   individualPlayback?: boolean;
+  allowPublicGimme?: boolean;
   snapshot: PlayerRoundCourseSnapshot;
   capabilities: GolferCapabilities;
   holeId: string;
@@ -163,6 +164,7 @@ function resolveLiveShotInternal(args: ResolveLiveShotInput, planningProbe?: tru
   }
   const trace = resolvePlayableShot({
     individualPlayback: args.individualPlayback,
+    allowPublicGimme: args.allowPublicGimme,
     planningProbe,
     snapshot: args.snapshot,
     holeId: args.holeId,

@@ -1,3 +1,4 @@
+import { drawReliefSpot } from "./reliefSpot";
 import { arrivalNote } from "../../courseEncounterNotes";
 import { ballTerrainAt } from "../../../game/render/bunkerContact";
 import { translateCurrent } from "../../../i18n/core";
@@ -403,8 +404,12 @@ export function createLiveEntitiesSceneSystem(
             graphic.fill({ color: 0x3e8a44, alpha: 0.8 * fade });
           }
         } else {
-          graphic.ellipse(center.x, center.y - 1, 3.5 * fade + 1, 1.4 * fade + 0.4);
-          graphic.stroke({ width: 1, color: 0xffffff, alpha: 0.8 * fade });
+          // A white impact ring on the green reads as a second cup.
+          // Let a pair of short grass flecks disperse clear of the ball.
+          const spread = 2.5 + progress * 4;
+          graphic.circle(center.x - spread, center.y - 1 - progress * 3, 0.85 * fade);
+          graphic.circle(center.x + spread, center.y - 2 - progress * 4, 0.65 * fade);
+          graphic.fill({ color: 0xb6d784, alpha: 0.65 * fade });
         }
       }
     }
@@ -505,6 +510,8 @@ export function createLiveEntitiesSceneSystem(
           shadow.ellipse(0, 0, GOLFER_CONTACT_SHADOW.radiusX, GOLFER_CONTACT_SHADOW.radiusY);
           shadow.fill({ color: 0x000000, alpha: GOLFER_CONTACT_SHADOW.alpha });
           const ring = createGraphics();
+          ring.ellipse(0, 0, 10, 4.5);
+          ring.stroke({ width: 1, color: 0xffffff, alpha: 0.42 });
           ring.visible = false;
           const scale = GOLFER_DISPLAY_W / GOLFER_FRAME_W;
           const base = createSprite();
@@ -672,19 +679,9 @@ export function createLiveEntitiesSceneSystem(
           sprite.base.scale.x = Math.abs(sprite.base.scale.x) * flip;
           sprite.tintLayer.scale.x = Math.abs(sprite.tintLayer.scale.x) * flip;
         }
-        if (selected) {
-          // A bright moving outline competes with a short roll. Keep a
-          // steady selection cue through the walk to a missed putt.
-          const previous = golfer.ballMotion;
-          const onGreen = retainedPutt || (!previous?.active && previous?.groundRestTerrain === "green"
-            && (golfer.ballX != null || (previous.identity.club === "Putter" && !golfer.shot
-              && Math.hypot(previous.pose.point.x - golfer.x, previous.pose.point.y - golfer.y) < 1.35)));
-          const pulse = animationsEnabled && !onGreen ? 1 + Math.sin(nowMs * 0.006) * 0.12 : 1;
-          sprite.ring.clear();
-          sprite.ring.ellipse(0, 0, 11 * pulse, 5.5 * pulse);
-          sprite.ring.stroke({ width: onGreen ? 1 : 1.8, color: 0xffffff, alpha: onGreen ? 0.42 : 0.95 });
-          sprite.ring.visible = true;
-        } else if (sprite.ring.visible) sprite.ring.visible = false;
+        // Follow already centers the subject. Keep only one steady selection
+        // cue when inspecting someone without following their round.
+        sprite.ring.visible = selected && !followSelected;
       } else if (!offscreen && entry.dot) {
         const dot = entry.dot;
         dot.body.visible = !seated.has(golfer.id);
@@ -738,8 +735,7 @@ export function createLiveEntitiesSceneSystem(
         if (showRelief && !entry.reliefMarker) {
           entry.reliefMarker = createGraphics();
           entry.reliefMarker.label = "live-shot-relief-marker";
-          entry.reliefMarker.poly([0, -5, 5, 0, 0, 5, -5, 0]);
-          entry.reliefMarker.stroke({ width: 1.5, color: 0xffffff, alpha: .9 });
+          drawReliefSpot(entry.reliefMarker, 0, 0);
           layers.terrainDecals.addChild(entry.reliefMarker);
         }
         if (entry.reliefMarker) {

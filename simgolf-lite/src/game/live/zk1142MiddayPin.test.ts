@@ -20,9 +20,13 @@ function course():Course {
   });
   return {name:"Daily pin reconciliation proof",width,height,tiles,elevations:Array(width*height).fill(0),holes,buildings:[],obstacles:[],yardsPerTile:10,condition:.8,baseGreenFee:65,activePinRotation:"A"};
 }
-function spawned() {
+function spawned(tournament = false) {
   const initial=course(),live=createLiveState(initial,{...DEFAULT_WORLD,runSeed:1142},0);
-  live.arrivals=[{atMinute:0,archetype:"casual"}];live.nextArrivalIdx=0;live.nextTeeFreeAt=0;
+  // Apply event rules before planning. Public rounds can already contain
+  // conceded putts by the time a golfer reaches the first tee.
+  live.arrivals=[{atMinute:0,archetype:"casual", tournament: tournament
+    ? {eventId:"frozen-event",entrantId:"frozen-entrant",name:"Pat",skill:.5} : undefined}];
+  live.nextArrivalIdx=0;live.nextTeeFreeAt=0;
   stepLive(live,initial,1);const golfer=live.golfers[0];expect(golfer).toBeDefined();
   return {initial,live,golfer};
 }
@@ -39,8 +43,8 @@ function snapshot(live:LiveState) {return snapshotLiveSimulation({state:live,pen
 describe("ZK1142 midday daily-pin reconciliation",()=>{
   it.each(["geometry","daily-pin"] as const)("retains modern scored motion without replay or archive growth through repeated %s replans",(reason)=>{
     for(const tournament of [false,true]){
-      const {initial,live,golfer}=spawned();
-      if(tournament){golfer.tournamentId="frozen-event";golfer.tournamentEntrantId="frozen-entrant";}
+      const {initial,live,golfer}=spawned(tournament);
+      expect(golfer.tournamentId).toBe(tournament ? "frozen-event" : undefined);
       advanceToScored(golfer,1,initial.condition);
       // Enter an actual partial flight on the unscored hole before restarting.
       let guard=0;while(!(golfer.segments[golfer.segIndex]?.motion&&golfer.segElapsed>0)&&guard++<10000)advanceGolfer(golfer,.05,initial.condition);

@@ -233,6 +233,24 @@ describe("overlay and diagnostics scene ownership", () => {
     expect(highlight.clear).toHaveBeenCalledTimes(3);
   });
 
+  it("hides a stale editor diamond during play and restores the pointer when editing resumes", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot());
+    scene.system.setHover({ x: 3, y: 4 });
+    scene.system.tick(tickInput());
+    const highlight = scene.graphics[0];
+    expect(highlight.poly).toHaveBeenCalledTimes(1);
+    highlight.poly.mockClear();
+    scene.system.tick(tickInput({ hideEditorHover: true }));
+    expect(highlight.clear).toHaveBeenCalledTimes(2);
+    scene.system.setHover({ x: 4, y: 5 });
+    scene.system.tick(tickInput({ hideEditorHover: true }));
+    expect(highlight.poly).not.toHaveBeenCalled();
+    scene.system.tick(tickInput());
+    expect(highlight.poly).toHaveBeenCalledTimes(1);
+    scene.system.destroy!();
+  });
+
   it.each(ISO_ROTATIONS)("projects placeable footprints onto sloped tile corners at rotation %i", (rotation) => {
     const scene = fixture();
     const surfaceHeightAt = (x: number, y: number) => x / 4 + y / 2;
@@ -432,6 +450,20 @@ describe("overlay and diagnostics scene ownership", () => {
     expect(scene.fx.children).toHaveLength(0);
   });
 
+  it("grounds one unboxed Pro ball on the tee and clears it after a holed shot", () => {
+    const scene = fixture();
+    const { round, shot } = playerShot();
+    const tee = worldToIso(round.ball.x + .5, round.ball.y + .5, 0, 0);
+    scene.system.create!({ ...snapshot(), playerRound: { ...round, phase: "awaiting_shot", pendingShot: null } });
+    const graphics = scene.graphics.at(-1)!;
+    expect(graphics.circle.mock.calls).toEqual([[tee.x, tee.y - 2, 3]]);
+    expect(graphics.ellipse).toHaveBeenCalledWith(tee.x + .6, tee.y, 3.4, 1.5);
+    scene.system.update!({ ...snapshot(2), playerRound: { ...round, phase: "hole_complete", pendingShot: null,
+      shots: [{ ...shot, holed: true, penaltyStrokes: 0, sharedOutcome: undefined }] } });
+    expect(scene.graphics.at(-1)!.circle).not.toHaveBeenCalled();
+    scene.system.destroy!();
+  });
+
   it("keeps settled physical rest and the legal relief marker separate", () => {
     const scene = fixture();
     const { round, shot } = playerShot();
@@ -440,8 +472,10 @@ describe("overlay and diagnostics scene ownership", () => {
     const rest = worldToIso(12.5, 6.5, 2, 0);
     const relief = worldToIso(2.5, 2.5, 2, 0);
     expect(graphics.circle).toHaveBeenCalledWith(rest.x, rest.y - 2, 3);
-    expect(graphics.circle).toHaveBeenCalledWith(relief.x, relief.y - 2, 9);
-    expect(graphics.lineTo).not.toHaveBeenCalledWith(relief.x, relief.y - 2);
+    expect(graphics.circle).toHaveBeenCalledTimes(1);
+    expect(graphics.moveTo).toHaveBeenCalledWith(relief.x - 4, relief.y);
+    expect(graphics.lineTo).toHaveBeenCalledWith(relief.x + 4, relief.y);
+    expect(graphics.lineTo).not.toHaveBeenCalledWith(relief.x, relief.y);
   });
 
   it("reaches the existing swing/putt contact frames exactly when retained motion starts", () => {

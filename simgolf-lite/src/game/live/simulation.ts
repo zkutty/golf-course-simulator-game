@@ -324,6 +324,7 @@ function spawnGolfer(state: LiveState, course: Course, arrival: Arrival): Golfer
     : "member");
   const pinRotation = arrival.tournament?.pinRotation ?? roundCourse.activePinRotation ?? "A";
   const round = buildGolferRound({
+    allowPublicGimme: !arrival.tournament && !state.tournament,
     course: roundCourse,
     profile,
     entry,
@@ -1138,6 +1139,7 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
     const from: Point = { x: g.pos.x, y: g.pos.y };
     const replanned = g.capabilities
       ? buildStrategicGolferRound({
+          allowPublicGimme: !g.tournamentId && !g.tournamentEntrantId && !state.tournament,
           course: routing,
           entry: from,
           exit,

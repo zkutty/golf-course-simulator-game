@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { arrivalNote, refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
 import type { SelectedGolferDetail } from "../hooks/useLiveSimulation";
 import { formatCurrency } from "../i18n/format";
@@ -101,6 +102,8 @@ export function GolferInspector(props: {
         <Stat name="thru" value={`${played}`} />
         <Stat name="spent" value={formatCurrency(selected.spent)} accent />
         <Stat name="wallet" value={formatCurrency(selected.wallet)} />
+        {props.following && <WatchedGimme key={selected.id} played={played}
+          conceded={played > 0 && selected.holeReactions?.[played - 1]?.gimme === true} />}
       </dl>
       <div className="cc-golfer-section cc-golfer-secondary">
         {translateCurrent("courseSetup.golfer", { tee: translateCurrent(`playerPro.play.tee.${selected.teeSet}`), pin: selected.pinRotation })}
@@ -169,12 +172,29 @@ export function GolferInspector(props: {
             return <li key={i} className="cc-golfer-scorecard-entry" data-score={d < 0 ? "under" : d > 1 ? "over" : "neutral"}
               title={translateCurrent("golfer.holeScoreTitle", { hole: i + 1, par: selected.holePar[i], score })}>
               {translateCurrent("golfer.scorecard.entry", { hole: i + 1, par: selected.holePar[i], strokes, score })}
+              {selected.holeReactions?.[i]?.gimme && <div>{translateCurrent("golfer.scorecard.gimme")}</div>}
             </li>;
           })}
         </ol>
       </section>}
     </section>
   );
+}
+
+// Only announce a newly posted hole. Following a golfer mid-round or
+// restoring a save still leaves the earlier concessions on the scorecard.
+function WatchedGimme({ played, conceded }: { played: number; conceded: boolean }) {
+  const [seenThrough, setSeenThrough] = useState(played);
+  const visible = conceded && played > seenThrough;
+  useEffect(() => {
+    if (!visible) return;
+    const timer = window.setTimeout(() => setSeenThrough(played), 3200);
+    return () => window.clearTimeout(timer);
+  }, [played, visible]);
+  return visible ? <div className="cc-golfer-stat" aria-live="polite" aria-atomic="true">
+    <dt>{translateCurrent("live.hole", { hole: played })}</dt>
+    <dd className="cc-golfer-accent">{translateCurrent("golfer.gimme")}</dd>
+  </div> : null;
 }
 
 function Stat(props: { name: "position" | "score" | "thru" | "spent" | "wallet"; value: string; accent?: boolean }) {

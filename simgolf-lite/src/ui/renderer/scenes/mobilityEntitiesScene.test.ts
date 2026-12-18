@@ -410,7 +410,7 @@ describe("M51 mobility entities scene ownership", () => {
     expect(scene.system.unitCount()).toBe(0);
   });
 
-  it("preserves the walking connection shape and line treatment", () => {
+  it("keeps the walking symbol only as a fallback until golfer sprites are ready", () => {
     const scene = fixture();
     scene.system.create!(snapshot());
     scene.system.tick({
@@ -423,5 +423,11 @@ describe("M51 mobility entities scene ownership", () => {
     expect(graphic.circle).toHaveBeenCalledWith(0, -4, 7);
     expect(graphic.stroke).toHaveBeenNthCalledWith(1, { width: 1.5, color: 0xf4f1db, alpha: 0.85 });
     expect(graphic.stroke).toHaveBeenNthCalledWith(2, { width: 1.5, color: 0x385d45, alpha: 0.9 });
+    scene.system.tick({
+      golfers: [golfer(7, { mobilityAssignmentId: "walk-a", mobilityUnitMode: "walk" })],
+      golferSpritesReady: true, cullBounds: unbounded,
+    });
+    expect(scene.system.unitCount()).toBe(0);
+    expect(scene.holders[0].destroy).toHaveBeenCalledOnce();
   });
 });

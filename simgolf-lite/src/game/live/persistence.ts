@@ -1,3 +1,4 @@
+import { committedShotStrokeCost } from "../rules/shotTruth";
 import { GREEN_FEE_MAX } from "../models/greenFee";
 import { restoreFocusedShot, snapshotFocusedShot, type FocusedShotSnapshotV1 } from "./focusedShot";
 import { validSharedShot, validRefreshment, validReturningPersonality } from "./courseEncounters";
@@ -162,8 +163,16 @@ function holePlan(value: unknown): boolean {
     );
 }
 
-function shotOutcome(value: unknown): boolean {
-  return isRecord(value) && motionMatchesOutcome(value) && value.version === 1 && typeof value.id === "string" && typeof value.holeId === "string" &&
+function shotOutcome(value: unknown, ordinaryPublic = false): boolean {
+  if (!isRecord(value) || !motionMatchesOutcome(value)) return false;
+  const motion = (value.sharedOutcome as LiveShotOutcome["sharedOutcome"])?.motion;
+  if (isRecord(value.greenPutting) && value.greenPutting.gimme !== undefined) {
+    if (!ordinaryPublic || !motion || value.holed || value.penaltyStrokes !== 0 || motion.reliefPosition
+      || motion.events.at(-1)?.kind !== "rest" || !samePoint(motion.physicalRest.point, value.rest)) return false;
+    if (Array.isArray(value.greenPutting.strokes) && !value.greenPutting.strokes.length
+      && motion.groundRestTerrain !== "green") return false;
+  }
+  return value.version === 1 && typeof value.id === "string" && typeof value.holeId === "string" &&
     finite(value.shotNumber) && Number.isInteger(value.shotNumber) && value.shotNumber > 0 && intentKinds.has(value.intent as StrategicIntentKind) &&
     typeof value.intentId === "string" && typeof value.club === "string" && techniques.has(String(value.technique)) &&
     point(value.from) && point(value.aim) && point(value.landing) && point(value.rest) && typeof value.lieBefore === "string" &&
@@ -172,7 +181,10 @@ function shotOutcome(value: unknown): boolean {
     (value.shotSlope == null || normalizeShotSlopeContext(value.shotSlope) != null) &&
     (value.slopeExplanation == null || typeof value.slopeExplanation === "string") &&
     (value.greenRollout == null || isValidGreenRollout(value.greenRollout)) &&
-    (value.greenPutting == null || isValidGreenPuttingForShot(value.greenPutting, { shotId: value.id, shotNumber: value.shotNumber as number, holeId: value.holeId, rest: value.rest as Point, seed: value.seed as number }));
+    (value.greenPutting == null || isValidGreenPuttingForShot(value.greenPutting, {
+      shotId: value.id, shotNumber: value.shotNumber as number, holeId: value.holeId, rest: value.rest as Point, seed: value.seed as number,
+      publicLieAfter: value.lieAfter, yardsPerTile: motion?.units.yardsPerTile,
+    }));
 }
 
 function normalizeShotOutcome(value: LiveShotOutcome): LiveShotOutcome {
@@ -194,6 +206,7 @@ function normalizeShotOutcome(value: LiveShotOutcome): LiveShotOutcome {
 
 function holeReaction(value: unknown): boolean {
   return isRecord(value) && value.version === 1 && typeof value.holeId === "string" &&
+    (value.gimme === undefined || value.gimme === true) &&
     ["expectedScore", "actualScore", "satisfaction"].every((key) => finite(value[key])) &&
     ["delighted", "pleased", "neutral", "frustrated", "unfair"].includes(String(value.outcome)) &&
     Array.isArray(value.facts) && value.facts.length <= 12 && value.facts.every(fact) && typeof value.thought === "string" &&
@@ -224,7 +237,7 @@ function golfer(value: unknown): value is Golfer {
     || (value.lastMotionSegmentIndex as number) < 0 || (value.lastMotionSegmentIndex as number) >= (value.segIndex as number)
     || !(value.segments[value.lastMotionSegmentIndex as number] as Segment | undefined)?.motion)) return false;
   if (value.shotOutcomes != null && (!Array.isArray(value.shotOutcomes) || value.shotOutcomes.length > M47_MAX_OUTCOMES
-    || !value.shotOutcomes.every(shotOutcome))) return false;
+    || !value.shotOutcomes.every(shot => shotOutcome(shot, !value.tournamentId && !value.tournamentEntrantId)))) return false;
   // Each retained putt must immediately follow its own approach or prior putt
   // in flight order. Walks, pauses and already-scored archive segments coexist.
   const outcomes = (value.shotOutcomes ?? []) as LiveShotOutcome[];
@@ -264,6 +277,21 @@ function golfer(value: unknown): value is Golfer {
   if (!point(value.pos) || !point(value.ball, true)) return false;
   if (!Array.isArray(value.holePar) || value.holePar.some((n) => !finite(n))) return false;
   if (!Array.isArray(value.holeStrokes) || value.holeStrokes.some((n) => !finite(n))) return false;
+  // A conceded stroke has no flight of its own. Cross-check it against the
+  // scorecard and reaction rather than accepting an empty, free completion.
+  for (const owner of outcomes) {
+    if (!owner.greenPutting?.gimme) continue;
+    if (!Array.isArray(value.holeReactions)) return false;
+    const index = value.holeReactions.findIndex(item => isRecord(item) && item.holeId === owner.holeId);
+    const reaction = value.holeReactions[index];
+    if (!reaction?.gimme || reaction.actualScore !== value.holeStrokes[index]) return false;
+    const shots = outcomes.filter(shot => shot.holeId === owner.holeId);
+    if (shots.at(-1) !== owner) return false;
+    const cost = shots.reduce((sum, shot) => sum + committedShotStrokeCost(shot), 0);
+    // Long rounds can evict the first shots of the oldest retained hole.
+    if (shots[0].shotNumber === 1 ? reaction.actualScore !== cost
+      : outcomes.length !== M47_MAX_OUTCOMES || reaction.actualScore < cost + shots[0].shotNumber - 1) return false;
+  }
   for (const key of ["segIndex", "segElapsed", "scoredHoles", "currentHole", "strokes", "scoreToPar", "mood", "thoughtUntil", "spent"] as const) {
     if (!finite(value[key])) return false;
   }

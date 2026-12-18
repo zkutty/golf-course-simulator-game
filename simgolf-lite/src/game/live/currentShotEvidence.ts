@@ -48,7 +48,7 @@ function validOutcome(s: LiveShotOutcome): boolean {
     && (s.sharedOutcome == null || isValidSharedShotOutcome(s.sharedOutcome))
     && (s.greenRollout == null || isValidGreenRollout(s.greenRollout))
     && (s.greenPutting == null || isValidGreenPuttingForShot(s.greenPutting, { shotId: s.id, shotNumber: s.shotNumber,
-      holeId: s.holeId, rest: s.rest, seed: s.seed, yardsPerTile: s.sharedOutcome?.motion?.units.yardsPerTile }));
+      holeId: s.holeId, rest: s.rest, seed: s.seed, publicLieAfter: s.lieAfter, yardsPerTile: s.sharedOutcome?.motion?.units.yardsPerTile }));
 }
 
 /**

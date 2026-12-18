@@ -31,6 +31,7 @@ export interface MobilityCullBounds {
 export interface MobilityEntitiesTickInput {
   readonly golfers: readonly GolferRenderData[];
   readonly animationsEnabled?: boolean;
+  readonly golferSpritesReady?: boolean;
   readonly cullBounds: MobilityCullBounds;
 }
 
@@ -106,11 +107,14 @@ export function createMobilityEntitiesSceneSystem(
     authority = null;
   };
 
-  const tick = ({ golfers, cullBounds, animationsEnabled = false }: MobilityEntitiesTickInput) => {
+  const tick = ({ golfers, cullBounds, animationsEnabled = false, golferSpritesReady }: MobilityEntitiesTickInput) => {
     if (!authority) return;
     const { course, rotation, surfaceHeightAt } = authority;
     const seen = new Set<string>();
     for (const unit of mobilityRenderUnits(course, golfers)) {
+      // The walking symbol is a color-independent fallback for dot mode.
+      // A fully drawn golfer already shows that they are on foot.
+      if (golferSpritesReady && unit.state === "walking_connection") continue;
       seen.add(unit.id);
       let entry = entries.get(unit.id);
       if (!entry) {

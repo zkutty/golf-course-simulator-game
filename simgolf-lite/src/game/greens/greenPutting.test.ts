@@ -339,3 +339,42 @@ it("retains finite, speed-bounded evidence on severe seams and steep exposed edg
     }
   }
 });
+
+describe("six-foot public gimmes", () => {
+  const putt = (value: PlayerRoundCourseSnapshot, rest: { x: number; y: number }) => resolveAutomaticPutts({
+    snapshot: value, holeId: "putting-hole", rest, skills: developing, seed: 640, owner, allowPublicGimme: true,
+  });
+
+  it.each([3, 10, 20])("uses the exact green leave at %i yards per tile, including the boundary", yardsPerTile => {
+    const value = { ...snapshot(), yardsPerTile };
+    const rest = { x: 12 + 1.2 / yardsPerTile, y: 6 + 1.6 / yardsPerTile };
+    expect(putt(value, rest)).toMatchObject({ putts: 1, strokes: [], gimme: { from: rest, yardsPerTile } });
+    const justOver = putt(value, { ...rest, x: rest.x + .0001 / yardsPerTile });
+    expect(justOver.leaveDistanceYards).toBe(2);
+    expect(justOver.strokes!.length).toBeGreaterThan(0);
+    expect(modern(value, 640, developing, rest).strokes!.length).toBeGreaterThan(0);
+  });
+
+  it("plays from the fairway fringe even one foot from the cup", () => {
+    const value = snapshot();
+    value.holes[0].pin = { x: 8, y: 6 };
+    const rest = { x: 8 - 1 / 9, y: 6 };
+    expect(putt(value, rest).strokes![0].from.point).toEqual(rest);
+  });
+
+  it("binds the pickup to the green leave and rejects changed counts, distances and non-public use", () => {
+    const value = snapshot(), rest = { x: 11.5, y: 6 };
+    const pickup = putt(value, rest);
+    const context = { ...owner, holeId: "putting-hole", rest, pin: value.holes[0].pin,
+      seed: 640 ^ 0x640a77, yardsPerTile: value.yardsPerTile, publicLieAfter: "green" };
+    expect(isValidGreenPuttingForShot(JSON.parse(JSON.stringify(pickup)), context)).toBe(true);
+    for (const change of [{ publicLieAfter: undefined }, { publicLieAfter: "rough" }, { rest: { x: 11, y: 6 } },
+      { pin: { x: 11.6, y: 6 } }, { seed: 5 }, { yardsPerTile: 5 }]) {
+      expect(isValidGreenPuttingForShot(pickup, { ...context, ...change })).toBe(false);
+    }
+    for (const change of [{ putts: 2 }, { gimme: undefined }, { gimme: null }, { strokes: undefined },
+      { fallback: "invalid_surface" }, { leaveDistanceYards: 3, gimme: { from: { x: 11, y: 6 }, yardsPerTile: 3 } }]) {
+      expect(isValidGreenPutting({ ...pickup, ...change })).toBe(false);
+    }
+  });
+});

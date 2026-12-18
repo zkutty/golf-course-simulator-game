@@ -58,6 +58,7 @@ function historicalSnapshot(state: ReturnType<typeof midRound>["state"]) {
         delete shot.greenPutting.strokes;
         delete shot.greenPutting.cup;
         delete shot.greenPutting.fallback;
+        delete shot.greenPutting.gimme;
       }
       delete shot.shotStyle;
       if (shot.sharedOutcome) { delete shot.sharedOutcome.impact; delete shot.sharedOutcome.motion; }

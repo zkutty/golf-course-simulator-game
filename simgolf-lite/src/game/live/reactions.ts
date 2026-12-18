@@ -49,6 +49,7 @@ export function evaluateHoleReaction(args: {
     holeId: args.plan.holeId,
     expectedScore: args.plan.expectedScore,
     actualScore,
+    ...(args.outcomes.at(-1)?.greenPutting?.gimme ? { gimme: true as const } : {}),
     satisfaction: Number(satisfaction.toFixed(2)),
     outcome,
     facts,

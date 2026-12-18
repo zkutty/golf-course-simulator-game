@@ -48,6 +48,7 @@ import {
   getPropFrame,
   getTerrainDetailFrame,
   getTerrainFrame,
+  golfersAtlasReady,
   loadAtlases,
   supersedePendingAtlasLoad,
   type AtlasRenderContext,
@@ -964,10 +965,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
     showGridOverlays,
     worldSeed,
   } = props;
-  // Builder destinations cover the cup during playback. Restore the plan for the next decision.
-  const playingStroke = props.playerRound?.phase === "flight";
-  const showShotPlan = props.showShotPlan && !playingStroke;
-  const paceBottlenecks = playingStroke ? undefined : props.paceBottlenecks;
+  // Keep the design route and its bullseye out of the putting view.
+  // Switching back to design restores the user's existing overlay settings.
+  const controlledPlay = Boolean((props.openingMarker && !onCommitTerrainStroke) || (props.playerRound
+    && props.playerRound.phase !== "round_complete" && props.playerRound.phase !== "conceded"));
+  const watchingPlay = controlledPlay || Boolean(props.openingMarker || (props.followSelected && props.selectedGolferId != null));
+  const showShotPlan = props.showShotPlan && !watchingPlay;
+  const paceBottlenecks = watchingPlay ? undefined : props.paceBottlenecks;
   const courseSceneComposition = courseSceneCompositionEntry?.[0] === course
     && courseSceneCompositionEntry[1] === worldSeed
     ? courseSceneCompositionEntry[2]
@@ -4178,14 +4182,15 @@ export function PixiStage(requestedProps: PixiStageProps) {
         : golfersRef?.current?.find((golfer) => golfer.id === tickerSelectedGolferId) ?? null;
       // The camera moves under a stationary pointer during Follow. An idle
       // paint price can otherwise cover the ball. Active strokes keep their quote.
-      const followingShot = tickerFollowSelected && selectedGolfer?.ballMotion?.active;
-      const paintTarget = !followingShot && editorMode === "PAINT" && onCommitTerrainStroke && paintHover.current?.quote === onPreviewTerrainStroke
+      const hideEditorHover = controlledPlay || (watchingPlay && editorMode === "PAINT" && !terrainStrokePreview);
+      const paintTarget = !hideEditorHover && editorMode === "PAINT" && onCommitTerrainStroke && paintHover.current?.quote === onPreviewTerrainStroke
         ? paintHover.current : null;
       if (props.firstFairway && paintTarget?.tile !== lastHover) {
         lastHover = paintTarget?.tile;
         hoverMask = lastHover ? indexPaintPreview([lastHover], projectEdit) : undefined;
       }
       overlaysDiagnostics?.tick({
+        hideEditorHover,
         viewportSize: app.screen,
         reviewedTree: props.reviewedTree,
         firstFairway: props.firstFairway,
@@ -4334,6 +4339,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         },
         startleAtmosphere: (point, atMs) => atmosphereSceneRef.current?.startleAt(point, atMs),
         tickMobilityEntities: () => mobilityEntitiesSceneRef.current?.tick({
+          golferSpritesReady: golfersAtlasReady(),
           animationsEnabled: tickerAnimationsEnabled && !tickerReducedMotion,
           golfers: list,
           cullBounds: { left: cullL, right: cullR, top: cullT, bottom: cullB },
@@ -4364,7 +4370,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     return () => {
       app.ticker?.remove(tick);
     };
-  }, [onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerReadLivePopulation, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
+  }, [controlledPlay, watchingPlay, onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, tickerShowGolfers, tickerReadLivePopulation, tickerOnFrameTime, playerShotPlaybackRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
 
   useEffect(() => {
     const app = appRef.current;
