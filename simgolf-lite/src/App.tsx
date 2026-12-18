@@ -4356,6 +4356,19 @@ export default function App() {
               parMode: "MANUAL", parManual: 5, parByTee: { member: { mode: "MANUAL", par: 5 } } };
           });
           if (options.scenario === "obstacle") fixtureCourse.obstacles = [{ type: "tree", x: 4.5, y: 8 }];
+          if (options.scenario === "woodland") {
+            // Paired aiming check. An uphill landing, sidehill rollout and a
+            // wooded lane, using normal terrain and collision geometry.
+            for (let y = 0; y < 32; y++) for (let x = 0; x < 64; x++) {
+              const i = y * 64 + x;
+              fixtureCourse.elevations[i] = Math.min(5, Math.max(0, Math.floor((x - 5) / 4))) + (y > 8 ? 1 : 0);
+              if (fixtureCourse.tiles[i] === "fairway" && Math.abs(y - 8) > 1 && x < 28) {
+                fixtureCourse.tiles[i] = "rough";
+                if (x > 3 && y < 15 && (x * 11 + y * 3) % 7 < 3) fixtureCourse.obstacles.push({ type: "tree", x, y });
+              }
+            }
+            fixtureCourse.obstacles.push({ type: "tree", x: 12, y: 8 });
+          }
           if (options.scenario === "water") {
             for (let y = 5; y <= 11; y++) for (let x = 8; x <= 54; x++) fixtureCourse.tiles[y * 64 + x] = "water";
           }

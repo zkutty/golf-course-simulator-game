@@ -1212,9 +1212,9 @@ function physicalShortGreenChip(args: {
           || (onBank && Math.round(rollout.rest.x) === pinX
             && Math.round(rollout.rest.y) === pinY));
       let landing = target;
-      // A short bank return needs its sidehill carry included in the
-      // landing spread to avoid aiming back onto the lip.
-      if (onBank) {
+      // Include sidehill carry on banks and longer chips before judging
+      // landing spread; the flight resolver applies the same curve once.
+      if (onBank || yards > 20) {
         const slope = analyzeShotSlope({ course: args.course, from: args.from, to: target,
           yardsPerTile: args.snapshot.yardsPerTile, handedness: stableGolferHandedness(args.capabilities.seed) });
         const curve = resolveShotCurve({ shotSlope: slope, shotLengthTiles: distance(args.from, target),
@@ -1231,9 +1231,11 @@ function physicalShortGreenChip(args: {
       if (spread) {
         // Leave extra room for dispersion in deep rough and on a bank
         // that has already sent consecutive short shots off the green.
+        // Mid-range chips need a wider strike margin. Beyond thirty yards,
+        // retain the reach-constrained search and its full-power loft gate.
         const wideMargin = args.lie === "deep_rough" || (args.stalled && onBank)
           || (boundaryTouch && args.lie === "fairway");
-        const margin = !touch ? 1 : wideMargin ? 2 : boundaryTouch ? 1.85 : 1.3;
+        const margin = !touch ? (yards > 20 && yards <= 30 ? 1.6 : 1) : wideMargin ? 2 : boundaryTouch ? 1.85 : 1.3;
         const along = spread.along * margin, across = spread.across * margin;
         // Probe the expected landing spread, independently of the shot seed.
         // Landing on a fringe next to the green changes the bounce and roll.
@@ -1324,8 +1326,9 @@ function physicalShortGreenChip(args: {
   // a long return putt from beside the cup.
   const high = search("high", "straight_run");
   // A loft that needs an overpowered swing gives up distance control.
-  // Preserve the established bump when its nominal landing already holds.
-  if (!high || (yards > 20 && high.power > 1 && low.onGreen)
+  // Preserve a reach-constrained bump; inside thirty yards only accept
+  // an overpowered loft when at least two more independent samples hold.
+  if (!high || (yards > 20 && high.power > 1 && low.onGreen && (yards > 30 || high.greenSamples < low.greenSamples + 2))
     || (!touch && high.greenSamples !== low.greenSamples
     ? high.greenSamples < low.greenSamples : high.cost >= low.cost)) return low;
   const effects = calculateShotEffects({ clubId: "chip", lie: args.lie, recoverySkill: skills.recovery,

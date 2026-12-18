@@ -150,3 +150,105 @@
   margin-top: 5px;
   font-size: .75rem;
 }
+
+/* Match the size of the shot decision to the space above the course.
+   The native controls still scale and stack at larger text sizes. */
+[data-quick-shot="true"] {
+  container: quick-shot / inline-size;
+  padding: 10px !important;
+  width: min(344px, calc(100% - 28px)) !important;
+  line-height: 1.22;
+}
+[data-quick-shot="true"] header { align-items: center; }
+.cc-quick-lie { font-size: .8125rem; color: #26533c; }
+[data-quick-shot="true"] .cc-shot-form {
+  gap: 6px !important;
+  margin-top: 6px !important;
+}
+[data-quick-shot="true"] .cc-shot-choices {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: 1.18fr 1fr;
+  font-weight: 700;
+  font-size: .8125rem;
+}
+[data-quick-shot="true"] .cc-shot-choices select {
+  font-size: .9375rem;
+  font-weight: 550;
+  background: #fffdf1;
+  color: #253e2e;
+  min-height: 39px;
+  padding: 5px !important;
+  border-radius: 7px;
+  border: 1px solid #927d4d;
+  margin-top: 3px;
+}
+[data-quick-shot="true"] .cc-shot-choices option:disabled { display: none; }
+[data-quick-shot="true"] .cc-shot-loft {
+  padding: 0 !important;
+  border: 0 !important;
+}
+[data-quick-shot="true"] .cc-shot-loft legend,
+[data-quick-shot="true"] .cc-shot-loft [hidden] { display: none !important; }
+[data-quick-shot="true"] .cc-shot-loft button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  color: #244c34;
+  gap: 1px;
+  min-height: 44px;
+  font-size: .8125rem;
+  font-weight: 700;
+  padding: 3px 2px !important;
+}
+[data-quick-shot="true"] .cc-shot-loft button[aria-pressed="true"] {
+  background: #285d43 !important;
+  color: #fffbed;
+  border-color: #204932 !important;
+}
+[data-quick-shot="true"] .cc-shot-loft button[aria-disabled="true"] { color: #000; background: #fff9e7 !important; }
+[data-quick-shot="true"] .cc-shot-power {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: .875rem;
+  font-weight: 700;
+}
+[data-quick-shot="true"] .cc-shot-power span { flex-shrink: 0; max-width: 50%; }
+[data-quick-shot="true"] .cc-shot-power input { height: 32px; accent-color: #306447; }
+[data-quick-shot="true"] .cc-shot-actions button {
+  font-weight: 650;
+  min-height: 44px;
+  border-radius: 8px;
+  background: #fff9e7;
+  border: 1px solid #907443;
+  padding: 6px 9px;
+  color: #244c34;
+  font-size: .875rem;
+}
+[data-quick-shot="true"] .cc-shot-actions button:first-child { max-width: 55%; }
+[data-quick-shot="true"] .cc-shot-actions button:last-child { background: #20583e !important; }
+[data-quick-shot="true"] .cc-shot-lie,
+.cc-shot-warning { display: block; font-size: .8125rem; padding: 4px 7px; }
+.cc-shot-warning { color: #773820; background: #ffefcb; border-radius: 5px; }
+[data-quick-shot="true"] > details, [data-quick-shot="true"] .cc-round-actions { margin-top: 0 !important; }
+[data-quick-shot="true"] summary,
+[data-quick-shot="true"] .cc-round-actions button {
+  font-weight: 650;
+  color: #354731;
+  font-size: .875rem;
+  padding: 6px 2px;
+  cursor: pointer;
+}
+[data-quick-shot="true"] .cc-round-actions button { border: none; background: transparent; text-decoration: underline; }
+.cc-shot-details[open] > * + * { margin: 6px 0; }
+.cc-shot-details small { display: block; }
+@container quick-shot (max-width: 18rem) {
+  [data-quick-shot="true"] .cc-shot-choices { grid-template-columns: 1fr; }
+}
+@media (max-width: 768px) {
+  /* The explicitly opened scorecard needs more reading room than aiming. */
+  [data-testid="player-shot-hud"][data-quick-shot="true"]:has(> details[open]) {
+    max-height: 80% !important;
+  }
+}

@@ -699,6 +699,8 @@ export interface PlayerShotPreview {
     blockedAt?: number;
     groundPath?: readonly PlayerProPoint[];
     groundOnly?: boolean;
+    /** Same unseeded surface-and-slope estimate shown in the shot HUD. */
+    estimatedRollYards?: number;
   };
   /**
    * The exact M50 outcome that the next committed shot will retain. It is
@@ -1036,6 +1038,7 @@ export function withPlayerShotPath(
   if (!preview.expectedFlight) return preview;
   const blocked = centerline?.blockedAt;
   return { ...preview, expectedFlight: { ...preview.expectedFlight,
+    estimatedRollYards: blocked == null && roll ? roll.rollYards : undefined,
     ...(blocked != null ? { blockedAt: blocked, envelope: [] } : roll ? { groundPath: roll.path } : {}),
     ...(preview.impact?.clubId === "putter" ? { groundOnly: true, envelope: [] } : {}),
   } };

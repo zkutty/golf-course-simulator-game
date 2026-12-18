@@ -17,6 +17,8 @@ import { releaseIdleGraphicsPools } from "../game/render/releaseIdleGraphicsPool
 import * as PIXI from "pixi.js";
 import { courseAntialias } from "./renderer/courseAntialias";
 import { createFlagAnchorReporter, projectCanvasAnchor, type FlagCanvasAnchor } from "./renderer/flagCanvasAnchor";
+import { ShotLandingReadout } from "./playerPro/ShotLandingReadout";
+import { landingReadoutMetrics, placeLandingReadout, type ReadoutRect } from "./playerPro/landingReadout";
 import { getPinPosition, resolveCourseSetup } from "../game/models/courseSetup";
 import type { ConcessionType, Course, DecorationKind, DecorationRotation, Hole, Obstacle, Point, SurfaceFeature, TeeSet, Terrain, TerrainAuthoringTool } from "../game/models/types";
 import type { ShotRoutePresentation } from "../game/presentation/shotRoutePresentation";
@@ -1570,6 +1572,77 @@ export function PixiStage(requestedProps: PixiStageProps) {
     };
   }, [activeHoleIndex, appReady, course.activePinRotation, flagAnchorEnabled, holes,
     props.playerRound?.teeSet, reportFlagAnchor, rotation, selectedTeeSet, surfaceHeightAt]);
+
+  const landingReadoutRef = useRef<HTMLDivElement>(null);
+  const updateLandingReadoutRef = useRef<((scene: OverlaysDiagnosticsSceneSystem | null) => void) | null>(null);
+  const landingMetrics = useMemo(() => landingReadoutMetrics(props.playerRound, props.playerShotPreview), [props.playerRound, props.playerShotPreview]);
+  useEffect(() => {
+    const label = landingReadoutRef.current, container = containerRef.current;
+    const app = appRef.current, world = layersRef.current?.world;
+    if (!appReady || !label || !container || !app || !world || !landingMetrics) return;
+    const canvas = app.canvas;
+    const pane = container.closest(".cc-course-pane") ?? container.parentElement ?? container;
+    const selector = "[data-testid='player-shot-hud'], .cc-workspace-nav, .cc-live-controls, .cc-live-totals, .cc-minimap, .cc-minimap-toggle, .cc-practice, .cc-golfer-inspector, .cc-hole-inspector, .cc-course-pane > [role='dialog']";
+    let dirty = true, previous = "";
+    let obstacles: ReadoutRect[] = [], width = 0, height = 0, cssWidth = 0, cssHeight = 0, offsetX = 0, offsetY = 0;
+    const observed = new Set<Element>();
+    const invalidate = () => { dirty = true; };
+    const resize = new ResizeObserver(invalidate);
+    resize.observe(container); resize.observe(label); resize.observe(pane);
+    updateLandingReadoutRef.current = scene => {
+      const signature = [world.x, world.y, world.pivot.x, world.pivot.y, world.scale.x, world.scale.y,
+        world.rotation, app.screen.width, app.screen.height].join("/");
+      if (!dirty && signature === previous) return;
+      previous = signature;
+      if (dirty) {
+        const bounds = container.getBoundingClientRect(), canvasBounds = canvas.getBoundingClientRect();
+        width = bounds.width; height = bounds.height;
+        cssWidth = canvasBounds.width; cssHeight = canvasBounds.height;
+        offsetX = canvasBounds.left - bounds.left; offsetY = canvasBounds.top - bounds.top;
+        obstacles = Array.from(pane.querySelectorAll<HTMLElement>(selector)).flatMap(control => {
+          if (!observed.has(control)) { resize.observe(control); observed.add(control); }
+          const rect = control.getBoundingClientRect(), style = window.getComputedStyle(control);
+          return rect.width && rect.height && style.visibility !== "hidden" && style.display !== "none"
+            ? [{ left: rect.left - bounds.left, top: rect.top - bounds.top, width: rect.width, height: rect.height }] : [];
+        });
+        dirty = false;
+      }
+      const source = scene?.playerShotLanding();
+      if (!source) previous = ""; // A newly rebuilt scene publishes its geometry on the next tick.
+      const camera = { x: world.x, y: world.y, pivotX: world.pivot.x, pivotY: world.pivot.y,
+        scaleX: world.scale.x, scaleY: world.scale.y, rotation: world.rotation };
+      const project = (point: Point) => {
+        const p = projectCanvasAnchor(point, camera);
+        return { x: offsetX + p.x * cssWidth / app.screen.width, y: offsetY + p.y * cssHeight / app.screen.height };
+      };
+      const geometry = source ? { landing: project(source.landing), from: project(source.from),
+        rollEnd: source.rollEnd ? project(source.rollEnd) : null, flight: source.flight.map(project),
+        groundFlight: source.groundFlight.map(project),
+        groundPath: source.groundPath.map(project) } : null;
+      const placement = geometry ? placeLandingReadout({ geometry, viewport: { width, height },
+        label: { width: label.offsetWidth, height: label.offsetHeight }, obstacles }) : null;
+      label.style.visibility = placement ? "visible" : "hidden";
+      if (placement && geometry) {
+        label.style.transform = `translate(${placement.left}px, ${placement.top}px)`;
+        label.dataset.landingX = geometry.landing.x.toFixed(1); label.dataset.landingY = geometry.landing.y.toFixed(1);
+        label.dataset.labelX = String(placement.left); label.dataset.labelY = String(placement.top);
+      }
+    };
+    const mutations = new MutationObserver(records => {
+      if (records.some(record => record.target instanceof Element && !label.contains(record.target)
+        && (record.type === "childList" || record.target.matches(selector) || record.target.closest(selector)))) invalidate();
+    });
+    mutations.observe(pane, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
+    pane.addEventListener("transitionend", invalidate);
+    window.addEventListener("resize", invalidate);
+    return () => {
+      updateLandingReadoutRef.current = null;
+      resize.disconnect(); mutations.disconnect();
+      pane.removeEventListener("transitionend", invalidate);
+      window.removeEventListener("resize", invalidate);
+      label.style.visibility = "hidden";
+    };
+  }, [appReady, props.playerRound, props.playerShotPreview, rotation, landingMetrics]);
 
   const viewportInputConfig = useMemo<ViewportInputConfig>(() => ({
     course,
@@ -4349,6 +4422,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         playerShotPreview: tickerPlayerShotPreview,
         previewZoom: layers.world.scale.x,
       });
+      updateLandingReadoutRef.current?.(overlaysDiagnostics);
       (window as unknown as { __ccPlayerShotPlayback?: ReturnType<OverlaysDiagnosticsSceneSystem["playerShotPlayback"]> }).__ccPlayerShotPlayback
         = overlaysDiagnostics?.playerShotPlayback() ?? null;
       const perfMark = (name: string) => overlaysDiagnostics?.markPerf(name);
@@ -4587,6 +4661,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         }}
       />
       {!rendererPresented && !rendererError && <LoadingCard embedded label={t("renderer.loading")} />}
+      <ShotLandingReadout metrics={landingMetrics} elementRef={landingReadoutRef} />
       {rendererError && (
         <div
           data-testid="course-renderer-error"

@@ -317,7 +317,7 @@ interface Window {
       clockRemainderMinutes: number;
     };
     setPropertyFixture(): void;
-    setPlayerProFixture(options?: { shotStyles?: boolean; scenario?: "obstacle" | "water" | "slopes" }): void;
+    setPlayerProFixture(options?: { shotStyles?: boolean; scenario?: "obstacle" | "water" | "slopes" | "woodland" }): void;
     setChallengeContractFixture(): Promise<void>;
     setZk731DisplayFixture(): Promise<void>;
     moveZk731DisplayVehicleToCustody(): Promise<void>;

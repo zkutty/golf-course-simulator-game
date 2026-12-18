@@ -667,6 +667,20 @@ describe("short chips to a single-cell green", () => {
     },
   );
 
+  it.each([-135, -90, 180])("holds a 28-yard rough recovery across the wider strike margin at %s degrees", angle => {
+    const args = setup(), pin = args.hole.green!;
+    const radians = angle * Math.PI / 180;
+    const from = { x: pin.x + 2.8 * Math.cos(radians), y: pin.y + 2.8 * Math.sin(radians) };
+    const intent = followUpIntent({ ...args, from, lie: "rough" });
+    expect(intent.club).toBe("Chip");
+    const outcomes = Array.from({ length: 64 }, (_, index) => resolveLiveShot({ snapshot: args.snapshot,
+      capabilities: args.capabilities, holeId: args.hole.id!, shotNumber: 2, from, lie: "rough", intent, seed: 7301 + index }));
+    expect(outcomes.every(outcome => outcome.penaltyStrokes === 0 && outcome.sharedOutcome?.collision.kind === "none")).toBe(true);
+    expect(outcomes.filter(outcome => outcome.holed || outcome.lieAfter === "green").length).toBeGreaterThanOrEqual(58);
+    expect(resolveLiveShot({ snapshot: args.snapshot, capabilities: args.capabilities, holeId: args.hole.id!,
+      shotNumber: 2, from, lie: "rough", intent, seed: intent.previewSeed! }).rest).toEqual(intent.previewRest);
+  });
+
   it.each(["rough", "fairway"] as const)("crosses the tiny cup boundary reliably after a clean chip from %s", lie => {
     const args = setup(), pin = args.hole.green!;
     args.course.tiles.fill(lie);

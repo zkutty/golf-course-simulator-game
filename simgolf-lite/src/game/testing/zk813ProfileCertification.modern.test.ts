@@ -22,10 +22,10 @@ describe("ZK-813 current modern physical stream", () => {
     expect(first.rows).toHaveLength(9);
     expect(first.campaign).toMatchObject({ chapterCount: 6, phaseEvidenceCount: 18, serializedReceipts: 6 });
     expect(first.longSession.uninterruptedHash).toBe(first.longSession.resumedHash);
-    // Soft approaches and second chips change the eight-day replay. The
-    // campaign and all nine profile reports are unchanged from 60203351.
-    expect(first.longSession.uninterruptedHash).toBe("b9983b6d");
-    expect(first.determinismHash).toBe("7b115943");
+    // Longer chips now account for sidehill drift in the eight-day replay. The
+    // campaign and all nine profile reports are unchanged from b9983b6d.
+    expect(first.longSession.uninterruptedHash).toBe("d1b43953");
+    expect(first.determinismHash).toBe("ff36eaab");
     expect(replay).toEqual(first);
   });
 

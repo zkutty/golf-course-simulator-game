@@ -1,0 +1,35 @@
+.cc-shot-landing-readout {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 12;
+  visibility: hidden;
+  pointer-events: none;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 6px 9px;
+  border: 1px solid #dfbd73;
+  border-radius: 8px;
+  color: #fff3ce;
+  background: rgba(53, 40, 23, .97);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .38);
+  font-size: 11px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-shot-landing-readout > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 9px;
+  white-space: nowrap;
+}
+
+.cc-shot-landing-readout strong {
+  color: #fff9e7;
+  font-size: 12px;
+  font-weight: 750;
+}

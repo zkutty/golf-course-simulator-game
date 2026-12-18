@@ -20,12 +20,12 @@ function watchErrors(page: Page) {
   return errors;
 }
 
-async function enterRound(page: Page, shotStyles = true, pseudo = false, fitWholeCourse = true) {
+async function enterRound(page: Page, shotStyles = true, pseudo = false, fitWholeCourse = true, scenario?: "woodland" | "slopes") {
   await page.getByRole("button", { name: pseudo ? /Qüïçk Stárt/ : "Quick Start", exact: !pseudo }).click();
   await expect.poll(() => page.evaluate(() => window.__coursecraftTest?.state().screen)).toBe("game");
   const tutorial = page.getByRole("dialog", { name: pseudo ? /Fïrst-láüñçh tütôrïál/ : "First-launch tutorial" });
   if (await tutorial.count()) await tutorial.getByRole("button", { name: pseudo ? /Skïp tütôrïál/ : "Skip tutorial" }).click();
-  await page.evaluate((highSkill) => window.__coursecraftTest!.setPlayerProFixture(highSkill ? { shotStyles: true } : undefined), shotStyles);
+  await page.evaluate(({ highSkill, terrain }) => window.__coursecraftTest!.setPlayerProFixture(highSkill ? { shotStyles: true, scenario: terrain } : undefined), { highSkill: shotStyles, terrain: scenario });
   await page.getByTestId("workspace-operate").click();
   await page.getByTestId("open-player-pro").click();
   await page.getByTestId("player-pro-tab-play").click();
@@ -378,8 +378,9 @@ test("default career explains learned skill gates through native style controls"
   const highSpin = page.getByTestId("player-shot-style").locator('option[value="high_spin"]');
   await expect(highSpin).toHaveAttribute("disabled", "");
   await expect(highSpin).toContainText("Requires Irons 62");
+  await page.getByTestId("player-shot-details").locator("summary").first().click();
   await page.getByText("Style availability and requirements", { exact: true }).click();
-  await expect(page.getByTestId("player-shot-style-controls")).toContainText("Requires");
+  await expect(page.getByTestId("player-shot-details")).toContainText("Requires");
   await page.screenshot({ path: info.outputPath("locked-style-requirements.png"), fullPage: true });
   expect(errors).toEqual([]);
 });
@@ -846,21 +847,81 @@ test("phone leaves the shot line tappable and a stinger runs farther than high l
     const tee = pixi.tileToScreen(4, 8), target = pixi.tileToScreen(18, 8);
     return tee && target ? Math.abs(tee.x - target.x) : 0;
   })).toBeGreaterThan(110);
+  const details = page.getByTestId("player-shot-details");
+  const play = page.getByTestId("commit-player-shot");
+  await expect(play).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("player-shot-metrics")).not.toBeVisible();
   await aimForward(page);
+  await expect(page.getByTestId("player-shot-club")).toHaveValue("7 Iron");
+  await expect(page.getByTestId("player-shot-power")).toHaveValue("96");
+  await expect(page.getByTestId("landing-readout-carry")).toHaveText("140 yd");
+  await expect(page.getByTestId("player-shot-landing-readout")).toBeVisible();
+  await expect(play).toBeInViewport({ ratio: 1 });
   await page.getByTestId("player-shot-club").selectOption("5 Iron");
   await page.getByTestId("player-shot-power").fill("90");
   const style = page.getByTestId("player-shot-style");
   await style.selectOption("straight_run");
   await page.getByTestId("player-shot-flight-high").click();
+  await details.locator("summary").first().click();
+  await expect(page.getByTestId("player-shot-metrics")).toBeVisible();
   const number = async (metric: string) => parseFloat(await page.getByTestId("player-shot-" + metric).innerText());
   const launch = await number("launch"), roll = await number("ground-roll");
   await style.selectOption("stinger");
   expect(await number("launch")).toBeLessThan(launch);
   expect(await number("ground-roll")).toBeGreaterThan(roll);
-  await expect(page.getByTestId("player-shot-path-key")).toBeAttached();
+  await expect(page.getByTestId("player-shot-path-key")).toBeVisible();
+  await expect(page.getByTestId("landing-readout-roll")).toHaveText(await page.getByTestId("player-shot-ground-roll").innerText());
+  await details.locator("summary").first().click();
+  const closer = await page.evaluate(() => window.__coursecraftPixiTest!.tileToScreen(12, 8));
+  if (!closer) throw new Error("Closer target should be tappable");
+  await stage.click({ position: closer });
+  await expect.poll(async () => (await roundState(page)).aim.x).toBe(12);
+  await expect(page.getByTestId("player-shot-club")).toHaveValue("5 Iron");
+  await expect(page.getByTestId("player-shot-power")).toHaveValue("90");
+  await expect(style).toHaveValue("stinger");
+  await aimForward(page);
   await page.getByTestId("commit-player-shot").click();
   await expect.poll(async () => (await roundState(page)).ball.x).toBeGreaterThan(18);
   const next = await roundState(page);
   expect(next.aim.x).toBeGreaterThan(next.ball.x);
   await expect(style).not.toHaveValue("stinger");
 });
+
+for (const terrain of ["woodland", "slopes"] as const) {
+  test(`projected carry and roll follow the ${terrain} landing and stop at contact`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await page.goto("/");
+    await enterRound(page, true, false, false, terrain);
+    const label = page.getByTestId("player-shot-landing-readout");
+    await expect(label).toBeVisible();
+    await expect.poll(() => page.evaluate(() => {
+      const pixi = window.__coursecraftPixiTest!;
+      return (pixi.tileToScreen(18, 8)?.x ?? 0) - (pixi.tileToScreen(4, 8)?.x ?? 0);
+    })).toBeGreaterThan(350);
+    await aimForward(page);
+    await page.getByTestId("player-shot-club").selectOption("5 Iron");
+    await page.getByTestId("player-shot-power").fill("90");
+    await page.getByTestId("player-shot-flight-high").click();
+    await expect(label).toBeVisible();
+    await expect(page.getByTestId("landing-readout-carry")).toHaveText("131 yd");
+    await expect(page.getByTestId("landing-readout-roll")).toHaveText(terrain === "slopes" ? "12.9 yd" : "7.4 yd");
+    const before = await label.getAttribute("data-landing-x");
+    await page.mouse.move(524, 383);
+    await page.mouse.wheel(0, 185);
+    await expect.poll(() => label.getAttribute("data-landing-x")).not.toBe(before);
+    await expect(label).toBeInViewport({ ratio: 1 });
+    const box = await label.boundingBox(), hud = await page.getByTestId("player-shot-hud").boundingBox();
+    if (!box || !hud) throw new Error("Missing shot layout");
+    expect(box.x + box.width).toBeLessThan(hud.x);
+    await page.getByTestId("player-shot-style").selectOption("stinger");
+    if (terrain === "woodland") {
+      await expect(label).toHaveCount(0);
+      await expect(page.getByRole("status").filter({ hasText: /meets a tree at 71 yd/ }).first()).toBeVisible();
+      await page.getByTestId("player-shot-style").selectOption("straight_run");
+      await page.getByTestId("player-shot-flight-high").click();
+      await expect(label).toBeVisible();
+    } else {
+      await expect(page.getByTestId("landing-readout-roll")).toHaveText("31.7 yd");
+    }
+  });
+}
