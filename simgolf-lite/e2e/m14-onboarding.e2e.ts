@@ -25,8 +25,9 @@ async function expectStep(page: Page, stage: string) {
 
 async function canvas(page: Page) {
   const target = page.locator(".cc-pixi-stage canvas");
+  // The editor controls can mount while the deferred renderer is still loading.
+  await page.waitForFunction(() => Boolean(window.__coursecraftPixiTest?.viewport()));
   await expect(target).toBeVisible();
-  await page.waitForFunction(() => Boolean(window.__coursecraftPixiTest));
   return target;
 }
 
