@@ -241,6 +241,10 @@ test("ZK-688 explicit HUD navigation cancels a pending focus without poisoning r
   await page.evaluate(() => window.__coursecraftTest!.showZk688AdvisorMessage("pricing"));
   await page.locator(".cc-hud").getByRole("button", { name: "Details", exact: true }).click();
 
+  // The advisor card loads independently of the HUD. Wait for both controls
+  // before testing cancellation within a single microtask.
+  await expect(page.getByTestId("advisor-open-management")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hole details", exact: true })).toBeVisible();
   await page.evaluate(async () => {
     const review = document.querySelector<HTMLButtonElement>('[data-testid="advisor-open-management"]');
     if (!review) throw new Error("Advisor Review plan action is unavailable");
