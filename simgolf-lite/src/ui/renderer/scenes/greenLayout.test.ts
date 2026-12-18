@@ -76,4 +76,15 @@ describe("neighboring greens", () => {
     expect(greenLabel({ x: 351, y: 200 }, label, view, [], panel)?.x).toBeGreaterThan(320);
     expect(greenLabel({ x: 351, y: 200 }, label, { ...view, width: 390 }, [], panel)).toBeUndefined();
   });
+
+  it("keeps a reply beside the speaker when a crossing partner blocks the lower edge", () => {
+    const speaker = { x: 534, y: 166 }, head = { x: 534, y: 78 };
+    const occupied = [silhouette(speaker, 2.12), silhouette({ x: 570, y: 225 }, 2.12),
+      { x: 523, y: 200, width: 26, height: 26 }];
+    const size = { width: 138, height: 24 };
+    const box = greenLabel(head, size, view, occupied, undefined, 179)!;
+    expect(box).toMatchObject({ side: true });
+    expect(box.x + box.width).toBeLessThan(occupied[0].x - 5);
+    expect(greenLabel(head, size, view, occupied, { right: 600, bottom: 240 }, 179)).toBeUndefined();
+  });
 });

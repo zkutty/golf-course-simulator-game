@@ -77,6 +77,11 @@ export function paintPracticeGolfer(p: Painter, actor: OpeningGolferPose, kit: K
     p.line(move(end, 0, -.7), move(tip, 0, -.7), .7, steel);
     if (!hidden) p.oval(at(arms[1].hand, 4.8), 2, 1.9, white);
   }
+  if (actor.recoveredBall && !serving) {
+    const ball = at(arms[0].hand, 4.8);
+    p.oval(ball, 3.5, 3.5, navy);
+    p.oval(ball, 2.5, 2.5, white);
+  }
   face(p, v, head, turn, depth < -.2, actor.reaction === "disappointed" ? "sigh" : "",
     !!actor.club && actor.watch < .5 && !actor.gait && !serving);
   if (serving) arm(0);
@@ -97,7 +102,7 @@ export function practiceFigure() {
     draw(g: Graphics, actor: OpeningGolferPose, kit: Kit, sip: number, contact: Contact | undefined, hasCup: boolean) {
       const { center } = actor;
       const key = [kit.shirt, actor.look.x, actor.look.y, Number(actor.reaction === "disappointed"),
-        Number(actor.watch < .5), Number(!!actor.gait), center.x, center.y, sip, Number(hasCup), contact?.reach ?? 0];
+        Number(actor.watch < .5), Number(!!actor.recoveredBall), Number(!!actor.gait), center.x, center.y, sip, Number(hasCup), contact?.reach ?? 0];
       const add = (point: Point & { depth?: number }) => key.push(point.x, point.y, point.depth ?? 0);
       add(actor.head);
       add(actor.chest);

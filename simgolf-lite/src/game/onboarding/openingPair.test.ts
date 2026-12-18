@@ -166,4 +166,91 @@ describe("independent invited pair", () => {
       }
     }
   });
+
+  it("reads only longer putts before address and keeps the same roll clock", () => {
+    const shots = openingShots(visit);
+    const i = shots.findIndex(s => s.shot.club === "Putter");
+    const { readMs, strokeMs, totalMs } = openingStrokeTiming(shots, i);
+    expect(readMs).toBeGreaterThan(0);
+    const frame = openingPlaybackFrame(visit, i, .5 * readMs / totalMs)!;
+    expect(frame).toMatchObject({ readProgress: .5, progress: 0, addressProgress: 0, ball: frame.shot.from });
+    const address = openingPlaybackFrame(visit, i, readMs / totalMs)!;
+    const pose = (f: typeof frame, reduced = false) => openingGolferPose(f, ground, "striker", reduced, 4);
+    expect(pose(frame).waist.y).toBeGreaterThan(pose(address).waist.y);
+    expect(pose(frame, true)).toEqual(pose(address, true));
+    expect(openingPlaybackFrame(visit, i, (readMs + .51 * strokeMs) / totalMs)?.progress).toBeCloseTo(.5);
+    expect(openingStrokeTiming(shots, shots.length - 1).readMs).toBe(0);
+  });
+
+  it("marks a waiting ball in the line until its owner addresses the next putt", () => {
+    const evidence = { ...visit, group: [
+      golfer("A", [{ x: 16, y: 6 }], [pin]), golfer("B", [{ x: 17, y: 6.04 }], [pin]),
+    ] };
+    const shots = openingShots(evidence);
+    const [a, b] = shots.slice(-2);
+    expect(a.pair!.start[1]).toMatchObject({ marked: true, ball: b.shot.from });
+    expect(b.pair!.start.some(p => p.marked)).toBe(false);
+    expect(b.shot.from).toEqual({ x: 17, y: 6.04 });
+  });
+
+  it("plants both shoes, reaches the cup and lifts the ball only after a physical sink", () => {
+    const shots = openingShots(visit);
+    for (const [i, turn] of shots.entries()) {
+      const frame = openingPlaybackFrame(visit, i, 1)!;
+      const route = openingPairRoutes(frame, course, ground).get(turn.golferId)!;
+      if (turn.shot.motion?.events.at(-1)?.kind !== "hole_out") {
+        expect(route.pickup).toBeUndefined();
+        continue;
+      }
+      const stop = route.pickup!;
+      expect(stop).toBeDefined();
+      const time = (u: number) => route.start + (route.end - route.start) * (stop.arrive + (stop.leave - stop.arrive) * u);
+      for (const rotation of ISO_ROTATIONS) {
+        const pose = (u: number, reduced = false) => openingGolferPose({ ...frame, transferProgress: time(u) },
+          { ...ground, rotation }, "striker", reduced, 4, null, route);
+        const cup = tileCenterIso(pin.x, pin.y, 0, rotation), bent = pose(.52);
+        expect(bent.foot).toEqual(stop.point);
+        expect(bent.gait).toBe(0);
+        expect(bent.arms[0].hand.x).toBeCloseTo(cup.x);
+        expect(bent.arms[0].hand.y + 4.8).toBeCloseTo(cup.y);
+        expect(pose(.46).recoveredBall).toBe(false);
+        expect(bent.recoveredBall).toBe(true);
+        expect(pose(.85).arms[0].hand.y).toBeLessThan(bent.arms[0].hand.y);
+        expect(pose(.99).recoveredBall).toBe(false);
+        expect(pose(.52, true).recoveredBall).toBe(false);
+        expect(pose(.52)).toEqual(bent);
+      }
+      for (const other of [{ ...frame, index: -1 }, { ...frame, shot: { ...turn.shot, motion: undefined } },
+        { ...frame, shot: { ...turn.shot, penaltyStrokes: 1 } }]) {
+        expect(openingPairRoutes(other, course, ground).get(turn.golferId)?.pickup).toBeUndefined();
+      }
+      const blocked = { ...ground, walkable: (x: number, y: number) => x !== pin.x || y !== pin.y };
+      expect(openingPairRoutes(frame, course, blocked).get(turn.golferId)?.pickup).toBeUndefined();
+    }
+  });
+
+  it("does not play the next drive or repeat a celebration on the shared exit", () => {
+    const frame = { ...openingPlaybackFrame(visit, 0, 0)!, index: -1, progress: 1, transferProgress: .05 };
+    for (const role of ["striker", "partner"] as const) {
+      const pose = openingGolferPose(frame, ground, role, false, 4);
+      expect(pose.bag).toBeTruthy();
+      expect(pose.club).toBeNull();
+      expect(pose.reaction).toBeNull();
+    }
+  });
+
+  it("keeps a diagonal handoff clear of the new striker's torso in all four views", () => {
+    const lie = { x: pin.x + .82, y: pin.y + .52 };
+    const replay = { ...visit, group: [
+      golfer("A", [{ x: pin.x - 1.44, y: pin.y - .24 }], [pin]), golfer("B", [lie], [pin]),
+    ] };
+    const frame = openingPlaybackFrame(replay, 2, 1)!;
+    for (const rotation of ISO_ROTATIONS) {
+      const view = { ...ground, rotation };
+      const route = openingPairRoutes(frame, course, view).get("B");
+      const actor = openingGolferPose(frame, view, "partner", false, 4, null, route);
+      const ball = tileCenterIso(lie.x, lie.y, 0, rotation);
+      expect(Math.abs(ball.x - actor.center.x)).toBeGreaterThan(8);
+    }
+  });
 });

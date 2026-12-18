@@ -117,7 +117,9 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
       if (marker.partner?.ball) {
         const waiting = project(marker.partner.ball);
         graphics.ellipse(waiting.x + .5, waiting.y, 2.6, 1.35).fill({ color: 0x10241a, alpha: .58 });
-        graphics.circle(waiting.x, waiting.y - 3, 2.05).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
+        if (marker.pair?.start.some(p => p.marked)) {
+          graphics.ellipse(waiting.x, waiting.y - 1, 2.5, 1.2).fill(0xffd36b).stroke({ color: 0x493c22, width: .9 });
+        } else graphics.circle(waiting.x, waiting.y - 3, 2.05).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
       }
       const animated = !snapshot.reducedMotion && snapshot.graphicsQuality !== "low";
       if (animated && lift > 1 && !pose?.landed) {

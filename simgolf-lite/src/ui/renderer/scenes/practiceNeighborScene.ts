@@ -200,7 +200,9 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
           (waiting ? bounds : balls).push({ x: xy.x - 4, y: xy.y - 8 - height, width: 8, height: 8 });
           if (staff.length) protectedPoints.push(screen.toLocal({ x: xy.x, y: xy.y - 4 - height }, layer));
           ink.ellipse(xy.x, xy.y, 2.6, 1.3).fill({ color: 0x10241a, alpha: .5 });
-          ink.circle(xy.x, xy.y - 4 - height, 2.3).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
+          if (waiting && marker.pair?.start.some(p => p.marked)) {
+            ink.ellipse(xy.x, xy.y - 1, 2.5, 1.2).fill(0xffd36b).stroke({ color: 0x493c22, width: .9 });
+          } else ink.circle(xy.x, xy.y - 4 - height, 2.3).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
         }
         if (scores && viewport && !group.cursor.detour) {
           const label = display.label ??= screen.addChild(createText({ style: {
@@ -248,6 +250,14 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
             bubble.visible = true;
             bubble.alpha = text.alpha;
             const { x, y, width, height } = box;
+            if ("side" in box) {
+              const right = x > anchor.x;
+              const edge = right ? x : x + width, mid = y + height / 2;
+              bubble.clear().roundRect(x, y, width, height, 7)
+                .poly([edge, mid - 5, edge, mid + 5, edge + (right ? -5 : 5), mid])
+                .fill({ color: 0x12362b, alpha: .89 });
+              continue;
+            }
             const tail = Math.max(x + 10, Math.min(x + width - 10, anchor.x));
             const top = y > anchor.y;
             const edge = top ? y : y + height;

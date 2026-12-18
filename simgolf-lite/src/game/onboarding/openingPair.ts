@@ -1,3 +1,4 @@
+import { crossesPuttingLine } from "../greens/ballMarker";
 import type { Point } from "../models/types";
 import type { InvitedPreviewEvidence } from "./invitedPreview";
 import type { OpeningShotMarker } from "./openingDemo";
@@ -9,6 +10,7 @@ export interface OpeningStation {
   lie: Point;
   aim?: Point;
   ball?: Point;
+  marked?: boolean;
   finished: boolean;
   /** The first finisher steps clear of every remaining address just once. */
   remaining?: { lie: Point; aim: Point }[];
@@ -59,6 +61,7 @@ export function pairPlay(evidence: InvitedPreviewEvidence, receipts: OpeningShot
         if (away > farthest) { active = i; farthest = away; }
       }
     }
+    const putt = queues[active]?.[cursors[active]]?.shot;
     stations.push(queues.map((queue, i) => {
       const next = queue[cursors[i]]?.shot;
       const last = queue[cursors[i] - 1]?.shot;
@@ -68,6 +71,8 @@ export function pairPlay(evidence: InvitedPreviewEvidence, receipts: OpeningShot
         lie: teeing ? queue[0].shot.from : next?.from ?? last.rest,
         aim: active === i && next ? next.club === "Putter" ? next.rest : next.landing : undefined,
         ball: last && !holed && !["water", "wetland", "out_of_bounds", "out_of_play"].includes(last.lieAfter) ? last.rest : undefined,
+        marked: i !== active && !!next && last?.lieAfter === "green" && !last.penaltyStrokes &&
+          !putt?.penaltyStrokes && crossesPuttingLine(last.rest, putt?.motion),
         finished: !next,
       };
     }));

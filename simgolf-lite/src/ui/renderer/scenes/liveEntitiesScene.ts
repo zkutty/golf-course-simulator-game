@@ -895,6 +895,10 @@ export function createLiveEntitiesSceneSystem(
         entry.ball.position.set(ballPosition.x, ballPosition.y);
         const depth = Math.round(entityDepth(x, y, elevation, rotation) * 10) / 10;
         if (entry.ball.zIndex !== depth) entry.ball.zIndex = depth;
+        // The display slot can be reused by another player next tick.
+        const marked = !!golfer.ballMarked && !retainedMotion?.active && golfer.segKind !== "flight";
+        entry.ball.scale.set(1, marked ? .4 : 1);
+        entry.ball.tint = marked ? 0xffd36b : 0xffffff;
         entry.ball.visible = !hidden;
         entry.ballShadow.position.set(ground.x, ground.y);
         entry.ballShadow.scale.set(0.55 + 0.45 * shadowScale);

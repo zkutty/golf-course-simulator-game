@@ -237,7 +237,7 @@ function pairAddress(lie: Point, aim: Point, pin: Point, ground: OpeningGround) 
     const headGap = Math.min(...[1, -1].map(sign =>
       Math.hypot(TILE_W / 2 * (dx - sign * dy), TILE_H / 2 * Math.abs(dx + sign * dy) - 31)));
     return Math.min(clearance(p, pin), .54) + Math.min(clearance(p, lie), .28) -
-      Math.max(0, 13 - headGap) / 20;
+      Math.max(0, 13 - headGap) / 20 - Math.max(0, .285 - clearance(p, lie)) * 3;
   };
   let score = space(best);
   if (score >= (close ? .82 : .27)) return best;
@@ -302,12 +302,51 @@ export function stationFeet(stations: OpeningStation[], pin: Point, ground: Open
     : i === firstOut ? reserved : waitingSpot(player, i, avoid));
 }
 
+interface CupStop {
+  point: Point;
+  facing: Point;
+  approach: OpeningWalk | null;
+  exit: OpeningWalk;
+  arrive: number;
+  leave: number;
+}
+
 export interface OpeningTransfer {
+  pickup?: CupStop;
+  companion?: Point;
+  startFacing?: Point;
   from: Point;
   to: Point;
   route: OpeningWalk | null;
   start: number;
   end: number;
+}
+
+// The spacing search and the actual walk must use the same two legs,
+// including the time spent standing still within reach of the cup.
+function transferLeg(t: OpeningTransfer, u: number) {
+  const stop = t.pickup;
+  if (!stop) return { route: t.route, u, span: 1 };
+  if (u < stop.arrive) return { route: stop.approach, u: u / stop.arrive, span: stop.arrive };
+  if (u > stop.leave) return { route: stop.exit, u: (u - stop.leave) / (1 - stop.leave), span: 1 - stop.leave };
+  return { route: null, u: (u - stop.arrive) / (stop.leave - stop.arrive), span: stop.leave - stop.arrive };
+}
+
+function transferPoint(t: OpeningTransfer, progress: number) {
+  const leg = transferLeg(t, progress);
+  return leg.route ? walkPosition(leg.route, leg.u).point : t.pickup?.point ?? t.from;
+}
+
+function cupStop(course: Course, ground: OpeningGround, from: Point, to: Point, pin: Point, forward: Point): CupStop | undefined {
+  const distance = Math.hypot(from.x - pin.x, from.y - pin.y);
+  const point = distance <= .4 ? from : move(pin, bearing(pin, from), .36);
+  if (!supported(ground, point, point, .18) || !supported(ground, point, pin, .08)) return;
+  const facing = bearing(point, pin);
+  const approach = point === from ? null : routeBetween(course, ground, from, point, facing, pin);
+  const exit = routeBetween(course, ground, point, to, forward, pin);
+  if (!exit || (!approach && point !== from)) return;
+  const arrive = approach ? .58 * approach.length / (approach.length + exit.length) : 0;
+  return { point, facing, approach, exit, arrive, leave: arrive + .42 };
 }
 
 /** Start the leading walker first on a shared fairway or narrow bridge.
@@ -326,8 +365,8 @@ function stagger(a: OpeningTransfer, b: OpeningTransfer, betweenHoles: boolean) 
     let closest = Infinity;
     for (let i = 0; i <= 80; i++) {
       const t = .2 + i / 100;
-      const p = walkPosition(a.route, clamp((t - startA) / span)).point;
-      const q = walkPosition(b.route, clamp((t - startB) / span)).point;
+      const p = transferPoint(a, clamp((t - startA) / span));
+      const q = transferPoint(b, clamp((t - startB) / span));
       closest = Math.min(closest, Math.hypot(p.x - q.x, p.y - q.y));
     }
     if (closest > best) {
@@ -351,10 +390,15 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
   const to = stationFeet(pair.end, pair.pin, ground, course);
   const striker = pair.end.find(player => player.aim);
   for (const [i, player] of pair.end.entries()) {
-    const forward = player.aim ? turn(bearing(player.lie, player.aim)) : bearing(to[i], striker?.lie ?? pair.pin);
+    const companion = !striker && player.finished ? to[1 - i] : undefined;
+    const forward = player.aim ? turn(bearing(player.lie, player.aim)) : bearing(to[i], companion ?? striker?.lie ?? pair.pin);
     const route = routeBetween(course, ground, from[i], to[i], forward, pair.pin);
     const first = player.golferId === marker.golferId;
+    const pickup = first && route && marker.index >= 0 && player.finished && !marker.shot.penaltyStrokes &&
+      marker.shot.motion?.events.at(-1)?.kind === "hole_out"
+      ? cupStop(course, ground, from[i], to[i], pair.pin, forward) : undefined;
     transfers.set(player.golferId, {
+      pickup, companion, startFacing: marker.index < 0 && from[1 - i] ? bearing(from[i], from[1 - i]) : undefined,
       from: from[i], to: to[i], route,
       start: first ? .2 : marker.index === 0 ? .56 : .36,
       end: first ? marker.index === 0 ? .63 : .84 : 1,
@@ -389,13 +433,23 @@ export function openingGolferPose(
   const leg = paired ? clamp((transfer - paired.start) / (paired.end - paired.start)) : 0;
   const walkMs = marker.transferDurationMs == null ? undefined
     : marker.transferDurationMs * (paired ? paired.end - paired.start : .8);
+  const transit = paired && leg > 0 && !excursion ? transferLeg(paired, leg) : null;
+  const stop = transit && !transit.route ? paired?.pickup : undefined;
+  const reach = stop && transit ? ease(transit.u / .43) * (1 - ease((transit.u - .56) / .44)) : 0;
+  const leavingCup = transit?.route && transit.route === paired?.pickup?.exit;
+  const startFacing = paired?.startFacing ?? (waiting ? bearing(plant, destination) : turn(target));
   const walk = excursion ? {
     point: excursion.point, forward: excursion.forward, departure: 1, arrival: 0,
     // The quickest service walk is 520 ms per tile. Keep a full
     // left/right cycle below the public walkers' 1.8 Hz cadence.
     amount: Number(excursion.moving && !reduced), phase: excursion.distance / 1.1,
-  } : paired?.route && leg > 0
-    ? walkSample(paired.route, .2 + .8 * leg, waiting ? bearing(plant, shot.from) : turn(target), walkMs)
+  } : stop ? {
+    point: stop.point, forward: faceBetween(turn(target), stop.facing, stop.approach ? 1 : ease(transit!.u / .3)),
+    amount: 0, phase: 0, departure: 1, arrival: 0,
+  } : transit?.route
+    ? walkSample(transit.route, .2 + .8 * transit.u,
+      leavingCup ? paired!.pickup!.facing : startFacing,
+      walkMs == null ? undefined : walkMs * transit.span)
     : !waiting && marker.walkTo && route && transfer > .2 ? walkSample(route, transfer, turn(target), walkMs) : null;
   // No walkable connection (for example, an island with no bridge).
   // Dissolve between supported stances, never stride across the water.
@@ -405,11 +459,13 @@ export function openingGolferPose(
   const gait = walk?.amount ?? 0;
   // A board frozen on the previous shot must not leave the walking
   // player swinging a club, celebrating, or reaching for a distant ball.
-  const carrying = !!excursion || (gait > .5 && stroke !== "putt");
+  const betweenHoles = marker.index < 0;
+  const carrying = !!excursion || betweenHoles || (!!paired?.companion && leg === 1) ||
+    (!paired?.pickup && gait > .5 && stroke !== "putt");
   const handsFree = waiting || carrying;
   const backswing = reduced || handsFree || progress > 0 ? 0 :
     ease((address - .29) / .43) * (1 - ease((address - .74) / .26));
-  const follow = handsFree || reduced ? 0 : ease(progress / (stroke === "putt" ? .12 : .095)) * (1 - (walk?.departure ?? 0));
+  const follow = handsFree || reduced || leavingCup ? 0 : ease(progress / (stroke === "putt" ? .12 : .095)) * (1 - (walk?.departure ?? 0));
   const watch = handsFree ? 1 : reduced ? Number(progress > 0) :
     ease((progress - (stroke === "putt" ? .26 : .2)) / .23) * (marker.walkAim ? 1 - (walk?.arrival ?? 0) : 1);
   // A physical sink owns the acknowledgement, including a chip-in. Automatic
@@ -420,7 +476,7 @@ export function openingGolferPose(
   // The partner saves the bigger gesture for a green found or a real miss;
   // routine fairway shots retain their quiet ball-following pose.
   const shared = observed === "disappointed" || holed || (stroke !== "putt" && shot.lieAfter === "green");
-  const reaction = excursion || !transfer || marker.complete || (waiting && !shared) ? null : observed ?? null;
+  const reaction = betweenHoles || excursion || !transfer || marker.complete || (waiting && !shared) ? null : observed ?? null;
   const reactionEnd = waiting ? Math.min(paired?.start ?? .4, .4) : marker.walkTo || paired ? .2 : .54;
   const responseTime = transfer / reactionEnd;
   // A short held gesture reads at normal zoom without a repeated wave cycle.
@@ -430,14 +486,16 @@ export function openingGolferPose(
   const partnerAddress = bearing(foot, shot.from);
   const partnerWatch = bearing(foot, marker.ball ?? destination);
   const partnerTurn = faceBetween(partnerAddress, partnerWatch, reduced ? 0 : ease((progress - .04) / .32));
-  const forward = walk?.forward ?? (waiting ? faceBetween(partnerTurn, partnerAddress, pulse) : turn(target));
+  const observe = betweenHoles ? startFacing : waiting ? faceBetween(partnerTurn, partnerAddress, pulse) : turn(target);
+  const forward = walk?.forward ?? (paired?.companion
+    ? faceBetween(observe, bearing(foot, paired.companion), ease((leg - .55) / .45)) : observe);
   const stepTo = move(move(foot, target, .19), forward, .13);
   const step = handsFree || paired || marker.walkTo || shot.penaltyStrokes || !transfer ||
     !supported(ground, foot, stepTo, .14) ? 0 : ease((transfer - .54) / .46);
   const base = move(move(foot, target, .095 * step), forward, .065 * step);
   const side = { x: forward.y, y: -forward.x };
   const face = waiting ? (reduced ? 0 : ease((progress - .035) / .3)) : watch;
-  const facing = waiting ? walk?.forward ?? (marker.pair ? forward : bearing(foot, move(shot.from, target, face * 3))) : walk ? faceBetween(target, forward, walk.departure) : target;
+  const facing = betweenHoles ? forward : waiting ? walk?.forward ?? (marker.pair ? forward : bearing(foot, move(shot.from, target, face * 3))) : walk ? faceBetween(target, forward, walk.departure) : target;
   const project = (p: Point) => tileCenterIso(p.x, p.y, ground.surfaceHeightAt(p.x + .5, p.y + .5), ground.rotation);
   const center = project(base);
   // Vertical dimensions in logical pixels. Only the soles and ball sample the
@@ -455,18 +513,24 @@ export function openingGolferPose(
   const release = full ? ease(progress / .13) * (1 - gait) : 0;
   const load = full ? backswing * (1 - hipLead) : 0;
   const weight = .04 * hipLead + .035 * release - .018 * load;
-  const bend = handsFree ? 0 : (stroke === "putt" ? .155 : .12) * (1 - watch) * (1 - Math.abs(wind) * .62);
+  const read = !handsFree && !reduced && marker.readProgress != null && !progress
+    ? ease(marker.readProgress / .32) * (1 - ease((marker.readProgress - .55) / .45)) : 0;
+  const crouch = reach + read * .62;
+  const lean = waiting && stroke === "putt" && !excursion && !betweenHoles && !reduced
+    ? ease((progress - .15) / .42) * (1 - ease((progress - .84) / .16)) : 0;
+  const bend = handsFree ? .072 * lean : .22 * reach + .055 * read +
+    (stroke === "putt" ? .155 : .12) * (1 - watch) * (1 - Math.abs(wind) * .62);
   const stride = Math.sin((walk?.phase ?? 0) * Math.PI * 2) * gait;
   const twist = (handsFree ? 0 : mix(wind * .72, .78, watch) * (1 - gait)) + stride * .16;
-  const shoulderHeight = 30 - bend * 13 - drop * 1.5 + Math.abs(stride) * .64;
+  const shoulderHeight = 30 - crouch * 8 - bend * 13 - drop * 1.5 + Math.abs(stride) * .64;
   const bag = handsFree ? {
     base: joint(-.15, -.108, 8), rim: joint(-.178, -.08, 23.8),
     strap: joint(.08, -.03, shoulderHeight),
   } : null;
-  const waist = joint(.02 * wind + weight, 0, 18.6);
+  const waist = joint(.02 * wind + weight, 0, 18.6 - crouch * 5);
   const chest = joint(.032 * wind + .04 * release, bend, shoulderHeight);
   const head = joint(.035 * wind, bend * 1.3 + .026, shoulderHeight + 4.7 - drop * 1.9 - (holed && !waiting ? pulse * 1.5 : 0));
-  const look = worldToIso(mix(forward.x, facing.x, handsFree ? 1 : watch), mix(forward.y, facing.y, handsFree ? 1 : watch), 0, ground.rotation);
+  const look = worldToIso(mix(forward.x, facing.x, handsFree ? 1 : Math.max(read, watch)), mix(forward.y, facing.y, handsFree ? 1 : Math.max(read, watch)), 0, ground.rotation);
   const feet = [-1, 1].map(sign => {
     const trail = sign < 0;
     const spread = sign * (waiting ? .071 : .096);
@@ -479,8 +543,8 @@ export function openingGolferPose(
     return {
       ankle: { ...ankle, y: ankle.y - raised, depth: ankle.y - center.y },
       toe: joint(spread - sign * .095 * step, .047 - sign * .065 * step + offset, 0),
-      knee: joint(sign * (.082 - .05 * step), bend * .49 + raised * .018 - sign * .04 * step + offset * .57, 9.6 + raised * .55),
-      hip: joint(sign * .058 + weight, 0, 18.2),
+      knee: joint(sign * (.082 - .05 * step), bend * .49 + raised * .018 - sign * .04 * step + offset * .57, 9.6 - crouch * 2.2 + raised * .55),
+      hip: joint(sign * .058 + weight, 0, 18.2 - crouch * 5),
     };
   });
   const grip = joint(mix(.015 + wind * .29, .145, watch), mix(.19 - Math.abs(wind) * .14, .045, watch),
@@ -524,6 +588,12 @@ export function openingGolferPose(
       y: mix(grip.y - sign * .86 * shaftY / shaftLength, relaxed.y, release),
       depth: mix(grip.depth, relaxed.depth, release),
     };
+    if (sign < 0 && reach && marker.pair) {
+      const cup = project(marker.pair.pin);
+      hand.x = mix(hand.x, cup.x, reach);
+      hand.y = mix(hand.y, cup.y - 4.8, reach);
+      hand.depth = mix(hand.depth, cup.y - center.y, reach);
+    }
     const tuck = sign < 0 ? lag : 0;
     const elbow = joint(sign * (.145 - .065 * tuck), bend + .068 - .04 * tuck, shoulderHeight - 6.6);
     elbow.x = mix(elbow.x, hand.x, .34);
@@ -531,6 +601,7 @@ export function openingGolferPose(
     return { shoulder, elbow, hand };
   });
   return { role, opacity, golferId: waiting ? marker.partner!.golferId : marker.golferId, stroke, foot, center,
+    recoveredBall: !!stop && transit!.u >= .5 && transit!.u < .96,
     feet, waist, chest, head, look, arms, grip, club, bag, watch, step, gait, reaction: pulse > 0 ? reaction : null };
 }
 

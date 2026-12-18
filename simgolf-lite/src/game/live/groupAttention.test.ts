@@ -97,4 +97,31 @@ describe("quiet attention to staged playing partners", () => {
     applyGroupAttention(players, display, 12);
     expect(display[1].groupAttention).toBeUndefined();
   });
+
+  it("marks only a resting green ball on the actual break and resets reused slots", () => {
+    const { players, display } = company();
+    const stroke = players[0].segments[1], motion = stroke.motion!;
+    const from = motion.from, bend = { ...from, point: { x: 5, y: 5 } }, end = { ...from, point: { x: 6, y: 4 } };
+    stroke.motion = createRetainedShotMotion({
+      identity: { ...motion.identity, club: "Putter", style: "putt" },
+      yardsPerTile: 10, from, landing: from, physicalRest: end, flight: null, rollPath: [from, bend, end], holed: true,
+    })!;
+    display[0].shot = "putt";
+    const waiting = display[1];
+    waiting.ballX = 5;
+    waiting.ballY = 5;
+    waiting.ballMotion = { identity: motion.identity, pose: sampleRetainedShotMotion(motion, 1)!,
+      events: motion.events, active: false, contactTerrain: "green", groundRestTerrain: "green", collisionTerrain: null };
+    const marked = () => { applyGroupAttention(players, display, 12); return waiting.ballMarked; };
+    expect(marked()).toBe(true);
+    waiting.ballY = 4;
+    expect(marked()).toBe(false);
+    waiting.ballY = 5;
+    waiting.ballMotion.active = true;
+    expect(marked()).toBe(false);
+    waiting.ballMotion.active = false;
+    expect(marked()).toBe(true);
+    players[1].groupId = "other";
+    expect(marked()).toBe(false);
+  });
 });

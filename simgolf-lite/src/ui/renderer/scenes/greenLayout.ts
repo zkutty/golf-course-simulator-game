@@ -53,4 +53,16 @@ export function greenLabel(anchor: Point, size: Size, viewport: Size, occupied: 
       if (!occupied.some(b => overlaps(box, b, 4))) return box;
     }
   }
+  // Near the top HUD a crossing partner can close the space below the
+  // speaker too. Keep the tail beside the speaker's shoulder in that case.
+  if (below == null) return;
+  const y = Math.max(59, Math.round(anchor.y + (below - anchor.y) * .34 - height / 2));
+  if (y + height > viewport.height - 40) return;
+  const left = panel && y < panel.bottom + 5 ? panel.right + 8 : 8;
+  const offset = Math.ceil((below - anchor.y - 5) * 14 / 45) + 8;
+  for (const x of [Math.floor(anchor.x - offset - width), Math.ceil(anchor.x + offset)]) {
+    if (x < left || x + width > viewport.width - 8) continue;
+    const box = { x, y, width, height };
+    if (!occupied.some(b => overlaps(box, b, 5))) return { ...box, side: true };
+  }
 }

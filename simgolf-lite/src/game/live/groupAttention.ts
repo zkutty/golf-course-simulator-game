@@ -1,3 +1,4 @@
+import { crossesPuttingLine } from "../greens/ballMarker";
 import type { Golfer, GolferRenderData, Segment } from "./types";
 
 const COMPANY_RADIUS_TILES = 7;
@@ -21,6 +22,7 @@ export function applyGroupAttention(
     if (!render) continue;
     // Slots are reused; a departing/walking golfer must forget old company.
     render.groupAttention = undefined;
+    render.ballMarked = false;
     render.presentationMinute = dayMinute;
     const segment = golfer.segments[golfer.segIndex];
     if (!golfer.groupId || golfer.finished || !segment || segment.holeIndex < 0) continue;
@@ -36,13 +38,18 @@ export function applyGroupAttention(
     const render = renders.get(golfer.id);
     const segment = golfer.segments[golfer.segIndex];
     if (!render || !golfer.groupId || golfer.finished || !segment || segment.holeIndex < 0
-      || segment.kind !== "pause" || segment.concession || render.shot || render.teeCompany?.moving || render.steppingAside) continue;
+      || segment.kind !== "pause" || segment.concession || render.shot || render.teeCompany?.moving) continue;
     const partner = strikers.get(cohortKey(golfer, segment))
       ?.filter(candidate => candidate.golfer.id !== golfer.id
         && Math.hypot(candidate.render.x - render.x, candidate.render.y - render.y) <= COMPANY_RADIUS_TILES)
       .sort((a, b) => Math.hypot(a.render.x - render.x, a.render.y - render.y)
         - Math.hypot(b.render.x - render.x, b.render.y - render.y) || a.golfer.id - b.golfer.id)[0];
     if (!partner) continue;
+    if (render.ballX != null && render.ballY != null && !render.ballMotion?.active &&
+      render.ballMotion?.groundRestTerrain === "green" && !render.addressingPutt) {
+      render.ballMarked = crossesPuttingLine({ x: render.ballX, y: render.ballY }, partner.stroke.motion);
+    }
+    if (render.steppingAside) continue;
     const motion = partner.render.ballMotion;
     const following = partner.render.segKind === "flight" && partner.render.segT > .08
       && motion?.active && motion.identity.shotId === partner.stroke.motion!.identity.shotId;
