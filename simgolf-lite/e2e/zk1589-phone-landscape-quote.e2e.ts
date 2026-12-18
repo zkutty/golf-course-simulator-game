@@ -1,24 +1,32 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 // Chromium touch emulation verifies browser input/layout; this is not a
 // physical-phone performance or usability certification.
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-test("fresh Parkland touch edits show the charge and remaining cash below navigation", async ({ page, context }) => {
+async function checkTouchQuote({ page, context }: { page: Page; context: BrowserContext }, keepDockOpen = false) {
   await page.goto("/");
   await page.getByRole("button", { name: "Quick Start", exact: true }).tap();
   await page.getByRole("button", { name: "Skip tutorial", exact: true }).tap();
+  const coursePane = page.locator(".cc-course-pane");
+  await expect.poll(async () => (await coursePane.boundingBox())?.height ?? 0).toBeGreaterThan(200);
   const canvas = page.locator(".cc-pixi-stage canvas");
   await expect(canvas).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__coursecraftPixiTest?.viewport())).toBeTruthy();
   const achievement = page.getByTestId("achievement-toast").first();
   if (await achievement.isVisible()) await achievement.tap();
-  await expect(page.getByTestId("design-dock")).toHaveAttribute("data-collapsed", "false");
+  const dock = page.getByTestId("design-dock");
+  await expect(dock).toHaveAttribute("data-collapsed", "false");
   await page.getByTestId("design-card-terrain-fairway").tap();
-  await page.getByRole("button", { name: "Collapse design dock", exact: true }).tap();
+  if (!keepDockOpen) await page.getByRole("button", { name: "Collapse design dock", exact: true }).tap();
 
   const bounds = await canvas.boundingBox();
   expect(bounds).not.toBeNull();
+  if (keepDockOpen) {
+    await expect(dock).toHaveAttribute("data-collapsed", "false");
+    const dockBounds = await dock.boundingBox();
+    expect(dockBounds?.x).toBeGreaterThanOrEqual(bounds!.x + bounds!.width);
+  }
   const start = { x: bounds!.x + bounds!.width * .70, y: bounds!.y + bounds!.height * .64 };
   expect(await page.evaluate(({ x, y }) => (
     document.elementFromPoint(x, y)?.tagName
@@ -66,4 +74,16 @@ test("fresh Parkland touch edits show the charge and remaining cash below naviga
     if (touchActive) await touch.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
     await touch.detach();
   }
+}
+
+test("fresh Parkland touch edits show the charge and remaining cash below navigation", async ({ page, context }) => {
+  await checkTouchQuote({ page, context });
+});
+
+test.describe("short landscape", () => {
+  test.use({ viewport: { width: 760, height: 390 } });
+
+  test("keeps the open Design dock beside a usable canvas during a touch edit", async ({ page, context }) => {
+    await checkTouchQuote({ page, context }, true);
+  });
 });

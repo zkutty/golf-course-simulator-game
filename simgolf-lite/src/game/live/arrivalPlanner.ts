@@ -109,7 +109,11 @@ export class ArrivalPlanner {
     }
     importWalkingCache(course, live.walkCache, p.routes);
     live.nextGolferId += p.golfers.length;
-    for (const golfer of p.golfers) golfer.groupStartedAt = live.dayMinute;
+    // Needs start aging when the group is admitted, even if it was planned earlier.
+    for (const golfer of p.golfers) {
+      golfer.groupStartedAt = live.dayMinute;
+      golfer.needsUpdatedAt = live.dayMinute;
+    }
     return p.golfers;
   }
 

@@ -54,6 +54,7 @@ describe("1× public arrival planning", () => {
     expect(stepLive(live, course, 1.25, DEFAULT_WORLD, planner)).toEqual(expected);
     expect(take.mock.results[0].value).toHaveLength(2);
     expect(live.golfers[0].groupStartedAt).toBe(1.25);
+    expect(live.golfers.map(g => g.needsUpdatedAt)).toEqual([1.25, 1.25]);
     expect(live.greenFeeCollected).toBeGreaterThan(0);
     expect(live.walkCache).toEqual(direct.live.walkCache);
     expect(JSON.stringify(live)).toBe(JSON.stringify(direct.live));
@@ -70,6 +71,7 @@ describe("1× public arrival planning", () => {
     expect(planner.waitForOpening(live, course, 1000)).toBe(false);
     stepLive(live, course, 45, DEFAULT_WORLD, planner);
     expect(live.golfers.map(g => g.groupStartedAt)).toEqual([45, 45]);
+    expect(live.golfers.map(g => g.needsUpdatedAt)).toEqual([45, 45]);
     expect(planner.waitForOpening(live, course, 1001)).toBe(false);
     planner.dispose();
   });
