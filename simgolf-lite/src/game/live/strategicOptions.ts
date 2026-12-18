@@ -1029,6 +1029,11 @@ function needsSoftLanding(lie?: ShotLie): boolean {
   return lie === "rough" || lie === "deep_rough" || lie === "sand";
 }
 
+function risesToGreen(snapshot: PlayerRoundCourseSnapshot, from: Point, pin: Point): boolean {
+  const elevation = (point: Point) => snapshot.elevations[Math.floor(point.y) * snapshot.width + Math.floor(point.x)] ?? 0;
+  return elevation(pin) - elevation(from) >= 2;
+}
+
 // A one-tile green is only one chip rollout wide. The cup sits at its
 // corner under the floor-based rules. Aim inside it and leave room to roll.
 function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: PlayerRoundCourseSnapshot, lie?: ShotLie, stalled = false): Point | null {
@@ -1083,7 +1088,11 @@ function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: Pla
       if (connected.length >= 6) break;
     }
   }
-  const small = connected.length <= 5;
+  // The multi-cell inset is a rollout aid. Near a high bank, keep
+  // the default recovery aims clear of the lip. The lie-specific chip
+  // search can still propose its own aim for physical clearance checks.
+  const nearBank = lie === undefined && yards <= 15 && risesToGreen(snapshot, from, pin);
+  const small = connected.length === 1 || (connected.length <= 5 && !nearBank);
   if (!stalled && !bunkerApproach && !bunker && !exposed && !seam && !narrow && !edge && !small) return null;
   const center = { x: x + .5, y: y + .5 };
   const line = unit(from, center);
@@ -2508,8 +2517,7 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
   // A landing search does not model airborne contact with a raised face.
   // Independently verify chips climbing out of a cut bank before accepting
   // the otherwise open line; recovery selection can then use wedge loft.
-  const elevation = (point: Point) => snapshot.elevations[Math.floor(point.y) * snapshot.width + Math.floor(point.x)] ?? 0;
-  if (elevation(target) - elevation(from) >= 2) {
+  if (risesToGreen(snapshot, from, target)) {
     const contacts = [0, 1, 2].map(index => resolveLivePlanningShot({ snapshot, capabilities: args.capabilities,
       holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1", shotNumber: args.shotNumber,
       from, lie: args.lie, intent: selected, seed: stableHash(`${args.capabilities.seed}:short-bank:${index}`) }));
