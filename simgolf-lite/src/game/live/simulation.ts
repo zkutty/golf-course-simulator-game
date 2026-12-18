@@ -10,7 +10,7 @@ import { ARCHETYPES, golferName } from "./archetypes";
 import { rollPersonality, solverProfileForSkill } from "./personality";
 import { createGolferCapabilities, stableGolferSeed } from "./capabilities";
 import { economicPressureForWorld, getEconomicPressure } from "../balance/experience";
-import { buildGolferRound, entryPoint, planFromHole } from "./golfer";
+import { buildGolferRound, entryPoint, planFromHole, type BuiltRound } from "./golfer";
 import { buildStrategicGolferRound } from "./m47Round";
 import { advanceGolfer } from "./golfer";
 import { planEstateDay } from "./spawn";
@@ -1109,13 +1109,77 @@ function nthValidHoleIndex(course: Course, n: number): number {
   return -1;
 }
 
+// The background planner only needs the current lie and booking inputs.
+// Histories, receipts, mobility assignments and the other parties stay live.
+export type EditPlayer = Pick<Golfer, "id" | "courseId" | "holeIds" | "scoredHoles" | "pos" |
+  "personality" | "capabilities" | "wallet" | "teeSet" | "pinRotation" | "tournamentId" | "tournamentEntrantId">;
+export type EditState = Pick<LiveState, "seed" | "reconcileEpoch" | "weather" | "greenDrainageLevel" | "walkCache" | "tournament">;
+export interface EditedRound {
+  startHole: number;
+  round?: BuiltRound;
+}
+
+export function planEditedRound(state: EditState, course: Course, g: EditPlayer): EditedRound {
+  const routing = g.holeIds?.length ? courseForHoleIds(course, g.holeIds, g.courseId) : course;
+  const startHole = nthValidHoleIndex(routing, g.scoredHoles);
+  return startHole < 0 ? { startHole } : { startHole, round: buildEditedRound(state, routing, g, startHole, entryPoint(course)) };
+}
+
+function buildEditedRound(state: EditState, routing: Course, g: EditPlayer, startHole: number, exit: Point): BuiltRound {
+  const rng = mulberry32(state.seed + g.id * 911 + state.reconcileEpoch * 17);
+  const from: Point = { x: g.pos.x, y: g.pos.y };
+  const replanned = g.capabilities
+    ? buildStrategicGolferRound({
+        allowPublicGimme: !g.tournamentId && !g.tournamentEntrantId && !state.tournament,
+        course: routing,
+        entry: from,
+        exit,
+        rng,
+        personality: g.personality,
+        capabilities: g.capabilities,
+        route: makeRouter(routing, state.walkCache),
+        wallet: g.wallet,
+        teeSet: g.teeSet,
+        pinRotation: g.pinRotation,
+        startHole,
+        skipPreRoundPurchases: true,
+        weather: state.weather ? {
+          kind: state.weather.daily.kind,
+          temperatureF: state.weather.daily.temperatureF,
+          windMph: state.weather.daily.windMph,
+          rainInches: state.weather.daily.rainInches,
+          carryMultiplier: state.weather.modifiers.carryMultiplier,
+          dispersionMultiplier: state.weather.modifiers.dispersionMultiplier,
+          paceMultiplier: state.weather.modifiers.paceMultiplier,
+          environment: state.weather.environment,
+        } : undefined,
+        drainageLevel: state.greenDrainageLevel,
+      })
+    : planFromHole({
+        course: routing,
+        profile: getGolferProfile(solverProfileForSkill(g.personality.skill), routing),
+        personality: g.personality,
+        rng,
+        startHole,
+        cursor: from,
+        exit,
+        route: makeRouter(routing, state.walkCache),
+        wallet: g.wallet,
+        teeSet: g.teeSet,
+        pinRotation: g.pinRotation,
+      });
+  replanned.segments = replanned.segments.map((segment) => ({ ...segment, holeId: segment.holeIndex >= 0 ? routing.holes[segment.holeIndex]?.id : undefined }));
+  return replanned;
+}
+
 // Re-plan in-progress golfers against an edited course (ZKU-136).
 //
 // Holes already scored are kept as-is; the golfer restarts their current hole
 // on the new terrain, walking from wherever they stand to that hole's tee. This
 // freezes committed history but stops golfers from walking a stale itinerary
 // (e.g. flying over freshly-painted water) for the rest of the round.
-export function reconcileGolfers(state: LiveState, course: Course, reason: "geometry" | "daily-pin" = "geometry", affected?: ReadonlySet<number>): void {
+export function reconcileGolfers(state: LiveState, course: Course, reason: "geometry" | "daily-pin" = "geometry",
+  affected?: ReadonlySet<number>, plans?: ReadonlyMap<number, EditedRound>): void {
   // A selected member always brings the whole active party. Pin rotation is
   // global and must never accidentally use an object-edit selection.
   const affectedGroups = affected && new Set(state.golfers.filter(g => affected.has(g.id) && !g.finished).map(g => g.groupId).filter(Boolean));
@@ -1129,7 +1193,8 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
     if (g.finished || !selected(g)) continue;
     // The hole to resume on is the next one not yet folded into the score.
     const routing = g.holeIds?.length ? courseForHoleIds(course, g.holeIds, g.courseId) : course;
-    const startHole = nthValidHoleIndex(routing, g.scoredHoles);
+    const prepared = reason === "geometry" ? plans?.get(g.id) : undefined;
+    const startHole = prepared?.startHole ?? nthValidHoleIndex(routing, g.scoredHoles);
     if (startHole < 0) continue; // nothing left to play; let them walk off
 
     if (reason === "daily-pin" && !g.tournamentId && !g.tournamentEntrantId) {
@@ -1147,49 +1212,7 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
       g.pinRotation = course.activePinRotation ?? "A";
     }
 
-    const rng = mulberry32(state.seed + g.id * 911 + state.reconcileEpoch * 17);
-    const from: Point = { x: g.pos.x, y: g.pos.y };
-    const replanned = g.capabilities
-      ? buildStrategicGolferRound({
-          allowPublicGimme: !g.tournamentId && !g.tournamentEntrantId && !state.tournament,
-          course: routing,
-          entry: from,
-          exit,
-          rng,
-          personality: g.personality,
-          capabilities: g.capabilities,
-          route: makeRouter(routing, state.walkCache),
-          wallet: g.wallet,
-          teeSet: g.teeSet,
-          pinRotation: g.pinRotation,
-          startHole,
-          skipPreRoundPurchases: true,
-          weather: state.weather ? {
-            kind: state.weather.daily.kind,
-            temperatureF: state.weather.daily.temperatureF,
-            windMph: state.weather.daily.windMph,
-            rainInches: state.weather.daily.rainInches,
-            carryMultiplier: state.weather.modifiers.carryMultiplier,
-            dispersionMultiplier: state.weather.modifiers.dispersionMultiplier,
-            paceMultiplier: state.weather.modifiers.paceMultiplier,
-            environment: state.weather.environment,
-          } : undefined,
-          drainageLevel: state.greenDrainageLevel,
-        })
-      : planFromHole({
-          course: routing,
-          profile: getGolferProfile(solverProfileForSkill(g.personality.skill), routing),
-          personality: g.personality,
-          rng,
-          startHole,
-          cursor: from,
-          exit,
-          route: makeRouter(routing, state.walkCache),
-          wallet: g.wallet,
-          teeSet: g.teeSet,
-          pinRotation: g.pinRotation,
-        });
-    replanned.segments = replanned.segments.map((segment) => ({ ...segment, holeId: segment.holeIndex >= 0 ? routing.holes[segment.holeIndex]?.id : undefined }));
+    const replanned = prepared?.round ?? buildEditedRound(state, routing, g, startHole, exit);
 
     // Splice: keep scored holes, replace the unplayed tail with the new plan.
     g.holePar = g.holePar.slice(0, g.scoredHoles).concat(replanned.holePar);
@@ -1206,6 +1229,9 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
       retainedMotionHistory = g.segments.filter((segment) => segment.motion && segment.shotId != null && retainedShotIds.has(segment.shotId));
       g.holeReactions = (g.holeReactions ?? []).slice(0, g.scoredHoles).concat(replanned.holeReactions ?? []);
       g.currentIntent = replanned.holePlans?.[0]?.chosen;
+      // Strategic replacements omit the shop and snack stops. Old segment
+      // offsets belong to the discarded itinerary. Keep wallet and receipts.
+      g.purchasedSegmentIndexes = [];
     }
     g.segments = replanned.segments;
     g.lastMotionSegmentIndex = undefined;

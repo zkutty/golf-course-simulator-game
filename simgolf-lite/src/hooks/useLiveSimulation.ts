@@ -1,3 +1,4 @@
+import { EditPlanner } from "../game/live/editPlanner";
 import { ArrivalPlanner } from "../game/live/arrivalPlanner";
 import { affectedItineraries } from "../game/live/objectEdits";
 import { createDayAdvanceRequest, runDayAdvanceChunk, type DayAdvanceRequest } from "../game/live/dayAdvance";
@@ -386,6 +387,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const speedRef = useRef<SpeedName>(speed);
   const liveRef = useRef<LiveState | null>(null);
   const arrivalPlanner = useRef<ArrivalPlanner | null>(null);
+  const [editPlanner] = useState(() => new EditPlanner());
   const [practiceAvailable, setPracticeAvailable] = useState(false);
   const [practice, setPractice] = useState<ReturnType<typeof localPracticeView>>(null);
   const golfersRef = useRef<GolferRenderData[]>([]);
@@ -501,24 +503,36 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     const skipGolferReconcile = skipNextReconcileRef.current;
     skipNextReconcileRef.current = false;
     if (skipGolferReconcile) return;
-    const affected = enabled && live && !pinChanged ? affectedItineraries(prev, course, live.golfers) : null;
+    const base = editPlanner.cancel() ?? prev;
+    const affected = enabled && live && !pinChanged ? affectedItineraries(base, course, live.golfers) : null;
     if (enabled && live) live.walkCache.clear();
     if (affected?.size === 0) return;
     clearRequest();
     const retainedFocus = affected && focusRef.current && !affected.has(focusRef.current.golferId) ? focusRef.current : null;
     if (!retainedFocus) clearFocus();
     if (enabled && live && live.golfers.length > 0) {
-      statusDirtyRef.current = true;
+      const publish = () => {
+        statusDirtyRef.current = true;
+        // The retained cursor may have progressed or been dismissed during
+        // planning. Never revive a previous selection or rewind playback.
+        if (retainedFocus && focusRef.current === retainedFocus) {
+          focusRef.current = retainFocusedShotAfterReconcile(retainedFocus, live, worldRef.current);
+          if (!focusRef.current) clearFocus();
+        }
+        const render = buildRenderData(live);
+        if (focusRef.current) projectFocusedShot(focusRef.current, render);
+        publishRenderPopulation(live, render);
+      };
+      if (affected && editPlanner.start(live, base, course, affected, publish)) return;
       reconcileGolfers(live, course, pinChanged ? "daily-pin" : "geometry", affected ?? undefined);
-      if (retainedFocus) {
-        focusRef.current = retainFocusedShotAfterReconcile(retainedFocus, live, worldRef.current);
-        if (!focusRef.current) clearFocus();
-      }
-      const render = buildRenderData(live);
-      if (focusRef.current) projectFocusedShot(focusRef.current, render);
-      publishRenderPopulation(live, render);
+      publish();
     }
-  }, [buildRenderData, clearFocus, clearRequest, enabled, course, publicThreeHoleOperation, publishRenderPopulation]);
+  }, [buildRenderData, clearFocus, clearRequest, editPlanner, enabled, course, publicThreeHoleOperation, publishRenderPopulation]);
+
+  useEffect(() => {
+    if (!enabled) editPlanner.flush();
+  }, [editPlanner, enabled]);
+  useEffect(() => () => { editPlanner.cancel(); }, [editPlanner]);
 
   const { followSelected, reducedMotion, controlledRound, presentationPaused } = args;
   useEffect(() => {
@@ -796,6 +810,10 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     if (trainingTimeRef.current || pendingReportRef.current) return;
     const settings = settingsRef.current;
     if (settings.controlledRound || settings.presentationPaused) return;
+    // Stay on the edit quantum until every replacement is ready. A retained
+    // shot uses presentation time and may continue all the way to rest.
+    const waiting = editPlanner.waiting(live);
+    if (waiting && !focusRef.current) return;
     const request = requestRef.current;
     if (request) {
       const result = runDayAdvanceChunk({ request, live, canReceiveArrivals: canReceiveArrivals(),
@@ -821,7 +839,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       // Sample only the selected golfer. Never rebuild the population or
       // publish a React state change on each frame of a retained trajectory.
       projectFocusedShot(owner, golfersRef.current);
-      if (owner.cursor.elapsedMs === owner.plan.durationMs) {
+      if (!waiting && owner.cursor.elapsedMs === owner.plan.durationMs) {
         const result = runDayAdvanceChunk({ request: createDayAdvanceRequest(live, "until"), live,
           canReceiveArrivals: true, step: () => step(live),
           isComplete: state => state.golfers.find(g => g.id === owner.golferId)?.segIndex !== owner.segmentIndex });
@@ -853,7 +871,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     const clock = consumeClock(realMs, speedRef.current, clockRemainderRef.current);
     clockRemainderRef.current = clock.remainderMinutes;
     advanceSteps(live, clock.steps, watchId);
-  }, [advanceSteps, buildRenderData, cancelDayAdvance, canReceiveArrivals, clearFocus, publishRenderPopulation, publishStatus, step]);
+  }, [advanceSteps, buildRenderData, cancelDayAdvance, canReceiveArrivals, clearFocus, editPlanner, publishRenderPopulation, publishStatus, step]);
 
   // Main clock loop.
   useEffect(() => {
@@ -891,7 +909,9 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
         }
         const firstBooking = speedRef.current === "paused" && !live.roundsStarted && ts - stableSince >= 500
           && worldRef.current.experienceProfile === "relaxed";
-        if (!requestRef.current && (speedRef.current === "1x" || firstBooking)) planner.prepare(live, courseRef.current);
+        if (!requestRef.current && !editPlanner.waiting(live) && (speedRef.current === "1x" || firstBooking)) {
+          planner.prepare(live, courseRef.current);
+        }
         const request = requestRef.current;
         const awaitingOpening = request?.goal === "next-event" && request.live === live
           && planner.waitForOpening(live, courseRef.current, ts);
@@ -929,7 +949,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       rafRef.current = null;
       lastTsRef.current = null;
     };
-  }, [advanceSimulation, cancelDayAdvance, enabled, flushCash, publishStatus, finishDay, publishRenderPopulation, setWorld]);
+  }, [advanceSimulation, cancelDayAdvance, editPlanner, enabled, flushCash, publishStatus, finishDay, publishRenderPopulation, setWorld]);
 
   const liveActive = speed !== "paused" || status.onCourse > 0;
 
@@ -939,6 +959,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const getSnapshot = useCallback((): LiveSimulationSnapshotV1 | undefined => {
     const state = liveRef.current;
     if (!state) return undefined;
+    editPlanner.flush();
     return snapshotLiveSimulation({
       state,
       pendingCash: pendingCashRef.current,
@@ -950,13 +971,14 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       trainingTime: trainingTimeRef.current,
       weekReportPending: pendingReportRef.current,
     });
-  }, []);
+  }, [editPlanner]);
 
   const restoreSnapshot = useCallback((
     snapshot: LiveSimulationSnapshotV1 | undefined,
     worldWeek = worldRef.current.week,
   ): boolean => {
     if (!snapshot) {
+      editPlanner.cancel();
       clearRequest();
       clearFocus();
       pendingReportRef.current = undefined;
@@ -977,6 +999,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     }
     const restored = restoreLiveSimulation(snapshot);
     if (!restored) return false;
+    editPlanner.cancel();
     clearRequest();
     pendingReportRef.current = restored.weekReportPending;
     focusRef.current = restoreFocusedShot(restored.focusedShot, restored.state);
@@ -1035,7 +1058,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       mobility: buildMobilityOperationsReports({ course: courseRef.current, world: worldRef.current, live: restored.state.m51, week: worldRef.current.week, dayIndex: restored.state.dayIndex }),
     });
     return true;
-  }, [buildRenderData, clearFocus, clearRequest, publishRenderPopulation]);
+  }, [editPlanner, buildRenderData, clearFocus, clearRequest, publishRenderPopulation]);
 
   const getOrCreateLiveState = useCallback(() => {
     const live = liveRef.current ?? createLiveState(courseRef.current, worldRef.current, 0, operationPolicyRef.current);
@@ -1113,10 +1136,11 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const startTrainingTime = useCallback((minutes: number, settlementId: string): boolean => {
     const steps = Math.round(minutes / FIXED_GAME_STEP_MINUTES);
     if (!enabled || trainingTimeRef.current || pendingReportRef.current || !Number.isFinite(steps) || steps <= 0 || steps > MAX_TRAINING_STEPS) return false;
+    editPlanner.flush();
     clearFocus();
     spendTrainingTime(steps, speedRef.current, settlementId);
     return true;
-  }, [clearFocus, enabled, spendTrainingTime]);
+  }, [editPlanner, clearFocus, enabled, spendTrainingTime]);
 
   const acknowledgeTrainingWeek = useCallback((week: number): boolean => {
     const trainingTime = trainingTimeRef.current;

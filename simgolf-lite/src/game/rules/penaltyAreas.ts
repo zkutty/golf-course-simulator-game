@@ -5,6 +5,8 @@ import {
   CONTROLLED_ROUND_SNAPSHOT_V2_MAX_WIDTH,
   buildConnectedPenaltyComponentMap,
   classificationForComponent,
+  decodeControlledRoundSnapshotV2,
+  type ControlledRoundSnapshotV2,
   type HolePenaltyClassification,
   type PenaltyComponent,
 } from "./roundSnapshot";
@@ -89,6 +91,46 @@ function compareNumber(a: number, b: number): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+// Only the normalized, deeply frozen copies created here can reuse a map.
+// Ordinary callers (including loaded saves) can mutate the same object between
+// shots, so neither their identity nor a shallow freeze proves validity.
+const roundMaps = new WeakMap<ControlledRoundSnapshotV2, PenaltyRulesSnapshot>();
+const validatedMaps = new WeakSet<PenaltyRulesSnapshot>();
+
+export function prepareRoundRules(value: ControlledRoundSnapshotV2): ControlledRoundSnapshotV2 {
+  const rules = rulesForShot(value);
+  if (!rules || !validateSnapshot(rules.map).ok) return value;
+  const { snapshot, map } = rules;
+  const { inBounds, penaltyComponents, components } = map;
+  for (const hole of snapshot.holeClassifications) {
+    Object.freeze(hole.red);
+    Object.freeze(hole.yellow);
+    Object.freeze(hole);
+  }
+  Object.freeze(snapshot.holeClassifications);
+  Object.freeze(snapshot);
+  Object.freeze(inBounds);
+  Object.freeze(penaltyComponents);
+  components.forEach(Object.freeze);
+  Object.freeze(components);
+  Object.freeze(map);
+  validatedMaps.add(map);
+  roundMaps.set(snapshot, map);
+  return snapshot;
+}
+
+export function rulesForShot(value: unknown) {
+  if (typeof value === "object" && value !== null) {
+    const snapshot = value as ControlledRoundSnapshotV2;
+    const map = roundMaps.get(snapshot);
+    if (map) return { snapshot, map };
+  }
+  const decoded = decodeControlledRoundSnapshotV2(value);
+  if (!decoded.ok) return;
+  const { snapshot, inBounds, penaltyComponents, components } = decoded.value;
+  return { snapshot, map: { width: snapshot.width, height: snapshot.height, inBounds, penaltyComponents, components } };
+}
+
 function validateSnapshot(snapshot: PenaltyRulesSnapshot): RulesGeometryResult<{
   width: number;
   height: number;
@@ -99,6 +141,9 @@ function validateSnapshot(snapshot: PenaltyRulesSnapshot): RulesGeometryResult<{
     return failure("invalid-map", "snapshot", "A decoded controlled-round snapshot is required.");
   }
   const { width, height } = snapshot;
+  if (validatedMaps.has(snapshot)) {
+    return success({ width, height, cells: width * height, componentCount: snapshot.components.length });
+  }
   if (
     !Number.isInteger(width)
     || !Number.isInteger(height)

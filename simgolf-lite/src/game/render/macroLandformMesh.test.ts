@@ -6,7 +6,7 @@ import { createM27ReleaseReferenceCourse, createRenderPerfCourse } from "../test
 import { normalizeCourseLayouts } from "../models/courseLayouts";
 import { ISO_ROTATIONS, worldToIso } from "./iso";
 import { buildVisualHeightfield, sampleVisualHeight } from "./landscapeGeometry";
-import { buildMacroLandformMeshData } from "./macroLandformMesh";
+import { buildMacroLandformMeshData, createMacroLandformMeshCache } from "./macroLandformMesh";
 
 // Exact original growable-array algorithm from PixiStage at3e6d805.
 function original(width: number, height: number, project: (point: Point) => Point) {
@@ -104,5 +104,36 @@ it("shares data through distinct stock Buffer wrappers without mutation/detachme
     exact({ positions: second.positions, uvs: second.uvs, indices: second.indices }, before);
   } finally {
     mesh.destroy(); second.destroy(true); legacy.destroy(true);
+  }
+});
+
+it("keeps relief topology and previous projections intact across local pads, removal, rotation and resizing", () => {
+  const read = createMacroLandformMeshCache();
+  for (const width of [13, 14]) {
+    const height = 9;
+    const field = { width, height, vertices: Float32Array.from(
+      { length: (width + 1) * (height + 1) }, (_, i) => Math.sin(i * .34),
+    ) };
+    for (const rotation of ISO_ROTATIONS) {
+      const fresh = () => buildMacroLandformMeshData(width, height, p =>
+        worldToIso(p.x, p.y, sampleVisualHeight(field, p.x, p.y), rotation));
+      const base = read(field, rotation);
+      const original = fresh();
+      exact(base, original);
+      expect(read(field, rotation)).toBe(base);
+      const saved = field.vertices.slice();
+      for (const i of [0, 1, width, width + 2, 53, 54, saved.length - 1]) field.vertices[i] = 1.75;
+      const pad = read(field, rotation);
+      exact(pad, fresh());
+      expect(pad.indices).toBe(base.indices);
+      expect(pad.uvs).toBe(base.uvs);
+      expect(pad.positions).not.toBe(base.positions);
+      exact(base, original);
+      field.vertices.set(saved);
+      exact(read(field, rotation), original);
+      field.vertices.fill(3);
+      exact(read(field, rotation), fresh());
+      field.vertices.set(saved);
+    }
   }
 });

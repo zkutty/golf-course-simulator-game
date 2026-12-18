@@ -78,6 +78,28 @@ All six revised runs restored the original object counts. The ball remained visi
 
 The compact editor now reads par and practice eligibility from the overview. Opening the details panel still solves the selected hole. Eligible rating projections check each shared grid descriptor once in the synchronous scoring call. The renderer keeps large unchanged ground buffers through teardown, updates graded positions and rejects retained selection views. Hazard backing stays on its original grid. A comparison of 84 heightfields across three biomes produced identical vertex bytes. Screenshot crops after removing an oak from rough and fairway and a snack bar from rough matched their originals exactly, including after panning away and switching Medium → High.
 
-### Remaining work
+## Rerouting a foursome during another golfer’s shot
 
-The 1.43-second pause when a foursome really needs new routes is the largest remaining issue measured here. Move affected-party planning off the main thread, reject obsolete results after another edit and preserve turn order, payment history, the current shot and save/reload behavior. Verify pre-existing concession purchase indexes when itineraries are replaced. Profile single-building placement separately, especially the connected terrain redraw. Keep these timings separate from steady-state FPS. Clock speed, ball speed, fees and construction rules are unchanged.
+The next comparison starts at `a1e2de97`. Repeat the Stone Meadows 18 test above at (105, 73) on hole 1. Start timing when the oak is dispatched during Drew’s second shot on hole 4. The longest interval includes the frame spanning dispatch, even when it takes over a second. The last column measures when all four new itineraries became visible to a browser poll. Video capture was off for these measurements.
+
+| Run | Longest placement frame | Pixi ticks in the first second | Four routes ready |
+| --- | ---: | ---: | ---: |
+| Previous build | 1,396 ms | 0 | 1,415 ms |
+| Background planning, first load | 122 ms | 50 | 1,278 ms |
+| Background planning, repeat | 89 ms | 55 | 1,047 ms |
+
+Both revised runs replaced golfers 25–28 together. The other 24 retained their itineraries. The watched shot kept moving through the edit in a separate side-by-side recording. In a third run, removing the oak about 175 ms after dispatch cancelled the work. The original object count returned, no itinerary changed and the simulation’s edit counter stayed at zero.
+
+In a separate 29-second 1× Watch run, the population grew from 28 to 32. The opening second averaged 51.7 FPS and peaked at 35.1 ms. Subsequent play averaged 59.5 FPS with a 26.1 ms p95 and 41.0 ms maximum. All ten swing poses appeared. The 758 visible airborne samples had distinct positions within their respective shots. These are local samples. Entry and edit frames still vary with machine load.
+
+### What changed during planning
+
+On courses with at least nine holes, ordinary object edits can send just the affected players to a worker. The simulation holds its clock until the whole group is ready. An unaffected watched shot can continue to rest during that wait. Outside Watch, golfers can still pause. A new edit cancels the job and checks the full change since the last accepted plan. Saves and training settle pending work synchronously, so either can still hitch. Tournament rounds, smaller courses, worker failures and timeouts retain synchronous planning.
+
+The worker shares walking routes between players and returns the original walk timing metadata. Installation preserves group order, scored holes, receipts and wallets. A replacement strategic itinerary discards purchase indexes from its old segments. Round planning also reuses a validated, immutable copy of the penalty map. Comparing all four serialized replacement plans before and after map reuse gave identical SHA-256 hashes. Loaded or mutable maps still go through validation.
+
+### Buildings and larger edits
+
+The renderer now updates nearby relief vertices and retains matching terrain buffers. The editor skips hidden route scoring while watching. In the earlier 7-iron test, the previous build measured 119 / 99 ms for snack bar placement / removal and 137 / 113 ms for the 34-object group. Two fresh loads of the revised build measured 121–154 / 102–120 ms for the snack bar and 150–189 / 112–152 ms for the group. These tests show no consistent improvement in total frame time. Ground crops after removal, a camera round trip and a graphics quality switch still matched the originals pixel for pixel for a snack bar on rough and an oak on both rough and fairway.
+
+The next profiling target is the full building redraw, including the time between dispatch and the first visible frame. Test with and without an active watched shot. Keep the time to publish new routes separate from the longest frame. This pass leaves shot speed, fees and construction rules unchanged.

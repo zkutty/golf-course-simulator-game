@@ -585,14 +585,14 @@ export function appendParklandComposableUndercoat(
   return true;
 }
 
-// groundProjector keeps the index and UV arrays only for unchanged cell
-// order, shape and projection. Reuse the corresponding GPU buffers after
-// teardown. The material and its cue each need their own selectable index.
+// The turf and relief projectors keep the index and UV arrays only for
+// unchanged topology. Reuse GPU buffers after teardown. Every pass needs
+// its own independently selectable index.
 const groundBuffers = new WeakMap<Uint32Array, Map<string, {
   mesh: PIXI.Mesh; geometry: PIXI.MeshGeometry; positions: Float32Array;
 }>>();
 
-function groundMesh(data: ParklandComposableMeshGeometry, texture: PIXI.Texture, pass: string) {
+export function groundMesh(data: ParklandComposableMeshGeometry, texture: PIXI.Texture, pass: string) {
   if (data.indices.length < MIN_GROUND_INDICES) return new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(data), texture });
   let passes = groundBuffers.get(data.indices);
   if (!passes) groundBuffers.set(data.indices, passes = new Map());
@@ -1259,6 +1259,24 @@ function fnv1aAuthority(values: readonly (string | number)[]): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+// Keep one snapshot per input on the mounted layer. A building often
+// changes neither cut nor grade. Compare actual elements on both sides of
+// the draw so a mutable input or a lookup that edits it is still detected.
+type FringeAuthority = { values: readonly (string | number)[]; hash: string };
+const fringeAuthorities = new WeakMap<PIXI.Container, {
+  tiles?: FringeAuthority; presentation?: FringeAuthority; elevations?: FringeAuthority;
+}>();
+
+function readFringeAuthority(values: readonly (string | number)[], prior?: FringeAuthority): FringeAuthority {
+  if (prior && prior.values.length === values.length) {
+    let i = 0;
+    while (i < values.length && prior.values[i] === values[i]) i++;
+    if (i === values.length) return prior;
+  }
+  const copy = values.slice();
+  return { values: copy, hash: fnv1aAuthority(copy) };
+}
+
 function parklandPairAssetSource(
   quality: AtlasQuality,
   item: ParklandPairFringeEdge | ParklandPairFringeCornerPatch,
@@ -1357,9 +1375,10 @@ export function appendParklandPairFringes(
   surface?: FairwaySurface,
 ): ParklandPairFringeRenderDiagnostics {
   const authoritativeTiles = course.authoritativeTiles ?? course.tiles;
-  const tileHashBefore = fnv1aAuthority(authoritativeTiles);
-  const presentationTileHashBefore = fnv1aAuthority(course.tiles);
-  const elevationHashBefore = fnv1aAuthority(course.elevations);
+  const previous = fringeAuthorities.get(layer);
+  const tiles = readFringeAuthority(authoritativeTiles, previous?.tiles);
+  const presentation = course.tiles === authoritativeTiles ? tiles : readFringeAuthority(course.tiles, previous?.presentation);
+  const elevations = readFringeAuthority(course.elevations, previous?.elevations);
   const blockedCells = new Set<number>();
   for (const building of course.buildings) for (const tile of buildingTiles(building)) {
     if (tile.x >= 0 && tile.y >= 0 && tile.x < course.width && tile.y < course.height) {
@@ -1420,6 +1439,10 @@ export function appendParklandPairFringes(
   };
   for (const edge of plan.edges) append(edge);
   for (const corner of plan.corners) append(corner);
+  const tilesAfter = readFringeAuthority(authoritativeTiles, tiles);
+  const presentationAfter = course.tiles === authoritativeTiles ? tilesAfter : readFringeAuthority(course.tiles, presentation);
+  const elevationsAfter = readFringeAuthority(course.elevations, elevations);
+  fringeAuthorities.set(layer, { tiles: tilesAfter, presentation: presentationAfter, elevations: elevationsAfter });
   const entries = [...source.entries()].sort(([a], [b]) => a.localeCompare(b));
   return {
     active: true,
@@ -1450,12 +1473,12 @@ export function appendParklandPairFringes(
     opacity,
     rotationMapping: parklandPairFringeRotationMapping(rotation),
     authorityHashes: {
-      tilesBefore: tileHashBefore,
-      tilesAfter: fnv1aAuthority(authoritativeTiles),
-      presentationTilesBefore: presentationTileHashBefore,
-      presentationTilesAfter: fnv1aAuthority(course.tiles),
-      elevationsBefore: elevationHashBefore,
-      elevationsAfter: fnv1aAuthority(course.elevations),
+      tilesBefore: tiles.hash,
+      tilesAfter: tilesAfter.hash,
+      presentationTilesBefore: presentation.hash,
+      presentationTilesAfter: presentationAfter.hash,
+      elevationsBefore: elevations.hash,
+      elevationsAfter: elevationsAfter.hash,
     },
   };
 }

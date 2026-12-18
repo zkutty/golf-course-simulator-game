@@ -7,10 +7,9 @@ import type { AppliedShotWindV1 } from "./shotEnvironment";
 import {
   deriveShotRuling,
   distanceBetween,
-  type PenaltyRulesSnapshot,
+  rulesForShot,
 } from "./penaltyAreas";
 import {
-  decodeControlledRoundSnapshotV2,
   type ControlledRoundSnapshotV2,
   type HolePenaltyClassification,
 } from "./roundSnapshot";
@@ -185,17 +184,11 @@ export function resolveSharedRules(args: {
     };
   };
 
-  const decoded = decodeControlledRoundSnapshotV2(args.rulesSnapshot);
-  if (!decoded.ok) return fallback();
-  const classification = holeClassification(decoded.value.snapshot, args.holeId);
+  const rules = rulesForShot(args.rulesSnapshot);
+  if (!rules) return fallback();
+  const classification = holeClassification(rules.snapshot, args.holeId);
   if (!classification) return fallback();
-  const rulesSnapshot: PenaltyRulesSnapshot = {
-    width: decoded.value.snapshot.width,
-    height: decoded.value.snapshot.height,
-    inBounds: decoded.value.inBounds,
-    penaltyComponents: decoded.value.penaltyComponents,
-    components: decoded.value.components,
-  };
+  const rulesSnapshot = rules.map;
   const derived = deriveShotRuling({
     snapshot: rulesSnapshot,
     holeClassification: classification,

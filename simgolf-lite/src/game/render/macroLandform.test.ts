@@ -170,6 +170,9 @@ describe("editor lighting reuse", () => {
       expect(cached.maximumGrade).toBe(full.maximumGrade);
       expect(cached.shadedSamples).toBe(full.shadedSamples);
       for (const plane of ["shadow", "highlight"] as const) {
+        let peak = 0;
+        for (let i = 3; i < full[plane].length; i += 4) peak = Math.max(peak, full[plane][i]);
+        expect(plane === "shadow" ? cached.maximumShadowAlpha : cached.maximumHighlightAlpha).toBe(peak);
         expect(cached[plane].length).toBe(full[plane].length);
         expect(cached[plane].every((value, i) => value === full[plane][i])).toBe(true);
       }

@@ -122,7 +122,7 @@ import {
   classifyBunkerVisualType,
 } from "../game/render/bunkerShapes";
 import { createLandformLightingCache, macroLandformTiles } from "../game/render/macroLandform";
-import { buildMacroLandformMeshData } from "../game/render/macroLandformMesh";
+import { createMacroLandformMeshCache } from "../game/render/macroLandformMesh";
 import { buildLandformLevels } from "../game/render/landformGeometry";
 import { isMaintained } from "../game/render/materialFields";
 import type { TerrainPresentationDiagnostics } from "../game/render/terrainPresentationPolicy";
@@ -3183,6 +3183,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   ]);
 
   const buildMacroLandformRaster = useMemo(createLandformLightingCache, []);
+  const projectMacroLandform = useMemo(createMacroLandformMeshCache, []);
   const buildWasteAreaField = useMemo(createWasteAreaFieldCache, []);
 
   // Connected landscape presentation. Gameplay remains whole-tile. The
@@ -3940,10 +3941,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       texture.source.style.scaleMode = "linear";
       return texture;
     };
-    const macroData = buildMacroLandformMeshData(course.width, course.height, project);
-    // Separate Buffer wrappers own their lifetimes; immutable typed data is
-    // shared just like the paired path relief below.
-    const macroGeometry = () => new PIXI.MeshGeometry(macroData);
+    const macroData = projectMacroLandform(heightfield, rotation);
     // The opaque narrow core is above turf boundary motifs. Restore the
     // existing macro relief field on that exact clipped geometry, without
     // shading the underlying turf twice or changing structure layer order.
@@ -3974,7 +3972,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const texture = textureFromRgba(rgba);
       if (!texture) return null;
       generatedMacroTextures.push(terrainScene.ownGeneratedTexture(texture));
-      const mesh = new PIXI.Mesh({ geometry: macroGeometry(), texture });
+      const mesh = composableRuntime!.groundMesh(macroData, texture, role);
       mesh.eventMode = "none";
       mesh.label = `macro-landform-${role}`;
       mesh.blendMode = blendMode;
@@ -4017,19 +4015,14 @@ export function PixiStage(requestedProps: PixiStageProps) {
     if (composableActive) {
       parklandComposableDiagnosticsRef.current = composableTrace.diagnostics(0);
     }
-    const alphaMaximum = (raster: Uint8ClampedArray) => {
-      let maximum = 0;
-      for (let offset = 3; offset < raster.length; offset += 4) maximum = Math.max(maximum, raster[offset]);
-      return maximum;
-    };
     landformDepthDiagnosticsRef.current = {
       active: generatedMacroTextures.length === 2 || hazardDepthDiagnostics.length > 0,
       quality,
       macro: {
         active: generatedMacroTextures.length === 2,
         maximumGrade: macroRaster.maximumGrade,
-        maximumShadowAlpha: alphaMaximum(macroRaster.shadow),
-        maximumHighlightAlpha: alphaMaximum(macroRaster.highlight),
+        maximumShadowAlpha: macroRaster.maximumShadowAlpha,
+        maximumHighlightAlpha: macroRaster.maximumHighlightAlpha,
       },
       shoulderLevels: [],
       shoulderFaces: 0,
@@ -4059,6 +4052,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   }, [
     atlasContext,
     buildMacroLandformRaster,
+    projectMacroLandform,
     buildWasteAreaField,
     appReady,
     atlasRevision,

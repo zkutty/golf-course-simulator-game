@@ -19,6 +19,7 @@ import {
   PARKLAND_MATERIAL_FIELD_SOURCE_HASHES,
   activeParklandComposableDiagnostics,
   appendParklandComposablePresentation,
+  appendParklandPairFringes,
   buildParklandComposableMeshGeometry,
   buildTerrainPresentationMap,
   createParklandComposableTrace,
@@ -857,4 +858,38 @@ it("reuses retired ground buffers through grading and removal without mutating s
   expect(first.cue.indices).toBe(selection);
   expect(restored.cue.indices.length).toBe(restored.field.indices.length);
   clear();
+});
+
+it("tracks fringe authority mutations before and during draw without trusting array identity", () => {
+  const layer = new Container();
+  const tiles: Terrain[] = ["rough", "fairway", "rough", "fairway"];
+  const authoritativeTiles = tiles.slice();
+  const elevations = [0, 0, 0, 0];
+  const course = { width: 2, height: 2, tiles, authoritativeTiles, elevations, buildings: [] };
+  const field = { width: 2, height: 2, vertices: new Float32Array(9) };
+  function read(change?: () => void) {
+    const result = appendParklandPairFringes(layer, "high", () => {
+      change?.();
+      return Texture.WHITE;
+    }, course, field, 0);
+    layer.removeChildren().forEach(node => node.destroy());
+    return result.authorityHashes;
+  }
+  const original = read();
+  expect(read()).toEqual(original);
+  authoritativeTiles[0] = "deep_rough";
+  const changed = read(() => { tiles[3] = "tee"; elevations[3] = 2; });
+  expect(changed.tilesBefore).not.toBe(original.tilesAfter);
+  expect(changed.tilesBefore).toBe(changed.tilesAfter);
+  expect(changed.presentationTilesBefore).toBe(original.presentationTilesAfter);
+  expect(changed.presentationTilesAfter).not.toBe(changed.presentationTilesBefore);
+  expect(changed.elevationsAfter).not.toBe(changed.elevationsBefore);
+  const next = read();
+  expect(next.presentationTilesBefore).toBe(changed.presentationTilesAfter);
+  expect(next.elevationsBefore).toBe(changed.elevationsAfter);
+  course.authoritativeTiles = tiles;
+  const shared = read(() => { tiles[0] = "green"; });
+  expect(shared.tilesBefore).toBe(shared.presentationTilesBefore);
+  expect(shared.tilesAfter).toBe(shared.presentationTilesAfter);
+  expect(shared.tilesBefore).not.toBe(shared.tilesAfter);
 });

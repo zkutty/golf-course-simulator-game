@@ -1,4 +1,5 @@
 import { isOwnedTile } from "../estate/estate";
+import { prepareRoundRules } from "../rules/penaltyAreas";
 import { isPlayableShotLie } from "../rules/shotEffects";
 import type { Course, PinRotation, Point, TeeSet } from "../models/types";
 import { scoreCourseHoles } from "../sim/holes";
@@ -123,6 +124,8 @@ export function buildStrategicGolferRound(args: {
     modernShotModel: args.modernShotModel !== false,
     capabilities: args.capabilities,
   });
+  // A single planning call can evaluate hundreds of recovery candidates.
+  if (snapshot.rulesSnapshot) snapshot.rulesSnapshot = prepareRoundRules(snapshot.rulesSnapshot);
   const practice = course.holes.length === 1 ? args.practice : undefined;
   const summary = practice ? { holes: [{ isComplete: true, isValid: true, par: practice.par }] }
     : manualStrategicRoundHoleSummary(args.course, course, teeSet, pinRotation) ?? scoreCourseHoles(course);
