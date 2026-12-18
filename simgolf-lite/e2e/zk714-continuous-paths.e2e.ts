@@ -822,6 +822,10 @@ test(`P714 [responsive-controls-touch] @${width}x${height} real touch toggles th
       if (!dockExpanded && await collapseDock.isVisible()) await collapseDock.click();
       await expect(dock).toHaveAttribute("data-collapsed", dockExpanded ? "false" : "true");
 
+      // A dock change rewraps the live controls. Let ResizeObserver publish
+      // the new map position before measuring and tapping the first target.
+      await frame(page);
+
       // Normalize to closed, then exercise open and collapse through real taps.
       if (await closeMap.isVisible()) {
         await tapMapControl(closeMap, ".cc-minimap-collapse");
