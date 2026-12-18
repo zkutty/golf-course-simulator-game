@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_COURSE } from "../models/defaults";
+import type { Course, Terrain } from "../models/types";
+import { playerWalkRoute, playerWalkSample } from "../playerPro/playerWalkRoute";
+import type { PlayerRoundCourseSnapshot } from "../models/playerProTypes";
+import { followInterval, publicStepMs } from "./followWalking";
+import type { GolferRenderData, LiveBallMotionV1 } from "./types";
+import type { VendorFrame } from "./vendorPatrol";
+
+function ground(tile: Terrain = "fairway"): Course {
+  return { ...DEFAULT_COURSE, width: 12, height: 10, tiles: Array(120).fill(tile), elevations: Array(120).fill(0), obstacles: [] };
+}
+
+function golfer(x: number, patch: Partial<GolferRenderData> = {}): GolferRenderData {
+  return { id: 1, x, y: 4, segKind: "walk", segT: .35, shot: null, ...patch } as GolferRenderData;
+}
+
+function motion(terrain: string, active: boolean, event = "rest"): LiveBallMotionV1 {
+  return { active, identity: { shotId: "T1", club: "Driver" }, groundRestTerrain: terrain,
+    pose: { point: { x: 9, y: 4 } }, events: [{ kind: event }] } as unknown as LiveBallMotionV1;
+}
+
+const frame = (g: GolferRenderData) => ({ golfers: [g], vendors: [] });
+
+describe("public follow at walking pace", () => {
+  it("eases the real step, partner and vendor together without moving the ball or mutating the borrowed buffers", () => {
+    const host = (x: number) => ({ id: "cart", x, y: 3, distance: x } as VendorFrame);
+    const before = { golfers: [golfer(2), golfer(6, { id: 2 })], vendors: [host(5)] };
+    const after = { golfers: [golfer(5.8, { id: 2 }), golfer(2.3, { ballX: 8, ballY: 4 })], vendors: [host(5.1)] };
+    const saved = structuredClone([before, after]);
+    const step = followInterval(ground(), 1, before, after)!;
+    expect(step.duration).toBeGreaterThan(240);
+    expect(step.duration).toBeLessThan(300);
+    const half = step.sample(step.duration / 2);
+    expect(half.golfers[0].x).toBeCloseTo(5.9);
+    expect(half.golfers[1]).toMatchObject({ x: 2.15, ballX: 8, ballY: 4, followStep: true });
+    expect(half.vendors[0]).toMatchObject({ x: 5.05, distance: 5.05 });
+    expect(step.sample(step.duration).golfers[1].x).toBeCloseTo(2.3);
+    expect([before, after]).toEqual(saved);
+  });
+
+  it("keeps rides, stationary waits, cuts, changed identities and swings on their existing clock", () => {
+    for (const patch of [{ mobilityTravelMode: "riding_cart" }, { bridgeWaiting: true },
+      { heldForGroup: true }, { segKind: "flight", shot: "swing" }] as const) {
+      expect(followInterval(ground(), 1, frame(golfer(2, patch)), frame(golfer(2.3, patch)))).toBeUndefined();
+    }
+    for (const next of [golfer(2), golfer(8), golfer(2.3, { personId: "new" }), golfer(2.3, { id: 3 })]) {
+      expect(followInterval(ground(), 1, frame(golfer(2)), frame(next))).toBeUndefined();
+    }
+  });
+
+  it.each([["green", "rest", "ack"], ["sand", "rest", "miss"], ["water", "rest", "miss"],
+    ["deep_rough", "rest", "miss"], ["green", "hole_out", "cheer"]])("acknowledges physical %s / %s once before walking", (tile, end, kind) => {
+    const hit = frame(golfer(2, { segKind: "flight", shot: "swing", ballMotion: motion(tile, true, end) }));
+    const rest = frame(golfer(2.3, { ballMotion: motion(tile, false, end) }));
+    const beat = followInterval(ground(), 1, hit, rest)!;
+    expect(beat.sample(325).golfers[0]).toMatchObject({ x: 2, followReaction: { kind } });
+    expect(beat.sample(beat.duration - 100).golfers[0].x).toBeGreaterThan(2);
+    expect(beat.sample(beat.duration).golfers[0].followReaction).toBeUndefined();
+    expect(followInterval(ground(), 1, rest, rest)).toBeUndefined();
+    expect(followInterval(ground(), 1, hit, hit)).toBeUndefined();
+  });
+
+  it("never stages a cheer from an inferred finish or before an active pickup", () => {
+    const cup = frame(golfer(2, { segKind: "pause", scoredHoles: 1 }));
+    expect(followInterval(ground(), 1, frame(golfer(2)), cup)).toBeUndefined();
+    const hit = frame(golfer(2, { segKind: "flight", ballMotion: motion("green", true, "hole_out") }));
+    const bend = frame(golfer(2, { greenAction: { kind: "pickup", target: { x: 2, y: 4 }, progress: .1 } }));
+    expect(followInterval(ground(), 1, hit, bend)).toBeUndefined();
+  });
+
+  it("slows on loose ground and spreads an uphill step across the whole slope", () => {
+    const a = { x: 4, y: 4 }, b = { x: 5, y: 4 }, mid = { x: 4.5, y: 4 };
+    const timings = (["path", "fairway", "rough", "deep_rough", "sand"] as const).map(t => publicStepMs(ground(t), a, b));
+    for (let i = 1; i < timings.length; i++) expect(timings[i]).toBeGreaterThan(timings[i - 1]);
+    const slope = ground();
+    slope.elevations[53] = 1;
+    expect(publicStepMs(slope, a, b)).toBeGreaterThan(publicStepMs(slope, b, a));
+    expect(publicStepMs(slope, a, mid)).toBeCloseTo(publicStepMs(slope, mid, b));
+  });
+
+  it("keeps true arc length and endpoints when a single Pro leg crosses sand onto a path", () => {
+    const course = { ...ground("path"), yardsPerTile: 5 } as unknown as PlayerRoundCourseSnapshot;
+    course.tiles.fill("sand", 0, course.tiles.length);
+    for (let i = 0; i < course.tiles.length; i++) if (i % 12 >= 6) course.tiles[i] = "path";
+    const from = { x: 2, y: 4.5 }, to = { x: 10, y: 4.5 };
+    const route = playerWalkRoute(course, from, to, 50, "fairway")!;
+    expect(route.distance).toBe(8);
+    expect(route.profile!.effort).toBeGreaterThan(8);
+    const half = playerWalkSample(route, .5)!;
+    expect(half.point.x).toBeLessThan(6);
+    expect(half.distance).toBeCloseTo(half.point.x - 2);
+    expect(playerWalkSample(route, 1)).toMatchObject({ point: to, distance: 8 });
+  });
+});

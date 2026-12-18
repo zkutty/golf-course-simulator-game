@@ -1020,6 +1020,7 @@ export const en = {
   "golfer.mobility.observedTravel": "Observed travel: {minutes} · fallback: {fallback} min",
   "golfer.mobility.pending": "pending",
   "golfer.mobility.offPath": "Off-path evidence: {tiles} tiles",
+  "live.walkingPace": "Following · Walking pace",
   "live.follow": "Follow", "live.following": "Following", "live.stopFollowing": "Stop following golfer", "live.followGolfer": "Follow golfer",
   "progression.eyebrow": "Course reputation tier", "progression.current": "{reputation}/100 reputation", "progression.next": "Next: {name} at {reputation}", "progression.max": "All tiers unlocked", "progression.close": "Close progression", "progression.open": "Progression", "progression.staff": "Staff: {role} · cap {level}/5 · concession tier {building}",
   "progression.locked": "Unlocks at {reputation} reputation.",

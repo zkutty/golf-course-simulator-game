@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { createRetainedShotMotion } from "../rules/shotMotion";
+import { resolveObstacleCollision } from "../rules/obstacleCollision";
 import { Graphics } from "pixi.js";
 import { createOpeningGolfers } from "../../ui/renderer/scenes/openingGolferArt";
 import * as walkPath from "../live/walkPath";
@@ -107,6 +109,26 @@ describe("opening pair", () => {
     expect(pose(switched).golferId).toBe(partner.golferId);
     expect(openingGolferPose(switched, ground, "partner", false, 4).foot).toEqual(rest);
   });
+  it.each([["sand", "disappointed"], ["deep_rough", "disappointed"], ["green", "pleased"]] as const)(
+    "lets both players respond after the ball stops on %s", (lieAfter, expected) => {
+      const flight = resolveObstacleCollision({
+        from, to: landing, flight: { profile: "standard", apexHeightYards: 4 },
+        width: 20, height: 20, yardsPerTile: 10, elevations: Array(400).fill(0), obstacles: [], retainGeometry: true,
+      }).retained!;
+      const position = (point: typeof from) => ({ point, heightYards: 0 });
+      const motion = createRetainedShotMotion({
+        identity: { shotId: "first", holeId: "hole-1", shotNumber: 1, seed: 1, club: "Driver", style: "normal", modelVersion: "physical_shot_v1" },
+        yardsPerTile: 10, from: position(from), landing: position(landing), physicalRest: position(rest),
+        flight, rollPath: [position(landing), position(rest)], holed: false,
+      })!;
+      expect(motion.events.at(-1)?.kind).toBe("rest");
+      const frame = { ...marker, progress: 1, transferProgress: .18, shot: { ...marker.shot, lieAfter, motion } };
+      expect(pose({ ...frame, progress: .97 }).reaction).toBeNull();
+      expect(pose(frame).reaction).toBe(expected);
+      expect(openingGolferPose(frame, ground, "partner", false, 4).reaction).toBe(expected);
+      expect(pose(frame, true).reaction).toBeNull();
+    },
+  );
   it("depends only on observed results and remains still on relief, replay, blocked steps and reduced motion", () => {
     const receipt: OpeningPlaybackFrame = { ...marker, resultReaction: "pleased", progress: 1, transferProgress: .27 };
     const penalty = { ...receipt, shot: { ...marker.shot, penaltyStrokes: 1 } };

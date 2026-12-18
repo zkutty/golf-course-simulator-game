@@ -1,3 +1,4 @@
+import { followInterval } from "../game/live/followWalking";
 import { vendorFrames, type VendorFrame } from "../game/live/vendorPatrol";
 import { serviceHint } from "../game/live/golferNeeds";
 import { courseRemark, invitationStatus } from "../game/live/courseEncounters";
@@ -271,6 +272,7 @@ function clockLabel(dayMinute: number): string {
 }
 
 interface LiveSimulationInputs {
+  followWalking?: boolean;
   enabled: boolean;
   course: Course;
   world: World;
@@ -389,10 +391,15 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   if (populationPublisherRef.current === null) {
     populationPublisherRef.current = createLivePopulationPublisher();
   }
-  const publishRenderPopulation = useCallback((authority: LiveState | null, golfers: GolferRenderData[]) => {
+  const intervalRef = useRef<ReturnType<typeof followInterval>>(undefined);
+  const showPopulation = useCallback((authority: LiveState | null, golfers: GolferRenderData[], vendors: readonly VendorFrame[]) => {
     golfersRef.current = golfers;
-    populationPublisherRef.current!.publish(authority, golfers, authority ? vendorFrames(authority) : []);
+    populationPublisherRef.current!.publish(authority, golfers, vendors);
   }, []);
+  const publishRenderPopulation = useCallback((authority: LiveState | null, golfers: GolferRenderData[]) => {
+    intervalRef.current = undefined;
+    showPopulation(authority, golfers, authority ? vendorFrames(authority) : []);
+  }, [showPopulation]);
   const readLivePopulation = useCallback(() => populationPublisherRef.current!.read(), []);
 
   // Alternate two retained render buffers so 100+ entity frames do not
@@ -678,6 +685,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     return consumed;
   }, [buildRenderData, setWorld, publishRenderPopulation]);
 
+  const followWalking = args.followWalking;
   const advanceSimulation = useCallback((live: LiveState, realMs: number) => {
     if (trainingTimeRef.current) return;
     // Free practice advances with the user's clock, including while the
@@ -697,10 +705,47 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       clockRemainderRef.current = 0;
       return;
     }
-    const clock = consumeClock(realMs, speedRef.current, clockRemainderRef.current);
-    clockRemainderRef.current = clock.remainderMinutes;
-    advanceSteps(live, clock.steps);
-  }, [advanceSteps, canReceiveArrivals]);
+    if (speedRef.current === "paused" || realMs <= 0) return;
+    const id = followWalking && speedRef.current === "1x" ? selectedIdRef.current : null;
+    // Only 1× follow stretches wall time. The same fixed ticks still own the
+    // whole course. End a partial view before returning to the overview.
+    let remaining = realMs;
+    while (remaining > 0 && !live.dayOver) {
+      const interval = intervalRef.current;
+      if (interval) {
+        if (id === interval.id) {
+          const spent = Math.min(remaining, interval.duration - interval.elapsed);
+          interval.elapsed += spent;
+          remaining -= spent;
+          if (interval.elapsed < interval.duration) {
+            const view = interval.sample(interval.elapsed);
+            showPopulation(live, view.golfers, view.vendors);
+            return;
+          }
+        }
+        showPopulation(live, interval.after.golfers.slice(), interval.after.vendors);
+        intervalRef.current = undefined;
+      }
+      const carry = clockRemainderRef.current;
+      const clock = consumeClock(remaining, speedRef.current, carry);
+      if (id == null || !clock.steps) {
+        clockRemainderRef.current = clock.remainderMinutes;
+        advanceSteps(live, clock.steps);
+        return;
+      }
+      // Stop at each actual step so a walk cannot consume a later address
+      // or stretch the flight that precedes it, even on a slow frame.
+      remaining = Math.max(0, remaining - (FIXED_GAME_STEP_MINUTES - carry) * 1000 / LIVE.speed["1x"]);
+      clockRemainderRef.current = 0;
+      const before = readLivePopulation();
+      advanceSteps(live, 1);
+      intervalRef.current = followInterval(courseRef.current, id, before, readLivePopulation());
+      if (intervalRef.current && !remaining) {
+        const view = intervalRef.current.sample(0);
+        showPopulation(live, view.golfers, view.vendors);
+      }
+    }
+  }, [advanceSteps, canReceiveArrivals, followWalking, readLivePopulation, showPopulation]);
 
   // Main clock loop.
   useEffect(() => {

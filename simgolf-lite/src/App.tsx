@@ -1390,7 +1390,9 @@ export default function App() {
   }, [activePlayerRound, screen, viewMode, world.mode]);
 
   // Real-time "living course" simulation: golfers arrive, play, and pay live.
+  const followWalking = followSelected && !photoMode && !playerRoundLocksEditing && effectiveAnimations;
   const live = useLiveSimulation({
+    followWalking,
     enabled: screen === "game" && !world.isBankrupt && !activeTutorial?.opening,
     course,
     world,
@@ -7120,6 +7122,7 @@ export default function App() {
               regular={practicePeople.find(person => person.id === live.status.selected?.personId)}
               setupDifficulty={computeRatingForSetup(course, live.status.selected.teeSet, live.status.selected.pinRotation).pinDifficultyDelta}
               following={followSelected}
+              walkingPace={followWalking && live.speed === "1x"}
               onToggleFollow={() => setFollowSelected((following) => !following)}
               onClose={() => { live.selectGolfer(null); setFollowSelected(false); }}
             /></Suspense>}

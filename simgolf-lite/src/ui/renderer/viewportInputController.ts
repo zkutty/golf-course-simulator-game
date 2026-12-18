@@ -98,6 +98,7 @@ export interface ViewportPuttCloseUpFocus {
 export interface ViewportFollowFocus {
   elevation?: number;
   movingBall?: boolean;
+  walking?: boolean;
   /** Other subjects to retain during a tee-company shot and walk handoff. */
   context?: readonly (Point & { elevation?: number })[];
   /** A long solo shot can begin moving the view before it reaches an edge. */
@@ -689,7 +690,9 @@ export class ViewportInputController {
     const focus = worldToIso(point.x, point.y, elevation, this.rotation);
     const center = worldToIso(this.camera.tcx, this.camera.tcy, 0, this.rotation);
     const { width, height } = this.viewport();
-    const quiet = this.followQuietBounds();
+    // A paced walker can spend seconds against the lower-right edge of
+    // the quiet area, behind the minimap. Keep a smaller dead zone for feet.
+    const quiet = this.followQuietBounds(options.walking ? .47 : undefined);
     const screenX = width / 2 + (focus.x - center.x) * this.camera.tzoom;
     const screenY = height / 2 + (focus.y - center.y) * this.camera.tzoom;
     const visibleX = Math.max(quiet.left, Math.min(quiet.right, screenX));

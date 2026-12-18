@@ -1,4 +1,4 @@
-import { walkingFraction, walkingMs, walkingRamp, WALK_CYCLE_TILES } from "../presentation/walking";
+import { walkDistance, walkProfile, type WalkProfile, walkingFraction, walkingMs, walkingRamp, WALK_CYCLE_TILES } from "../presentation/walking";
 import { greenHand, type GreenAction } from "../greens/ballMarker";
 import type { Course, Point } from "../models/types";
 import { getPinPosition } from "../models/courseSetup";
@@ -108,6 +108,7 @@ interface WalkLeg {
   end: number;
 }
 export interface OpeningWalk {
+  profile?: WalkProfile;
   legs: WalkLeg[];
   length: number;
   nextForward: Point;
@@ -184,7 +185,7 @@ function routeBetween(course: Course, ground: OpeningGround, from: Point, to: Po
     length += distance;
     cursor = end;
   }
-  return legs.length ? { legs, length, nextForward } : null;
+  return legs.length ? { legs, length, nextForward, profile: walkProfile(course, [from, ...points]) } : null;
 }
 
 function faceBetween(a: Point, b: Point, progress: number): Point {
@@ -194,7 +195,7 @@ function faceBetween(a: Point, b: Point, progress: number): Point {
 
 function walkPosition(route: OpeningWalk, u: number) {
   // Ease the first and last tenth without lingering at every routed tile.
-  const distance = route.length * walkingFraction(u, route.length);
+  const distance = walkDistance(route.length, walkingFraction(u, route.length), route.profile);
   const n = route.legs.findIndex(leg => leg.end >= distance - 1e-8);
   const index = n < 0 ? route.legs.length - 1 : n;
   const leg = route.legs[index];
@@ -366,15 +367,15 @@ function groundStop(course: Course, ground: OpeningGround, from: Point, to: Poin
   const approach = point === from ? null : routeBetween(course, ground, from, point, facing, pin, kind === "replace" ? target : undefined);
   const exit = routeBetween(course, ground, point, to, forward, pin);
   if (!exit || (!approach && point !== from)) return;
-  const approachMs = approach ? walkingMs(approach.length) : 0;
+  const approachMs = approach ? walkingMs(approach.profile?.effort ?? approach.length) : 0;
   const holdMs = kind === "pickup" ? 1050 : 950;
-  const total = approachMs + holdMs + walkingMs(exit.length);
+  const total = approachMs + holdMs + walkingMs(exit.profile?.effort ?? exit.length);
   return { kind, target, point, facing, approach, exit, arrive: approachMs / total, leave: (approachMs + holdMs) / total };
 }
 
 function transferMs({ route, stop }: OpeningTransfer) {
-  if (stop) return walkingMs(stop.exit.length) / (1 - stop.leave);
-  return route ? walkingMs(route.length) : 0;
+  if (stop) return walkingMs(stop.exit.profile?.effort ?? stop.exit.length) / (1 - stop.leave);
+  return route ? walkingMs(route.profile?.effort ?? route.length) : 0;
 }
 
 /** Start the leading walker first on a shared fairway or narrow bridge.
@@ -531,7 +532,10 @@ export function openingGolferPose(
   // putts in a score receipt must never manufacture a celebration.
   const holed = !shot.penaltyStrokes && (shot.motion
     ? shot.motion.events.at(-1)?.kind === "hole_out" : shot.lieAfter === "cup");
-  const observed = shot.penaltyStrokes > 0 ? "disappointed" : holed ? "pleased" : marker.resultReaction;
+  const rested = shot.motion?.events.at(-1)?.kind === "rest" && stroke !== "putt";
+  const trouble = rested && (shot.lieAfter === "sand" || shot.lieAfter === "deep_rough");
+  const observed = shot.penaltyStrokes > 0 || trouble ? "disappointed"
+    : holed || (rested && shot.lieAfter === "green") ? "pleased" : marker.resultReaction;
   // The partner saves the bigger gesture for a green found or a real miss;
   // routine fairway shots retain their quiet ball-following pose.
   const shared = observed === "disappointed" || holed || (stroke !== "putt" && shot.lieAfter === "green");
@@ -658,7 +662,7 @@ export function openingGolferPose(
   const shaftLength = Math.max(1, Math.hypot(shaftX, shaftY));
   const arms = [-1, 1].map(sign => {
     const shoulder = joint(sign * .119 * Math.cos(twist), bend - sign * .119 * Math.sin(twist), shoulderHeight + sign * wind * .85);
-    const gesture = waiting && sign > 0 ? pulse : !waiting && holed && sign < 0 ? pulse : 0;
+    const gesture = waiting && sign > 0 ? pulse : !waiting && (holed || trouble || shot.penaltyStrokes > 0) && sign < 0 ? pulse : 0;
     // One free hand: an open salute to a good leave, a hand to the cap on a
     // miss, or the striker's small cap acknowledgement after the ball sinks.
     const relaxed = joint(sign * mix(.135, waiting && !drop ? .22 : .045, gesture),

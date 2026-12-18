@@ -649,6 +649,8 @@ describe("retained live ball rendering", () => {
     scene.system.tickEntities({ ...input, golfers: [rest] });
     const relief = rest.ballMotion!.pose.reliefPosition!;
     expect(followCamera).toHaveBeenLastCalledWith(relief.x, relief.y, { elevation: 2 });
+    scene.system.tickEntities({ ...input, golfers: [{ ...rest, segKind: "walk", followStep: true }] });
+    expect(followCamera).toHaveBeenLastCalledWith(rest.x, rest.y, { walking: true, elevation: 2 });
     scene.system.destroy!();
   });
 

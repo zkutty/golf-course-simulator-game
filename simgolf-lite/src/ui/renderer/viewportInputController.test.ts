@@ -388,6 +388,11 @@ describe("ViewportInputController", () => {
     expect(Math.abs(point.x - 400)).toBeLessThanOrEqual(800 * 0.16 + 0.001);
     expect(Math.abs(point.y - 300)).toBeLessThanOrEqual(600 * 0.16 + 0.001);
     expect(controller.cameraSnapshot().zoom).toBe(initial.zoom);
+    controller.followTarget({ x: 14, y: 7 }, { walking: true });
+    advance(16);
+    const walking = controller.worldPointToScreen(14, 7);
+    expect(Math.abs(walking.x - 400)).toBeLessThanOrEqual(24.01);
+    expect(Math.abs(walking.y - 300)).toBeLessThanOrEqual(18.01);
     controller.destroy();
   });
 

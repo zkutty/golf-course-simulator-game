@@ -318,6 +318,9 @@ export interface RoundReactions {
 // Minimal per-golfer data the renderer needs each frame. Read from a ref so
 // the canvas never triggers React re-renders.
 export interface GolferRenderData {
+  /** Only on a borrowed follow frame. Never stored on a golfer or itinerary. */
+  followStep?: boolean;
+  followReaction?: { kind: "ack" | "miss" | "cheer"; progress: number };
   vendorOffer?: {
     phase: "offer" | "reply";
     progress: number;

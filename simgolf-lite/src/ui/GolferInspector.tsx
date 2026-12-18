@@ -45,6 +45,7 @@ export function GolferInspector(props: {
   holes?: readonly Hole[];
   onClose: () => void;
   following?: boolean;
+  walkingPace?: boolean;
   onToggleFollow?: () => void;
   setupDifficulty?: number;
 }) {
@@ -137,7 +138,7 @@ export function GolferInspector(props: {
       {props.onToggleFollow && <button type="button" className="cc-golfer-follow cc-golfer-section"
         aria-pressed={props.following} aria-label={translateCurrent(props.following ? "live.stopFollowing" : "live.followGolfer")}
         onClick={props.onToggleFollow}>
-        <span aria-hidden="true">{props.following ? "◎" : "◉"}</span> {translateCurrent(props.following ? "live.following" : "live.follow")}
+        <span aria-hidden="true">{props.following ? "◎" : "◉"}</span> {translateCurrent(props.walkingPace ? "live.walkingPace" : props.following ? "live.following" : "live.follow")}
       </button>}
 
       <div className="cc-golfer-section">

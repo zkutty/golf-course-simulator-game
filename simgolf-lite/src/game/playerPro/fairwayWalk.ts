@@ -93,7 +93,7 @@ function planWalk(round: PlayerPlayableRound, shot: PlayerShotTrace, other: Play
   const shared = distance(from, other.from) < .01 && !round.practicePartner!.shots.length;
   const stance = shared ? practiceTeeStance(round) : other.from;
   const starts = stance ? [stance] : [];
-  const duration = (path: PlayerWalkRoute) => Math.max(950, walkingMs(path.distance));
+  const duration = (path: PlayerWalkRoute) => Math.max(950, walkingMs(path.profile?.effort ?? path.distance));
   for (const start of starts) {
     const path = routeTo(start, target, to, other);
     if (!path) continue;

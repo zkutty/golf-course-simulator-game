@@ -75,6 +75,7 @@ function retainedImpactTerrain(motion: LiveBallMotionV1, kind: ShotMotionEventKi
 }
 
 interface GolferEntry {
+  remark?: { line: GolferRenderData["courseRemark"]; until: number };
   holder: PIXI.Container;
   ball: PIXI.Graphics;
   ballShadow: PIXI.Graphics;
@@ -636,10 +637,15 @@ export function createLiveEntitiesSceneSystem(
         && (golfer.refreshment?.reaction === "doubleTake" || golfer.refreshment?.reaction === "chuckle");
       const gestureHost = serviceHost ?? (replyReaction && !golfer.shot && golfer.segKind === "pause"
         ? staff.find(v => v.guestId === golfer.id && v.id === golfer.vendorId) : undefined);
+      // A short aside should not linger for half a fairway in walking time.
+      if (entry.remark?.line !== golfer.courseRemark) {
+        entry.remark = golfer.courseRemark ? { line: golfer.courseRemark, until: nowMs + 3100 } : undefined;
+      }
+      const speaking = golfer.courseRemark && (!followSelected || nowMs < (entry.remark?.until ?? 0));
       if (!offscreen && !golfer.shot && (!speaker || selected || (speaker.id !== selectedGolferId && !attendant))) {
         const host = golfer.vendorOffer || serviceHost
           ? staff.find(v => v.guestId === golfer.id && v.id === golfer.vendorId) : undefined;
-        if (host || (!speaker || selected) && golfer.courseRemark) {
+        if (host || (!speaker || selected) && speaking) {
           speaker = golfer;
           attendant = host;
         }
@@ -669,7 +675,8 @@ export function createLiveEntitiesSceneSystem(
         const teeTransition = golfer.teeCompany?.role === "approaching" || golfer.teeCompany?.role === "clearing";
         const displayWalking = golfer.steppingAside || (teeTransition && golfer.teeCompany?.moving);
         const waiting = golfer.bridgeWaiting || golfer.heldForGroup || golfer.greenExit?.phase === "waiting";
-        const poseSegment = waiting ? "pause" : displayWalking ? "walk" : golfer.segKind;
+        const response = animationsEnabled && !reducedMotion ? golfer.followReaction : undefined;
+        const poseSegment = waiting || response ? "pause" : displayWalking ? "walk" : golfer.segKind;
         const previousPhase = sprite.walkPhase;
         sprite.walkPhase = advanceGroundedWalkPhase(
           sprite.walkPhase,
@@ -686,8 +693,9 @@ export function createLiveEntitiesSceneSystem(
         sprite.lastPos = { x: golfer.x, y: golfer.y };
         const preShotPose = animationsEnabled && !displayWalking && !golfer.shot && poseSegment === "pause"
           ? (golfer.bridgeWaiting ? "lean" : golfer.preShotPose) : undefined;
-        const socialPose = animationsEnabled && !reducedMotion && !golfer.shot && !riding
-          && poseSegment === "pause" && !displayWalking ? golfer.socialPose : undefined;
+        const socialPose = response && response.kind !== "cheer" ? response.kind :
+          animationsEnabled && !reducedMotion && !golfer.shot && !riding
+            && poseSegment === "pause" && !displayWalking ? golfer.socialPose : undefined;
         const sighting = preShotPose === "read" || preShotPose === "sight" || socialPose
           || golfer.socialPartnerId != null;
         const attention = animationsEnabled && !sighting && !displayWalking && !golfer.shot ? golfer.groupAttention : undefined;
@@ -715,9 +723,9 @@ export function createLiveEntitiesSceneSystem(
           watchingPartner: attention != null,
           preShotPose,
           socialPose,
-          socialProgress: golfer.socialProgress,
-          reaction: sprite.reaction,
-          reactionProgress: 1 - (sprite.reactionUntil - nowMs) / (REACTION_SEC * 1000),
+          socialProgress: response?.progress ?? golfer.socialProgress,
+          reaction: response?.kind === "cheer" ? "cheer" : sprite.reaction,
+          reactionProgress: response?.progress ?? 1 - (sprite.reactionUntil - nowMs) / (REACTION_SEC * 1000),
         });
         if (gestureHost && !seated.has(golfer.id)) {
           const host = groundedGolferFrame(gestureHost.x, gestureHost.y, rotation, deckHeightAt).screen;
@@ -978,6 +986,9 @@ export function createLiveEntitiesSceneSystem(
       // Keep the finishing green in view during the compressed walk to the gate.
       if (followSelected && selectedGolferId === golfer.id && !golfer.leavingCourse) {
         if (followLanding?.id !== golfer.id || followLanding.holeId !== golfer.currentHoleId) followLanding = null;
+        // Once the walking shot begins, release the wide landing frame.
+        // Otherwise a solo walker can spend the entire fairway off screen.
+        if (golfer.followStep) followLanding = null;
         if (golfer.detour && golfer.detourKind === "cart" && !reducedMotion) {
           followLanding = null;
           const host = staff.find(v => v.id === golfer.vendorId && v.guestId === golfer.id);
@@ -1021,7 +1032,9 @@ export function createLiveEntitiesSceneSystem(
           }
         } else {
           followLanding = null;
-          followCamera(golfer.x, golfer.y);
+          if (golfer.followStep) {
+            followCamera(golfer.x, golfer.y, { walking: true, elevation: deckHeightAt(golfer.x + .5, golfer.y + .5) });
+          } else followCamera(golfer.x, golfer.y);
         }
       }
     }
