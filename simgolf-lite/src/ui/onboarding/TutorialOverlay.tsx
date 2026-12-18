@@ -83,12 +83,17 @@ export function TutorialOverlay(props: {
     const frame = window.requestAnimationFrame(() => {
       const card = cardRef.current;
       if (!card) return;
+      // The player may already be adjusting the highlighted fee or budget.
+      // Preserve that input between the step change and this deferred focus.
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement && active.type === "range"
+        && active.closest(`[data-tutorial-target="${props.step.target}"]`)) return;
       const primary = card.querySelector<HTMLButtonElement>('[data-testid="tutorial-primary-action"]');
       const target = primary && !primary.disabled ? primary : focusableItems(card)[0] ?? card;
       target.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [props.step.id, inviting, watching]);
+  }, [props.step.id, props.step.target, inviting, watching]);
 
   useEffect(() => {
     // The transport disappears when the last shot finishes. Keep keyboard

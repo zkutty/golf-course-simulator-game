@@ -1332,9 +1332,24 @@ test("Classic completes three-hole public operations through weekly results and 
   await overlay(page).getByRole("button", { name: "Continue" }).click();
   await expectStep(page, "staffing");
   await page.getByRole("button", { name: /Staff level/ }).click();
+  // Put focus on the newly highlighted slider before the guide's next paint.
+  // Its deferred focus must not take the player's first arrow key.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('[data-testid="tutorial-overlay"][data-step-id="maintenance"]')) return;
+      observer.disconnect();
+      document.querySelector<HTMLInputElement>('[data-testid="management-maintenance-target"]')?.focus();
+    });
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-step-id"], childList: true });
+  });
   await overlay(page).getByRole("button", { name: "Continue" }).click();
   await expectStep(page, "maintenance");
-  await page.getByLabel(/Maintenance budget/).press("ArrowRight");
+  const maintenance = page.getByLabel(/Maintenance budget/);
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(maintenance).toBeFocused();
+  const budget = Number(await maintenance.inputValue());
+  await page.keyboard.press("ArrowRight");
+  await expect(maintenance).toHaveValue(String(budget + 50));
   await overlay(page).getByRole("button", { name: "Continue" }).click();
   await expectStep(page, "weekly-results");
   // Clear awards earned while opening the public course before settling the week.
