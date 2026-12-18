@@ -188,24 +188,32 @@ describe("hole marker scene ownership", () => {
   });
 
   it.each([0, 90, 180, 270] as const)("tends only the practice flag behind a bag at %i° and restores it on departure", rotation => {
-    const objects = container();
-    const scene = createHoleMarkersSceneSystem(container() as unknown as PIXI.Container, objects as unknown as PIXI.Container,
+    const decals = container(), objects = container();
+    const scene = createHoleMarkersSceneSystem(decals as unknown as PIXI.Container, objects as unknown as PIXI.Container,
       { createGraphics: () => graphics() as unknown as PIXI.Graphics });
     const green = { x: 12, y: 9 };
     scene.create?.(snapshot({ rotation, showMarkers: false, animationsEnabled: false, holes: [
       { ...HOLE, pinPositions: { B: green } }, { ...HOLE, id: "neighbor", pinPositions: { B: { x: 16, y: 9 } } },
     ] }));
     const [flag, other] = objects.children as ReturnType<typeof graphics>[];
+    const cup = decals.children[0] as ReturnType<typeof graphics>;
     const pin = tileCenterIso(green.x, green.y, 0, rotation);
     const bag = { x: pin.x - 5, y: pin.y - 22, width: 11, height: 18 };
+    flag.lineTo.mockClear();
     flag.poly.mockClear();
     other.poly.mockClear();
     scene.tick(10, [], undefined, [bag]);
+    expect(flag.lineTo).not.toHaveBeenCalled();
     expect(flag.poly).not.toHaveBeenCalled();
-    expect(flag.circle).toHaveBeenLastCalledWith(0, 0, 4.5);
+    expect(flag.circle).not.toHaveBeenCalled();
+    expect(cup.visible).toBe(true);
+    expect(cup.ellipse).toHaveBeenCalledWith(pin.x, pin.y, 3.2, 1.6);
     expect(other.poly).toHaveBeenCalled();
     scene.tick(20, [], undefined, []);
+    expect(flag.lineTo).toHaveBeenCalledWith(0, -46);
     expect(flag.poly).toHaveBeenCalled();
+    expect(decals.children[0]).toBe(cup);
+    expect(cup.clear).toHaveBeenCalledTimes(1);
     expect(scene.rebuildCount()).toBe(1);
     scene.destroy?.();
   });
