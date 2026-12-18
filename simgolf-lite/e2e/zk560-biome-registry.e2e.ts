@@ -34,13 +34,18 @@ test("ZK-560 new-game cards create a rendered game for every registered biome", 
       const text = window.render_game_to_text?.();
       return text ? JSON.parse(text).course?.theme : null;
     })).toBe(theme);
+    // Start each parcel in the same state, with the course facts disclosed.
+    const details = page.getByRole("button", { name: "Details", exact: true });
+    const skip = page.getByRole("button", { name: "Skip tutorial", exact: true });
+    if (theme === BIOME_KEYS[0]) await skip.click();
+    if (await details.getAttribute("aria-expanded") === "false") await details.click();
     // An empty route has a provisional rating. Missing holes must not give it
     // the low published slope of a beginner course.
-    await expect(page.getByText(`Everyday ${biome.label}`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`Everyday ${biome.label} · ★★☆☆☆`, { exact: true })).toBeVisible();
     for (const key of BIOME_KEYS) {
       const { label } = getBiomeDefinition(key);
-      await expect(page.getByText(`Beginner-friendly ${label}`, { exact: true })).toHaveCount(0);
-      if (key !== theme) await expect(page.getByText(`Everyday ${label}`, { exact: true })).toHaveCount(0);
+      await expect(page.getByText(`Beginner-friendly ${label}`, { exact: false })).toHaveCount(0);
+      if (key !== theme) await expect(page.getByText(`Everyday ${label}`, { exact: false })).toHaveCount(0);
     }
     const canvas = page.locator(".cc-pixi-stage canvas");
     await expect(canvas).toBeVisible();
