@@ -630,3 +630,15 @@ describe("short chips to a single-cell green", () => {
     expect(followUpIntent({ ...args, course: larger, snapshot, from, lie: "rough" }).target).toEqual(args.hole.green);
   });
 });
+
+it("advances beyond a reached layup and keeps a useful later waypoint", () => {
+  const course = recoveryCourse([]);
+  const hole = { ...course.holes[0], waypoints: [{ x: 17, y: 12 }, { x: 27, y: 12 }] };
+  const snapshot = liveCourseSnapshot({ course, teeSet: "member", pinRotation: "A", modernShotModel: true });
+  for (const x of [16, 17, 18]) {
+    const next = followUpIntent({ course, hole, from: { x, y: 12 }, lie: "fairway", capabilities: capabilities(),
+      personality, shotNumber: 2, snapshot });
+    expect(next.target.x).toBeCloseTo(27, 0);
+  }
+  expect(hole.waypoints[0].x).toBe(17);
+});

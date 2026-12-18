@@ -1,3 +1,5 @@
+import { clubhouseCompany } from "./clubhouseCompany";
+import { standingBag } from "./standingBag";
 import { walkingCompany } from "./walkingCompany";
 import { walkingStyle } from "./walkingStyle";
 import { initialNeeds, noticeNeeds, relieveNeeds, serviceBudget, updateNeeds, wantsSnack } from "./golferNeeds";
@@ -1100,6 +1102,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
       mood: g.mood,
       thought: g.thought,
       gait: walkingStyle(g),
+      patience: g.personality?.patience,
       readyClub: shot === "swing" && segKind === "pause" ? stroke?.motion?.identity.club : undefined,
       clubProgress: undefined,
       courseRemark: courseRemark(g, state.dayMinute),
@@ -1154,6 +1157,10 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
   }
   applyGreenHands(state.golfers, out, course);
   walkingCompany(state.golfers, out);
+  if (course) clubhouseCompany(state.golfers, out, entryPoint(course));
+  for (const [i, row] of out.entries()) {
+    row.standingBag = course && standingBag(course, state.golfers, state.golfers[i], row);
+  }
   return out;
 }
 

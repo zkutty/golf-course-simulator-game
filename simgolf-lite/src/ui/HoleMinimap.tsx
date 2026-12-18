@@ -33,6 +33,7 @@ interface HoleMinimapProps {
   thumbnail?: boolean;
   /** Normal gameplay may opt into the compact affordance without changing editor/overview defaults. */
   closed?: boolean;
+  following?: boolean;
 }
 
 function boundsFor(course: Course, hole?: Hole, holeIndex = 0): BoundingBox {
@@ -76,7 +77,7 @@ const subscribeToStaticViewport = () => () => {};
 const readStaticViewport = (): IsoCameraSnapshot | null => null;
 
 /** North-up isometric course overview and reusable per-hole thumbnail. */
-export function HoleMinimap({ course, hole, holeIndex = 0, viewport, golfersRef, onCenter, thumbnail = false, closed = false }: HoleMinimapProps) {
+export function HoleMinimap({ course, hole, holeIndex = 0, viewport, golfersRef, onCenter, thumbnail = false, closed = false, following = false }: HoleMinimapProps) {
   const view = useSyncExternalStore(
     viewport?.subscribe ?? subscribeToStaticViewport,
     viewport?.getSnapshot ?? readStaticViewport,
@@ -85,11 +86,16 @@ export function HoleMinimap({ course, hole, holeIndex = 0, viewport, golfersRef,
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const baseRef = useRef<HTMLCanvasElement | null>(null);
   const transformRef = useRef<MinimapTransform | null>(null);
-  const [collapsed, setCollapsed] = useState(closed);
+  // Keep a separate choice for the follow camera so the map cannot
+  // cover a partner at the shop or a ball coming to rest near the cup.
+  const [overviewClosed, setOverviewClosed] = useState(closed);
+  const [followClosed, setFollowClosed] = useState(true);
+  const collapsed = following ? followClosed : overviewClosed;
+  const setCollapsed = following ? setFollowClosed : setOverviewClosed;
   const [renderState, setRenderState] = useState<"loading" | "ready" | "error">("loading");
 
   useEffect(() => {
-    setCollapsed(closed);
+    setOverviewClosed(closed);
   }, [closed]);
 
   useEffect(() => {

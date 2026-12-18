@@ -1,3 +1,4 @@
+import { buildingAtTile, buildingEntranceCandidates } from "../models/buildings";
 import { walkExertion } from "./walkingStyle";
 import type { ConcessionType, Course, PinRotation, Point, TeeSet } from "../models/types";
 import type { GolferProfile } from "../sim/golferProfiles";
@@ -177,10 +178,14 @@ export function planFromHole(args: {
 }
 
 export function entryPoint(course: Course): Point {
-  return {
+  const gate = {
     x: Math.max(0, Math.min(course.width - 1, Math.round(course.width * LIVE.entry.xFrac))),
     y: Math.max(0, Math.min(course.height - 1, Math.round(course.height * LIVE.entry.yFrac))),
   };
+  // A building over the legacy gate would invalidate both route endpoints
+  // and force a straight walk through the clubhouse on arrival and exit.
+  const building = buildingAtTile(course, gate.x, gate.y);
+  return building ? buildingEntranceCandidates(course, building)[0] ?? gate : gate;
 }
 
 function lerp(a: Point, b: Point, t: number): Point {

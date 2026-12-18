@@ -339,6 +339,8 @@ export interface GolferRenderData {
   walkTalk?: boolean;
   readyClub?: string;
   clubProgress?: number;
+  standingBag?: Point;
+  patience?: number;
   courseRemark?: import("./courseEncounters").CourseRemark;
   speaker?: string;
   id: number;

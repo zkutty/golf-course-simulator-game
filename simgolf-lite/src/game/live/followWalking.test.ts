@@ -93,3 +93,25 @@ describe("public follow at walking pace", () => {
     expect(playerWalkSample(route, 1)).toMatchObject({ point: to, distance: 8 });
   });
 });
+
+it("keeps the bag down through a sigh and lets the more patient golfer move on first", () => {
+  const bag = { x: 1, y: 4 };
+  const hit = frame(golfer(2, { segKind: "flight", shot: "swing", ballMotion: motion("sand", true), standingBag: bag }));
+  const rest = (patience: number) => frame(golfer(2.3, { patience, ballMotion: motion("sand", false) }));
+  const quick = followInterval(ground(), 1, hit, rest(.9))!;
+  const long = followInterval(ground(), 1, hit, rest(.1))!;
+  expect(quick.duration).toBeLessThan(long.duration);
+  expect(long.sample(670).golfers[0].standingBag).toEqual(bag);
+  expect(quick.sample(670).golfers[0].standingBag).toBeUndefined();
+});
+
+it("reserves a composed cap tip for a routine finish", () => {
+  const ball = motion("green", true, "hole_out");
+  const finished = { ...ball, active: false, identity: { ...ball.identity, club: "Putter" } } as LiveBallMotionV1;
+  const hit = frame(golfer(2, { segKind: "pause", scoredHoles: 0, ballMotion: finished,
+    greenAction: { kind: "pickup", target: { x: 2, y: 4 }, progress: .98 } }));
+  for (const [patience, lastHoleDelta, kind] of [[.9, 0, "ack"], [.9, -1, "cheer"], [.2, 0, "cheer"], [.2, 2, "ack"]] as const) {
+    const rest = frame(golfer(2.1, { patience, lastHoleDelta, scoredHoles: 1 }));
+    expect(followInterval(ground(), 1, hit, rest)!.sample(250).golfers[0].followReaction?.kind).toBe(kind);
+  }
+});

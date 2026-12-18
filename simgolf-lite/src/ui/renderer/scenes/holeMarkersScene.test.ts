@@ -240,6 +240,13 @@ describe("hole marker scene ownership", () => {
     scene.tick(20, [{ ...golfer, x: 9 }]);
     expect(flag.poly).not.toHaveBeenCalled();
     expect(flag.circle).toHaveBeenCalledTimes(3);
+    const leaving = { ...golfer, currentHoleId: "other",
+      ballMotion: { identity: { holeId: HOLE.id! }, events: [{ kind: "hole_out" }] } };
+    scene.tick(25, [leaving]);
+    expect(flag.poly).not.toHaveBeenCalled();
+    scene.tick(26, [{ ...leaving, x: 14 }]);
+    expect(flag.poly).toHaveBeenCalled();
+    flag.poly.mockClear();
     scene.tick(30, [{ ...golfer, currentHoleId: "other" }]);
     expect(flag.poly).toHaveBeenCalled();
     flag.poly.mockClear();

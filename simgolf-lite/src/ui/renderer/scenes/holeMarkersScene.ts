@@ -8,7 +8,11 @@ import { drawTeeDeck, drawTeeWalk, teeWalkClearance } from "./teeDecks";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 
-type LivePosition = Point & { currentHoleId?: string; teeSet?: TeeSet };
+type LivePosition = Point & {
+  currentHoleId?: string;
+  teeSet?: TeeSet;
+  ballMotion?: { identity: { holeId: string }; events: readonly { kind: string }[] } | null;
+};
 
 const MARKER_LABEL = "hole-marker";
 const FLAG_LABEL = "hole-pin-flag";
@@ -116,7 +120,12 @@ export function createHoleMarkersSceneSystem(
         const nearby = (p: Point) => Math.hypot(pin.x - p.x, pin.y - p.y) <= 1.35;
         if (from && nearby(from)) return;
         if (golfers?.some(g => {
-          if (g.currentHoleId && hole.id && g.currentHoleId !== hole.id) return false;
+          if (g.currentHoleId && hole.id && g.currentHoleId !== hole.id) {
+            // Scoring advances the hole before the golfer finishes the
+            // acknowledgement and walks clear of the previous cup.
+            return g.ballMotion?.identity.holeId === hole.id
+              && g.ballMotion.events.at(-1)?.kind === "hole_out" && nearby(g);
+          }
           if (nearby(g)) return true;
           // From across the green, a golfer beyond the usual tending
           // radius can still sit directly behind the pole or pennant.

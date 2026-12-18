@@ -38,6 +38,7 @@ class FakeDisplay {
 }
 
 class FakeGraphics extends FakeDisplay {
+  rect = vi.fn().mockReturnThis();
   clear = vi.fn().mockReturnThis();
   circle = vi.fn().mockReturnThis();
   ellipse = vi.fn().mockReturnThis();
@@ -1255,4 +1256,26 @@ describe("quiet tee company rendering", () => {
       expect(g.shot).toBe("swing");
     } finally { scene.system.destroy!(); }
   });
+});
+
+it("grounds one pooled bag, hides it on pickup, and frees it with the golfer", () => {
+  const scene = fixture({ atlasReady: true });
+  const host = new SceneSystemHost([scene.system]);
+  const standing = golfer(1, { segKind: "pause", shot: "swing", standingBag: { x: 4, y: 5 } });
+  for (const rotation of [0, 90, 180, 270] as const) {
+    host.sync(snapshot(rotation + 1, { rotation }));
+    tick(scene, [standing]);
+    const bags = scene.objects.children.filter(c => c.label === "standing-golf-bag");
+    expect(bags).toHaveLength(1);
+    expect(bags[0].visible).toBe(true);
+    expect(bags[0].position).toMatchObject(tileCenterIso(4, 5, 2, rotation));
+    tick(scene, [{ ...standing, clubProgress: .5 }]);
+    expect(bags[0].visible).toBe(false);
+  }
+  const bag = scene.objects.children.find(c => c.label === "standing-golf-bag")!;
+  tick(scene, [golfer(1)]);
+  expect(bag.visible).toBe(false);
+  tick(scene, []);
+  expect(bag.destroy).toHaveBeenCalledTimes(1);
+  expect(scene.objects.children).not.toContain(bag);
 });

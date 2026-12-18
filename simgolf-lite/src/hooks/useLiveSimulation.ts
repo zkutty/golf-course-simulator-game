@@ -1,4 +1,5 @@
 import { walkingStyle } from "../game/live/walkingStyle";
+import { followStroke } from "../game/live/followStroke";
 import { followInterval } from "../game/live/followWalking";
 import { vendorFrames, type VendorFrame } from "../game/live/vendorPatrol";
 import { serviceHint } from "../game/live/golferNeeds";
@@ -734,15 +735,24 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
         intervalRef.current = undefined;
       }
       const carry = clockRemainderRef.current;
-      const clock = consumeClock(remaining, speedRef.current, carry);
+      const index = id == null ? -1 : live.golfers.findIndex(g => g.id === id);
+      const view = golfersRef.current[index];
+      const stroke = view?.shot ? followStroke(live.golfers[index], view) : undefined;
+      const scale = stroke?.scale ?? 1;
+      const clock = consumeClock(remaining * scale, speedRef.current, carry);
       if (id == null || !clock.steps) {
         clockRemainderRef.current = clock.remainderMinutes;
+        if (stroke && !clock.steps) {
+          const rows = golfersRef.current.slice();
+          rows[index] = stroke.sample(clock.remainderMinutes);
+          showPopulation(live, rows, readLivePopulation().vendors);
+        }
         advanceSteps(live, clock.steps);
         return;
       }
       // Stop at each actual step so a walk cannot consume a later address
       // or stretch the flight that precedes it, even on a slow frame.
-      remaining = Math.max(0, remaining - (FIXED_GAME_STEP_MINUTES - carry) * 1000 / LIVE.speed["1x"]);
+      remaining = Math.max(0, remaining - (FIXED_GAME_STEP_MINUTES - carry) * 1000 / LIVE.speed["1x"] / scale);
       clockRemainderRef.current = 0;
       const before = readLivePopulation();
       advanceSteps(live, 1);

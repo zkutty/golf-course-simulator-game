@@ -1,3 +1,4 @@
+import { paintStandingBag } from "./standingBagInk";
 import { practiceFigure } from "./practiceGolferInk";
 import { flagBounds, greenLabel, silhouette, type Box } from "./greenLayout";
 import { getPinPosition } from "../../../game/models/courseSetup";
@@ -75,6 +76,7 @@ function retainedImpactTerrain(motion: LiveBallMotionV1, kind: ShotMotionEventKi
 }
 
 interface GolferEntry {
+  bag?: PIXI.Graphics;
   remark?: { line: GolferRenderData["courseRemark"]; until: number };
   holder: PIXI.Container;
   ball: PIXI.Graphics;
@@ -326,6 +328,8 @@ export function createLiveEntitiesSceneSystem(
     entry.holder.parent?.removeChild(entry.holder);
     entry.ball.parent?.removeChild(entry.ball);
     entry.ballShadow.parent?.removeChild(entry.ballShadow);
+    entry.bag?.parent?.removeChild(entry.bag);
+    entry.bag?.destroy();
     entry.green?.figure.destroy();
     destroySceneSubtree(entry.holder);
     entry.ball.destroy();
@@ -626,6 +630,7 @@ export function createLiveEntitiesSceneSystem(
       entry.holder.position.set(center.x, center.y);
       const offscreen = center.x < cullBounds.left || center.x > cullBounds.right || center.y < cullBounds.top || center.y > cullBounds.bottom;
       entry.holder.visible = !offscreen;
+      if (entry.bag) entry.bag.visible = false;
       if (entry.refreshment) entry.refreshment.ink.visible = false;
       if (entry.green) entry.green.ink.visible = false;
       const serviceHost = golfer.detourKind === "cart" && golfer.detour === "service"
@@ -724,6 +729,9 @@ export function createLiveEntitiesSceneSystem(
           compactSwing: golfer.compactSwing,
           shortWalk: displayWalking || golfer.greenExit?.phase === "clearing" || golfer.shortWalk,
           watchingPartner: attention != null,
+          patience: !reducedMotion && !riding && !gestureHost && !golfer.detour && !golfer.vendorOffer
+            && !golfer.greenAction && !golfer.courseRemark && !waiting ? golfer.patience : undefined,
+          resting: (golfer.gait?.fatigue ?? 0) > .62,
           preShotPose,
           socialPose,
           socialProgress: response?.progress ?? golfer.socialProgress,
@@ -743,6 +751,19 @@ export function createLiveEntitiesSceneSystem(
             Object.assign(pose, gesture);
             atlasGesture = true;
           }
+        }
+        // The selection and long-stride frames already include the clubs.
+        if (golfer.standingBag && !gestureHost && !riding && !seated.has(golfer.id)
+          && !["choose", "walk", "stroll", "chat"].includes(pose.anim)) {
+          if (!entry.bag) {
+            entry.bag = createGraphics();
+            paintStandingBag(entry.bag);
+            layers.objects.addChild(entry.bag);
+          }
+          const foot = groundedGolferFrame(golfer.standingBag.x, golfer.standingBag.y, rotation, deckHeightAt);
+          entry.bag.position.set(foot.screen.x, foot.screen.y);
+          entry.bag.zIndex = foot.depth;
+          entry.bag.visible = true;
         }
         const frame = golferFrameName(sprite.variant, pose, false);
         if (frame !== sprite.lastFrame) {

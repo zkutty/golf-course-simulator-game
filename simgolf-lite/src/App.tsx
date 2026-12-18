@@ -3331,7 +3331,6 @@ export default function App() {
     // Derive these from the captured course only if someone reads the text.
     let textRatings: ReturnType<typeof deriveTextRatings> | undefined;
     const getTextRatings = () => (textRatings ??= deriveTextRatings());
-    const shotEvidenceInputsById = live.captureShotEvidenceInputs();
     const textSurfaceCareSummary = surfaceCareConditionSummary(course);
     const textGreenKeeping = greenKeepingOverview(course, world);
     const textSurfaceCareEvidence = observedSurfaceCareEvidence(course);
@@ -3350,7 +3349,7 @@ export default function App() {
         visibleEstateBounds: view?.bounds ?? null,
       };
     }
-    const renderText = () => JSON.stringify({
+    const serializeGame = (shotEvidenceInputsById: ReturnType<typeof live.captureShotEvidenceInputs>) => JSON.stringify({
       coordinateSystem: "tile coordinates; origin top-left, +x right, +y down",
       screen,
       screenBase: flow.base,
@@ -3825,6 +3824,11 @@ export default function App() {
           y: Number(golfer.y.toFixed(2)),
           segment: golfer.segKind,
           gait: golfer.gait,
+          standingBag: golfer.clubProgress == null ? golfer.standingBag : undefined,
+          followReaction: golfer.followReaction,
+          preShotPose: golfer.preShotPose,
+          socialPose: golfer.socialPose,
+          courseRemark: golfer.courseRemark,
           walkTalk: golfer.walkTalk ? golfer.courseRemark : undefined,
           clubSelection: golfer.clubProgress == null ? undefined : { club: golfer.readyClub, progress: golfer.clubProgress },
           greenExit: golfer.greenExit?.phase,
@@ -3846,6 +3850,9 @@ export default function App() {
         };
       }),
     });
+    // Sample the shot cursors alongside golfersRef when diagnostics are read.
+    // Copying every itinerary on each render stalls late-round animation.
+    const renderText = () => serializeGame(live.captureShotEvidenceInputs());
     window.render_game_to_text = renderText;
     window.advanceTime = live.advanceTime;
     return () => {
@@ -7087,6 +7094,7 @@ export default function App() {
             {!activeTutorial && <Suspense fallback={null}><HoleMinimap
               key={viewMode}
               course={activeOperatingCourse}
+              following={followSelected && !!live.status.selected}
               closed={viewMode === "COZY" && (workspace === "operate" || (course.theme === "parkland" && !course.holes.some(hole => hole.tee || hole.green)))}
               viewport={minimapViewport}
               golfersRef={live.golfersRef}

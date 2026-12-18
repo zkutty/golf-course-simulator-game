@@ -85,3 +85,16 @@ describe("M47 certification fixtures", () => {
     expect(settled.event?.winnerName).toBe(settled.event?.results?.[0]?.name);
   }, 120_000);
 });
+
+it("plays past the midpoint layups and physically finishes both opening visitors' 18 holes", () => {
+  const course = createM47CertificationCourse(18);
+  const world = { ...DEFAULT_WORLD, runSeed: 12160, week: 1, cash: 250000, reputation: 95, mode: "sandbox" as const };
+  const state = createLiveState(course, world, 0);
+  for (let i = 0; i < 1000 && !state.golfers.length; i++) stepLive(state, course, .05, world);
+  expect(state.golfers).toHaveLength(2);
+  for (const golfer of state.golfers) {
+    const holes = golfer.segments.filter(s => s.kind === "flight" && s.motion?.events.at(-1)?.kind === "hole_out")
+      .map(s => s.holeIndex);
+    expect(holes).toEqual(course.holes.map((_, i) => i));
+  }
+});

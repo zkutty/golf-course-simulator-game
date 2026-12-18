@@ -1396,7 +1396,13 @@ function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
     ? "recovery"
     : distance(args.from, target) <= 5 ? "approach" : "positional";
   const profile = profileFor(args.capabilities, args.course, snapshot);
-  const intent = buildIntent({ course: args.course, hole: { ...args.hole, tee: args.from, green: target }, kind, capabilities: args.capabilities, personality: args.personality, profile, snapshot });
+  // A routing waypoint is a layup on the way to the green. Never turn
+  // back to it or hit a minimum-power wood at it from the same landing area.
+  const remaining = distance(args.from, target);
+  const waypoints = args.hole.waypoints?.filter(point =>
+    distance(point, target) < remaining - 1 && distance(args.from, point) * snapshot.yardsPerTile > 35);
+  const intent = buildIntent({ course: args.course, hole: { ...args.hole, tee: args.from, green: target, waypoints },
+    kind, capabilities: args.capabilities, personality: args.personality, profile, snapshot });
   return withSelectedPreview({
     course: args.course,
     hole: args.hole,
