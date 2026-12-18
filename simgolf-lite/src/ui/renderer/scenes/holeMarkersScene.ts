@@ -3,9 +3,11 @@ import { getPinPosition, getTeeBox, resolveCourseSetup } from "../../../game/mod
 import { PIN_ROTATIONS, TEE_SETS, type Point, type TeeSet } from "../../../game/models/types";
 import { TILE_H, TILE_W, tileCenterIso } from "../../../game/render/iso";
 import { entityDepth } from "../../../game/render/objectPlacement";
-import { drawTeeDeck, drawTeeWalk, teeWalkClearance } from "./teeDecks";
+import { drawGreenExitSign, drawTeeDeck, drawTeeWalk, teeWalkClearance } from "./teeDecks";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
+
+import { greenExitSigns } from "./teeWayfinding";
 
 type LivePosition = Point & { currentHoleId?: string; teeSet?: TeeSet };
 
@@ -176,6 +178,9 @@ export function createHoleMarkersSceneSystem(
             drawCup(snapshot, pin, active ? 1 : 0.28);
           }
         }
+      }
+      for (const sign of greenExitSigns(snapshot)) {
+        drawGreenExitSign(acquireMarker(), snapshot, sign.point, sign.tee, sign.number);
       }
       if (snapshot.draftTee) drawTeeDeck(acquireMarker(), snapshot, snapshot.draftTee, snapshot.draftGreen, snapshot.selectedTeeSet ?? "member", true, null, true);
       if (snapshot.draftGreen) drawMarker(snapshot, snapshot.draftGreen, 0x1b5e20, 0.55);

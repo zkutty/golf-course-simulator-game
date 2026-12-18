@@ -1,3 +1,4 @@
+import { committedPlacement } from "./game/render/committedPlacement";
 import { editorMinimapView, editorShotSetupView, editorShotView } from "./game/editor/shotView";
 import { movingTool, type PlacementContext, type PlacementReceipt } from "./game/render/placementFeedback";
 import { resetPathPreviewTelemetry } from "./game/render/pathPreviewTelemetry";
@@ -620,12 +621,7 @@ export default function App() {
       }
     }
     if (next.course !== previous.course) {
-      const placed = action.type === "PLACE_DECORATION" ? action.decoration
-        : action.type === "PAINT_TILES" ? action.tiles.at(-1)
-        : action.type === "PLACE_OBSTACLE" || action.type === "PLACE_BUILDING" ? action : undefined;
-      placementReceipt.current = placed ? {
-        x: placed.x, y: placed.y, cost: previous.world.cash - next.world.cash, at: performance.now(),
-      } : null;
+      placementReceipt.current = committedPlacement(previous, next, action, performance.now());
     }
     if (action.type === "NEW_GAME" || action.type === "LOAD_GAME") {
       setSiteToReview(null);

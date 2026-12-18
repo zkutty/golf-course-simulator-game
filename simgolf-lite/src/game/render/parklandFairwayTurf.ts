@@ -121,8 +121,8 @@ export function parklandFairwayCollar(
       for (const green of finishingGreens) {
         approach = Math.max(approach, 1 - smoothstep(0.75, 3.5, Math.hypot(point.x - green.x, point.y - green.y)));
       }
-      const outside = Math.min(clearance, 0.31 + 0.11 * drift + 0.007 * grain + 0.075 * approach);
-      const inside = Math.min(clearance, 0.16 - 0.025 * drift + 0.008 * grain);
+      const outside = Math.min(clearance, 0.35 + 0.11 * drift + 0.007 * grain + 0.075 * approach);
+      const inside = Math.min(clearance, 0.13 - 0.025 * drift + 0.008 * grain);
       const outer = project({
         x: Math.max(0, Math.min(width, point.x + dy / length * outside)),
         y: Math.max(0, Math.min(height, point.y - dx / length * outside)),
@@ -155,18 +155,20 @@ function smoothstep(lo: number, hi: number, value: number): number {
 }
 
 export function parklandMowingBandsPixel(phase: number, standardColorVision: boolean, narrowness = 0): [number, number, number, number] {
-  // Narrow cuts should read as one mown route with a gentle change in nap,
-  // rather than disconnected blocks. Keep broad fairways and a11y intact.
+  // Both nap directions carry a warm short-cut body above the meadow.
+  // This value floor survives overview downsampling on one-cell approaches;
+  // alternating nap remains a single world-phase pass without a tile grid.
+  // Accessibility retains its established neutral contrast.
   const narrow = standardColorVision ? Math.max(0, Math.min(1, narrowness)) : 0;
-  const light = standardColorVision ? [170, 194, 109] : [245, 245, 245];
-  const dark = standardColorVision ? [54, 111, 58] : [46, 46, 46];
+  const light = standardColorVision ? [181, 207, 124] : [245, 245, 245];
+  const dark = standardColorVision ? [103, 151, 77] : [46, 46, 46];
   const transition = 0.21 + 0.17 * narrow;
   const mix = smoothstep(-transition, transition, Math.cos(phase * Math.PI * 2));
   return [
     Math.round(dark[0] + (light[0] - dark[0]) * mix),
     Math.round(dark[1] + (light[1] - dark[1]) * mix),
     Math.round(dark[2] + (light[2] - dark[2]) * mix),
-    standardColorVision ? Math.round(65 - 10 * narrow) : 48,
+    standardColorVision ? Math.round(102 - 14 * narrow) : 48,
   ];
 }
 
@@ -178,6 +180,6 @@ export function parklandCollarPixel(across: number, along: number, standardColor
   const alpha = Math.round(strength * ends * (standardColorVision ? 194 : 80));
   const cut = smoothstep(0.38, 0.84, across);
   return standardColorVision
-    ? [Math.round(72 + 24 * cut), Math.round(133 + 18 * cut), Math.round(66 + 10 * cut), alpha]
+    ? [Math.round(85 + 29 * cut), Math.round(145 + 20 * cut), Math.round(70 + 13 * cut), alpha]
     : [105, 105, 105, alpha];
 }

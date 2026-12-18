@@ -46,7 +46,27 @@ export interface PlacementFeedback {
   nearbyPin?: ReturnType<typeof nearbyPinForTree>;
   treeBed?: TreeBed;
 }
-export type PlacementReceipt = Point & { cost: number; at: number };
+export type PlacementReceipt = Point & {
+  cost: number;
+  at: number;
+  /** Only tiles actually changed by a successful commit; never preview/excluded tiles. */
+  tiles?: readonly Point[];
+  kind?: "landscape" | "paint" | "markers";
+};
+
+/** Bounded, deterministic coverage of a committed stroke, retained once per receipt. */
+export function placementRewardTiles(receipt: PlacementReceipt): readonly Point[] {
+  const tiles = receipt.tiles;
+  if (!tiles?.length) return [{ x: receipt.x, y: receipt.y }];
+  const count = Math.min(64, tiles.length);
+  return Array.from({ length: count }, (_, i) => tiles[Math.floor(i * (tiles.length - 1) / Math.max(1, count - 1))]);
+}
+
+export function placementRewardFrame(age: number, animated: boolean) {
+  if (age < 0 || age >= 760) return null;
+  const progress = age / 760;
+  return { progress: animated ? progress : 0, alpha: animated ? (1 - progress) * .34 : .18 };
+}
 
 /** Read-only quote. Existing items use remove/modify semantics, never a purchase ghost. */
 export function placementFeedback(course: Course, { x, y }: Point, context: PlacementContext): PlacementFeedback | null {

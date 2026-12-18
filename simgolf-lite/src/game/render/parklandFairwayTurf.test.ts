@@ -37,7 +37,7 @@ describe("Parkland fairway finish", () => {
     const light = parklandMowingBandsPixel(0, true);
     const dark = parklandMowingBandsPixel(0.5, true);
     expect(parklandMowingBandsPixel(100, true)).toEqual(light);
-    expect(light[1] - dark[1]).toBeGreaterThan(70);
+    expect(light[1] - dark[1]).toBeGreaterThan(50);
     expect(light[3]).toBe(dark[3]);
   });
 
@@ -57,6 +57,18 @@ describe("Parkland fairway finish", () => {
     const wideAlpha = parklandMowingBandsPixel(0, true, 0)[3];
     expect(narrowAlpha / wideAlpha).toBeGreaterThan(.8);
     expect(narrowAlpha / wideAlpha).toBeLessThan(.9);
+  });
+
+  it("keeps a continuous short-cut body above meadow at overview in both nap directions", () => {
+    // Representative meadow values include the brighter open-ground patches.
+    // At a narrow route's dark nap the cut must still lift, not disappear.
+    for (const narrowness of [0, .5, 1]) {
+      for (const meadow of [85, 105, 120]) {
+        const dark = parklandMowingBandsPixel(.5, true, narrowness);
+        const composite = meadow + (dark[1] - meadow) * dark[3] / 255;
+        expect(composite - meadow).toBeGreaterThan(10);
+      }
+    }
   });
 
   it("builds one tightly sampled, softly feathered collar on the natural exterior", () => {
@@ -99,8 +111,8 @@ describe("Parkland fairway finish", () => {
     const light = parklandMowingBandsPixel(0, true, frame.narrowness);
     const dark = parklandMowingBandsPixel(0.5, true, frame.narrowness);
     const contrast = (light[1] - dark[1]) * light[3] / 255;
-    expect(contrast).toBeGreaterThan(16);
-    expect(contrast).toBeLessThan(19);
+    expect(contrast).toBeGreaterThan(18);
+    expect(contrast).toBeLessThan(21);
     // The striped nap stays legible, but the transition now begins before
     // the old plateau ends, so narrow approaches don't become hard blocks.
     expect(parklandMowingBandsPixel(.20, true, 1)[1]).toBeLessThan(light[1]);

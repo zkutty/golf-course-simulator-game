@@ -1,6 +1,6 @@
 import type { Graphics } from "pixi.js";
 import { isOwnedTile } from "../../../game/estate/estate";
-import { buildingFootprintSet } from "../../../game/models/buildings";
+import { blockedMarkerTiles } from "./teeWayfinding";
 import { getPinPosition, getTeeBox } from "../../../game/models/courseSetup";
 import { PIN_ROTATIONS, TEE_SETS, type Point, type TeeSet } from "../../../game/models/types";
 import { worldToIso } from "../../../game/render/iso";
@@ -20,13 +20,7 @@ const digits = ["75557","26227","71747","71717","55711","74717","74757","71111",
 export function teeWalkClearance(s: RenderSnapshot) {
   const { course: c, effectiveTiles } = s;
   const key = (p: Point) => p.y * c.width + p.x;
-  const blocked = buildingFootprintSet(c);
-  for (const item of s.obstacles) blocked.add(key(item));
-  for (const item of c.decorations ?? []) blocked.add(key(item));
-  for (const a of c.property?.assets ?? []) {
-    for (const point of a.route?.points ?? []) blocked.add(key(point));
-    for (const point of a.pedestrianRoute?.points ?? []) blocked.add(key(point));
-  }
+  const blocked = blockedMarkerTiles(s);
   const reserved = new Map<number, number>();
   for (const [index, hole] of s.holes.entries()) {
     for (const set of TEE_SETS) {
@@ -82,15 +76,15 @@ export function drawTeeWalk(g: Graphics, s: RenderSnapshot, a: Point, b: Point) 
   g.stroke({ width: 6, cap: "round", join: "round", color: colors.sun, alpha: .28 });
 }
 
-function numberSign(g: Graphics, base: Point, number: number, color: number) {
+export function numberSign(g: Graphics, base: Point, number: number, color: number) {
   const text = String(number), { x, y } = base;
-  const half = 4 * text.length + 3;
+  const half = 4.8 * text.length + 3;
   g.ellipse(x + 2, y + .3, 5, 1.7);
   g.fill({ color: 0x20331c, alpha: .48 });
   g.moveTo(x, y);
   g.lineTo(x, y - 10);
   g.stroke({ width: 3, color: 0x604425 });
-  g.poly([x - half, y - 6, x - half, y - 18, x, y - 20, x + half, y - 18, x + half, y - 6]);
+  g.poly([x - half, y - 6, x - half, y - 21, x, y - 23, x + half, y - 21, x + half, y - 6]);
   g.fill(color);
   g.stroke({ width: 1.4, color: 0xf5d49a });
   // Simple vector lettering on the same pooled decal as the deck. No text
@@ -99,8 +93,8 @@ function numberSign(g: Graphics, base: Point, number: number, color: number) {
     const glyph = digits[Number(text[i])];
     for (let row = 0; row < 5; row++) for (let col = 0; col < 3; col++) {
       if (!(Number(glyph[row]) & (4 >> col))) continue;
-      const left = x - text.length * 4 + 1 + i * 8 + col * 2, top = y - 17 + row * 2;
-      g.poly([left, top, left + 2, top, left + 2, top + 2, left, top + 2]);
+      const left = x - text.length * 4.8 + 1.2 + i * 9.6 + col * 2.4, top = y - 20 + row * 2.4;
+      g.poly([left, top, left + 2.4, top, left + 2.4, top + 2.4, left, top + 2.4]);
     }
   }
   g.fill(0xfff6d8);
@@ -177,4 +171,21 @@ export function drawTeeDeck(g: Graphics, s: RenderSnapshot, tee: Point, target: 
     const l = local(-.86,-.98), r = local(-.86,.98);
     numberSign(g, l.y < r.y ? l : r, sign, ink);
   }
+}
+
+/** A compact numbered timber fingerpost, with its arrow projected into the
+ * current camera bearing rather than assuming screen-right means next. */
+export function drawGreenExitSign(g: Graphics, s: RenderSnapshot, point: Point, tee: Point, number: number) {
+  const base = worldToIso(point.x + .5, point.y + .5, s.surfaceHeightAt(point.x + .5, point.y + .5), s.rotation);
+  const target = worldToIso(tee.x + .5, tee.y + .5, s.surfaceHeightAt(tee.x + .5, tee.y + .5), s.rotation);
+  numberSign(g, base, number, 0x294b39);
+  const dx = target.x - base.x, dy = target.y - base.y, len = Math.hypot(dx, dy);
+  if (len < 1) return;
+  const ux = dx / len, uy = dy / len;
+  const x = base.x + ux * 15, y = base.y - 12 + uy * 15;
+  g.moveTo(base.x + ux * 10, base.y - 12 + uy * 10);
+  g.lineTo(x, y);
+  g.stroke({ width: 2, color: 0xf5d49a });
+  g.poly([x + ux * 4, y + uy * 4, x - uy * 3, y + ux * 3, x + uy * 3, y - ux * 3]);
+  g.fill(0xf5d49a);
 }

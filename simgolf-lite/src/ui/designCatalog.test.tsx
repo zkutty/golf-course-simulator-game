@@ -390,6 +390,9 @@ describe("compact studio palette", () => {
     const html = renderToStaticMarkup(<DesignDock {...props} />);
     expect(html).toContain("Move tee");
     expect(html).toContain("Move flag");
+    const cards = [...html.matchAll(/data-testid="design-card-terrain-([^"]+)"/g)].map(match => match[1]);
+    expect(cards.slice(0, 3)).toEqual(["fairway", "green", "rough"]);
+    expect(cards).not.toContain("tee");
     expect(html).toContain("Green turf");
     expect(html).toContain("Changes grass only");
     expect(html).toContain('data-testid="design-affordability"');

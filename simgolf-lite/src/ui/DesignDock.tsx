@@ -388,8 +388,16 @@ export function DesignDock(props: DesignDockProps) {
     Partial<Record<DesignCategory, string>>
   >(() => ({ [selectedCategory]: props.selectedItemId }));
   const longPressRef = useRef<number | null>(null);
+  // Once the flag is down, make its putting surface reachable alongside
+  // Fairway, including on phones where later cards start off screen.
+  const shapingGreen = category === "terrain" && props.holeTools?.hasFlag && !markerActive;
   const items = props.catalog[category].filter((item) => !studio || category !== "terrain"
+    || (shapingGreen && item.terrain === "green")
     || moreSurfaces || ["fairway", "rough", "sand", "water", "path"].includes(item.terrain ?? ""));
+  if (shapingGreen) {
+    const green = items.findIndex(item => item.terrain === "green");
+    if (green > 1) items.splice(1, 0, ...items.splice(green, 1));
+  }
   const focusedItemId = items.some(
       (item) => item.id === focusedItemIds[category],
     )

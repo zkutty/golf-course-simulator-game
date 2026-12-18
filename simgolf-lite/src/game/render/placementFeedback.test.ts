@@ -5,7 +5,7 @@ import { createNewGame } from "../gen/newGame";
 import { defaultObstaclePlantId } from "../models/plantRegistry";
 import type { Terrain } from "../models/types";
 import { treeBeds, treeCareTiles } from "../geometry/treeFootprint";
-import { movingTool, placementFeedback, type PlacementContext } from "./placementFeedback";
+import { movingTool, placementFeedback, placementRewardTiles, placementRewardFrame, type PlacementContext } from "./placementFeedback";
 
 const state = { ...DEFAULT_STATE, ...createNewGame({ theme: "parkland", mode: "sandbox", courseName: "First Fairway",
   seed: 424242, experienceProfile: "classic", economicPressure: "balanced" }) };
@@ -105,5 +105,29 @@ describe("placement feedback", () => {
     const preview = placementFeedback(state.course, at, { ...context, tool: {kind:"decor", item:decoration, free:false} });
     const next = applyAction(state, { type: "PLACE_DECORATION", decoration });
     expect(preview).toMatchObject({ flip:true, valid:true, cost:state.world.cash-next.world.cash });
+  });
+});
+
+
+describe("committed landscape reward", () => {
+  it("covers both ends of a long drag with bounded work and leaves the receipt unchanged", () => {
+    const tiles = Array.from({ length: 2000 }, (_, x) => ({ x, y: 7 }));
+    const receipt = { x: 1999, y: 7, cost: 250, at: 0, tiles };
+    const before = structuredClone(receipt);
+    const reward = placementRewardTiles(receipt);
+    expect(reward).toHaveLength(64);
+    expect(reward[0]).toEqual(tiles[0]);
+    expect(reward.at(-1)).toEqual(tiles.at(-1));
+    expect(receipt).toEqual(before);
+    expect(placementRewardTiles({ x: 2, y: 3, cost: 0, at: 0 })).toEqual([{ x: 2, y: 3 }]);
+  });
+  it("uses only committed points and settles completely, with static reduced motion feedback", () => {
+    const tiles = [{ x: 1, y: 2 }, { x: 4, y: 5 }];
+    expect(placementRewardTiles({ x: 4, y: 5, cost: 1, at: 0, tiles })).toEqual(tiles);
+    expect(placementRewardFrame(-1, true)).toBeNull();
+    expect(placementRewardFrame(760, true)).toBeNull();
+    expect(placementRewardFrame(0, true)!.alpha).toBeGreaterThan(placementRewardFrame(600, true)!.alpha);
+    expect(placementRewardFrame(0, false)).toEqual(placementRewardFrame(600, false));
+    expect(placementRewardFrame(600, false)!.progress).toBe(0);
   });
 });

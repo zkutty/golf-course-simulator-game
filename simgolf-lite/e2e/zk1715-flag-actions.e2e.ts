@@ -218,3 +218,23 @@ test("ZK-1718 · finish the ninth fairway to celebrate and watch the first paid 
   expect((await read(page)).starts).toBeGreaterThan(0);
   await expect(milestone).toBeHidden();
 });
+
+test("ZK-1719 · a saved flag exposes green turf within thumb reach without moving the pin", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await placeFirstHole(page, true);
+  await page.getByTestId("flag-dismiss").tap();
+  const expand = page.getByRole("button", { name: "Expand design dock" });
+  if (await expand.isVisible()) await expand.tap();
+  const green = page.getByTestId("design-card-terrain-green");
+  await expect(page.getByTestId("design-more-surfaces")).toHaveAttribute("aria-expanded", "false");
+  await expect(green).toBeInViewport({ ratio: 1 });
+  const before = await read(page);
+  await green.tap();
+  await expect(page.getByTestId("design-turf-only-warning")).toBeVisible();
+  await page.getByRole("button", { name: "Collapse design dock" }).tap();
+  await expect.poll(async () => (await project(page, 75, 104)).clear).toBe(true);
+  const point = await project(page, 75, 104);
+  await page.touchscreen.tap(point.x, point.y);
+  await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState().tiles.filter(t => t === "green").length)).toBe(2);
+  expect(await read(page)).toMatchObject({ hole: before.hole, cash: before.cash - 300, starts: 0 });
+});
