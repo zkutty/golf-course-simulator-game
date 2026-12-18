@@ -26,12 +26,18 @@ for (const theme of themes) test(`placeable catalog remains visible on mobile in
   await waitForLegacyBiomeFixture(page, { theme, courseName: `M22 ${theme} Visual Release Club`, decorationCount: 11 });
   await page.waitForFunction(() => Boolean(window.__coursecraftPixiTest));
   await page.evaluate(() => window.__coursecraftTest!.setGraphicsQualityFixture("medium"));
-  for (let i = 0; i < 8 && await page.getByTestId("achievement-toast").isVisible(); i++) {
-    await page.getByTestId("achievement-toast").click();
+  const toast = page.getByTestId("achievement-toast");
+  // The optional notification can expire between a visibility check and a click.
+  for (let i = 0; i < 8 && await toast.isVisible(); i++) {
+    await toast.evaluateAll(nodes => (nodes[0] as HTMLElement | undefined)?.click());
   }
-  await expect(page.getByTestId("achievement-toast")).toBeHidden();
+  await expect(toast).toBeHidden();
+  // Compact Parkland starts closed to keep the first flag placement unobstructed.
+  const openMap = page.locator(".cc-minimap-toggle");
+  if (theme === "parkland") await openMap.click();
+  await expect(page.locator(".cc-minimap")).toHaveAttribute("data-render-state", "ready");
   await page.locator(".cc-minimap-collapse").click();
-  await expect(page.locator(".cc-minimap-toggle")).toBeVisible();
+  await expect(openMap).toBeVisible();
   const canvas = page.locator(".cc-pixi-stage canvas");
   await expect(canvas).toBeVisible();
   const captures: Array<Record<string, unknown>> = [];
