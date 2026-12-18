@@ -451,8 +451,14 @@ export async function loadAtlases(
     if (import.meta.env.DEV) {
       console.warn("[atlas] M35 bundle manifest unavailable; loading legacy atlases", error);
     }
-    await loadLegacyAtlases();
+    // The scene still uses the terrain runtime with legacy textures. A
+    // missing manifest can fail before the normal path imports that runtime.
+    const [runtime] = await Promise.all([
+      import("../game/render/parklandComposable"),
+      loadLegacyAtlases(),
+    ]);
     if (requestId !== activeLoadRequest) return superseded();
+    parklandComposableRuntime = runtime;
     // Publish one explicit procedural/legacy generation rather than leaving
     // a prior biome bundle selected behind a newly requested course context.
     setActiveBundleKey(null);

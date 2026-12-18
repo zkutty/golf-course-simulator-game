@@ -108,9 +108,10 @@ export function usePlayerShotPlayback(options: PlaybackOptions) {
     const driver = createPlayerShotPlaybackDriver(pending, round.shotPresentation, round.course, round);
     const initialFrame = driver.frame();
     frameRef.current = initialFrame;
-    // On reload the React clock can start well before Pixi has a scene.
-    // Preserve the exact restored pose until the renderer consumes it once.
-    firstPaintRef.current = initialFrame.fairway || initialFrame.outcome ? initialFrame : null;
+    // The restored cursor can precede the canvas. Keep the saved pose until
+    // the renderer consumes it or the existing paint fallback expires.
+    const resumedMotion = initialFrame.progress > 0 && !initialFrame.complete;
+    firstPaintRef.current = resumedMotion || initialFrame.fairway || initialFrame.outcome ? initialFrame : null;
     const paintDeadline = performance.now() + 3000;
     let lastTime: number | null = null;
     let request = 0;

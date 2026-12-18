@@ -653,7 +653,12 @@ test("midflight autosave reload resumes the same retained shot without rescoring
   expect(reloadSlotAttached, "Original saved slot attached within 20 normal steps").toBe(true);
   remainingReloadPublicationBudget();
   await page.getByTestId(`save-slot-${saved.id}`).getByRole("button", { name: "Load", exact: true }).click();
-  await clock.acquireRestoredIdentity(paused.shotId);
+  const firstRestored = await clock.acquireRestoredIdentity(paused.shotId);
+  expect(firstRestored.logicalMs).toBeLessThanOrEqual(128);
+  expect(firstRestored.frame.progress).toBe(saved.round.shotPresentation.progress);
+  const firstPose = sampleRetainedShotMotion(motion, firstRestored.frame.motionProgress)!;
+  expect(firstRestored.frame.point).toEqual(firstPose.point);
+  expect(firstRestored.frame.heightYards).toBe(firstPose.heightYards);
   const resumedPause = await clock.nativePause();
   const resumed = resumedPause.frame;
   if (!resumed) throw new Error("Actual paused resumed shot diagnostics are required");
@@ -688,7 +693,7 @@ test("midflight autosave reload resumes the same retained shot without rescoring
   })).toEqual(motion);
   expect(completed.recentTrace.physicalRest).toEqual(motion.physicalRest.point);
   await page.screenshot({ path: info.outputPath("midflight-reloaded-rest.png"), fullPage: true });
-  writeFileSync(info.outputPath("reload-evidence.json"), JSON.stringify({ saved, paused, resumed, completed, viewport: page.viewportSize(), errors }, null, 2));
+  writeFileSync(info.outputPath("reload-evidence.json"), JSON.stringify({ saved, paused, firstRestored, resumed, completed, viewport: page.viewportSize(), errors }, null, 2));
   expect(errors).toEqual([]);
   await clock.finalize();
 });

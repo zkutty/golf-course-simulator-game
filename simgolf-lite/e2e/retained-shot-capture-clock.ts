@@ -1,4 +1,4 @@
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { errors, expect, type Page, type TestInfo } from "@playwright/test";
 import { PLAYER_SHOT_CONTACT_FRACTION, playerShotDurationMs } from "../src/game/playerPro/shotPlayback";
 import type { PlayerShotRenderDiagnostics } from "../src/ui/renderer/scenes/overlaysDiagnosticsScene";
 
@@ -132,14 +132,39 @@ export class RetainedShotCaptureClock {
   }
 
   async acquireRestoredIdentity(shotId: string) {
-    for (let step = 0; step < 8; step++) {
+    const wallDeadline = performance.now() + 5000;
+    const remainingWallTime = () => {
+      const remaining = wallDeadline - performance.now();
+      if (remaining <= 0) throw new Error("Saved shot renderer did not publish within 5000 wall milliseconds");
+      return remaining;
+    };
+    // IndexedDB, module downloads and image decoding run on real time.
+    // Let those prerequisites finish without spending any logical frames.
+    await expect(this.page.getByTestId("save-load-screen")).toHaveCount(0, { timeout: remainingWallTime() });
+    const canvas = this.page.locator(".cc-pixi-stage canvas");
+    for (let step = 0; step <= 8; step++) {
+      remainingWallTime();
       const state = await publicState(this.page);
-      const actual = await frame(this.page);
-      if (state.screenBase === "in-game" && state.modal === null && !state.paused && actual?.shotId === shotId) return;
-      const round = state.playerPro.activeRound;
+      const round = state.playerPro?.activeRound;
       if (round?.pendingShot && round.pendingShot.id !== shotId) throw new Error("Restored pending carrier has a different identity");
       if (round?.presentation && round.presentation.shotId !== shotId) throw new Error("Restored driver has a different identity");
+      const restoredScreen = state.screenBase === "in-game" && state.modal === null && !state.paused;
+      if ((restoredScreen || state.screenBase === "loading") && await canvas.count() === 0) {
+        try {
+          await canvas.waitFor({ state: "attached", timeout: Math.min(64, remainingWallTime()) });
+        } catch (error) {
+          // Canvas initialization can itself need another scheduled callback.
+          if (!(error instanceof errors.TimeoutError)) throw error;
+        }
+      }
+      const actual = await frame(this.page);
+      remainingWallTime();
+      if (restoredScreen && round?.phase === "flight" && round.pendingShot?.id === shotId
+        && round.presentation?.shotId === shotId && actual?.shotId === shotId) {
+        return { frame: actual, logicalMs: step * 16 };
+      }
       if (actual && actual.shotId !== shotId && step >= 2) throw new Error("Restored renderer has a different shot identity");
+      if (step === 8) break;
       await this.run(16, "restore actual frame after native Load; no reinstall/reseed");
     }
     throw new Error("Restored identity not acquired within 128 logical milliseconds");

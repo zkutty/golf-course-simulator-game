@@ -37,6 +37,7 @@ import {
   getLandscapeMaterialField,
   isActiveOpaqueParklandField,
   getParklandComposableField,
+  getParklandComposableRuntime,
   getPathMaterialField,
   getPropFrame,
   getSeasonalFrame,
@@ -163,6 +164,18 @@ describe("incremental biome atlas loading", () => {
       status: "activated", context: { bundleKey: "links:medium" },
     });
     expect(assetsLoad.mock.calls.filter(([url]) => String(url).includes("terrain-links-medium."))).toHaveLength(2);
+  });
+
+  it("installs the terrain runtime when a missing manifest activates the legacy atlas", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 503 })));
+    await expect(prefetchCourseBaseAtlas("parkland", "high")).rejects.toThrow("manifest request failed (503)");
+    expect(getParklandComposableRuntime()).toBeNull();
+
+    expect(await loadAtlases("parkland", "high")).toMatchObject({
+      status: "fallback", context: { biome: "parkland", overlayKey: null },
+    });
+    expect(assetsLoad).toHaveBeenCalledWith("/atlases/terrain.json");
+    expect(getParklandComposableRuntime()?.buildTerrainPresentationDiagnostics).toBeTypeOf("function");
   });
 
   it("loads only the selected base and current seasonal overlay", async () => {
