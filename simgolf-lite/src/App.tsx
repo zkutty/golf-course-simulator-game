@@ -3982,6 +3982,21 @@ export default function App() {
     };
     window.__coursecraftTest = {
       getWatchedShot: live.getWatchedShot,
+      // Poll only the Watch HUD while filming. Serializing the full simulation
+      // on every frame sample can itself trip the Auto quality controller.
+      getWatchSample: () => {
+        const { selected, dayMinute, onCourse, roundsToday, pace } = live.status;
+        return {
+          quality: resolvedGraphicsQuality, speed: live.speed, dayMinute, onCourse, roundsToday,
+          groups: pace.groupsOnCourse, following: followSelected ? live.selectedId : null,
+          watchedShot: live.getWatchedShot(),
+          golfer: selected ? {
+            id: selected.id, currentHole: selected.currentHole, scoredHoles: selected.scoredHoles,
+            strokes: selected.strokes, scoreToPar: selected.scoreToPar, spent: selected.spent,
+            scores: selected.holeStrokes.slice(0, selected.scoredHoles),
+          } : null,
+        };
+      },
       stabilityRuntime: () => ({
         dev: import.meta.env.DEV,
         prod: import.meta.env.PROD,
@@ -5082,7 +5097,7 @@ export default function App() {
     return () => {
       delete window.__coursecraftTest;
     };
-  }, [dispatch, dirty, flow.base, flow.modal, flow.paused, gameSession, live, pendingLoadingContext, pendingWeekReport, redoTerrainEdit, runSeasonCommand, screen, selectWorkspace, setWorld, t, tutorialProgress, undoTerrainEdit]);
+  }, [dispatch, dirty, flow.base, flow.modal, flow.paused, followSelected, gameSession, live, pendingLoadingContext, pendingWeekReport, redoTerrainEdit, resolvedGraphicsQuality, runSeasonCommand, screen, selectWorkspace, setWorld, t, tutorialProgress, undoTerrainEdit]);
 
   function newGameFromMenu() {
     void audio.unlock();

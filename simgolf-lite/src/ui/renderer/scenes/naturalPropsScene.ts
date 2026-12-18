@@ -494,40 +494,62 @@ function createFallbackObstacleTexture(
 
   if (type === "tree") {
     context.fillStyle = trunk;
-    context.fillRect(29, 35, 6, 22);
+    context.fillRect(29, 31, 6, 33);
+    context.strokeStyle = trunk;
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(32, 43);
+    context.lineTo(19, 24);
+    context.moveTo(32, 39);
+    context.lineTo(45, 20);
+    context.stroke();
     const conifer = /pine|fir/.test(frame);
     if (conifer) {
-      context.fillStyle = dark;
-      context.beginPath();
-      context.moveTo(32, 5);
-      context.lineTo(16, 42);
-      context.lineTo(48, 42);
-      context.closePath();
-      context.fill();
-      context.fillStyle = mid;
-      context.beginPath();
-      context.moveTo(32, 11);
-      context.lineTo(21, 35);
-      context.lineTo(43, 35);
-      context.closePath();
-      context.fill();
-      context.fillStyle = light;
-      context.beginPath();
-      context.moveTo(29, 13);
-      context.lineTo(25, 29);
-      context.lineTo(33, 27);
-      context.closePath();
-      context.fill();
+      // Tiered, uneven branch tips keep a recognisable evergreen silhouette
+      // at a distance. These marks are baked once per species, never per tick.
+      for (const [top, baseY, reach] of [[3, 22, 9], [13, 35, 15], [25, 49, 23]] as const) {
+        context.fillStyle = dark;
+        context.beginPath();
+        context.moveTo(31, top);
+        context.lineTo(32 - reach * .65, baseY - 7);
+        context.lineTo(34 - reach * .55, baseY - 7);
+        context.lineTo(32 - reach, baseY - 1);
+        context.lineTo(27, baseY + 1);
+        context.lineTo(34, baseY - 1);
+        context.lineTo(32 + reach, baseY);
+        context.lineTo(30 + reach * .62, baseY - 8);
+        context.lineTo(34 + reach * .65, baseY - 7);
+        context.closePath();
+        context.fill();
+        context.fillStyle = mid;
+        context.beginPath();
+        context.moveTo(31, top + 3);
+        context.lineTo(34 - reach * .8, baseY - 4);
+        context.lineTo(31, baseY - 2);
+        context.lineTo(35, baseY - 5);
+        context.closePath();
+        context.fill();
+      }
     } else {
+      // Small asymmetric lobes avoid the former four-circle icon while
+      // leaving gaps for the forked trunk and retaining a quiet palette.
       for (const [x, y, radius, color] of [
-        [23, 29, 12, dark],
-        [40, 29, 12, dark],
-        [31, 19, 15, mid],
-        [26, 17, 8, light],
+        [16, 29, 10, dark], [43, 32, 12, dark], [30, 35, 12, dark],
+        [45, 20, 10, mid], [32, 15, 13, mid], [18, 18, 10, mid],
+        [11, 24, 6, mid], [28, 26, 11, mid],
+        [22, 12, 6, light], [37, 12, 5, light], [15, 23, 5, light],
       ] as const) {
         context.fillStyle = color;
         context.beginPath();
-        context.arc(x, y, radius, 0, Math.PI * 2);
+        for (let tip = 0; tip < 14; tip++) {
+          const angle = tip / 14 * Math.PI * 2;
+          const reach = radius * (tip % 2 ? .81 : 1);
+          const px = x + Math.cos(angle) * reach;
+          const py = y + Math.sin(angle) * reach * .86;
+          if (tip === 0) context.moveTo(px, py);
+          else context.lineTo(px, py);
+        }
+        context.closePath();
         context.fill();
       }
     }
@@ -898,7 +920,13 @@ export function createNaturalPropsSceneSystem(
         course.theme,
         snapshot.graphicsQuality,
         selected.variant.frame,
-      );
+      ) ?? (snapshot.graphicsQuality === "low" && obstacle.type === "tree"
+        // Auto can shed terrain detail without replacing the forest with
+        // icons. Lookup only: reuse shared resident art, never load a higher
+        // tier or take ownership of its texture from this scene.
+        ? getAtlasTexture(course.theme, "medium", selected.variant.frame)
+          ?? getAtlasTexture(course.theme, "high", selected.variant.frame)
+        : null);
       let texture = atlasTexture;
       if (!texture) {
         let fallback = fallbackTextures.get(fallbackKey);

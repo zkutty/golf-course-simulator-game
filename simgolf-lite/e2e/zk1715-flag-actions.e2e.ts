@@ -216,6 +216,11 @@ test("ZK-1718 · finish the ninth fairway to celebrate and watch the first paid 
   await page.getByRole("button", { name: /Watch first group/ }).click();
   await expect.poll(async () => (await read(page)).following).not.toBeNull();
   expect((await read(page)).starts).toBeGreaterThan(0);
+  const sample = await page.evaluate(() => window.__coursecraftTest!.getWatchSample());
+  expect(sample.following).toBe(sample.golfer?.id);
+  expect(sample.groups).toBeGreaterThan(0);
+  expect(sample.golfer?.scores).toHaveLength(sample.golfer!.scoredHoles);
+  expect(["low", "medium", "high"]).toContain(sample.quality);
   await expect(milestone).toBeHidden();
 });
 

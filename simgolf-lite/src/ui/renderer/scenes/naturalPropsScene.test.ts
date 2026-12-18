@@ -801,6 +801,52 @@ describe("natural props scene ownership", () => {
     expect(ownedFallbacks[1].destroy).toHaveBeenCalledWith(true);
   });
 
+  it.each(["medium", "high"] as const)("preserves resident %s tree art and focus visibility after Auto drops to low", (resident) => {
+    const texture = { ...fakeTexture(), width: 128, height: 188 } as PIXI.Texture;
+    const objects = new FakeContainer();
+    const fallback = vi.fn(() => ({ texture: fakeTexture(), owned: true }));
+    const atlas = vi.fn((_theme?: unknown, quality?: string) => quality === resident ? texture : null);
+    const scene = createNaturalPropsSceneSystem(
+      objects as unknown as PIXI.Container, new FakeContainer() as unknown as PIXI.Container, undefined,
+      { getAtlasTexture: atlas, createFallbackTexture: fallback, createSprite: fakeSprite, createGraphics: fakeGraphics },
+    );
+    for (const rotation of ISO_ROTATIONS) {
+      scene.update!(snapshot({ rotation, graphicsQuality: resident }));
+      const before = objects.children[0] as PIXI.Sprite;
+      const dimensions = [before.width, before.height, before.position.x, before.position.y, before.zIndex];
+      scene.update!(snapshot({ rotation, graphicsQuality: "low", colorVision: "deuteranopia", reducedMotion: true }));
+      const tree = objects.children[0] as PIXI.Sprite;
+      expect(tree.texture).toBe(texture);
+      expect([tree.width, tree.height, tree.position.x, tree.position.y, tree.zIndex]).toEqual(dimensions);
+      expect(scene.contentCount()).toBe(1);
+      expect(scene.fallbackTextureCount()).toBe(0);
+      scene.tick({ nowMs: 1000, animationsEnabled: false, treeSway: false,
+        focus: { x: tree.position.x, y: tree.position.y } });
+      expect(tree.alpha).toBeLessThanOrEqual(.3);
+      expect(tree.skew.x).toBe(0);
+      scene.tick({ nowMs: 1100, animationsEnabled: false, treeSway: false, focus: null });
+      expect(tree.alpha).toBe(1);
+    }
+    expect(fallback).not.toHaveBeenCalled();
+    scene.destroy!();
+    expect(texture.destroy).not.toHaveBeenCalled();
+  });
+
+  it("keeps cold low trees on the bounded species fallback when no art is resident", () => {
+    const atlas = vi.fn(() => null);
+    const fallback = vi.fn(() => ({ texture: fakeTexture(), owned: true }));
+    const scene = createNaturalPropsSceneSystem(
+      new FakeContainer() as unknown as PIXI.Container, new FakeContainer() as unknown as PIXI.Container, undefined,
+      { getAtlasTexture: atlas, createFallbackTexture: fallback, createSprite: fakeSprite, createGraphics: fakeGraphics },
+    );
+    scene.create!(snapshot({ graphicsQuality: "low" }));
+    expect(atlas.mock.calls.map(call => (call as unknown[])[1])).toEqual(["low", "medium", "high"]);
+    expect(fallback).toHaveBeenCalledTimes(1);
+    expect(scene.contentCount()).toBe(1);
+    expect(scene.fallbackTextureCount()).toBe(1);
+    scene.destroy!();
+  });
+
   it("keeps sway and tall-prop occlusion metadata inside the scene runtime", () => {
     const sprites: ReturnType<typeof fakeSprite>[] = [];
     const scene = createNaturalPropsSceneSystem(

@@ -390,6 +390,40 @@ function triangleBytes(meshes: readonly Mesh[]): string[] {
 }
 
 describe("certified opaque base fields", () => {
+  it("keeps textured meadow and maintained contrast when Auto rebuilds at Low without adding ground passes", () => {
+    presentationMeshes({ quality: "medium" });
+    const low = presentationMeshes({ quality: "low" }).meshes;
+    const repeat = presentationMeshes({ quality: "low", rotation: 90 }).meshes;
+    const accessible = presentationMeshes({ quality: "low", standard: false }).meshes;
+    expect(low).toHaveLength(accessible.length);
+    const fields = low.filter(mesh => mesh.label.startsWith("parkland-common-phase:field:"));
+    expect(fields).toHaveLength(5);
+    const brightness = new Map<string, number>();
+    for (const mesh of fields) {
+      expect(mesh.alpha).toBe(1);
+      expect(mesh.geometry.indices).toHaveLength(8 * 6);
+      expect(mesh.texture.source.width).toBe(128);
+      expect(mesh.texture.source.style.addressMode).toBe("repeat");
+      expect(repeat.find(other => other.label === mesh.label)?.texture).toBe(mesh.texture);
+      const pixels = mesh.texture.source.resource as Uint8Array;
+      const tones = new Set<number>();
+      let sum = 0;
+      for (let offset = 0; offset < pixels.length; offset += 4) {
+        expect(pixels[offset + 3]).toBe(255);
+        tones.add(pixels[offset]);
+        sum += pixels[offset] * ((mesh.tint >> 8) & 255) / 255;
+      }
+      expect(tones.size).toBeGreaterThan(12);
+      brightness.set(mesh.label.split(":").at(-1)!, sum / (pixels.length / 4));
+    }
+    expect(brightness.get("fairway")! - brightness.get("rough")!).toBeGreaterThan(25);
+    expect(brightness.get("rough")! - brightness.get("deep_rough")!).toBeGreaterThan(10);
+    expect(low.filter(mesh => mesh.label === "parkland-standing-grass")).toHaveLength(0);
+    expect(low.filter(mesh => mesh.label.startsWith("parkland-fairway-finish:"))).toHaveLength(2);
+    expect(accessible.filter(mesh => mesh.label.startsWith("parkland-common-phase:field:"))
+      .every(mesh => mesh.texture === Texture.WHITE && mesh.alpha < 1)).toBe(true);
+  });
+
   it("batches the two rough cuts and skips path backing, Low and alternative palettes", () => {
     const grass = (args: Parameters<typeof presentationMeshes>[0]) =>
       presentationMeshes(args).meshes.filter(mesh => mesh.label === "parkland-standing-grass");

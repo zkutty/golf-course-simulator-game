@@ -1,6 +1,7 @@
 import { bladeGeometry, buildBladeAtlas, BLADE_WIDTH, BLADE_HEIGHT } from "./parklandBlades";
 import { buildGrassInks, GRASS_CUTS, GRASS_SIZE } from "./parklandGrass";
 import { groundProjector } from "./parklandGroundGeometry";
+import { buildLowTurfPixels, LOW_TURF_SIZE } from "./parklandLowTurf";
 import { fairwayUnderSand } from "./parklandBankFinish";
 import { destroySceneSubtree } from "./destroySceneSubtree";
 import * as PIXI from "pixi.js";
@@ -637,9 +638,9 @@ export function appendParklandComposableCues(
 
 /**
  * Gives every turf role a continuous world-periodic surface. Standard
- * High/Medium consume the opaque ZK-1203 material fields; Low and accessible
- * pattern modes retain the prior tinted-undercoat fallback. Both paths use the
- * same canonical UVs, so material phase cannot restart at cells/components.
+ * High/Medium consume the opaque ZK-1203 material fields; Standard Low uses
+ * compact baked grass grain, and accessible modes retain the recolored
+ * undercoat. All paths share canonical UVs across cells and components.
  */
 export function appendParklandSemanticFields(
   layer: PIXI.Container,
@@ -656,6 +657,7 @@ export function appendParklandSemanticFields(
   reuseVertices: false | "within-cell" = false,
   surface?: FairwaySurface,
   projectGround?: ReturnType<typeof groundProjector>,
+  lowTurf = false,
 ): readonly ParklandComposableSemantic[] {
   const drawn: ParklandComposableSemantic[] = [];
   for (const semantic of PARKLAND_COMPOSABLE_SEMANTICS) {
@@ -674,7 +676,7 @@ export function appendParklandSemanticFields(
       ? projectGround(semantic + ":" + reuseVertices, entries.map(entry => entry.cell), build) : build();
     const mesh = new PIXI.Mesh({
       geometry: new PIXI.MeshGeometry(data),
-      texture: semanticFields?.[semantic] ?? undercoat,
+      texture: semanticFields?.[semantic] ?? (lowTurf ? lowTurfTexture(semantic) : undercoat),
     });
     mesh.eventMode = "none";
     mesh.label = semanticFields
@@ -686,6 +688,17 @@ export function appendParklandSemanticFields(
       // texture lifetime from the loader. The common undercoat beneath them is
       // retained solely as an atomic/fallback backing surface.
       mesh.tint = 0xffffff;
+      mesh.alpha = 1;
+      mesh.blendMode = "normal";
+    } else if (lowTurf) {
+      // Replace the existing translucent fallback field, retaining its exact
+      // Low geometry and draw count. The original motif and mowing passes
+      // continue above this opaque grain.
+      // Meadow grain multiplies the tint. Compensate for the missing warm
+      // undercoat so an Auto transition keeps the same daylight on the rough.
+      mesh.tint = semantic === "rough" || semantic === "deep_rough"
+        ? mixRgb(colors[semantic], 0xd3c891, semantic === "rough" ? .16 : .20)
+        : colors[semantic];
       mesh.alpha = 1;
       mesh.blendMode = "normal";
     } else {
@@ -730,6 +743,22 @@ export function parklandCueTint(
 // Tiny immutable, renderer-shared textures. Each is reused through all
 // terrain invalidations and atlas changes, just like the static asset sources.
 const fairwayFinishTextures = new Map<string, PIXI.Texture>();
+const lowTurfTextures = new Map<ParklandComposableSemantic, PIXI.Texture>();
+
+function lowTurfTexture(semantic: ParklandComposableSemantic): PIXI.Texture {
+  const cached = lowTurfTextures.get(semantic);
+  if (cached && !cached.destroyed) return cached;
+  const source = new PIXI.BufferImageSource({
+    resource: buildLowTurfPixels(semantic), width: LOW_TURF_SIZE, height: LOW_TURF_SIZE,
+    format: "rgba8unorm", alphaMode: "premultiplied-alpha", autoGenerateMipmaps: true,
+  });
+  source.style.addressMode = "repeat";
+  source.style.scaleMode = "linear";
+  source.style.mipmapFilter = "linear";
+  const texture = new PIXI.Texture({ source });
+  lowTurfTextures.set(semantic, texture);
+  return texture;
+}
 
 function fairwayFinishTexture(role: "mowing" | "collar" | "meadow" | "green-collar", standardColorVision: boolean): PIXI.Texture {
   const key = `${role}:${standardColorVision}`;
@@ -1039,6 +1068,7 @@ export function appendParklandComposablePresentation(
         reuseWithinCell ? "within-cell" : false,
         curve?.surface,
         projectGround,
+        sources.quality === "low" && standardColorVision,
       );
     } catch (error) {
       if (reuseWithinCell) {

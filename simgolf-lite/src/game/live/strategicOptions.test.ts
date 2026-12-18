@@ -625,7 +625,7 @@ describe("short chips to a single-cell green", () => {
     expect(followUpIntent({ ...args, snapshot: legacy, from, lie: "rough" }).target).toEqual(args.hole.green);
     expect(followUpIntent({ ...args, from, lie: "rough", obstacleRecoveryContext: true }).id).not.toContain("-chip");
     const larger = { ...args.course, tiles: args.course.tiles.slice() };
-    larger.tiles[12 * larger.width + 48] = "green";
+    for (let y = 12; y <= 14; y++) for (let x = 47; x <= 49; x++) larger.tiles[y * larger.width + x] = "green";
     const snapshot = liveCourseSnapshot({ course: larger, teeSet: "member", pinRotation: "A", capabilities: args.capabilities, modernShotModel: true });
     expect(followUpIntent({ ...args, course: larger, snapshot, from, lie: "rough" }).target).toEqual(args.hole.green);
   });
