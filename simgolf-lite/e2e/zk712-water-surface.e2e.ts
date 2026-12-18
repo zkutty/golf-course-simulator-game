@@ -33,8 +33,8 @@ test("ZK-712 keeps a connected lake level and solely owned through rotation and 
       elevations: surface.elevations,
     };
   });
-  // M35 includes the booking week, guest identities and first-booking flags for all 23 arrivals.
-  expect(initialAuthority.courseHash).toBe("5648b399");
+  // The saved $40 booking quote extends the historical M35 hash 5648b399.
+  expect(initialAuthority.courseHash).toBe("3aaf3306");
 
   const basin = await page.evaluate(() => {
     const surface = window.__coursecraftTest!.terrainSurfaceState();

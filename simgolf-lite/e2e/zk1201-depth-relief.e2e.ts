@@ -135,8 +135,8 @@ test("ZK-1201 keeps bunker, shoreline, and landform depth readable through four 
   }
 
   const finalHash = await page.evaluate(() => window.__coursecraftTest!.state().courseHash);
-  // M35 includes the booking week, guest identities and first-booking flags for all 23 arrivals.
-  expect(initialHash).toBe("5648b399");
+  // The saved $40 booking quote extends the historical M35 hash 5648b399.
+  expect(initialHash).toBe("3aaf3306");
   expect(finalHash).toBe(initialHash);
   expect(errors).toEqual([]);
   expect(captures).toHaveLength(16);
@@ -209,8 +209,8 @@ test("ZK-1201 keeps bunker, shoreline, and landform depth readable through four 
     }
   }
   const m19FinalHash = await page.evaluate(() => window.__coursecraftTest!.state().courseHash);
-  // M19 includes booking identities and the rescored course’s revised guest mix.
-  expect(m19InitialHash).toBe("e47e6486");
+  // The saved $95 booking quote extends the historical M19 hash e47e6486.
+  expect(m19InitialHash).toBe("6a12437f");
   expect(m19FinalHash).toBe(m19InitialHash);
   expect(m19Captures).toHaveLength(16);
   expect(new Set(m19Captures.map((capture) => `${capture.rotation}:${capture.hazard}:${capture.quality}`)).size).toBe(16);

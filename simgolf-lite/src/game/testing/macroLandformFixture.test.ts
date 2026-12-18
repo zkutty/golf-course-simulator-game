@@ -1,4 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { applyAction } from "../../core/reducer";
+import { hashGameState } from "../../utils/stateHash";
+import { DEFAULT_STATE } from "../gameState";
+import { snapshotLiveSimulation } from "../live/persistence";
+import { createLiveState } from "../live/simulation";
+import { createWeekLedger } from "../live/weeklyLedger";
+import { activeCourseLayout, normalizeCourseLayouts } from "../models/courseLayouts";
+import { createDefaultPlayerPro } from "../playerPro/playerPro";
+import { prepareTournamentDay } from "../tournaments/tournaments";
 import { worldToIso, type IsoRotation } from "../render/iso";
 import {
   buildLandscapeComponents,
@@ -77,5 +86,47 @@ describe("M35 macro-landform fixture contract", () => {
       );
       expect(reliefDelta).toBeGreaterThan(12);
     }
+  });
+});
+
+describe("native terrain fixture state pins", () => {
+  it.each([
+    { name: "M19", createCourse: createParklandVisualReferenceCourse, fee: 95, historical: "e47e6486", current: "6a12437f" },
+    { name: "M35", createCourse: createMacroLandformFixture, fee: 40, historical: "5648b399", current: "3aaf3306" },
+  ])("changes the $name full-state pin only by recording the booked fee", ({ createCourse, fee, historical, current }) => {
+    // Recreate the paused browser fixture through the regular load and day-start APIs.
+    const initialWorld = DEFAULT_STATE.world;
+    const loaded = applyAction(DEFAULT_STATE, {
+      type: "LOAD_GAME",
+      course: normalizeCourseLayouts(createCourse()),
+      world: {
+        ...initialWorld,
+        playerPro: createDefaultPlayerPro({ seed: initialWorld.runSeed, name: initialWorld.founderName }),
+        week: 1,
+        cash: 250_000,
+        reputation: 95,
+        runSeed: 12160,
+        isBankrupt: false,
+        distressWeeks: 0,
+        mode: "sandbox",
+      },
+    });
+    const { course } = loaded;
+    const { world } = prepareTournamentDay(course, loaded.world, 0);
+    const live = snapshotLiveSimulation({
+      state: createLiveState(course, world, 0),
+      pendingCash: 0,
+      speed: "paused",
+      selectedGolferId: null,
+      clockRemainderMinutes: 0,
+      weekLedger: createWeekLedger(world.week),
+    });
+    const stats = live.state.perCourse?.[activeCourseLayout(course).id];
+    if (!stats) throw new Error("Missing the primary course booking");
+    expect(stats.bookedGreenFee).toBe(fee);
+    expect(hashGameState({ course, world, live })).toBe(current);
+
+    delete stats.bookedGreenFee;
+    expect(hashGameState({ course, world, live })).toBe(historical);
   });
 });
