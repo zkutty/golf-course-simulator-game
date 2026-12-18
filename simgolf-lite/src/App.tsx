@@ -6682,6 +6682,7 @@ export default function App() {
                 onArchitectureHoleSelect={jumpToArchitectureHole}
                 paceBottlenecks={live.status.pace.bottlenecks}
                 animationsEnabled={effectiveAnimations && resolvedGraphicsQuality !== "low"}
+                keepPracticeSelection={effectiveAnimations && appProfile.graphics.quality === "auto"}
                 graphicsQuality={resolvedGraphicsQuality}
                 season={contextualUiTheme.season}
                 seasonalVisualState={seasonalPresentation}

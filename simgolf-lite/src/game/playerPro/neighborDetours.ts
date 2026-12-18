@@ -3,10 +3,10 @@ import type { Building, Point } from "../models/types";
 import { isStaffOnDuty } from "../live/pace";
 import { patrolLength, patrolRoute, samplePatrol } from "../live/vendorPatrol";
 import { findWalkPath, walkPathAuthority } from "../live/walkPath";
-import type { NeighborScore } from "../models/playerProTypes";
-import { openingStrokeTiming } from "../onboarding/openingDemo";
+import type { NeighborScore, NeighborServiceWalk } from "../models/playerProTypes";
+import { openingStrokeTiming, projectOpeningTurn } from "../onboarding/openingDemo";
 import { stationFeet } from "../render/openingGolfers";
-import { neighborChoice, type NeighborService } from "./neighborLife";
+import { drinkStroke, neighborChoice, neighborDrinkChoice, neighborNeeds, midHoleDrinkEligible, type NeighborService } from "./neighborLife";
 import type { NeighborGroup } from "./practiceNeighbors";
 
 export interface PracticeVendor {
@@ -33,17 +33,7 @@ export interface PracticeDetour {
   sip?: number;
 }
 
-type Walk = {
-  seat: number;
-  item: PracticeDetour["item"];
-  path: Point[];
-  face: Point;
-  start: number;
-  arrive: number;
-  servedAt: number;
-  back: number;
-  done: number;
-};
+type Walk = NeighborServiceWalk;
 export interface PracticeExcursion {
   walks: Walk[];
   vendorId?: string;
@@ -90,11 +80,63 @@ export function initializeVendors(groups: NeighborGroup[]) {
       // Restore a reservation at its original time, even if the shift ended
       // while the guests were already walking back.
       if (cursor.patrol) service.patrolMinute = (cursor.patrol.elapsed - group.cursor.detour.elapsed) / STAFF_MINUTE;
-      if (!beginExcursion(group, groups)) return false;
+      if (group.cursor.detour.walks && group.cursor.detour.duration) {
+        const saved = group.cursor.detour;
+        if (!validSavedExcursion(group, groups)) return false;
+        group.excursion = { walks: saved.walks!, duration: saved.duration!, vendorId: saved.vendorId };
+      } else if (!beginExcursion(group, groups)) return false;
     }
   }
   if (cursor.patrol) service.patrolMinute = cursor.patrol.elapsed / STAFF_MINUTE;
   return true;
+}
+
+/** A retained route is authoritative only while its original course access and
+ * attendant still exist. An ended shift may finish an already reserved order. */
+function validSavedExcursion(group: NeighborGroup, groups: NeighborGroup[]) {
+  const saved = group.cursor.detour!;
+  const pair = (saved.midHole ? group.plan.shots[group.cursor.turn] : group.plan.shots.at(-1))?.pair;
+  if (!pair || !saved.walks || !saved.duration) return false;
+  const { isWalkable } = walkPathAuthority(group.course);
+  const origins = stationFeet(pair.end, pair.pin, { rotation: 0, surfaceHeightAt: () => 0, walkable: isWalkable });
+  const cart = group.service.operations.beverage;
+  const patrol = groups[0]?.cursor.patrol;
+  const path = patrols.get(group.service);
+  const walker = patrol?.walkers.find(w => w.id === saved.vendorId);
+  const vendor = walker && path && samplePatrol(path, walker.distance);
+  if (saved.vendorId && (!vendor || !group.service.attendants.some(a => a.id === saved.vendorId)
+    || cart.menu === "off" || cart.passes <= 0
+    || groups.some(g => g !== group && g.excursion?.vendorId === saved.vendorId))) return false;
+  let available = 0;
+  return saved.walks.every((w, index) => {
+    const duration = patrolLength(w.path) * (520 + 25 * w.seat);
+    const start = 180 + index * 660;
+    const arrive = start + duration;
+    const servedAt = Math.max(available, arrive + HANDOFF / 2);
+    available = servedAt + 2250;
+    if (Math.abs(w.start - start) > 1e-7 || Math.abs(w.arrive - arrive) > 1e-7 || Math.abs(w.servedAt - servedAt) > 1e-7
+      || Math.abs(w.back - (servedAt + SIP)) > 1e-7 || Math.abs(w.done - (servedAt + SIP + duration)) > 1e-7) return false;
+    if (distance(w.path[0]!, origins[w.seat]!) > 1e-7 || patrolLength(w.path) > 11
+      || w.path.some((p, i) => {
+        const prior = w.path[Math.max(0, i - 1)]!;
+        const steps = Math.max(1, Math.ceil(distance(prior, p) * 5));
+        for (let t = 0; t <= steps; t++) {
+          const x = Math.round(prior.x + (p.x - prior.x) * t / steps), y = Math.round(prior.y + (p.y - prior.y) * t / steps);
+          if (!isWalkable(x, y) || saved.midHole && (group.course.tiles[y * group.course.width + x] === "green"
+            || group.course.tiles[y * group.course.width + x] === "tee")
+            && (x !== Math.round(w.path[0]!.x) || y !== Math.round(w.path[0]!.y))) return true;
+        }
+        return false;
+      })) return false;
+    if (saved.midHole) {
+      const receipt = group.cursor.drinks?.find(r => r.leg === group.cursor.card!.length && r.turn === group.cursor.turn && r.seat === w.seat);
+      if (!midHoleDrinkEligible(group, w.seat) || !!receipt !== (saved.elapsed >= w.servedAt) || receipt && receipt.item !== w.item) return false;
+    }
+    if (w.item === "snack") return group.course.buildings.some(b => b.type === "snack_bar"
+      && buildingEntranceCandidates(group.course, b).some(p => distance(p, w.path.at(-1)!) < 1e-7));
+    return !!vendor && distance(vendor, w.path.at(-1)!) <= 1.5
+      && (w.item !== "beer" || (cart.menu === "beer_wine" && group.roster[w.seat]!.archetype !== "junior"));
+  });
 }
 
 export function advanceVendors(groups: NeighborGroup[], dt: number) {
@@ -140,7 +182,7 @@ function record(group: NeighborGroup, stops: Seats) {
   group.cursor.card = [...card.slice(0, -1), { ...card.at(-1)!, stops }];
 }
 
-function routeTo(group: NeighborGroup, from: Point, target: Point, counter: Building | undefined, occupied: Point[], side: number) {
+function routeTo(group: NeighborGroup, from: Point, target: Point, counter: Building | undefined, occupied: Point[], side: number, midHole = false) {
   // At the opening camera angle x-y is horizontal. Approach opposite shoulders
   // of the vendor, so the second guest doesn't walk through the first sip.
   const across = (p: Point) => p.x - p.y - (target.x - target.y);
@@ -160,6 +202,8 @@ function routeTo(group: NeighborGroup, from: Point, target: Point, counter: Buil
   if (!counter) choices.sort((a, b) => cost(a) - cost(b));
   const ground = { ...group.course, tiles: group.course.tiles.slice() };
   const start = { x: Math.round(from.x), y: Math.round(from.y) };
+  if (midHole) ground.tiles = ground.tiles.map((tile, i) => (tile === "green" || tile === "tee")
+    && i !== start.y * ground.width + start.x ? "water" : tile);
   for (const p of [...group.course.obstacles, ...occupied, target]) {
     const x = Math.round(p.x), y = Math.round(p.y);
     if (x !== start.x || y !== start.y) ground.tiles[y * ground.width + x] = "water";
@@ -172,22 +216,26 @@ function routeTo(group: NeighborGroup, from: Point, target: Point, counter: Buil
   }
 }
 
-/** Commit the walk only after the last stroke. A guest can skip a visit
+/** Commit the walk only at a settled break. A guest can skip a visit
  * independently, and a missed or blocked patrol gives neither a sip nor relief. */
-export function beginExcursion(group: NeighborGroup, groups: NeighborGroup[]) {
+export function beginExcursion(group: NeighborGroup, groups: NeighborGroup[], midHole = false) {
   const c = group.cursor;
   const saved = c.detour;
-  const options: Seats = [neighborChoice(group, 0) ?? null, neighborChoice(group, 1) ?? null];
+  const marker = midHole && projectOpeningTurn(group.plan.evidence, group.plan.shots, c.turn, c.phase);
+  const options: Seats = midHole && marker
+    ? [neighborDrinkChoice(group, 0, marker) ?? null, neighborDrinkChoice(group, 1, marker) ?? null]
+    : [neighborChoice(group, 0) ?? null, neighborChoice(group, 1) ?? null];
   if (!options.some(m => m === "snack" || m === "refreshment" || m === "beer")) {
-    if (!saved && group.service.patrolMinute !== undefined) record(group, options);
+    if (!midHole && !saved && group.service.patrolMinute !== undefined) record(group, options);
     return false;
   }
-  const pair = group.plan.shots.at(-1)?.pair;
+  const pair = (midHole ? group.plan.shots[c.turn] : group.plan.shots.at(-1))?.pair;
   if (!pair) return false;
   const { isWalkable } = walkPathAuthority(group.course);
   const origins = stationFeet(pair.end, pair.pin, { rotation: 0, surfaceHeightAt: () => 0, walkable: isWalkable });
+  const center = midHole ? { x: (origins[0]!.x + origins[1]!.x) / 2, y: (origins[0]!.y + origins[1]!.y) / 2 } : pair.pin;
   const vendor = practiceVendors(groups).filter(v => v.moving && (!saved || v.id === saved.vendorId)
-    && distance(v, pair.pin) <= 8).sort((a, b) => distance(a, pair.pin) - distance(b, pair.pin))[0];
+    && distance(v, center) <= 8).sort((a, b) => distance(a, center) - distance(b, center))[0];
   const counter = group.course.buildings?.find(b => b.type === "snack_bar"
     && distance({ x: b.x + .5, y: b.y + .5 }, pair.pin) <= 5);
   const walks: Walk[] = [];
@@ -198,7 +246,7 @@ export function beginExcursion(group: NeighborGroup, groups: NeighborGroup[]) {
     const target = item === "snack" ? counter && { x: counter.x + .5, y: counter.y + .5 } : vendor;
     const from = origins[seat]!, partner = origins[1 - seat]!;
     const side = from.x - from.y >= partner.x - partner.y ? 1 : -1;
-    const path = target && routeTo(group, from, target, item === "snack" ? counter : undefined, walks.map(w => w.path.at(-1)!), side);
+    const path = target && routeTo(group, from, target, item === "snack" ? counter : undefined, [partner, ...walks.map(w => w.path.at(-1)!)], side, midHole);
     if (!path || !target) {
       options[seat] = item === "snack" ? "hungry" : "thirsty";
       continue;
@@ -222,12 +270,13 @@ export function beginExcursion(group: NeighborGroup, groups: NeighborGroup[]) {
     const back = servedAt + SIP;
     walks.push({ seat, path, item, start, arrive, servedAt, back, done: back + duration, face: unit(path.at(-1)!, target) });
   }
-  if (!saved) record(group, options);
+  if (!midHole && !saved) record(group, options);
   if (!walks.length) return false;
   const duration = Math.max(...walks.map(w => w.done));
   if (saved && (saved.elapsed >= duration || vendorId !== saved.vendorId)) return false;
   group.excursion = { walks, vendorId, duration };
-  c.detour = { elapsed: saved?.elapsed ?? 0, vendorId };
+  c.detour = { elapsed: saved?.elapsed ?? 0, vendorId, vendorName: vendor?.name,
+    ...(midHole ? { midHole: true as const } : {}), walks, duration };
   // Restore actual service from the rebuilt route and the saved time only.
   if (saved) {
     for (const walk of walks) if (saved.elapsed >= walk.servedAt) options[walk.seat] = walk.item;
@@ -243,15 +292,24 @@ export function advanceExcursion(group: NeighborGroup, dt: number) {
   const elapsed = previous + dt;
   for (const walk of leg.walks) {
     if (previous < walk.servedAt && elapsed >= walk.servedAt) {
-      const stops: Seats = [...c.card!.at(-1)!.stops!];
-      stops[walk.seat] = walk.item;
-      record(group, stops);
+      if (c.detour!.midHole) {
+        const marker = projectOpeningTurn(group.plan.evidence, group.plan.shots, c.turn, c.phase)!;
+        c.drinks = [...(c.drinks ?? []), { holeId: c.holeId, leg: c.card!.length, turn: c.turn,
+          shot: drinkStroke(group.plan.shots, c.turn, group.roster[walk.seat]!.id),
+          seat: walk.seat, minute: neighborNeeds(group, walk.seat, marker).minute,
+          item: walk.item as "refreshment" | "beer", vendorName: c.detour!.vendorName }];
+      } else {
+        const stops: Seats = [...c.card!.at(-1)!.stops!];
+        stops[walk.seat] = walk.item;
+        record(group, stops);
+      }
     }
   }
   if (elapsed >= leg.duration) {
+    const midHole = c.detour!.midHole;
     delete group.excursion;
     delete c.detour;
-    c.waitMs = 800;
+    if (!midHole) c.waitMs = 800;
   } else c.detour = { ...c.detour, elapsed };
 }
 

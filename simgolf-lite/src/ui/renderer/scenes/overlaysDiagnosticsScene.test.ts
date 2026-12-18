@@ -666,6 +666,14 @@ it("keeps path walkers moving through cloned checkpoints and yields to live play
   expect(sample(0)).toEqual(advanced);
   expect(sample(100, false)).toBeUndefined();
   expect(sample(100, true, true)).toBeUndefined();
+  const autoDetail = (watchingGuest: boolean, reducedMotion = false) => {
+    scene.system.tick(tickInput({ playerShotPlayback: playerShotPlaybackFrame(shot.id, .5),
+      practice: { dtMs: 0, passers: true, watchingGuest, t: key => key, zoom: 1 }, animationsEnabled: false, reducedMotion }));
+    return scene.system.playerShotPlayback()?.passers;
+  };
+  expect(autoDetail(false)).toBeUndefined();
+  expect(autoDetail(true)).toEqual(advanced);
+  expect(autoDetail(true, true)).toBeUndefined();
   expect(sample(0)).toEqual(advanced);
   scene.system.destroy!();
   expect(scene.fx.children).toHaveLength(0);

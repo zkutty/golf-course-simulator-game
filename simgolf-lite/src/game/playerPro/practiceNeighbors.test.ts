@@ -4,7 +4,7 @@ import { DEFAULT_STATE } from "../gameState";
 import { applyAction } from "../../core/reducer";
 import type { PlayerPlayableRound } from "../models/playerProTypes";
 import { advanceNeighbors, startNeighbors } from "./practiceNeighbors";
-import { neighborNeeds } from "./neighborLife";
+import { drinkStroke, midHoleDrinkEligible, neighborChoice, neighborNeeds } from "./neighborLife";
 import { practiceDetours, practiceVendors } from "./neighborDetours";
 import { staffFromLevel } from "../live/pace";
 import { normalizeOperations } from "../models/courseOperations";
@@ -13,7 +13,7 @@ import { validNeighbor } from "./neighborCursor";
 import { snapshotNeighbors } from "../../ui/playerPro/usePlayerShotPlayback";
 import type { SavePayload } from "../../utils/save";
 
-function threeHoles(rows = [20, 10, 30]) {
+function threeHoles(rows = [20, 10, 30], greenX = 31) {
   let state = structuredClone(DEFAULT_STATE);
   const { course } = state;
   course.tiles.fill("rough");
@@ -21,7 +21,7 @@ function threeHoles(rows = [20, 10, 30]) {
   course.obstacles = [];
   course.buildings = [];
   for (const [i, y] of rows.entries()) {
-    state = applyAction(state, { type: "PLACE_HOLE", holeIndex: i, tee: { x: 12, y }, green: { x: 31, y } });
+    state = applyAction(state, { type: "PLACE_HOLE", holeIndex: i, tee: { x: 12, y }, green: { x: greenX, y } });
   }
   const layout = state.course.layouts![0]!;
   layout.state = "open";
@@ -304,7 +304,12 @@ describe("neighbor service and conversation", () => {
     const first = practiceVendors(groups);
     if (mode === "cart") expect(first).toHaveLength(1);
     if (mode !== "expensive" && mode !== "cart") expect(first).toEqual([]);
-    for (let n = 0; n < 1200 && !g.cursor.card?.length; n++) advanceNeighbors(groups, 80);
+    // This fixture isolates the greenside fallback. Mid-hole reservations have
+    // their own coverage below, and can legitimately delay this same cart.
+    for (let n = 0; n < 1200 && !g.cursor.card?.length; n++) {
+      for (const group of groups) group.cursor.midBreakTurn = group.cursor.turn;
+      advanceNeighbors(groups, 80);
+    }
     const marker = advanceNeighbors(groups, 0)[0]!.marker;
     expect(marker.complete).toBe(true);
     return { groups, g, initial, round, staff, course, marker, first };
@@ -411,5 +416,135 @@ describe("neighbor service and conversation", () => {
     expect(JSON.stringify(quick)).toBe(snapshot);
     expect(validNeighbor({ ...quick[0]!, detour: { elapsed: Infinity } })).toBe(false);
     expect(validNeighbor({ ...quick[0]!, patrol: { elapsed: 10, walkers: [{ id: "bad", distance: -1 }] } })).toBe(false);
+  });
+});
+
+
+describe("practice mid-hole drink breaks", () => {
+  it("uses the guest’s own stroke count after a penalty and before the next shot", () => {
+    const shots = ["a", "b", "a", "b", "a"].map((golferId, i) => ({ golferId, shot: { penaltyStrokes: i === 0 ? 1 : 0 } }));
+    expect(drinkStroke(shots, 2, "a")).toBe(3);
+    expect(drinkStroke(shots, 2, "b")).toBe(1);
+  });
+
+  function setup() {
+    const { course, round, layout } = threeHoles([20, 10, 30], 55);
+    const staff = staffFromLevel(2, layout.id);
+    staff[1]!.name = "Robin";
+    layout.operations = normalizeOperations();
+    Object.assign(layout.operations.beverage, { price: 4, menu: "refreshments", passes: 2 });
+    const groups = startNeighbors(course, round, 995463, [], staff);
+    for (let n = 0; n < 12000; n++) {
+      advanceNeighbors(groups, 80);
+      const group = groups.find(g => g.cursor.detour?.midHole);
+      if (group) return { course, round, staff, groups, group };
+    }
+    throw new Error("Expected a physical mid-hole cart encounter");
+  }
+
+  it("pauses only settled non-putts, reserves one attendant and restores every trip phase exactly", () => {
+    const { course, round, staff, groups, group: g } = setup();
+    const turn = g.cursor.turn, phase = g.cursor.phase, card = structuredClone(g.cursor.card);
+    const frame = advanceNeighbors(groups, 0)[g.slot]!.marker;
+    expect(frame.complete).toBe(false);
+    expect(frame.progress).toBe(1);
+    expect(phase).toBe(1);
+    expect(frame.shot.club).not.toBe("Putter");
+    expect(g.plan.shots[turn + 1]!.shot.club).not.toBe("Putter");
+    const start = practiceDetours(g);
+    const waiting = practiceVendors(groups).find(v => v.id === g.excursion!.vendorId)!;
+    expect(waiting.moving).toBe(false);
+    const before = start.map(w => neighborNeeds(g, g.roster.findIndex(p => p.id === w.id), frame).needs.thirst);
+    const frozen = JSON.stringify(groups.map(group => ({ ...group.cursor })));
+    for (const w of start) {
+      const own = g.plan.shots.slice(0, turn + 1).filter(s => s.golferId === w.id).at(-1)!;
+      expect(g.roster.every(p => g.plan.shots.slice(0, turn + 1).some(s => s.golferId === p.id))).toBe(true);
+      expect(g.plan.shots[turn]!.pair!.end.find(p => p.golferId === w.id)!.lie).toEqual(own.shot.rest);
+      expect(own.shot.club).not.toBe("Putter");
+      expect(own.shot.lieAfter).not.toBe("green");
+      expect(own.shot.motion!.events.at(-1)!.kind).toBe("rest");
+    }
+    const observed = new Set<string>();
+    while (g.cursor.detour) {
+      const walks = practiceDetours(g);
+      expect(g.cursor.turn).toBe(turn);
+      expect(g.cursor.phase).toBe(phase);
+      expect(g.cursor.card).toEqual(card);
+      for (const w of walks) {
+        const seat = g.roster.findIndex(p => p.id === w.id);
+        const receipts = g.cursor.drinks?.filter(r => r.holeId === g.cursor.holeId && r.turn === turn && r.seat === seat) ?? [];
+        expect(receipts.length).toBe(Number(w.sip !== undefined || w.phase === "return"));
+      }
+      // Reload once per phase and compare the very next tick to the
+      // uninterrupted pair. A second restored copy can mask a common error.
+      const phaseKey = walks.map(w => w.sip != null ? "sip" : w.phase).join("/");
+      let loaded: typeof groups | undefined;
+      if (!observed.has(phaseKey)) {
+        observed.add(phaseKey);
+        const saved = JSON.parse(JSON.stringify(groups.map(group => group.cursor)));
+        expect(saved.every(validNeighbor)).toBe(true);
+        loaded = startNeighbors(course, { ...round, neighbors: saved.reverse() }, 995463, [], staff);
+        expect(practiceDetours(loaded[g.slot]!)).toEqual(walks);
+        expect(practiceVendors(loaded)).toEqual(practiceVendors(groups));
+        for (const seat of [0, 1]) {
+          expect(neighborNeeds(loaded[g.slot]!, seat, frame)).toEqual(neighborNeeds(g, seat, frame));
+        }
+      }
+      const uninterrupted = advanceNeighbors(groups, 80);
+      if (loaded) expect(advanceNeighbors(loaded, 80)).toEqual(uninterrupted);
+    }
+    expect(observed.size).toBeGreaterThan(2);
+    const receipts = g.cursor.drinks!.filter(r => r.holeId === g.cursor.holeId && r.turn === turn);
+    expect(receipts).toHaveLength(start.length);
+    expect(receipts.every(r => r.vendorName === "Robin" && r.shot > 0)).toBe(true);
+    start.forEach((w, i) => expect(neighborNeeds(g, g.roster.findIndex(p => p.id === w.id), frame).needs.thirst).toBeLessThan(before[i]!));
+    const snapshot = groups.map(group => ({ ...group.cursor }));
+    advanceNeighbors(groups, 80);
+    expect(JSON.stringify(snapshot)).not.toBe(frozen);
+    expect(g.cursor.turn).toBe(turn + 1);
+    expect(g.cursor.drinks).toEqual(receipts);
+  });
+
+  it("rejects address, unarrived stations, changed access and inconsistent saved handoffs", () => {
+    const { course, round, staff, groups, group: g } = setup();
+    const seat = g.excursion!.walks[0]!.seat;
+    expect(midHoleDrinkEligible(g, seat)).toBe(true);
+    g.cursor.phase = .99;
+    expect(midHoleDrinkEligible(g, seat)).toBe(false);
+    g.cursor.phase = 1;
+    const station = g.plan.shots[g.cursor.turn]!.pair!.end.find(p => p.golferId === g.roster[seat]!.id)!;
+    const oldLie = station.lie;
+    station.lie = { x: oldLie.x + 2, y: oldLie.y };
+    expect(midHoleDrinkEligible(g, seat)).toBe(false);
+    station.lie = oldLie;
+    const saved = groups.map(group => structuredClone(group.cursor));
+    const restore = (rows = saved, workers = staff, ground = course) => startNeighbors(ground, { ...round, neighbors: rows }, 995463, [], workers);
+    expect(restore()[g.slot]!.cursor.detour).toEqual(g.cursor.detour);
+    expect(restore(saved, [staff[0]!])[g.slot]!.cursor.detour).toBeUndefined();
+    const closed = structuredClone(course);
+    closed.layouts![0]!.operations!.beverage.menu = "off";
+    expect(restore(saved, staff, closed)[g.slot]!.cursor.detour).toBeUndefined();
+    const blocked = structuredClone(course);
+    const end = g.excursion!.walks[0]!.path.at(-1)!;
+    blocked.tiles[Math.round(end.y) * blocked.width + Math.round(end.x)] = "water";
+    expect(restore(saved, staff, blocked)[g.slot]!.cursor.detour).toBeUndefined();
+    const inconsistent = structuredClone(saved);
+    inconsistent[g.slot]!.detour!.elapsed = g.excursion!.walks[0]!.servedAt + 1;
+    expect(restore(inconsistent)[g.slot]!.cursor.detour).toBeUndefined();
+    expect(validNeighbor({ ...saved[g.slot]!, detour: { ...saved[g.slot]!.detour!, walks: [] } })).toBe(false);
+  });
+
+  it("keeps historical mid-hole purchases separate from a new green offer", () => {
+    const { groups, group: g } = setup();
+    while (g.cursor.detour) advanceNeighbors(groups, 80);
+    const receipts = structuredClone(g.cursor.drinks!);
+    const was = g.cursor.turn;
+    // Resolve the remaining retained turns; the earned relief must suppress
+    // another offer at this green during the same drink cooldown.
+    while (!g.cursor.card!.some(row => row.holeId === g.cursor.holeId)) advanceNeighbors(groups, 80);
+    for (const receipt of receipts.filter(r => r.turn === was)) {
+      expect(neighborChoice(g, receipt.seat)).not.toBe(receipt.item);
+    }
+    expect(g.cursor.drinks).toEqual(receipts);
   });
 });

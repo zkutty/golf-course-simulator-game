@@ -206,7 +206,9 @@ function ballArc(segment: Segment, t: number): Point {
 // Advance a single golfer by `dtMin` game-minutes, walking through its segment
 // itinerary. Updates position, ball, running score, and mood. Returns the
 // golfer (mutated in place for the caller's array).
-export function advanceGolfer(g: Golfer, dtMin: number, condition: number): void {
+export function advanceGolfer(g: Golfer, dtMin: number, condition: number,
+  onWalkArrival?: (golfer: Golfer) => boolean,
+  canAddress?: (golfer: Golfer, minutes: number) => boolean): void {
   if (g.finished) return;
   let remaining = dtMin;
   let guard = 0;
@@ -235,6 +237,12 @@ export function advanceGolfer(g: Golfer, dtMin: number, condition: number): void
         return;
       }
     }
+    if (seg.kind === "pause" && !seg.concession && g.segElapsed === 0
+      && g.segments[g.segIndex + 1]?.kind === "flight" && canAddress && !canAddress(g, remaining)) {
+      g.pos = { ...seg.from };
+      g.ball = null;
+      return;
+    }
     const left = seg.dur - g.segElapsed;
 
     if (remaining < left) {
@@ -251,6 +259,13 @@ export function advanceGolfer(g: Golfer, dtMin: number, condition: number): void
       const next = g.segments[g.segIndex];
       if (seg.holeIndex >= 0 && (!next || next.holeIndex !== seg.holeIndex)) {
         scoreNextHole(g, condition);
+      }
+      // A service opportunity is evaluated at the exact lie, before any of
+      // the next address pause is consumed, even if this tick spans many legs.
+      if (seg.kind === "walk" && next?.kind === "pause" && onWalkArrival) {
+        g.pos = { ...next.from };
+        g.ball = null;
+        if (onWalkArrival(g)) return;
       }
       continue;
     }

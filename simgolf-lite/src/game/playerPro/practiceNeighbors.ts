@@ -1,5 +1,6 @@
 import { advanceExcursion, advanceVendors, beginExcursion, initializeVendors, type PracticeExcursion } from "./neighborDetours";
-import type { NeighborService } from "./neighborLife";
+import { drinkStroke, type NeighborService } from "./neighborLife";
+import { groupTimeParMinutes } from "../live/pace";
 import { normalizeOperations } from "../models/courseOperations";
 import { GAP, MAX_VISITS, validNeighbor } from "./neighborCursor";
 import { legacyNeighborRoster, neighborRoster, type NeighborIdentity } from "./neighborRoster";
@@ -80,7 +81,10 @@ function createGroup(course: Course, route: Stop[], slot: number, service: Neigh
   const current = original && !pos ? original : plan(course, stop, cursor.visit, roster);
   if (!current || cursor.turn > current.shots.length) return;
   const finished = cursor.turn === current.shots.length;
-  if (cursor.detour && !finished) return;
+  if (cursor.detour && !finished && (!cursor.detour.midHole || cursor.phase !== 1
+    || current.shots[cursor.turn]?.shot.club === "Putter" || current.shots[cursor.turn + 1]?.shot.club === "Putter")) return;
+  if (cursor.drinks?.some(r => route[r.leg]?.id !== r.holeId || r.leg > pos
+    || (r.leg === pos && (r.turn > cursor.turn)))) return;
   if (saved?.slot !== undefined && card.length !== pos + Number(finished)) return;
   if ((cursor.transferProgress !== undefined && !pos) || (cursor.waitMs && !finished && (pos || cursor.turn || cursor.phase))) return;
   cursor.slot = slot;
@@ -88,6 +92,13 @@ function createGroup(course: Course, route: Stop[], slot: number, service: Neigh
   if (legacy) cursor.legacy = true;
   const group: NeighborGroup = { course, service, slot, route, index: stop.index, par: stop.par, seed: stop.seed,
     cursor, roster, rosterFor, plan: current };
+  const minutePerHole = groupTimeParMinutes(route.length, 2, service.operations) / route.length;
+  if (cursor.drinks?.some(r => {
+    const played = r.leg === pos ? current : r.leg === 0 && original ? original : plan(course, route[r.leg]!, cursor.visit, roster);
+    const shot = played?.shots[r.turn]?.shot;
+    return !played || !shot || r.turn >= played.shots.length - 1 || (r.leg === pos && r.turn === cursor.turn && cursor.phase !== 1)
+      || r.shot !== drinkStroke(played.shots, r.turn, roster[r.seat]!.id) || Math.abs(r.minute - (r.leg + (r.turn + 1) / played.shots.length) * minutePerHole) > 1e-7;
+  })) return;
   if (pos > 0) {
     // Keep the same recent-shot history across a mid-walk save. Only the
     // previous stop is needed, regardless of the length of the circuit.
@@ -175,6 +186,14 @@ function advanceTurn(group: NeighborGroup, dt: number, groups: NeighborGroup[]) 
   } else if (c.waitMs > 0) c.waitMs = Math.max(0, c.waitMs - dt);
   else if (c.turn === group.plan.shots.length) return;
   else if (c.phase >= 1) {
+    const current = group.plan.shots[c.turn]!;
+    const next = group.plan.shots[c.turn + 1];
+    if (next && current.shot.club !== "Putter" && next.shot.club !== "Putter" && !current.shot.penaltyStrokes
+      && !current.shot.motion?.reliefPosition && current.shot.motion?.events.at(-1)?.kind === "rest"
+      && current.shot.lieAfter !== "green" && c.midBreakTurn !== c.turn) {
+      c.midBreakTurn = c.turn;
+      if (beginExcursion(group, groups, true)) return;
+    }
     c.turn++; c.phase = 0;
     if (c.turn === group.plan.shots.length) {
       c.card = [...c.card!, score(group)];
@@ -197,11 +216,13 @@ function changeHole(group: NeighborGroup) {
   else {
     delete c.legacy;
     c.card = [];
+    delete c.drinks;
     c.visit = visit;
     c.waitMs = group.slot * TEE_INTERVAL_MS;
     c.golferIds = golferIds(roster);
     group.roster = roster;
   }
+  delete c.midBreakTurn;
   c.holeId = next.id;
   c.turn = 0;
   c.phase = 0;

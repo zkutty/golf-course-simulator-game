@@ -68,7 +68,7 @@ export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> 
 
 export interface SelectedGolferDetail {
   serviceHint?: ReturnType<typeof serviceHint>;
-  trip?: { kind: "snack" | "cart"; phase: "outbound" | "service" | "return"; attendant?: string };
+  trip?: import("../ui/courseEncounterNotes").ServiceTrip;
   needs?: import("../game/live/golferNeeds").GolferNeeds;
   snack?: import("../game/live/golferNeeds").SnackStop;
   remark?: import("../game/live/courseEncounters").CourseRemark;
@@ -217,7 +217,7 @@ function buildSelected(
     mood: g.mood,
     thought: g.thought,
     needs: g.needs,
-    trip: g.detour && { kind: g.detour.kind, phase: g.detour.phase,
+    trip: g.detour && { kind: g.detour.kind, phase: g.detour.phase, midHole: !!g.detour.midHole,
       attendant: live.vendors?.find(v => v.guestId === g.id)?.name },
     serviceHint: !g.finished && !g.tournamentId && g.courseId ? serviceHint(g.needs,
       live.operationsByCourse?.[g.courseId]?.beverage,

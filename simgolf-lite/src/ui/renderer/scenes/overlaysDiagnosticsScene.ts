@@ -457,7 +457,7 @@ export function createOverlaysDiagnosticsSceneSystem(
     neighborFrames = undefined;
     if (company) company.visible = false;
     const round = authority?.playerRound, practice = input.practice;
-    if (!practice?.passers || input.reducedMotion || input.animationsEnabled === false
+    if (!practice?.passers || input.reducedMotion || (input.animationsEnabled === false && !practice.watchingGuest)
       || round?.kind !== "exhibition" || !round.practicePartner || !round.opponent
       || (round.phase !== "flight" && round.phase !== "awaiting_shot")
       || !(dependencies.atlasReady ?? golfersAtlasReady)()) return;

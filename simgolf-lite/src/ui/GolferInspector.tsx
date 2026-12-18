@@ -1,4 +1,4 @@
-import { golferMemoryLines, serviceTripLabel, refreshmentNote, sharedShotNote, snackNote } from "./courseEncounterNotes";
+import { vendorSpeech, golferMemoryLines, serviceTripLabel, refreshmentNote, sharedShotNote, snackNote } from "./courseEncounterNotes";
 import { GolferNeedsDisplay, GolferMemories } from "./GolferLife";
 import type { SelectedGolferDetail } from "../hooks/useLiveSimulation";
 import type { RegularGolfer } from "../game/livingClub/types";
@@ -114,7 +114,9 @@ export function GolferInspector(props: {
       </div>
 
       <GolferNeedsDisplay needs={selected.needs} hint={selected.serviceHint}
-        activity={selected.trip && (selected.trip.phase !== "service" || !selected.remark)
+        activity={selected.trip?.kind === "cart" && selected.trip.phase === "service" && selected.trip.attendant
+          ? [selected.trip.attendant, vendorSpeech(selected.trip.attendant, selected.name, "service", 0, t).text].join(" · ")
+          : selected.trip && (selected.trip.phase !== "service" || !selected.remark)
           ? serviceTripLabel(selected.trip, t) : selected.remark && t(`live.remark.${selected.remark}`, { guest: selected.name })} />
 
       {(selected.refreshment || selected.lastDrink || selected.sharedShot || selected.snack) && <section className="cc-golfer-section" data-testid="golfer-encounters">

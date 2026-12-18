@@ -16,6 +16,9 @@ export interface Refreshment {
   result: ServiceResult;
   item: "refreshment" | "beer";
   amount: number;
+  /** Completed swing that prompted an on-course stop; absent for the walk off. */
+  shotNumber?: number;
+  vendorName?: string;
 }
 
 export interface SharedShot {
@@ -48,6 +51,8 @@ export function validSharedShot(value: unknown): value is SharedShot {
 export function validRefreshment(value: unknown): value is Refreshment {
   const r = value as Refreshment;
   return !!r && [r.id, r.courseId, r.holeId, r.guest].every(text) && (r.personId === undefined || text(r.personId))
+    && (r.vendorName === undefined || text(r.vendorName))
+    && (r.shotNumber === undefined || Number.isSafeInteger(r.shotNumber) && r.shotNumber > 0)
     && Number.isInteger(r.guestId) && Number.isInteger(r.hole) && r.hole > 0 && Number.isFinite(r.minute)
     && (r.item === "refreshment" || r.item === "beer") && Number.isFinite(r.amount)
     && (r.result === "served" ? r.amount > 0 : ["satisfied", "cost", "unavailable", "limit"].includes(r.result) && r.amount === 0);
@@ -105,8 +110,8 @@ export function witnessDrive(state: LiveState, course: Course, hitter: Golfer, s
 
 /** A pass is an opportunity, not guaranteed revenue. The last pass of a
  * short round can happen at the walk off the green, never after departure. */
-export function refreshmentChoice(state: LiveState, g: Golfer, policy: CourseOperations["beverage"]) {
-  const hole = g.scoredHoles, total = g.holePar.length;
+export function refreshmentChoice(state: LiveState, g: Golfer, policy: CourseOperations["beverage"], hole = g.scoredHoles) {
+  const total = g.holePar.length;
   const holeId = g.holeIds?.[hole - 1];
   if (!holeId || !g.courseId || g.finished || !hole || !policy.passes || !Number.isFinite(policy.price) || policy.price <= 0 || policy.menu === "off"
     || g.refreshment?.hole === hole || g.tournamentId || g.tournamentEntrantId) return;
@@ -126,13 +131,18 @@ export function refreshmentChoice(state: LiveState, g: Golfer, policy: CourseOpe
   return { result, hole, holeId, price, beer, needs };
 }
 
-export function offerRefreshment(state: LiveState, g: Golfer, policy: CourseOperations["beverage"]): number {
-  const choice = refreshmentChoice(state, g, policy);
+export function offerRefreshment(state: LiveState, g: Golfer, policy: CourseOperations["beverage"],
+  opportunity?: { hole: number; shotNumber: number }): number {
+  const choice = refreshmentChoice(state, g, policy, opportunity?.hole);
   if (!choice || !g.courseId) return 0;
   const { result, hole, holeId, price, beer, needs } = choice;
   const id = [state.seed, state.bookingWeek ?? 0, state.dayIndex, g.id, "bev", hole].join("-");
+  const vendorId = g.detour?.kind === "cart" ? g.detour.vendorId : undefined;
+  const vendorName = vendorId ? state.vendors?.find(v => v.id === vendorId && v.guestId === g.id)?.name : undefined;
   const record: Refreshment = { id, guestId: g.id, guest: g.name, personId: g.personId, hole, holeId, courseId: g.courseId,
-    minute: state.dayMinute, result, item: beer ? "beer" : "refreshment", amount: result === "served" ? price : 0 };
+    minute: state.dayMinute, result, item: beer ? "beer" : "refreshment", amount: result === "served" ? price : 0,
+    ...(opportunity && { shotNumber: opportunity.shotNumber }),
+    ...(result === "served" && vendorName && { vendorName }) };
   g.refreshment = record;
   state.refreshments = [record, ...(state.refreshments ?? [])].slice(0, 48);
   if (result !== "served") {
@@ -169,6 +179,9 @@ export function courseRemark(g: Golfer, minute: number): CourseRemark | undefine
   if (g.snack && minute >= g.snack.minute && minute < g.snack.minute + 3) return "snack";
   const drink = g.refreshment;
   if (drink?.result === "served" && minute >= drink.minute && minute < drink.minute + 5) {
+    if (drink.vendorName) return g.detour?.kind === "cart"
+      ? g.detour.phase === "return" ? "thanks" : g.detour.phase === "service" ? "drink" : undefined
+      : undefined;
     return minute < drink.minute + 1.35 ? "drink" : "served";
   }
   if (drink?.result === "unavailable" && minute >= drink.minute && minute < drink.minute + 3) return "request";

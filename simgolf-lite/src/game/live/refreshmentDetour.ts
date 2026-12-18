@@ -17,6 +17,8 @@ export type RefreshmentDetour = {
   walk: number;
   pause: number;
   hole: number;
+  /** Freeze the next address cursor, retaining the completed shot as evidence. */
+  midHole?: { segmentIndex: number; shotSegmentIndex: number; shotNumber: number };
 } & ({ kind: "cart"; vendorId: string } | { kind: "snack"; buildingId?: string; x: number; y: number });
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -24,9 +26,10 @@ const maxWalk = 12;
 const positive = (n: number) => Number.isFinite(n) && n > 0;
 const pathLength = (path: Point[]) => path.slice(1).reduce((n, p, i) => n + distance(p, path[i]), 0);
 
-function route(course: Course, from: Point, to: Point) {
+function route(course: Course, from: Point, to: Point, midHole = false) {
   if (distance(from, to) > maxWalk) return;
-  const cells = findWalkPathCells(course, from, to, 820);
+  const ground = midHole ? { ...course, tiles: course.tiles.map(t => t === "green" || t === "tee" ? "water" : t) } : course;
+  const cells = findWalkPathCells(ground, from, to, 820);
   if (!cells) return;
   // Do not cut diagonally across a corner on the way from a fractional lie.
   if (distance(from, cells[0]) > .000001) cells.unshift({ ...from });
@@ -62,6 +65,58 @@ function snackRoute(state: LiveState, course: Course, g: Golfer): RefreshmentDet
     return { ...journey, kind: "snack", x: site.x, y: site.y, buildingId: site.id, hole: g.scoredHoles,
       pause: BUILDING_SPECS.snack_bar.serviceMinutes! / Math.max(1, site.tier ?? 1), phase: "outbound", elapsed: 0 };
   }
+}
+
+/** Only a completed swing followed by a walk to another swing can pause.
+ * Final approaches, putting, arrival walks, address and relief are excluded. */
+function midHoleBreak(g: Golfer) {
+  const next = g.segments[g.segIndex];
+  if (g.ball || g.segElapsed !== 0 || next?.kind !== "pause" || next.concession) return;
+  // Staged partners can have a ready-golf wait before the address pause.
+  let nextIndex = g.segIndex;
+  while (g.segments[nextIndex]?.kind === "pause") {
+    const pause = g.segments[nextIndex++];
+    if (pause.concession || pause.holeIndex !== next.holeIndex || distance(pause.from, next.from) > 1e-6) return;
+  }
+  const flight = g.segments[nextIndex];
+  if (flight?.kind !== "flight" || flight.shot === "putt" || next.holeIndex < 0
+    || next.holeIndex !== flight.holeIndex || next.holeId !== flight.holeId) return;
+  let index = g.segIndex - 1;
+  if (g.segments[index]?.kind !== "walk") return;
+  while (index >= 0 && g.segments[index].kind !== "flight"
+    && !g.segments[index].concession && g.segments[index].holeIndex === next.holeIndex) index--;
+  const prior = g.segments[index];
+  if (index === g.segIndex - 1 || prior?.kind !== "flight" || prior.shot === "putt"
+    || prior.holeIndex !== next.holeIndex || prior.holeId !== next.holeId
+    || distance(prior.to, next.from) > 1e-6 || prior.motion?.reliefPosition
+    || prior.motion && prior.motion.events.at(-1)?.kind !== "rest") return;
+  const hole = g.scoredHoles + 1;
+  if (!g.holeIds?.[hole - 1] || next.holeId && next.holeId !== g.holeIds[hole - 1]) return;
+  return { hole, segmentIndex: g.segIndex, shotSegmentIndex: index,
+    shotNumber: prior.motion?.identity.shotNumber ?? g.segments.slice(0, index + 1)
+      .filter(s => s.kind === "flight" && s.holeIndex === next.holeIndex).length };
+}
+
+/** Attempt once at the walk/next-address boundary. A missed or declined
+ * encounter leaves the existing walk-off opportunity available. */
+export function startMidHoleDetour(state: LiveState, course: Course, g: Golfer, menu: Menu): boolean {
+  if (g.finished || g.tournamentId || g.tournamentEntrantId || g.detour || !g.courseId) return false;
+  const opportunity = midHoleBreak(g);
+  if (!opportunity || distance(g.pos, g.segments[g.segIndex].from) > 1e-6) return false;
+  const x = Math.round(g.pos.x), y = Math.round(g.pos.y);
+  if (["green", "tee"].includes(course.tiles[y * course.width + x])) return false;
+  if (refreshmentChoice(state, g, menu, opportunity.hole)?.result !== "served") return false;
+  const vendor = reserveVendor(state, course, g);
+  if (!vendor) return false;
+  const journey = route(course, g.pos, vendor.rendezvous, true);
+  if (!journey) {
+    releaseVendor(state, g.id);
+    return false;
+  }
+  const { hole, ...midHole } = opportunity;
+  g.detour = { ...journey, kind: "cart", vendorId: vendor.id, hole, midHole,
+    phase: "outbound", elapsed: 0, pause: Math.max(.9, 2 - 2 * journey.walk) };
+  return true;
 }
 
 export function startDetour(state: LiveState, course: Course, g: Golfer, menu: Menu) {
@@ -167,7 +222,7 @@ export function stepDetour(state: LiveState, course: Course, g: Golfer, menu: Me
     if (stop.phase === "outbound") {
       stop.phase = "service";
       if (stop.kind === "snack") paid = sellSnack(state, course, g, stop);
-      else paid = offerRefreshment(state, g, menu);
+      else paid = offerRefreshment(state, g, menu, stop.midHole && { hole: stop.hole, shotNumber: stop.midHole.shotNumber });
       noticeNeeds(g, state.dayMinute);
       if (paid === 0) {
         if (stop.kind === "cart") releaseVendor(state, g.id);
@@ -205,7 +260,7 @@ export function renderDetour(g: Golfer, data: GolferRenderData, state: LiveState
     ...heading, segKind: paused ? "pause" : "walk", segDurationMinutes: duration, segT: stop.elapsed / duration,
     detour: stop.phase, detourKind: stop.kind, vendorId: stop.kind === "cart" ? stop.vendorId : undefined,
     handoffProgress: paused && stop.kind === "cart" ? stop.elapsed / duration : undefined,
-    heldForGroup: false, leavingCourse: false, shortWalk: false, shot: null, ballX: null, ballY: null,
+    heldForGroup: false, leavingCourse: false, shortWalk: false, shot: null, ballX: stop.midHole ? stop.path[0].x : null, ballY: stop.midHole ? stop.path[0].y : null,
     greenExit: undefined, bridgeWaiting: undefined, teeCompany: undefined, groupAttention: undefined,
     socialPose: paused ? "ack" : undefined, socialProgress: paused ? stop.elapsed / duration : undefined, socialPartnerId: undefined, preShotPose: undefined,
     steppingAside: undefined, addressingPutt: undefined, compactSwing: undefined,
@@ -219,8 +274,13 @@ export function validDetour(g: Golfer, state: Pick<LiveState, "vendors">) {
     || !Number.isInteger(wait.hole) || wait.hole < 1 || wait.hole > g.holePar.length)) return false;
   const d = g.detour;
   if (d === undefined) return true;
-  if (!d || g.finished || g.tournamentId || g.tournamentEntrantId || g.ball || g.segments[g.segIndex]?.kind !== "walk"
-    || d.hole !== g.scoredHoles || !g.holeIds?.[d.hole - 1] || !Array.isArray(d.path)
+  const mid = d?.midHole;
+  const opportunity = mid && midHoleBreak(g);
+  if (mid && (!opportunity || d.kind !== "cart" || mid.segmentIndex !== opportunity.segmentIndex
+    || mid.shotSegmentIndex !== opportunity.shotSegmentIndex || mid.shotNumber !== opportunity.shotNumber
+    || distance(d.path?.[0] ?? { x: Infinity, y: Infinity }, g.segments[g.segIndex].from) > 1e-6)) return false;
+  if (!d || g.finished || g.tournamentId || g.tournamentEntrantId || g.ball || (!mid && g.segments[g.segIndex]?.kind !== "walk")
+    || d.hole !== g.scoredHoles + (mid ? 1 : 0) || !g.holeIds?.[d.hole - 1] || !Array.isArray(d.path)
     || d.path.length < 2 || d.path.length > 16 || !d.path.every((p, i) => p && Number.isFinite(p.x) && Number.isFinite(p.y)
       && (i === 0 || Number.isInteger(p.x) && Number.isInteger(p.y)
         && Math.abs(p.x - d.path[i - 1].x) <= 1 && Math.abs(p.y - d.path[i - 1].y) <= 1))

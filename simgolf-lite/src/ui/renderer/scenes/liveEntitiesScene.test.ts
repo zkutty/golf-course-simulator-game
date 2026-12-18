@@ -206,6 +206,33 @@ function tick(scene: ReturnType<typeof fixture>, golfers: readonly GolferRenderD
 }
 
 describe("live golfer, ball, emote, and transient scene ownership", () => {
+  it("anchors the offer to the reserved employee and turns off the voice on release", () => {
+    const guest = golfer(7, { x: 3, y: 4, speaker: "Quinn", detour: "outbound", detourKind: "cart", vendorId: "a" });
+    const vendor = { id: "a", name: "Robin", courseId: "main", x: 6, y: 3, dx: 1, dy: 0, distance: 0, guestId: 7 };
+    const population = { generation: Symbol(), golfers: [guest], vendors: [vendor] };
+    const scene = fixture({ readPopulation: () => population });
+    new SceneSystemHost([scene.system]).sync(snapshot(1));
+    const draw = () => scene.system.tickEntities({
+      viewportWidth: 720, viewportHeight: 600, nowMs: 1_000, animationsEnabled: true, golfers: [], cullBounds: unbounded,
+      worldPointToScreen: (x, y) => ({ x: x * 64, y: y * 64 }), followCamera: vi.fn(),
+      startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn(),
+    });
+    draw();
+    const line = scene.screenOverlay.children.find(c => c.label === "course-encounter") as FakeText;
+    expect(line.position.x).toBe(416);
+    expect(line.text).toMatch(/^Robin · .+\?$/);
+    guest.detour = "service";
+    draw();
+    expect(line.text).toBe("Robin · Here you go, Quinn!");
+    vendor.guestId = 8;
+    draw();
+    expect(line.visible).toBe(false);
+    guest.detour = "return";
+    population.vendors.length = 0;
+    draw();
+    expect(scene.screenOverlay.children.every(c => c.label !== "beverage-staff-label" || !c.visible)).toBe(true);
+  });
+
   it("keeps one roaming vendor between tee times and retires the actor when the shift ends", () => {
     const vendor = { id: "robin", courseId: "main", x: 6, y: 3, dx: 1, dy: 0, distance: 0 };
     const population = { generation: Symbol(), golfers: [], vendors: [vendor] };

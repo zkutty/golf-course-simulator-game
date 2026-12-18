@@ -1,7 +1,7 @@
 import { initialNeeds, noticeNeeds, relieveNeeds, serviceBudget, updateNeeds, wantsSnack } from "./golferNeeds";
 import { tickVendors } from "./vendorPatrol";
 import { buildingEntranceCandidates } from "../models/buildings";
-import { cancelDetour, renderDetour, snackPrice, startDetour, stepDetour } from "./refreshmentDetour";
+import { cancelDetour, renderDetour, snackPrice, startDetour, startMidHoleDetour, stepDetour } from "./refreshmentDetour";
 import { courseRemark, witnessDrive } from "./courseEncounters";
 import { recordFacilityVisit, recordFirstFee } from "./visitReceipts";
 import { stageGroupTurns } from "./groupTurns";
@@ -594,7 +594,7 @@ export function stepLive(
     if (!shopper || (shopper.groupId && blockedGroups.has(shopper.groupId))) continue;
     for (const other of golfers) {
       if (other.detour || other.finished || other.scoredHoles >= other.holePar.length) continue;
-      other.serviceWait ??= { hole: shopper.scoredHoles, remaining: 0 };
+      other.serviceWait ??= { hole: shopper.detour!.hole, remaining: 0 };
       other.serviceWait.remaining += dtMin;
     }
   }
@@ -638,6 +638,28 @@ export function stepLive(
         (state.overtimeRateByCourse?.[courseId] ?? 0) * overtimeMinutes / 60;
     }
   }
+  // A mid-hole stop shifts precomputed ready-golf slots. Keep playing partners
+  // independent, but let an address already underway finish before another
+  // member starts. Never pause a swing or a ball already in flight.
+  const canAddressAfterService = (golfer: Golfer, minutes: number) => {
+    const partners = activeByGroup.get(golfer.groupId ?? "") ?? [];
+    const holeId = golfer.segments[golfer.segIndex]?.holeId;
+    if (!holeId || !partners.some(other => other.detour?.midHole && other.holeIds?.[other.detour.hole - 1] === holeId
+      || other.serviceWait && other.holeIds?.[other.serviceWait.hole - 1] === holeId)) return true;
+    const busy = partners.some(other => {
+      if (other === golfer || other.finished || other.detour) return false;
+      const segment = other.segments[other.segIndex];
+      return segment?.holeId === holeId && (segment.kind === "flight"
+        || segment.kind === "pause" && other.segElapsed > 0 && other.segments[other.segIndex + 1]?.kind === "flight");
+    });
+    if (busy && golfer.serviceWait) {
+      // Time already spent waiting here also satisfies the partner's service
+      // delay; collecting it again at the next tee would count it twice.
+      golfer.serviceWait.remaining -= Math.min(minutes, golfer.serviceWait.remaining);
+      if (golfer.serviceWait.remaining <= 1e-8) delete golfer.serviceWait;
+    }
+    return !busy;
+  };
   const stillPlaying: Golfer[] = [];
   const finishedForMobility: Golfer[] = [];
   for (const g of state.golfers) {
@@ -702,7 +724,7 @@ export function stepLive(
         }
         if (behind > tolerance) paceDt *= 1.2;
       }
-      advanceGolfer(g, paceDt, course.condition);
+      advanceGolfer(g, paceDt, course.condition, golfer => startMidHoleDetour(state, course, golfer, operations.beverage), canAddressAfterService);
     }
     if (state.tournament) updateTournamentStanding(state.tournament, g);
     for (let i = previousSegment; i <= Math.min(g.segIndex, g.segments.length - 1); i++) {

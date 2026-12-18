@@ -11,6 +11,7 @@ export interface PracticeTarget {
   id: string;
   foot: Point;
   ball?: Point;
+  serviceContext?: Point[];
   head: Point;
   base: Point;
 }

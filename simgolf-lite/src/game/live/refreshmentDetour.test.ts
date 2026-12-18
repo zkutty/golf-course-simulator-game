@@ -4,17 +4,18 @@ import type { Course, Terrain } from "../models/types";
 import { buildingEntranceCandidates } from "../models/buildings";
 import { createLiveState, liveRenderData, stepLive } from "./simulation";
 import { restoreLiveSimulation, snapshotLiveSimulation } from "./persistence";
-import { startDetour, stepDetour } from "./refreshmentDetour";
-import { tickVendors } from "./vendorPatrol";
+import { startDetour, startMidHoleDetour, stepDetour } from "./refreshmentDetour";
+import { patrolLength, patrolRoute, samplePatrol, tickVendors } from "./vendorPatrol";
+import { courseRemark, refreshmentChoice } from "./courseEncounters";
 import type { LiveState } from "./types";
 
-function setup() {
+function setup(midHole = false) {
   const width = 60, height = 24;
   const tiles: Terrain[] = Array(width * height).fill("fairway");
   const holes = [5, 12, 19].map((y, i) => {
-    const tee = { x: 4, y }, green = { x: 39, y };
+    const tee = { x: 4, y }, green = midHole && i === 1 ? { x: 23, y: 5 } : { x: 39, y };
     tiles[y * width + 4] = "tee";
-    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) tiles[(y + dy) * width + 39 + dx] = "green";
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) tiles[(green.y + dy) * width + green.x + dx] = "green";
     return { id: "test-" + i, name: "Hole " + i, tee, green, parMode: "AUTO" as const };
   });
   const course: Course = { name: "Heron", width, height, tiles, elevations: Array(width * height).fill(0),
@@ -157,5 +158,207 @@ describe("independent service walks", () => {
     expect(a.detour).toBeUndefined();
     expect(vendor.guestId).toBeUndefined();
     expect(a.wallet).toBe(8);
+  });
+});
+
+/** Use the native retained first swing, fractional lie and staged partner wait.
+ * Put an attendant on a real patrol waypoint near that lie. */
+function midSetup(atLie = true) {
+  const f = setup(true);
+  const { a, state, course } = f;
+  const flightIndex = a.segments.findIndex(s => s.kind === "flight" && s.motion?.identity.shotNumber === 1);
+  let addressIndex = flightIndex + 1;
+  while (a.segments[addressIndex]?.kind !== "walk") addressIndex++;
+  while (a.segments[addressIndex]?.kind === "walk") addressIndex++;
+  const walkIndex = addressIndex - 1;
+  const walk = a.segments[walkIndex];
+  const arrivalMinutes = a.segments.slice(a.segIndex, addressIndex).reduce((sum, s) => sum + s.dur, 0) - a.segElapsed;
+  if (atLie) {
+    a.segIndex = walkIndex;
+    a.segElapsed = walk.dur - .001;
+    a.pos = { ...walk.to };
+    a.ball = null;
+    a.currentHole = 0;
+    a.currentHoleId = a.holeIds![0];
+    a.lastMotionSegmentIndex = flightIndex;
+  }
+  tickVendors(state, course);
+  const route = patrolRoute(course, course.holes.map(h => h.green!));
+  const vendor = state.vendors![0];
+  vendor.name = "Sam";
+  let best = Infinity;
+  for (let d = 0; d < patrolLength(route); d += .1) {
+    const p = samplePatrol(route, d)!;
+    const dist = Math.hypot(p.x - walk.to.x, p.y - walk.to.y);
+    if (dist < best) { best = dist; vendor.distance = d; }
+  }
+  if (!atLie) vendor.distance = (vendor.distance - arrivalMinutes * 1.6 + 100 * patrolLength(route)) % patrolLength(route);
+  tickVendors(state, course);
+  return { ...f, addressIndex, flightIndex };
+}
+
+describe("public mid-hole vendor breaks", () => {
+  it("notices a nearby attendant at a settled lie, retains its ball and resumes each saved phase exactly once", () => {
+    const { state, course, a, b, addressIndex, flightIndex } = midSetup();
+    const planned = structuredClone(a.segments), strokes = a.strokes, partner = { ...b.pos };
+    const origin = { ...a.segments[addressIndex].from };
+    stepLive(state, course, .01);
+    expect(a.detour).toMatchObject({ phase: "outbound", hole: 1,
+      midHole: { segmentIndex: addressIndex, shotSegmentIndex: flightIndex, shotNumber: 1 } });
+    expect(a.scoredHoles).toBe(0);
+    expect(a.segElapsed).toBe(0);
+    const phases = new Set<string>();
+    let cash = 0;
+    for (let n = 0; a.detour && n < 400; n++) {
+      const d = a.detour;
+      const render = liveRenderData(state, [], course).find(frame => frame.id === a.id)!;
+      expect(render).toMatchObject({ ballX: origin.x, ballY: origin.y, shot: null });
+      expect(render.ballMotion?.active).toBe(false);
+      expect(render.ballMotion?.identity.shotNumber).toBe(1);
+      expect(a.segIndex).toBe(addressIndex);
+      expect(a.segElapsed).toBe(0);
+      expect(a.strokes).toBe(strokes);
+      expect(a.segments).toEqual(planned);
+      for (const p of d.path) expect(course.tiles[Math.round(p.y) * course.width + Math.round(p.x)]).not.toMatch(/green|tee/);
+      if (!phases.has(d.phase)) {
+        const snapshot = save(state);
+        const restored = restoreLiveSimulation(snapshot);
+        expect(restored).not.toBeNull();
+        const copy = restored!.state;
+        for (let j = 0; copy.golfers[0].detour && j < 400; j++) stepLive(copy, course, .025);
+        expect(copy.golfers[0].pos).toEqual(origin);
+        expect(copy.golfers[0].segIndex).toBe(addressIndex);
+        expect(copy.concessionTransactions.filter(t => t.golferId === a.id)).toHaveLength(1);
+        expect(copy.golfers[0].lastDrink).toMatchObject({ hole: 1, holeId: a.holeIds![0], shotNumber: 1, vendorName: "Sam" });
+        expect(copy.golfers[0].wallet).toBe(0);
+        expect(copy.pace!.beverageRevenue).toBe(8);
+        const malformed = structuredClone(snapshot);
+        malformed.state.golfers[0].detour!.midHole!.shotNumber++;
+        expect(restoreLiveSimulation(malformed)).toBeNull();
+        phases.add(d.phase);
+      }
+      if (d.phase === "return") expect(courseRemark(a, state.dayMinute)).toBe("thanks");
+      cash += stepLive(state, course, .025).cashDelta;
+    }
+    expect(phases).toEqual(new Set(["outbound", "service", "return"]));
+    expect(cash).toBe(8);
+    expect(a.pos).toEqual(origin);
+    expect(b.pos).not.toEqual(partner);
+    expect(b.serviceWait?.hole).toBe(1);
+    expect(courseRemark(a, state.dayMinute)).toBeUndefined();
+    expect(state.concessionCollected).toBe(8);
+    stepLive(state, course, .05);
+    expect(a.detour).toBeUndefined();
+    expect(a.segElapsed).toBeGreaterThan(0);
+    expect(a.strokes).toBe(strokes);
+    // The same pass cannot charge again, including its later walk-off check,
+    // even if thirst, money and elapsed time would otherwise permit a sale.
+    a.wallet = 8;
+    a.needs = { hunger: 10, thirst: 95 };
+    a.lastRefreshmentAt = state.dayMinute - 29;
+    expect(refreshmentChoice(state, a, state.operationsByCourse![a.courseId!].beverage, 1)).toBeUndefined();
+    for (let i = 0; a.scoredHoles === 0 && i < 2000; i++) stepLive(state, course, .025);
+    expect(a.scoredHoles).toBe(1);
+    expect(a.detour).toBeUndefined();
+    expect(a.wallet).toBe(8);
+    expect(state.concessionTransactions.filter(t => t.golferId === a.id)).toHaveLength(1);
+  });
+
+  it.each(["flight", "address", "putt", "tournament", "unavailable", "busy", "cost", "green", "tee", "blocked route"])(
+    "keeps playing when the opportunity is %s", reason => {
+      const { state, course, a, b, menu, addressIndex, flightIndex } = midSetup();
+      a.segIndex = addressIndex;
+      a.segElapsed = 0;
+      a.pos = { ...a.segments[addressIndex].from };
+      if (reason === "flight") { a.segIndex = flightIndex; a.ball = a.pos; }
+      if (reason === "address") a.segElapsed = .001;
+      if (reason === "putt") {
+        let i = addressIndex;
+        while (a.segments[i].kind !== "flight") i++;
+        a.segments[i].shot = "putt";
+      }
+      if (reason === "tournament") a.tournamentId = "event";
+      if (reason === "unavailable") state.vendors = [];
+      if (reason === "busy") state.vendors![0].guestId = b.id;
+      if (reason === "cost") a.wallet = 0;
+      const x = Math.round(a.pos.x), y = Math.round(a.pos.y);
+      if (reason === "green" || reason === "tee") course.tiles[y * course.width + x] = reason;
+      if (reason === "blocked route") {
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
+          if ((dx || dy) && y + dy >= 0) course.tiles[(y + dy) * course.width + x + dx] = "water";
+      }
+      expect(startMidHoleDetour(state, course, a, menu)).toBe(false);
+      expect(a.detour).toBeUndefined();
+      expect(a.refreshment).toBeUndefined();
+      expect(state.concessionCollected).toBe(0);
+      expect(state.vendors?.some(v => v.guestId === a.id)).toBe(false);
+    });
+
+  it("keeps natural partners' addresses and flights separate after a mid-hole service shifts their turns", () => {
+    const { state, course, a } = midSetup(false);
+    let sawStop = false, sawResume = false;
+    for (let i = 0; state.golfers.includes(a) && a.scoredHoles === 0 && i < 5000; i++) {
+      const hadStop = !!a.detour;
+      stepLive(state, course, .025);
+      sawStop ||= !!a.detour?.midHole;
+      sawResume ||= hadStop && !a.detour;
+      const playing = state.golfers.filter(g => {
+        if (g.detour) return false;
+        const s = g.segments[g.segIndex];
+        return s?.holeIndex === 0 && (s.kind === "flight" || s.kind === "pause" && g.segElapsed > 0
+          && g.segments[g.segIndex + 1]?.kind === "flight");
+      });
+      expect(playing.length).toBeLessThanOrEqual(1);
+    }
+    expect(sawStop).toBe(true);
+    expect(sawResume).toBe(true);
+    expect(a.scoredHoles).toBe(1);
+    expect(a.lastDrink?.shotNumber).toBe(1);
+  });
+
+  it("preserves the safe break when a catch-up tick spans the next address and swing", () => {
+    const { state, course, a, addressIndex } = midSetup();
+    stepLive(state, course, .5);
+    expect(a.detour?.midHole?.segmentIndex).toBe(addressIndex);
+    expect(a.segIndex).toBe(addressIndex);
+    expect(a.segElapsed).toBe(0);
+    expect(a.ball).toBeNull();
+    expect(a.strokes).toBe(0);
+  });
+
+  it.each(["funds", "menu"])("rechecks %s at mid-hole arrival without an incorrect charge", reason => {
+    const { state, course, a, addressIndex } = midSetup();
+    stepLive(state, course, .01);
+    const origin = { ...a.pos };
+    if (reason === "funds") a.wallet = 0;
+    else state.operationsByCourse![a.courseId!].beverage.price = 50;
+    for (let i = 0; a.detour && i < 400; i++) stepLive(state, course, .025);
+    expect(a.pos).toEqual(origin);
+    expect(a.segIndex).toBe(addressIndex);
+    expect(a.lastDrink).toBeUndefined();
+    expect(a.refreshment).toMatchObject({ result: "cost", hole: 1, holeId: a.holeIds![0], shotNumber: 1 });
+    expect(state.concessionCollected).toBe(0);
+    expect(restoreLiveSimulation(save(state))).not.toBeNull();
+  });
+
+  it("returns continuously to the exact lie when the attendant's shift ends without losing a stroke", () => {
+    const { state, course, a, addressIndex } = midSetup();
+    stepLive(state, course, .01);
+    const origin = { ...a.detour!.path[0] }, planned = structuredClone(a.segments);
+    stepLive(state, course, .05);
+    const pivot = { ...a.pos };
+    state.beverageCoverageByCourse![a.courseId!] = 0;
+    stepLive(state, course, .025);
+    expect(a.detour?.phase).toBe("return");
+    expect(Math.hypot(a.pos.x - pivot.x, a.pos.y - pivot.y)).toBeLessThan(.2);
+    expect(restoreLiveSimulation(save(state))).not.toBeNull();
+    for (let i = 0; a.detour && i < 300; i++) stepLive(state, course, .025);
+    expect(a.pos).toEqual(origin);
+    expect(a.segIndex).toBe(addressIndex);
+    expect(a.segments).toEqual(planned);
+    expect(a.scoredHoles).toBe(0);
+    expect(a.strokes).toBe(0);
+    expect(a.wallet).toBe(8);
+    expect(a.lastDrink).toBeUndefined();
   });
 });

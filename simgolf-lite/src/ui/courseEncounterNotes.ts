@@ -8,9 +8,23 @@ import type { SnackStop } from "../game/live/golferNeeds";
 import type { Refreshment, SharedShot } from "../game/live/courseEncounters";
 
 export function refreshmentNote(stop: Refreshment): string {
-  return t(`live.cart.${stop.result}`, {
+  const receipt = t(`live.cart.${stop.result}`, {
     guest: stop.guest, hole: stop.hole, item: t(`live.cart.${stop.item}`), amount: formatCurrency(stop.amount),
   });
+  if (stop.result !== "served") return receipt;
+  const detail = stop.shotNumber == null ? receipt
+    : [stop.guest, t("practice.people.event", { hole: stop.hole, shot: stop.shotNumber }),
+      t(`live.cart.${stop.item}`), formatCurrency(stop.amount)].join(" · ");
+  return stop.vendorName ? t("golfer.vendor.memory", { note: detail, name: stop.vendorName }) : detail;
+}
+
+/** A passing employee never speaks for an unrelated golfer. Only a reserved
+ * stop can invite someone over, and the handoff line follows service. */
+export function vendorSpeech(name: string | undefined, guest: string, phase: "outbound" | "service",
+  sequence: number, translate: Translator) {
+  const offer = (["golfer.vendor.cold", "golfer.vendor.water", "golfer.vendor.break"] as const)[sequence % 3]!;
+  return { name: name?.trim() || translate("golfer.vendor.role"),
+    text: phase === "service" ? translate("golfer.vendor.hand", { guest }) : translate(offer) };
 }
 
 export function sharedShotNote(shot: SharedShot): string {
@@ -42,9 +56,11 @@ export interface ServiceTrip {
   kind: "cart" | "snack";
   phase: "outbound" | "waiting" | "service" | "return";
   attendant?: string;
+  midHole?: boolean;
 }
 
 export function serviceTripLabel(trip: ServiceTrip, translate: Translator) {
+  if (trip.phase === "return" && trip.midHole) return translate("golfer.trip.ball");
   if (trip.phase === "outbound") {
     if (trip.kind === "snack") return translate("golfer.trip.snack");
     return trip.attendant ? translate("golfer.trip.named", { name: trip.attendant }) : translate("golfer.trip.cart");

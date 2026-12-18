@@ -175,6 +175,30 @@ export interface NeighborScore {
   strokes: [number | null, number | null];
 }
 
+export interface NeighborDrinkReceipt {
+  holeId: string;
+  /** Zero-based stop on this pair's circuit, and settled turn at the break. */
+  leg: number;
+  turn: number;
+  shot: number;
+  seat: number;
+  minute: number;
+  item: "refreshment" | "beer";
+  vendorName?: string;
+}
+
+export interface NeighborServiceWalk {
+  seat: number;
+  item: "snack" | "refreshment" | "beer";
+  path: PlayerProPoint[];
+  face: PlayerProPoint;
+  start: number;
+  arrive: number;
+  servedAt: number;
+  back: number;
+  done: number;
+}
+
 /** The shot plan is rebuilt from the practice round and the pair's visit. */
 export interface NeighborCursor {
   slot?: number;
@@ -184,7 +208,11 @@ export interface NeighborCursor {
   transferProgress?: number;
   /** Slot zero owns the shared staff clock. Distances follow the saved path. */
   patrol?: { elapsed: number; walkers: { id: string; distance: number }[] };
-  detour?: { elapsed: number; vendorId?: string };
+  /** Purchases are recorded once, at the physical handoff, independently of scores. */
+  drinks?: NeighborDrinkReceipt[];
+  midBreakTurn?: number;
+  detour?: { elapsed: number; vendorId?: string; vendorName?: string; midHole?: true;
+    walks?: NeighborServiceWalk[]; duration?: number };
   holeId: string;
   visit: number;
   turn: number;

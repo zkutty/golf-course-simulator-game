@@ -17,7 +17,17 @@ export interface NeighborService {
 }
 
 type Stop = NeighborStop;
-type Moment = { hole: number; shot: number | null; kind: Stop };
+type Moment = { hole: number; shot: number | null; kind: Stop; vendorName?: string };
+
+/** Match the stroke ordinal in the spectator’s shot log, including penalties
+ * incurred on earlier shots. The other golfer has an independent score. */
+export function drinkStroke(shots: readonly { golferId: string; shot: { penaltyStrokes: number } }[], turn: number, id: string) {
+  let strokes = 0;
+  for (const entry of shots.slice(0, turn + 1)) {
+    if (entry.golferId === id) strokes += 1 + entry.shot.penaltyStrokes;
+  }
+  return strokes;
+}
 
 export function settledCount(group: NeighborGroup, frame: OpeningPlaybackFrame) {
   return group.cursor.turn + Number(frame.progress === 1 && !frame.complete);
@@ -33,8 +43,39 @@ export function neighborNeeds(group: NeighborGroup, seat: number, frame: Opening
 /** A request is a prediction only until the golfer reaches an open counter
  * or a specific stationary attendant. Never project a purchase into the UI. */
 export function neighborChoice(group: NeighborGroup, seat: number) {
-  const last = readNeeds(group, seat).stops.at(-1);
-  return last?.hole === group.index + 1 ? last.kind : undefined;
+  return readNeeds(group, seat).greenChoice;
+}
+
+/** This pair has fully reached its next stations; both balls remain still. */
+export function midHoleDrinkEligible(group: NeighborGroup, seat: number) {
+  const c = group.cursor;
+  const settled = group.plan.shots[c.turn];
+  const current = settled?.shot;
+  const upcoming = group.plan.shots[c.turn + 1]?.shot;
+  const own = group.plan.shots.slice(0, c.turn + 1).filter(s => s.golferId === group.roster[seat]!.id).at(-1)?.shot;
+  const next = group.plan.shots.slice(c.turn + 1).find(s => s.golferId === group.roster[seat]!.id)?.shot;
+  const station = settled?.pair?.end.find(p => p.golferId === group.roster[seat]!.id);
+  const bothPlayed = group.roster.every(p => group.plan.shots.slice(0, c.turn + 1).some(s => s.golferId === p.id));
+  return bothPlayed && !!station && !!own && Math.hypot(station.lie.x - own.rest.x, station.lie.y - own.rest.y) < 1e-7
+    && c.phase === 1 && c.waitMs === 0 && c.transferProgress === undefined && !!current && !!upcoming
+    && current.club !== "Putter" && upcoming.club !== "Putter" && !current.penaltyStrokes
+    && !current.motion?.reliefPosition && current.motion?.events.at(-1)?.kind === "rest" && current.lieAfter !== "green"
+    && !!own && !!next && !own.penaltyStrokes && !own.motion?.reliefPosition && own.motion?.events.at(-1)?.kind === "rest"
+    && own.lieAfter !== "green" && own.lieAfter !== "tee" && next.club !== "Putter";
+}
+
+/** A mid-hole order uses the same need, price, adult and cooldown rules as a green stop. */
+export function neighborDrinkChoice(group: NeighborGroup, seat: number, frame: OpeningPlaybackFrame) {
+  if (!midHoleDrinkEligible(group, seat)) return;
+  const { needs, minute, lastDrink, drinks } = readNeeds(group, seat, frame);
+  const { beverage: cart } = group.service.operations;
+  const guest = group.roster[seat]!;
+  const beer = cart.menu === "beer_wine" && guest.archetype !== "junior";
+  if (cart.menu === "off" || !cartPassDue(group.cursor.card!.length + 1, group.route.length, cart.passes)
+    || minute - lastDrink < 28 || !wantsRefreshment(needs, guest.personality.spendPropensity, beer, Number.isFinite(lastDrink))) return;
+  const item = beer ? "beer" : "refreshment";
+  if (cart.price > serviceBudget(needs, guest.personality.spendPropensity, item) || (beer && drinks >= cart.alcoholLimit)) return;
+  return item;
 }
 
 function readNeeds(group: NeighborGroup, seat: number, frame?: OpeningPlaybackFrame) {
@@ -48,10 +89,23 @@ function readNeeds(group: NeighborGroup, seat: number, frame?: OpeningPlaybackFr
   let needs = initialNeeds(stableGolferSeed(guest.id, route[0]!.seed));
   let drinks = 0, lastDrink = -Infinity;
   const card = cursor.card ?? [];
+  let greenChoice: Stop | undefined;
+  function growTo(from: number, to: number, leg: number) {
+    for (const receipt of cursor.drinks ?? []) {
+      if (receipt.seat !== seat || receipt.leg !== leg || receipt.minute > to) continue;
+      needs = advanceNeeds(needs, receipt.minute - from, temperatureF);
+      needs = relieveNeeds(needs, receipt.item);
+      from = receipt.minute;
+      lastDrink = receipt.minute;
+      if (receipt.item === "beer") drinks++;
+      stops.push({ hole: group.route[leg]!.index + 1, shot: receipt.shot, kind: receipt.item, vendorName: receipt.vendorName });
+    }
+    needs = advanceNeeds(needs, to - from, temperatureF);
+  }
   for (const [index, row] of card.entries()) {
     const leg = index + 1;
     const minute = leg * minutePerHole;
-    needs = advanceNeeds(needs, minutePerHole, temperatureF);
+    growTo(index * minutePerHole, minute, index);
     const pin = route[index]!.pin;
     // Only a snack bar beside the walk off this green can serve the pair.
     const counter = group.course.buildings?.find(b => b.type === "snack_bar"
@@ -73,6 +127,7 @@ function readNeeds(group: NeighborGroup, seat: number, frame?: OpeningPlaybackFr
       kind = needs.hunger > needs.thirst ? "hungry" : "thirsty";
     }
     if (row.stops && (frame || leg < card.length)) kind = row.stops[seat] ?? undefined;
+    if (leg === card.length) greenChoice = kind;
     if (!kind) continue;
     if (kind === "snack" || kind === "refreshment" || kind === "beer") {
       needs = relieveNeeds(needs, kind);
@@ -81,15 +136,14 @@ function readNeeds(group: NeighborGroup, seat: number, frame?: OpeningPlaybackFr
     }
     stops.push({ hole: row.index + 1, shot: row.strokes[seat] ?? null, kind });
   }
-  if (frame && !frame.complete) {
-    const fraction = settledCount(group, frame) / group.plan.shots.length;
-    needs = advanceNeeds(needs, minutePerHole * fraction, temperatureF);
-  }
+  const fraction = frame && !frame.complete ? settledCount(group, frame) / group.plan.shots.length : 0;
+  const minute = (card.length + fraction) * minutePerHole;
+  if (frame && !frame.complete) growTo(card.length * minutePerHole, minute, card.length);
   const stop = frame?.complete ? stops.at(-1) : undefined;
   const observed = stop?.hole === group.index + 1 ? stop.kind : undefined;
   const hint = observed && serviceHint(needs, cart, attendants.some(a => isStaffOnDuty(a, service.patrolMinute ?? card.length * minutePerHole)),
     observed === "expensive" ? "cost" : observed === "limit" ? "limit" : undefined);
-  return { needs, stops: stops.slice(-3), hint };
+  return { needs, stops: stops.slice(-3), hint, minute, lastDrink, drinks, greenChoice };
 }
 
 /** Speak only about a visible ball at rest. The waiting partner calls the
@@ -107,7 +161,7 @@ export function exchange(entry: OpeningShotMarker) {
 
 export function lifePhase(group: NeighborGroup, frame: OpeningPlaybackFrame) {
   if (group.cursor.transferProgress !== undefined) return "walking";
-  if (frame.complete) {
+  if (frame.complete || group.excursion) {
     if (group.excursion && group.cursor.detour) {
       const elapsed = group.cursor.detour.elapsed;
       const first = group.excursion.walks[0]!;

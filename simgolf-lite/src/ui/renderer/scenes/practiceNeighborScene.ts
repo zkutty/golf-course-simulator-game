@@ -11,6 +11,7 @@ import { practiceDetails, type PracticeGallery } from "../../playerPro/practiceG
 import { advanceNeighbors, startNeighbors, type NeighborGroup } from "../../../game/playerPro/practiceNeighbors";
 import { tileCenterIso } from "../../../game/render/iso";
 import type { RenderSnapshot } from "../RenderSnapshot";
+import { createVendorLabels } from "./vendorLabels";
 import { createVendorScene } from "./refreshmentHandoff";
 import { createOpeningGolfers } from "./openingGolferArt";
 
@@ -29,6 +30,7 @@ export type PracticeInput = {
   people?: readonly RegularGolfer[];
   gallery?: PracticeGallery;
   following?: boolean;
+  watchingGuest?: boolean;
 };
 
 export type NeighborClock = { roundId: string; cursors: NeighborCursor[] };
@@ -43,6 +45,7 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
     players: createOpeningGolfers(i === 1), ink: undefined as PIXI.Graphics | undefined, label: undefined as PIXI.Text | undefined,
   }));
   const vendors = createVendorScene(layer, createGraphics, 1.82);
+  const vendorLabels = createVendorLabels(screen, createText);
   let groups: NeighborGroup[] | undefined;
   let deck: ReturnType<typeof crossingSurface> | undefined;
   let detailKey = "";
@@ -50,6 +53,7 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
   let previousGallery: PracticeGallery | undefined;
   function hide() {
     vendors.hide();
+    vendorLabels.hide();
     for (const display of displays) {
       if (display.caption) display.caption.visible = false;
       if (display.ink) display.ink.visible = false;
@@ -59,6 +63,7 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
   function reset() {
     groups = undefined;
     vendors.reset();
+    vendorLabels.reset();
     deck = undefined;
     detailKey = "";
     hide();
@@ -82,6 +87,12 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
       const staff = practiceVendors(playing);
       deck ??= crossingSurface(snapshot.course, snapshot.surfaceHeightAt);
       vendors.tick(staff, snapshot.rotation, deck, false);
+      const surface = deck;
+      const vendorPoint = (p: { x: number; y: number }, lift = 0) => {
+        const xy = tileCenterIso(p.x, p.y, surface(p.x + .5, p.y + .5), snapshot.rotation);
+        return screen.toLocal({ x: xy.x, y: xy.y - lift }, layer);
+      };
+      const protectedPoints: { x: number; y: number }[] = [];
       const key = states.map((s, i) => s && [s.marker.previewId, !!playing[i]!.cursor.detour,
         playing[i]!.cursor.card?.at(-1)?.stops?.join(","), detours[i]!.map(d => d.id + ":" + d.phase).join(","), lifePhase(playing[i]!, s.marker), s.marker.index, s.marker.progress === 1,
         s.marker.complete, !!s.transfer].join("/")).join("|");
@@ -119,27 +130,30 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
         // Stack captions above both heads at close zoom. A pin can sit well
         // below the golfer, especially when the green slopes toward camera.
         const heads = actors?.map(a => screen.toLocal(a.head, layer)) ?? [];
+        const host = staff.find(v => v.id === group.excursion?.vendorId);
+        if (host) heads.push(vendorPoint(host, 38));
         const top = Math.min(...heads.map(p => p.y));
         const panelEdge = (y: number) => gallery?.panel && y < gallery.panel.bottom ? gallery.panel.right + 8 : 8;
         const speech = display.life?.speech;
-        const speaker = speech && actors?.find(a => a.golferId === speech.id);
-        if (speaker && speech && viewport && (!gallery?.selected || group.cursor.golferIds?.includes(gallery.selected))) {
+        const vendor = speech?.vendor && staff.find(v => v.id === speech.id);
+        const speaker = speech && !speech.vendor ? actors?.find(a => a.golferId === speech.id) : undefined;
+        if ((vendor || speaker) && speech && viewport && (!gallery?.selected || group.cursor.golferIds?.includes(gallery.selected))) {
           const caption = display.caption ??= screen.addChild(createText({ style: {
             fontFamily: "Georgia, serif", fontWeight: "bold", fontSize: 14,
             fill: 0xfff4bd, stroke: { color: 0x143729, width: 4, join: "round" },
           } }));
-          const at = screen.toLocal(speaker.head, layer);
+          const at = vendor ? vendorPoint(vendor, 38) : screen.toLocal(speaker!.head, layer);
           caption.text = speech.name + " · " + speech.text;
           const left = Math.max(8, Math.min(viewport.width - caption.width - 8, at.x - caption.width / 2));
           const nearbyTop = Math.min(at.y, ...heads.filter(p => p.x > left - 18 && p.x < left + caption.width + 18
             && at.y - p.y < 120).map(p => p.y));
-          const y = scores ? top - 58 : nearbyTop - 32;
+          const y = scores && !group.cursor.detour ? top - 58 : nearbyTop - 32;
           caption.position.set(Math.max(panelEdge(y), left), y);
           const other = displays[0]!.caption;
           caption.visible = at.x > 0 && at.x < viewport.width && at.y < viewport.height && caption.y > 58
             && caption.x + caption.width < viewport.width - 7 && (!i || !other?.visible || Math.abs(other.y - caption.y) > 24
               || other.x + other.width < left || left + caption.width < other.x);
-          caption.alpha = alpha * speaker.opacity;
+          caption.alpha = alpha * (speaker ? speaker.opacity : 1);
         }
         const ball = !transfer && marker.pose?.ball;
         const atRest = marker.progress === 1;
@@ -147,9 +161,17 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
         const lift = marker.pose?.heightPx ?? 0;
         const visible = !sunk && ball && (atRest && marker.shot.penaltyStrokes ? marker.shot.rest : ball);
         for (const actor of actors ?? []) {
+          if (staff.length) protectedPoints.push(screen.toLocal(actor.head, layer), screen.toLocal(actor.center, layer));
           if (!gallery || alpha * actor.opacity < .25) continue;
           const id = actor.golferId;
-          const target = { id, foot: actor.foot, head: screen.toLocal(actor.head, layer), base: screen.toLocal(actor.center, layer),
+          // Keep both endpoints in the composition for the entire visit.
+          // Moving the focus from golfer to vendor and back hides the offer
+          // behind the inspector and loses the ball during the return.
+          const walk = group.excursion?.walks.find(w => group.roster[w.seat]?.id === id);
+          const origin = marker.pair?.end.find(p => p.golferId === id)?.ball;
+          const serviceContext = host && walk && walk.item !== "snack"
+            ? [host, origin ?? walk.path[0]!] : undefined;
+          const target = { id, serviceContext, foot: actor.foot, head: screen.toLocal(actor.head, layer), base: screen.toLocal(actor.center, layer),
             ball: visible && marker.golferId === id && marker.progress > 0 && !atRest ? visible : undefined };
           gallery.targets.push(target);
           if (id === gallery.selected) {
@@ -160,6 +182,7 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
         for (const [p, height] of [[!transfer && marker.partner?.ball, 0], [visible, lift]] as const) {
           if (!p) continue;
           const xy = project(p);
+          if (staff.length) protectedPoints.push(screen.toLocal({ x: xy.x, y: xy.y - 4 - height }, layer));
           ink.ellipse(xy.x, xy.y, 2.6, 1.3).fill({ color: 0x10241a, alpha: .5 });
           ink.circle(xy.x, xy.y - 4 - height, 2.3).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
         }
@@ -188,6 +211,8 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
           phase: transfer ? "next_tee" : marker.complete ? "finished" : atRest ? "transfer" : marker.progress ? marker.pose?.phase ?? "flight" : "address",
           ball: visible ? { ...visible } : null, scores });
       }
+      if (viewport && staff.length) vendorLabels.tick(staff, vendorPoint, t, viewport, gallery?.panel, protectedPoints,
+        displays.flatMap(d => [d.caption, d.label].filter((v): v is PIXI.Text => !!v?.visible)));
       return frames;
     },
     destroy() {
