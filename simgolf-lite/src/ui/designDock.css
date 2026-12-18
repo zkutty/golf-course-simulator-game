@@ -758,6 +758,12 @@
   }
 }
 
+@media (min-width: 651px) and (max-width: 768px) and (orientation: portrait) {
+  .cc-design-dock-host:not(:empty) {
+    max-width: 312px; /* 300px dock and 6px inset on each side. */
+  }
+}
+
 /* The everyday studio keeps the map in reach: markers, grass and hazards
    share a single shallow tray. Precision tools and care live in Details. */
 .cc-design-palette-row { min-width: 0; }
