@@ -570,7 +570,9 @@ export function DesignDock(props: DesignDockProps) {
     >
       <div className="cc-design-dock__shell">
         <div className="cc-design-toolbar" aria-label={t("designDock.toolbarAria")}>
-          <strong>{t("workspace.design")}</strong>
+          <strong>{collapsed && markerActive
+            ? t(props.holeTools?.step === "tee" ? "designStudio.placeTee" : "designStudio.placeFlag")
+            : t("workspace.design")}</strong>
           {!collapsed && studio && <span className="cc-design-selection" data-testid="design-selection" aria-live="polite">
             <b>{props.holeTools?.step === "tee" ? t("designDock.marker.tee")
               : props.holeTools?.step === "flag" ? t("designDock.marker.flag") : selected.shortLabel}</b>
@@ -876,7 +878,7 @@ export function DesignDock(props: DesignDockProps) {
       </div>
     </section>
   );
-  return compactHost && (studio || placementShelf) && !collapsed
+  return compactHost && (studio || (placementShelf && !collapsed))
     ? createPortal(dock, compactHost)
     : dock;
 }

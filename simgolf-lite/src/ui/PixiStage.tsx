@@ -16,6 +16,8 @@ import { destroySceneSubtree } from "../game/render/destroySceneSubtree";
 import { releaseIdleGraphicsPools } from "../game/render/releaseIdleGraphicsPools";
 import * as PIXI from "pixi.js";
 import { courseAntialias } from "./renderer/courseAntialias";
+import { createFlagAnchorReporter, projectCanvasAnchor, type FlagCanvasAnchor } from "./renderer/flagCanvasAnchor";
+import { getPinPosition, resolveCourseSetup } from "../game/models/courseSetup";
 import type { ConcessionType, Course, DecorationKind, DecorationRotation, Hole, Obstacle, Point, SurfaceFeature, TeeSet, Terrain, TerrainAuthoringTool } from "../game/models/types";
 import type { ShotRoutePresentation } from "../game/presentation/shotRoutePresentation";
 import type { GolferRenderData } from "../game/live/types";
@@ -563,12 +565,14 @@ export interface PixiStageProps {
   showFixOverlay?: boolean;
   failingCorridorSegments?: Point[];
   onCameraUpdate?: (camera: CameraState) => void;
+  /** Saved active cup and selected tee in canvas-relative CSS pixels; may be offscreen. */
+  onFlagAnchorChange?: (point: FlagCanvasAnchor | null) => void;
   /** Debounced world-space center used by camera-aware systems such as audio. */
   onCameraCenter?: (center: Point) => void;
   /** Throttled pan/zoom/rotation telemetry for the north-up minimap. */
   onViewChange?: (view: IsoCameraSnapshot) => void;
   /** Imperative camera destination from minimap click-to-jump. */
-  cameraJump?: { center: Point; nonce: number; endpoints?: Point[] } | null;
+  cameraJump?: { center: Point; nonce: number; endpoints?: Point[]; practice?: boolean } | null;
   /** Deterministic M52 reference-camera contract exercised by browser fixtures. */
   referenceCamera?: {
     id: string;
@@ -1501,6 +1505,71 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const worldPointToScreen = useCallback((x: number, y: number, elevation = 0) =>
     viewportInputControllerRef.current?.worldPointToScreen(x, y, elevation) ?? { x: 0, y: 0 }, []);
 
+  const flagAnchorCallbackRef = useRef(props.onFlagAnchorChange);
+  useLayoutEffect(() => {
+    flagAnchorCallbackRef.current = props.onFlagAnchorChange;
+  }, [props.onFlagAnchorChange]);
+  const flagAnchorEnabled = Boolean(props.onFlagAnchorChange);
+  // A new subscription receives its initial position even if the camera did not move.
+  const reportFlagAnchor = useMemo(() => flagAnchorEnabled ? createFlagAnchorReporter(
+    (point) => flagAnchorCallbackRef.current?.(point),
+  ) : null, [flagAnchorEnabled]);
+  useEffect(() => {
+    if (!reportFlagAnchor) return;
+    const app = appRef.current, world = layersRef.current?.world;
+    const canvas = app?.canvas;
+    if (!appReady || !app || !world || !canvas) {
+      reportFlagAnchor([], () => null);
+      return;
+    }
+    const hole = holes[activeHoleIndex];
+    const pin = hole && (getPinPosition(hole, course.activePinRotation ?? "A") ?? getPinPosition(hole, "A"));
+    const tee = hole && resolveCourseSetup(hole, props.playerRound?.teeSet ?? selectedTeeSet).tee;
+    const projectGround = (point: Point) => tileCenterIso(
+      point.x, point.y, surfaceHeightAt(point.x + 0.5, point.y + 0.5), rotation,
+    );
+    const pinIso = pin ? projectGround(pin) : null;
+    const teeIso = tee ? projectGround(tee) : null;
+    let cssWidth = canvas.clientWidth, cssHeight = canvas.clientHeight;
+    const tick = () => reportFlagAnchor([
+      pinIso?.x ?? NaN, pinIso?.y ?? NaN, teeIso?.x ?? NaN, teeIso?.y ?? NaN,
+      world.position.x, world.position.y, world.pivot.x, world.pivot.y,
+      world.scale.x, world.scale.y, world.rotation,
+      app.screen.width, app.screen.height, cssWidth, cssHeight,
+    ], () => {
+      if (!pinIso || !cssWidth || !cssHeight || !app.screen.width || !app.screen.height) return null;
+      const camera = {
+        x: world.position.x, y: world.position.y,
+        pivotX: world.pivot.x, pivotY: world.pivot.y,
+        scaleX: world.scale.x, scaleY: world.scale.y, rotation: world.rotation,
+      };
+      const cssPoint = (point: Point) => {
+        const projected = projectCanvasAnchor(point, camera);
+        return {
+          x: Math.round(projected.x * cssWidth / app.screen.width * 2) / 2,
+          y: Math.round(projected.y * cssHeight / app.screen.height * 2) / 2,
+        };
+      };
+      const point: FlagCanvasAnchor = cssPoint(pinIso);
+      if (teeIso) point.tee = cssPoint(teeIso);
+      return Number.isFinite(point.x) && Number.isFinite(point.y) ? point : null;
+    });
+    const observer = new ResizeObserver(() => {
+      cssWidth = canvas.clientWidth;
+      cssHeight = canvas.clientHeight;
+      tick();
+    });
+    observer.observe(canvas);
+    // Run after camera movement and scene ticks, before the renderer presents.
+    app.ticker.add(tick, undefined, PIXI.UPDATE_PRIORITY.LOW + 1);
+    tick();
+    return () => {
+      observer.disconnect();
+      app.ticker?.remove(tick);
+    };
+  }, [activeHoleIndex, appReady, course.activePinRotation, flagAnchorEnabled, holes,
+    props.playerRound?.teeSet, reportFlagAnchor, rotation, selectedTeeSet, surfaceHeightAt]);
+
   const viewportInputConfig = useMemo<ViewportInputConfig>(() => ({
     course,
     rotation,
@@ -1625,6 +1694,25 @@ export function PixiStage(requestedProps: PixiStageProps) {
       app, world, element,
       overlay: () => overlaysDiagnosticsSceneRef.current,
       terrain: () => terrainWaterSceneRef.current,
+      surfaceHeightAt: (x, y) => currentRenderSnapshotRef.current.surfaceHeightAt(x, y),
+      practiceBounds: () => {
+        const stage = element.getBoundingClientRect();
+        const frame = element.closest(".cc-course-frame");
+        if (!frame || !stage.width || !stage.height) return null;
+        const bounds = { left: 0, top: 0, right: app.screen.width, bottom: app.screen.height };
+        for (const panel of frame.querySelectorAll<HTMLElement>(
+          ".cc-workspace-nav, .cc-live-controls, .cc-live-totals, .cc-design-dock, .cc-practice",
+        )) {
+          const rect = panel.getBoundingClientRect();
+          if (!rect.width || !rect.height || rect.right <= stage.left || rect.left >= stage.right
+            || rect.bottom <= stage.top || rect.top >= stage.bottom) continue;
+          const top = Math.max(0, (rect.top - stage.top) * app.screen.height / stage.height);
+          const bottom = Math.min(app.screen.height, (rect.bottom - stage.top) * app.screen.height / stage.height);
+          if ((top + bottom) / 2 < app.screen.height / 2) bounds.top = Math.max(bounds.top, bottom + 6);
+          else bounds.bottom = Math.min(bounds.bottom, top - 6);
+        }
+        return bounds;
+      },
       puttCloseUpOcclusion: () => {
         const hud = element.closest(".cc-course-pane")?.querySelector('[data-testid="player-shot-hud"]') ?? null;
         if (!hud) return null;
@@ -2340,7 +2428,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
   ]);
 
   useEffect(() => {
-    if (appReady && props.cameraJump) viewportInputControllerRef.current?.jump(props.cameraJump.center, props.cameraJump.endpoints);
+    if (appReady && props.cameraJump) viewportInputControllerRef.current?.jump(
+      props.cameraJump.center, props.cameraJump.endpoints, props.cameraJump.practice,
+    );
   }, [appReady, props.cameraJump]);
 
   // Wheel, gesture, pan, key, edge-scroll, smoothing and rotation input

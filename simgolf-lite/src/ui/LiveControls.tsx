@@ -158,7 +158,7 @@ export function LiveControls(props: {
       )}
 
       {props.onOpenOverview && (
-        <button onClick={props.onOpenOverview} aria-pressed={props.overviewOpen} aria-label={translateCurrent("live.openOverview")} style={{ minWidth: 42, padding: "5px 8px", borderRadius: 8, border: props.overviewOpen ? "1px solid #86efac" : "1px solid rgba(255,255,255,.3)", background: props.overviewOpen ? "rgba(134,239,172,.2)" : "rgba(255,255,255,.1)", color: "white", cursor: "pointer", fontWeight: 800 }}>👥 {status.onCourse}</button>
+        <button onClick={props.onOpenOverview} aria-pressed={props.overviewOpen} aria-label={translateCurrent("live.openOverview")} style={{ minWidth: 42, padding: "5px 8px", borderRadius: 8, border: props.overviewOpen ? "1px solid #86efac" : "1px solid rgba(255,255,255,.3)", background: props.overviewOpen ? "rgba(134,239,172,.2)" : "rgba(255,255,255,.1)", color: "white", cursor: "pointer", fontWeight: 800 }}>👥 {props.practicing ? 2 : status.onCourse}</button>
       )}
 
       <div className="cc-live-totals" style={{ display: "contents" }}>

@@ -41,6 +41,7 @@ export function GolferInspector(props: {
   selected: SelectedGolferDetail | null;
   onClose: () => void;
   following?: boolean;
+  firstGroup?: boolean;
   onToggleFollow?: () => void;
   setupDifficulty?: number;
   onSkipShot?: () => void;
@@ -48,6 +49,7 @@ export function GolferInspector(props: {
   fastShots?: boolean;
 }) {
   const { selected, onClose } = props;
+  const [showStats, setShowStats] = useState(false);
   const { locale } = useI18n();
   if (!selected) return null;
 
@@ -67,14 +69,20 @@ export function GolferInspector(props: {
       : translateCurrent("architecture.review.mobility.walk");
 
   return (
-    <section className="cc-golfer-inspector" role="region" tabIndex={0}
+    <section className="cc-golfer-inspector" data-first-group={props.firstGroup}
+      data-compact={props.firstGroup && !showStats} role="region" tabIndex={0}
       aria-label={translateCurrent("golfer.inspector", { name: selected.name })}>
       <header className="cc-golfer-header">
         <span className="cc-golfer-swatch" style={{ background: selected.color }} aria-hidden="true" />
         <div className="cc-golfer-identity">
           <h2>{selected.name}</h2>
+          {props.firstGroup && <div className="cc-golfer-summary">{holeText} · {toPar(selected.scoreToPar)}</div>}
           <div className="cc-golfer-secondary">{arch ? translateCurrent(`livingClub.archetype.${arch.name}`) : selected.archetype}</div>
         </div>
+        {props.firstGroup && <button type="button" className="cc-golfer-more"
+          aria-expanded={showStats} onClick={() => setShowStats(open => !open)}>
+          {translateCurrent("flag.details")} {showStats ? "−" : "+"}
+        </button>}
         <button type="button" className="cc-golfer-close" onClick={onClose}
           aria-label={translateCurrent("auto.ui.golferinspector.close")} title={translateCurrent("auto.ui.golferinspector.close")}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false">

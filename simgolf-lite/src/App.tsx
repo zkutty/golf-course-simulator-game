@@ -65,6 +65,10 @@ import { BuildingSiteDialog } from "./ui/BuildingSiteDialog";
 import { markerObstruction, objectSiteOccupied } from "./game/editor/objectSite";
 import { holePlacement, markerSiteIssue } from "./game/editor/holePlacement";
 import { localHoleEligibility } from "./game/onboarding/localHole";
+import { FlagActionLayer } from "./ui/FlagActionLayer";
+import { createFlagPosition } from "./ui/flagPosition";
+import { selectFlagAction } from "./ui/flagActionModel";
+import { acceptsPublicStarts } from "./game/sim/isCoursePlayable";
 import { LocalHoleControls, LocalScore } from "./ui/LocalHoleControls";
 import type { ObstacleType } from "./game/models/types";
 import { scoreCourseHoles, scoreSelectedCourseHole } from "./game/sim/holes";
@@ -846,11 +850,13 @@ export default function App() {
   const clearReviewTree = () => setTreeReviewFocus({ context: treeReviewContext, preview: null, focused: null, selected: null });
   const [designDockCollapseSignal, setDesignDockCollapseSignal] = useState(0);
   const [minimapViewport] = useState(createMinimapViewport);
+  const [flagPosition] = useState(createFlagPosition);
+  const [dismissedFlag, setDismissedFlag] = useState<string | null>(null);
   const handleViewportChange = useCallback((view: IsoCameraSnapshot) => {
     minimapViewport.publish(view);
     updateBugDiagnosticCamera(diagnosticCamera(view));
   }, [minimapViewport]);
-  const [minimapJump, setMinimapJump] = useState<{ center: Point; nonce: number; endpoints?: Point[] } | null>(null);
+  const [minimapJump, setMinimapJump] = useState<{ center: Point; nonce: number; endpoints?: Point[]; practice?: boolean } | null>(null);
   const [m52ReferenceCamera, setM52ReferenceCamera] = useState<BiomeCameraBookmark | null>(null);
   const [audioCameraCenter, setAudioCameraCenter] = useState<Point>(() => ({ x: course.width / 2, y: course.height / 2 }));
   const handleAudioCameraCenter = useCallback((center: Point) => {
@@ -3129,6 +3135,7 @@ export default function App() {
     setFrontNineAcknowledged(false);
     openingPeak.current = 0;
     setOpenedHole(undefined);
+    setDismissedFlag(null);
     setTutorialMilestoneQueue([]);
     setAchievementQueue([]);
     const worldWithPlayerPro = newWorld.playerPro ? newWorld : {
@@ -3319,6 +3326,7 @@ export default function App() {
     setFrontNineAcknowledged(false);
     openingPeak.current = 0;
     setOpenedHole(undefined);
+    setDismissedFlag(null);
     setTutorialMilestoneQueue([]);
     setAchievementQueue([]);
     recordBugAction({ type: "LOAD_GAME", course: loaded.course, world: loaded.world });
@@ -5684,6 +5692,7 @@ export default function App() {
     dispatch({ type: "PLACE_HOLE", holeIndex: activeHoleIndex, tee, green });
     if (!gameSession.getState().course.holes[activeHoleIndex]?.green) return;
     void audio.playSfx("confirm");
+    setDismissedFlag(null);
     if (!activeTutorial) activateTerrainEditing("curve", "fairway");
     setSelectedTeeSet("member");
     setPaintFeedback(null);
@@ -6454,15 +6463,90 @@ export default function App() {
     if (activeTutorial) prepareTutorialPaintCorridor();
     else prepareOpeningImprovement();
   };
+  const startFreePractice = () => {
+    if (!live.openLocalHole(activeHoleIndex)) {
+      setPaintFeedback(t("localHole.unavailable"));
+      return;
+    }
+    finishPlacement();
+    if (!activeTutorial && wizardHole?.tee && wizardHole.green) {
+      const tee = getTeeBox(wizardHole, "member") ?? wizardHole.tee;
+      const pin = getPinPosition(wizardHole, course.activePinRotation ?? "A") ?? wizardHole.green;
+      setDesignDockCollapseSignal(signal => signal + 1);
+      setMinimapJump(previous => ({
+        center: { x: (tee.x + pin.x) / 2, y: (tee.y + pin.y) / 2 },
+        endpoints: [tee, pin], practice: true, nonce: (previous?.nonce ?? 0) + 1,
+      }));
+    }
+  };
   const showBuildAction = !!activeTutorial || holeEditMode === "hole";
   const localControls = showLocalControls && admission ? <LocalHoleControls index={activeHoleIndex} admission={admission}
     session={live.localPlay} onClose={live.closeLocalHole}
-    onOpen={() => {
-      if (live.openLocalHole(activeHoleIndex)) finishPlacement();
-      else setPaintFeedback(t("localHole.unavailable"));
-    }}
+    onOpen={startFreePractice}
     onBuild={showBuildAction ? finishPlacement : undefined} />
     : showBuildAction ? <button onClick={finishPlacement}>{t("localHole.build")}</button> : undefined;
+
+  // Never infer public opening from the number of painted greens. Use the
+  // same active route and permission as the tee sheet, including older saves.
+  const earlyOpening = tutorialPublicThreeHoleOperation(tutorialProgress, appProfile.tutorialCompleted, world);
+  const flagContext = screen === "game" && wizardComplete && workspace === "design" && !activeTutorial;
+  const routeStatus = useMemo(() => {
+    if (!flagContext) return null;
+    const closed = activeLayout.state !== "open" || !activeLayout.publishedHoleIds.length;
+    const route = closed ? courseForLayout(course, activeLayout.id, true) : activeOperatingCourse;
+    const valid = scoreCourseHoles(route, "overview").holes.filter(h => h.isComplete && h.isValid).length;
+    return { valid, closed, open: acceptsPublicStarts(activeOperatingCourse, activeLayout, earlyOpening) };
+  }, [flagContext, activeLayout, activeOperatingCourse, course, earlyOpening]);
+  const showFlagAction = flagContext && editorMode === "PAINT" && holeEditMode !== "hole"
+    && !flow.modal && !flow.paused && !world.isBankrupt && !showTutorialOffer && !pendingWeekReport
+    && !photoMode && !playerRoundLocksEditing && !live.status.selected && !live.advancing
+    && !showLiveOverview && !showCourseManager && !showLandOffice && !showLivingClub && !showContextualInspector
+    && !showArchitectureReview && !showPlayerPro && !showPropertyManagement && !showProgression
+    && !showSeasonsLegacy && !showTournaments && !showCampaign && !showContentLibrary && !showRetention
+    && !showVictory && !showBridgePrompt && !activeCampaignScene && !pendingMajorStory
+    && !teeSetupPrompt && !pendingTeePlacement && !setupPlacement && !teeReview && !groundSelection;
+  const flagAction = showFlagAction && routeStatus ? selectFlagAction({
+    canPractice: live.canOpenLocalHole,
+    admission,
+    practiceBusy: !!(live.localPlay?.open || live.localPlay?.playing),
+    firstPublicTee: !!live.status.firstPublicTee,
+    watchAvailable: firstWatch === "offer" && !watchGroup,
+    publicOpen: routeStatus.open,
+    selectedOnRoute: !!wizardHole.id && activeLayout.publishedHoleIds.includes(wizardHole.id),
+    threeHolePreview: earlyOpening,
+    validHoles: routeStatus.valid,
+    layoutClosed: routeStatus.closed,
+  }) : null;
+  const flagKey = flagAction ? [activeLayout.id, activeHoleIndex, wizardHole.green?.x,
+    wizardHole.green?.y, flagAction.kind].join("/") : null;
+  const currentFlag = flagKey !== dismissedFlag ? flagAction : null;
+  const publicProgress = routeStatus
+    ? routeStatus.open ? t("flag.publicOpen") : t("flag.progress", { valid: routeStatus.valid, target: earlyOpening ? 3 : 9 })
+    : undefined;
+  const practiceView = live.localPlay?.playing && workspace === "design" && !activeTutorial
+    && !photoMode && editorMode !== "HOLE_WIZARD" && holeEditMode !== "hole";
+  const flagControls = currentFlag && <FlagActionLayer
+    courseWide={currentFlag.kind === "watch"}
+    position={flagPosition}
+    label={t(currentFlag.kind === "practice" ? "flag.practice" : currentFlag.kind === "watch"
+      ? "flag.watch" : currentFlag.kind === "repair" ? "flag.repair" : "flag.routing")}
+    hint={currentFlag.kind === "practice" ? t("flag.invite", { hole: activeHoleIndex + 1 })
+      : currentFlag.kind === "watch" ? t("flag.publicOpen")
+      : currentFlag.kind === "repair" ? t("flag.blocked", { hole: activeHoleIndex + 1 }) : t("flag.closed")}
+    dismissLabel={t("flag.dismiss")}
+    onDismiss={() => {
+      setDismissedFlag(flagKey);
+      if (currentFlag.kind === "watch") setFirstWatch("dismissed");
+    }}
+    onAction={() => {
+      switch (currentFlag.kind) {
+        case "practice": startFreePractice(); break;
+        case "watch": watchFirstGroup(); break;
+        case "repair": enterHoleEditMode(activeHoleIndex, "member"); break;
+        case "routing": setShowCourseManager(true); break;
+      }
+    }}
+  />;
 
   if (
     import.meta.env.MODE === "e2e" &&
@@ -6828,7 +6912,7 @@ export default function App() {
         />
       )}
         <div
-          className="cc-course-frame"
+          className={practiceView ? "cc-course-frame cc-practice-view" : "cc-course-frame"}
           {...biomeContextAttributes(contextualUiTheme, "course-frame")}
         >
           <div ref={canvasPaneRef} className="cc-course-pane" data-tutorial-target="course">
@@ -6941,6 +7025,7 @@ export default function App() {
                 }}
                 onCameraCenter={handleAudioCameraCenter}
                 onViewChange={handleViewportChange}
+                onFlagAnchorChange={currentFlag ? flagPosition.publish : undefined}
                 cameraJump={minimapJump}
                 referenceCamera={m52ReferenceCamera}
             />
@@ -7286,6 +7371,7 @@ export default function App() {
                 else setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }));
               }}
             /></Suspense>}
+            {flagControls}
             <Suspense fallback={null}><LiveControls
               practicing={live.localPlay?.playing}
               onWatchFirstGroup={offerFirstWatch ? watchFirstGroup : undefined}
@@ -7328,6 +7414,7 @@ export default function App() {
               selected={live.status.selected}
               setupDifficulty={computeRatingForSetup(course, live.status.selected.teeSet, live.status.selected.pinRotation).pinDifficultyDelta}
               following={followSelected}
+              firstGroup={firstWatch === "watching" && followSelected}
               onToggleFollow={() => followSelected ? exitWatch() : setFollowSelected(true)}
               onSkipShot={live.watchingShot ? () => { live.skipWatchedShot(); exitWatch(); } : undefined}
               onToggleFastShots={effectiveAnimations ? live.toggleFastShots : undefined}
@@ -7343,6 +7430,9 @@ export default function App() {
               && !live.status.selected && !showLivingClub && !pendingWeekReport && !activePlayerRound
               && editorMode !== "HOLE_WIZARD" && holeEditMode !== "hole" && workspace === "design" &&
               <LocalScore session={live.localPlay} onClose={live.closeLocalHole}
+                publicProgress={publicProgress}
+                onNext={routeStatus && !routeStatus.open && course.holes.some(h => !h.tee || !h.green)
+                  ? nextHoleWizard : undefined}
                 onReview={() => enterHoleEditMode(live.localPlay!.holeIndex, "member")}
                 onInvite={tutorialProgress?.completion === "skipped" && !tutorialProgress.receipts.preview.rewardReceipt
                   && localHoleEligibility(course, live.localPlay.holeIndex).canOpen ? () => {
@@ -7531,6 +7621,7 @@ export default function App() {
         }}
         activeHoleIndex={activeHoleIndex}
         setActiveHoleIndex={(index) => {
+          setDismissedFlag(null);
           selectWizardHole(index);
           if (!activeTutorial && editorMode === "HOLE_WIZARD" && course.holes[index]?.green) activateTerrainEditing();
         }}

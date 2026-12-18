@@ -929,7 +929,7 @@
   }
 }
 @media (max-width: 768px) {
-  .cc-design-dock-host .cc-design-dock[data-studio="true"][data-collapsed="false"] {
+  .cc-design-dock-host .cc-design-dock[data-studio="true"] {
     position: static;
     width: 100%;
     max-width: 100%;

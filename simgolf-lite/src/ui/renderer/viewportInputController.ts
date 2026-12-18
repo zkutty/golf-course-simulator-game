@@ -175,6 +175,9 @@ export interface ViewportInputControllerPorts {
   /** Measured overlay bounds in application-screen pixels, when visible. */
   followOcclusion?(): ViewportScreenRect | null;
   puttCloseUpOcclusion?(): ViewportScreenRect | null;
+  /** Clear canvas area measured once after an explicit practice start settles. */
+  practiceBounds?(): ViewportScreenRect | null;
+  surfaceHeightAt?(x: number, y: number): number;
 }
 
 export interface ViewportInputState {
@@ -374,6 +377,7 @@ export class ViewportInputController {
   private flyover: { keys: FlyoverKey[]; t0: number; saved: { cx: number; cy: number; zoom: number } } | null = null;
   private watchId?: string;
   private watchReturn?: ViewportInputFrame;
+  private pendingPracticeFrame: { points: readonly Point[]; after: number } | null = null;
   private followReturn: ViewportInputFrame | null = null;
   private openingSaved: { cx: number; cy: number; zoom: number } | null = null;
   private followedGolferId: number | null = null;
@@ -570,10 +574,16 @@ export class ViewportInputController {
     this.reportView();
   }
 
-  jump(center: Point, endpoints?: Point[]): void {
+  jump(center: Point, endpoints?: Point[], practice = false): void {
     this.responsiveFitBounds = undefined;
     this.cancelGolferFollow();
     if (endpoints?.length) {
+      if (practice) {
+        // Opening the session changes the compact canvas, clock and design tray.
+        // Wait for their layout before measuring occlusion; this is a one-off fit.
+        this.pendingPracticeFrame = { points: endpoints, after: this.now() + 120 };
+        return;
+      }
       this.framePoints(endpoints);
       return;
     }
@@ -936,6 +946,11 @@ export class ViewportInputController {
 
   tick(dtMs: number, at = this.now()): void {
     if (this.destroyed) return;
+    if (this.pendingPracticeFrame && at >= this.pendingPracticeFrame.after) {
+      const { points } = this.pendingPracticeFrame;
+      this.pendingPracticeFrame = null;
+      this.framePractice(points);
+    }
     const camera = this.camera;
     const world = this.ports.world;
     let moved = false;
@@ -1249,6 +1264,7 @@ export class ViewportInputController {
   }
 
   private resize = (): void => {
+    if (this.pendingPracticeFrame) this.pendingPracticeFrame.after = this.now() + 120;
     const width = Math.max(this.ports.element.clientWidth || 100, 100);
     const height = Math.max(this.ports.element.clientHeight || 100, 100);
     this.ports.app.renderer.resize(width, height);
@@ -1285,6 +1301,27 @@ export class ViewportInputController {
     this.setFrame({ center, zoom }, true, true);
   }
 
+  private framePractice(points: readonly Point[]): void {
+    const { width, height } = this.viewport();
+    const visible = this.ports.practiceBounds?.() ?? { left: 0, top: 0, right: width, bottom: height };
+    const inset = width <= 560 ? 10 : 24;
+    const safe = { left: visible.left + inset, right: visible.right - inset,
+      top: visible.top + 8, bottom: visible.bottom - 10 };
+    const projected = points.map(({ x, y }) => worldToIso(x + .5, y + .5,
+      this.ports.surfaceHeightAt?.(x + .5, y + .5)
+        ?? getElevation(this.config.course, Math.floor(x), Math.floor(y)), this.rotation));
+    // Include the standing golfer, tee deck and the whole flag above its cup.
+    const left = Math.min(...projected.map(point => point.x)) - 28;
+    const right = Math.max(...projected.map(point => point.x)) + 28;
+    const top = Math.min(...projected.map(point => point.y)) - 54;
+    const bottom = Math.max(...projected.map(point => point.y)) + 22;
+    const zoom = Math.min(1.8, Math.max(40, safe.right - safe.left) / Math.max(1, right - left),
+      Math.max(40, safe.bottom - safe.top) / Math.max(1, bottom - top));
+    const center = isoToWorld((left + right) / 2 - ((safe.left + safe.right) / 2 - width / 2) / zoom,
+      (top + bottom) / 2 - ((safe.top + safe.bottom) / 2 - height / 2) / zoom, this.rotation);
+    this.setFrame({ center, zoom }, true, true);
+  }
+
   private cancelOpeningFollow(): void {
     this.watchReturn = undefined;
     if (!this.openingSaved) return;
@@ -1293,6 +1330,7 @@ export class ViewportInputController {
   }
 
   private cancelGolferFollow(): void {
+    this.pendingPracticeFrame = null;
     this.cancelPuttCloseUp();
     if (this.config.followGolferId == null || this.golferFollowCanceled) return;
     // Latch immediately: the live renderer may tick before React receives the
