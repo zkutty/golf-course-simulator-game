@@ -79,7 +79,7 @@ test("current-shot channel follows actual live action and survives keyboard save
   await page.getByRole("button", { name: "Open live overview" }).click();
   await page.getByTestId("live-overview").locator("button:has(b)").filter({ hasText: after.name }).click();
   const inspector = page.locator(".cc-golfer-inspector");
-  const follow = inspector.locator("button[aria-pressed]");
+  const follow = inspector.locator("button.cc-golfer-follow[aria-pressed]");
   await expect(follow).toHaveAccessibleName(/follow/i);
   await follow.focus();
   await expect(follow).toBeFocused();

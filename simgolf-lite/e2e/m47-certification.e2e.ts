@@ -38,7 +38,7 @@ test("M47 Golfer Inspector exposes evidence and remains accessible/responsive", 
   await expect(inspector).toContainText("Identity & approach");
   await expect(inspector.getByTestId("golfer-shot-evidence")).toHaveCount(1);
   await expect(inspector.getByTestId("golfer-shot-evidence")).toHaveAttribute("data-phase", /^(intent|result|reaction|unavailable)$/);
-  const followButton = inspector.locator("button[aria-pressed]");
+  const followButton = inspector.locator("button.cc-golfer-follow[aria-pressed]");
   const initialFollowing = await followButton.getAttribute("aria-pressed");
   expect(initialFollowing).toMatch(/^(true|false)$/);
   await followButton.focus();
