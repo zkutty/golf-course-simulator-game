@@ -590,25 +590,31 @@ test("P714 [responsive-controls-pointer] minimap pointer/keyboard and saved-path
     const map = page.locator(".cc-minimap");
     await expect(map).toBeVisible();
     await expect(map).toHaveAttribute("data-render-state", "ready");
-    const box = await map.boundingBox();
-    expect(box).not.toBeNull();
-    const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-    expect(box!.x).toBeGreaterThanOrEqual(0);
-    expect(box!.y).toBeGreaterThanOrEqual(0);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
-    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
-    if (viewport.width === 390) {
-      expect(box!.width).toBe(96);
-      expect(box!.height).toBe(96);
-    }
     const canvas = map.locator("canvas");
     await expect(canvas).toBeVisible();
-    const canvasBox = await canvas.boundingBox();
-    expect(canvasBox).not.toBeNull();
-    expect(canvasBox!.x).toBeGreaterThanOrEqual(box!.x);
-    expect(canvasBox!.y).toBeGreaterThanOrEqual(box!.y);
-    expect(canvasBox!.x + canvasBox!.width).toBeLessThanOrEqual(box!.x + box!.width);
-    expect(canvasBox!.y + canvasBox!.height).toBeLessThanOrEqual(box!.y + box!.height);
+    // Read the parent and child in one layout. The live bar can rewrap
+    // between separate browser calls, moving both rectangles together.
+    const { box, canvasBox, viewport } = await map.evaluate(node => {
+      const child = node.querySelector("canvas");
+      if (!child) throw new Error("The visible minimap lost its canvas");
+      return {
+        box: node.getBoundingClientRect().toJSON(),
+        canvasBox: child.getBoundingClientRect().toJSON(),
+        viewport: { width: innerWidth, height: innerHeight },
+      };
+    });
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+    if (viewport.width === 390) {
+      expect(box.width).toBe(96);
+      expect(box.height).toBe(96);
+    }
+    expect(canvasBox.x).toBeGreaterThanOrEqual(box.x);
+    expect(canvasBox.y).toBeGreaterThanOrEqual(box.y);
+    expect(canvasBox.x + canvasBox.width).toBeLessThanOrEqual(box.x + box.width);
+    expect(canvasBox.y + canvasBox.height).toBeLessThanOrEqual(box.y + box.height);
     await expect.poll(() => canvas.evaluate(node => {
       const source = node as HTMLCanvasElement;
       const context = source.getContext("2d");
@@ -668,6 +674,8 @@ test("P714 [responsive-controls-pointer] minimap pointer/keyboard and saved-path
       if (dockExpanded && await expandDock.isVisible()) await expandDock.click();
       if (!dockExpanded && await collapseDock.isVisible()) await collapseDock.click();
       await expect(dock).toHaveAttribute("data-collapsed", dockExpanded ? "false" : "true");
+      // Like the touch path, wait for ResizeObserver to publish the new clearance.
+      await frame(page);
       await ensureMapOpen();
       await info.attach(`responsive-controls-${width}x${height}-dock-${dockExpanded ? "expanded" : "collapsed"}-map-open`, {
         body: await page.screenshot(), contentType: "image/png",
