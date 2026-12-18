@@ -13,6 +13,32 @@ export function handoffReach(progress: number) {
     : 1 - ease((progress - CUP_TRANSFER_PROGRESS) / .22);
 }
 
+/** The practice clock centres its receipt in a shorter handoff window.
+ * Remap each half separately so a visible cup never precedes a sale. */
+export function practiceServiceProgress(progress: number) {
+  return progress < .5 ? progress * 2 * CUP_TRANSFER_PROGRESS
+    : CUP_TRANSFER_PROGRESS + (progress - .5) * 2 * (1 - CUP_TRANSFER_PROGRESS);
+}
+
+/** Contact occupies the last reaching frame on both sheets. Each phase
+ * uses the same unrounded clock so the cup cannot vanish or double up. */
+export function serviceFrames(progress: number, reduced: boolean, reaction?: Refreshment["reaction"]) {
+  const p = clamp(progress);
+  const held = p >= CUP_TRANSFER_PROGRESS;
+  const reach = Math.min(3, Math.floor(p / CUP_TRANSFER_PROGRESS * 4));
+  if (reduced) return held ? { serve: 8, drink: 11 } : { serve: 0, drink: 0 };
+  // The return heel lifts during the actual step back (.79–1), while
+  // the vendor stays planted beside the golfer throughout the sip.
+  const serve = !held ? reach : p < .36 ? 4 : p < .43 ? 5 : p < .52 ? 6
+    : p >= .835 && p < .95 ? 7 : 8;
+  let drink = !held ? reach : p < .38 ? 4 : p < .45 ? 5 : p < .53 ? 6 : p < .64 ? 7
+    : p < .72 ? 8 : p < .79 ? 9 : p < .86 ? 10 : 11;
+  if (reaction && p >= .86 && p < .98) {
+    drink = { salute: 12, flourish: 13, doubleTake: 14, chuckle: 15 }[reaction];
+  }
+  return { serve, drink };
+}
+
 /** One step into reach, then back to the exact patrol position. The vendor
  * stands beside the cup rather than reaching across a tile or hiding a
  * golfer behind the satchel. Use the same grounded point for both hands. */
@@ -20,7 +46,7 @@ export function handoffStep(vendor: { x: number; y: number }, guest: { x: number
   rotation: IsoRotation, progress: number) {
   const delta = worldToIso(vendor.x - guest.x, vendor.y - guest.y, 0, rotation);
   const across = (delta.x < 0 ? -1 : 1) * 21;
-  const depth = Math.max(-7, Math.min(7, delta.y));
+  const depth = 0;
   const offset = isoToWorld(across - delta.x, depth - delta.y, rotation);
   const blend = ease(progress / .24) * ease((1 - progress) / .21);
   return { x: vendor.x + offset.x * blend, y: vendor.y + offset.y * blend };

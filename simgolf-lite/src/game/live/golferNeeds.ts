@@ -66,14 +66,25 @@ export function relieveNeeds(needs: GolferNeeds, item: "refreshment" | "beer" | 
   };
 }
 
-/** One-based route position, with cart passes spread across the round. */
+/** Keep existing stops when adding a pass. Split the longest unserved
+ * stretch first, favouring the earlier one on ties. On a three-hole course
+ * the second pass now adds the first hole without losing the turn. */
 export function cartPassDue(hole: number, total: number, passes: number): boolean {
   if (!Number.isSafeInteger(hole) || !Number.isSafeInteger(total) || !Number.isSafeInteger(passes)
     || passes <= 0 || hole < 1 || hole > total) return false;
-  const count = Math.min(total, passes);
-  // Find the first pass whose midpoint is strictly beyond the previous hole.
-  const i = Math.floor((hole - 1) * count / total + .5);
-  return i < count && Math.ceil((i + .5) * total / count) === hole;
+  if (passes >= total) return true;
+  const gaps = [{ first: 1, last: total }];
+  for (let i = 0; i < passes; i++) {
+    let next = 0;
+    for (let j = 1; j < gaps.length; j++) {
+      if (gaps[j].last - gaps[j].first > gaps[next].last - gaps[next].first) next = j;
+    }
+    const { first, last } = gaps[next];
+    const center = first + Math.floor((last - first) / 2);
+    if (center === hole) return true;
+    gaps.splice(next, 1, { first, last: center - 1 }, { first: center + 1, last });
+  }
+  return false;
 }
 
 function demand(needs: GolferNeeds, item: "snack" | "beer" | "refreshment") {

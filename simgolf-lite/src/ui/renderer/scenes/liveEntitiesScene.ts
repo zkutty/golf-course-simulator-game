@@ -1,6 +1,6 @@
 import { createVendorLabels } from "./vendorLabels";
 import { vendorExchange } from "../../courseEncounterNotes";
-import { drawGolferRefreshment, golferRefreshmentPose, handoffStep } from "./golferRefreshment";
+import { drawGolferRefreshment, golferRefreshmentPose, handoffStep, serviceFrames } from "./golferRefreshment";
 import { createVendorScene } from "./refreshmentHandoff";
 import { ballTerrainAt } from "../../../game/render/bunkerContact";
 import { translateCurrent } from "../../../i18n/core";
@@ -297,6 +297,7 @@ export function createLiveEntitiesSceneSystem(
   // A single display caption. Score/hazard icons have priority, and the
   // speaker always comes from a witnessed action or committed sale.
   let caption: PIXI.Text | undefined;
+  let reply: { id: number; receipt: string; until: number } | undefined;
   const vendorLabels = createVendorLabels(layers.screenOverlay, createText);
   const vendors = createVendorScene(layers.objects, createGraphics, 1.65);
   let scheduler = createEmoteScheduler();
@@ -338,6 +339,7 @@ export function createLiveEntitiesSceneSystem(
     bubbles.clear();
     vendors.reset();
     vendorLabels.reset();
+    reply = undefined;
     if (caption) {
       caption.parent?.removeChild(caption);
       caption.destroy();
@@ -443,7 +445,7 @@ export function createLiveEntitiesSceneSystem(
         handoffProgress: guest.handoffProgress, moving: false,
         contact: { x: (guestFoot.x - vendorFoot.x) / 2, y: (guestFoot.y - vendorFoot.y) / 2 - 19 } };
     });
-    vendors.tick(frames, authority.rotation, authority.deckHeightAt, stationary, input.cullBounds);
+    vendors.tick(frames, authority.rotation, authority.deckHeightAt, stationary, input.cullBounds, input.nowMs);
     if (frames.length && input.viewportWidth && input.viewportHeight) {
       const project = (p: { x: number; y: number }) =>
         input.worldPointToScreen(p.x + .5, p.y + .5, authority!.deckHeightAt(p.x + .5, p.y + .5));
@@ -644,6 +646,7 @@ export function createLiveEntitiesSceneSystem(
         entry.sprite.reaction = null;
         entry.sprite.lastScored = golfer.scoredHoles;
       }
+      let atlasGesture = false;
       if (!offscreen && entry.sprite) {
         const sprite = entry.sprite;
         sprite.base.visible = sprite.tintLayer.visible = sprite.shadow.visible = !seated.has(golfer.id);
@@ -710,6 +713,20 @@ export function createLiveEntitiesSceneSystem(
           reaction: sprite.reaction,
           reactionProgress: 1 - (sprite.reactionUntil - nowMs) / (REACTION_SEC * 1000),
         });
+        if (gestureHost && !seated.has(golfer.id)) {
+          const host = groundedGolferFrame(gestureHost.x, gestureHost.y, rotation, deckHeightAt).screen;
+          const still = reducedMotion || !animationsEnabled;
+          const progress = golfer.vendorOffer?.progress ?? 0;
+          const col = serviceHost
+            ? serviceFrames(golfer.handoffProgress!, still, golfer.refreshment?.reaction).drink
+            : still || progress < .2 || progress > .78 ? 16 : golfer.refreshment?.reaction === "chuckle" ? 18 : 17;
+          const gesture = { anim: "drink" as const, col, row: 0, mirror: host.x > center.x };
+          if (golferFrame(golferFrameName(sprite.variant, gesture, false))
+            && golferFrame(golferFrameName(sprite.variant, gesture, true))) {
+            Object.assign(pose, gesture);
+            atlasGesture = true;
+          }
+        }
         const frame = golferFrameName(sprite.variant, pose, false);
         if (frame !== sprite.lastFrame) {
           sprite.lastFrame = frame;
@@ -905,7 +922,7 @@ export function createLiveEntitiesSceneSystem(
         entry.ball.visible = false;
         entry.ballShadow.visible = false;
       }
-      if (!offscreen && gestureHost && !seated.has(golfer.id)) {
+      if (!atlasGesture && !offscreen && gestureHost && !seated.has(golfer.id)) {
         if (!entry.refreshment) {
           const ink = createGraphics();
           ink.label = "golfer-refreshment-" + golfer.id;
@@ -919,7 +936,7 @@ export function createLiveEntitiesSceneSystem(
         const contact = { x: Math.abs(dx) / 2, y: (hostFoot.y - center.y) / 2 - 19 };
         const reaction = golfer.refreshment?.reaction;
         const replyProgress = golfer.vendorOffer?.progress ?? 0;
-        const progress = Math.round((serviceHost ? golfer.handoffProgress! : .88 + .12 * replyProgress) * 48) / 48;
+        const progress = serviceHost ? golfer.handoffProgress! : .88 + .12 * replyProgress;
         const pose = golferRefreshmentPose(progress, golfer.id, reducedMotion || !animationsEnabled, reaction, contact);
         if (!serviceHost) pose.ownsCup = false;
         const away = hostFoot.y < center.y;
@@ -997,7 +1014,18 @@ export function createLiveEntitiesSceneSystem(
       }
     }
     if (caption) caption.visible = false;
-    if (speaker && (speaker.courseRemark || attendant)) {
+    // At fast-forward the simulation can finish a transaction in a few
+    // frames. Let the last observed reply follow its owner out of the stop.
+    // Never extend a vendor's reservation, a pose, or a gameplay clock.
+    const owner = reply && golferById.get(reply.id);
+    if (reply && (!owner || (reply.until <= nowMs && !attendant) || owner.refreshment?.id !== reply.receipt
+      || owner.shot || owner.leavingCourse || !pool.get(owner.id)?.holder.visible
+      || (selectedGolferId != null && selectedGolferId !== owner.id)
+      || (speaker && speaker !== owner))) reply = undefined;
+    const keepReply = reply && owner && !attendant && !owner.vendorOffer
+      && (owner.detour === "return" || (!owner.detour && !owner.vendorId && !owner.courseRemark));
+    if (keepReply) speaker = owner;
+    if (speaker && (speaker.courseRemark || attendant || keepReply)) {
       const world = (g: { x: number; y: number }) => worldPointToScreen(g.x + .5, g.y + .5, surfaceHeightAt(g.x + .5, g.y + .5));
       const guestSpeaking = speaker.vendorOffer?.phase === "reply" || (speaker.handoffProgress ?? 0) >= .5;
       const person = world(speaker);
@@ -1009,7 +1037,7 @@ export function createLiveEntitiesSceneSystem(
       const left = selectedGolferId != null && right >= 430 ? 430 : 104;
       const labelX = Math.max(left, Math.min(right, at.x));
       const ownResult = scheduler.active.some(e => e.golferId === speaker.id);
-      const above = host ? Math.min(host.y, person.y) : person.y;
+      const above = host && !guestSpeaking ? Math.min(host.y, person.y) : person.y;
       const y = above - Math.max(36, 36 * layers.objects.parent!.scale.x + 14) - (ownResult ? 30 : 0);
       const crowded = scheduler.active.some(e => {
         if (e.golferId === speaker.id) return false;
@@ -1022,7 +1050,7 @@ export function createLiveEntitiesSceneSystem(
         const ball = worldPointToScreen(g.ballX + .5, g.ballY + .5, surfaceHeightAt(g.ballX + .5, g.ballY + .5));
         return (Math.abs(ball.x - labelX) < 110 || Math.abs(ball.x - at.x) < 40) && ball.y >= y - 25 && ball.y <= y + 120;
       });
-      if (!crowded && (!attendant || (at.x > 0 && at.x < (input.viewportWidth ?? Infinity)
+      if (!crowded && ((!attendant && !keepReply) || (at.x > 0 && at.x < (input.viewportWidth ?? Infinity)
         && y > 60 && at.y < (input.viewportHeight ?? Infinity)))) {
         if (!caption) {
           caption = createText({ text: "", style: {
@@ -1038,6 +1066,14 @@ export function createLiveEntitiesSceneSystem(
           const phase = speaker.vendorOffer?.phase ?? ((speaker.handoffProgress ?? 0) >= .5 ? "reaction" : "service");
           const call = vendorExchange(attendant.id, attendant.name, speaker.speaker ?? "",
             speaker.id + speaker.scoredHoles, phase, translateCurrent, speaker.refreshment);
+          caption.text = call.name + " · " + call.text;
+          if (guestSpeaking && speaker.refreshment && reply?.receipt !== speaker.refreshment.id) {
+            reply = { id: speaker.id, receipt: speaker.refreshment.id, until: nowMs + 1800 };
+          } else if (!guestSpeaking) reply = undefined;
+        } else if (keepReply && speaker.refreshment?.vendorId) {
+          const stop = speaker.refreshment;
+          const call = vendorExchange(speaker.refreshment.vendorId, stop.vendorName, stop.guest,
+            0, stop.result === "served" ? "reaction" : "reply", translateCurrent, stop);
           caption.text = call.name + " · " + call.text;
         } else if (speaker.courseRemark) {
           const line = translateCurrent(`live.remark.${speaker.courseRemark}`, { guest: speaker.speaker ?? "" });

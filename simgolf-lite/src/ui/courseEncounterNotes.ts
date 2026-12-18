@@ -12,8 +12,12 @@ export function refreshmentNote(stop: Refreshment): string {
   const receipt = t(`live.cart.${stop.result}`, {
     guest: stop.guest, hole: stop.hole, item: t(`live.cart.${stop.item}`), amount: formatCurrency(stop.amount),
   });
-  if (stop.result !== "served") return stop.vendorName
-    ? t("golfer.vendor.passed", { note: receipt, name: stop.vendorName }) : receipt;
+  if (stop.result !== "served") {
+    const note = stop.vendorName ? t("golfer.vendor.passed", { note: receipt, name: stop.vendorName }) : receipt;
+    if (!stop.vendorId || stop.result === "unavailable") return note;
+    const reply = vendorExchange(stop.vendorId, stop.vendorName, stop.guest, 0, "reply", t, stop);
+    return note + " · “" + reply.text + "”";
+  }
   const detail = stop.shotNumber == null ? receipt
     : [stop.guest, t("practice.people.event", { hole: stop.hole, shot: stop.shotNumber }),
       t(`live.cart.${stop.item}`), formatCurrency(stop.amount)].join(" · ");

@@ -19,7 +19,7 @@ it("packs every pose and tint in the live and fallback golfer atlases without cl
   let count = 0;
   for (let variant = 0; variant < GOLFER_VARIANTS; variant++) {
     for (const anim of Object.keys(GOLFER_ANIM_COLS) as GolferAnim[]) {
-      const rows = anim === "cheer" || anim === "mad" ? 1 : anim === "swing" || anim === "putt" ? 8 : 5;
+      const rows = anim === "drink" || anim === "serve" || anim === "cheer" || anim === "mad" ? 1 : anim === "swing" || anim === "putt" ? 8 : 5;
       for (let row = 0; row < rows; row++) for (let col = 0; col < GOLFER_ANIM_COLS[anim]; col++) {
         const pose = { anim, row, col, mirror: false };
         const [base, tint] = [false, true].map(layer => frames[golferFrameName(variant, pose, layer)].frame);

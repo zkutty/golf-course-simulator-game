@@ -201,10 +201,15 @@ describe("individual appetite and paid service", () => {
 
   it("spreads a configured number of passes across short and full routings", () => {
     for (let holes = 1; holes <= 36; holes++) {
-      for (let passes = 0; passes <= 4; passes++) {
+      let previous: number[] = [];
+      for (let passes = 0; passes <= holes + 1; passes++) {
         const n = Math.min(holes, passes);
         const due = Array.from({ length: holes }, (_, i) => i + 1).filter(hole => cartPassDue(hole, holes, passes));
-        expect(due).toEqual(Array.from({ length: n }, (_, i) => Math.ceil((i + .5) * holes / n)));
+        expect(due).toHaveLength(n);
+        expect(due).toEqual(expect.arrayContaining(previous));
+        if (passes === 1) expect(due).toEqual([Math.ceil(holes / 2)]);
+        if (passes === 2 && holes === 3) expect(due).toEqual([1, 2]);
+        previous = due;
       }
     }
   });

@@ -119,9 +119,9 @@ describe("golferPose — locomotion and reactions", () => {
     const cols = [0, 0.4, 0.99].map(
       (phase) => golferPose({ ...base, segKind: "walk", walkPhase: phase }).col
     );
-    expect(cols).toEqual([0, 2, 5]);
+    expect(cols).toEqual([0, 3, 7]);
     // Phase wraps rather than clamping.
-    expect(golferPose({ ...base, segKind: "walk", walkPhase: 1.5 }).col).toBe(3);
+    expect(golferPose({ ...base, segKind: "walk", walkPhase: 1.5 }).col).toBe(4);
   });
 
   it("idles when there is no segment", () => {
@@ -209,8 +209,10 @@ describe("live golfer gestures", () => {
   });
 
   it("advances the unladen walk with distance and the quiet cue only once", () => {
-    for (const [i, t] of [0, .3, .6, .92].entries()) {
+    for (const [i, t] of [0, .18, .35, .54, .69, .92].entries()) {
       expect(golferPose({ ...base, segKind: "walk", shortWalk: true, walkPhase: t })).toMatchObject({ anim: "step", col: i });
+    }
+    for (const [i, t] of [0, .3, .6, .92].entries()) {
       for (const reaction of ["mad", "cheer"] as const) {
         expect(golferPose({ ...base, reaction, reactionProgress: t })).toMatchObject({ anim: reaction, col: i });
       }
@@ -297,7 +299,7 @@ describe("directional social gestures", () => {
         expect(golferPose({ ...base, socialPose, shot, segKind: "pause", segT: .5 }).anim).toBe(shot);
         expect(golferPose({ ...base, socialPose, shot, segKind: "flight", segT: .01 }).anim).toBe(shot);
       }
-      expect(golferPose({ ...base, socialPose, segKind: "walk", walkPhase: .5 })).toMatchObject({ anim: "walk", col: 3 });
+      expect(golferPose({ ...base, socialPose, segKind: "walk", walkPhase: .5 })).toMatchObject({ anim: "walk", col: 4 });
       expect(golferPose({ ...base, socialPose, segKind: "walk", shortWalk: true })).toMatchObject({ anim: "step" });
     }
   });

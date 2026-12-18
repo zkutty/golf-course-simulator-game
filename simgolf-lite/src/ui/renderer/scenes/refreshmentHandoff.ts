@@ -1,7 +1,10 @@
 import { vendorStyle } from "../../../game/live/vendorRapport";
-import type { Container, Graphics } from "pixi.js";
-import { CUP_TRANSFER_PROGRESS, handoffReach } from "./golferRefreshment";
-import { groundedGolferFrame } from "../../../game/render/golferGrounding";
+import { Container, Sprite, type Graphics } from "pixi.js";
+import { getGolferFrame, golfersAtlasReady } from "../../../render/atlas";
+import { facingOctant, octantRow, golferFrameName, GOLFER_ANIM_COLS, GOLFER_DISPLAY_W,
+  GOLFER_FEET_Y, GOLFER_FRAME_H, GOLFER_FRAME_W, type GolferPose } from "../../../game/render/golferSprites";
+import { CUP_TRANSFER_PROGRESS, handoffReach, serviceFrames } from "./golferRefreshment";
+import { advanceGroundedWalkPhase, groundedGolferFrame } from "../../../game/render/golferGrounding";
 import { worldToIso, type IsoRotation } from "../../../game/render/iso";
 
 /** The cup passes to the golfer at full reach, before the return step.
@@ -81,33 +84,87 @@ export interface VendorPose {
   contact?: { x: number; y: number };
 }
 
+/** The patrol and the golfers use the same authored faces, feet, sleeves
+ * and gait. An insulated shoulder bag distinguishes staff at playing scale. */
+function staffSprites(id: string, shadow: Graphics, scale: number) {
+  const role = vendorStyle(id);
+  const variant = role === "oldTimer" ? 2 : role === "charmer" ? 1 : 0;
+  const holder = new Container();
+  holder.eventMode = "none";
+  holder.label = "beverage-vendor-" + id;
+  const base = new Sprite(), tint = new Sprite();
+  base.anchor.set(.5, GOLFER_FEET_Y / GOLFER_FRAME_H);
+  tint.anchor.copyFrom(base.anchor);
+  tint.tint = [0xe89b39, 0x4288ad, 0x9d4454][variant];
+  shadow.ellipse(1, .8, 7.5, 2.8).fill({ color: 0x10291f, alpha: .25 });
+  holder.addChild(shadow, base, tint);
+  const size = GOLFER_DISPLAY_W / GOLFER_FRAME_W * scale / 1.65;
+  let previous = "";
+  let phase = 0, lastMs = 0;
+  let lastPoint: { x: number; y: number } | null = null;
+  function draw(f: VendorPose, rotation: IsoRotation, reduced: boolean, nowMs: number) {
+    const facing = facingOctant(f.dx, f.dy, rotation);
+    const dir = octantRow(facing);
+    const moving = !reduced && f.moving !== false && f.handoffProgress == null;
+    const point = { x: f.distance, y: 0 };
+    const next = advanceGroundedWalkPhase(phase, lastPoint, point, moving ? "walk" : null, 1 / 1.05, nowMs - lastMs);
+    if (!lastPoint || !moving || next !== phase) lastMs = nowMs;
+    lastPoint = point;
+    phase = next;
+    const stride = moving ? Math.floor(phase * GOLFER_ANIM_COLS.patrol) % GOLFER_ANIM_COLS.patrol : 2;
+    const pose: GolferPose = f.handoffProgress == null
+      ? { anim: "patrol", col: stride, ...dir }
+      : { anim: "serve", col: serviceFrames(f.handoffProgress, reduced).serve, row: 0,
+        mirror: worldToIso(f.dx, f.dy, 0, rotation).x > 0 };
+    const frame = golferFrameName(variant, pose, false);
+    if (frame !== previous) {
+      const a = getGolferFrame(frame), b = getGolferFrame(golferFrameName(variant, pose, true));
+      if (!a || !b) return false;
+      base.texture = a;
+      tint.texture = b;
+      previous = frame;
+    }
+    holder.scale.set(pose.mirror ? -size : size, size);
+    shadow.scale.set(1 / size);
+    return true;
+  }
+  return { holder, draw };
+}
+
 /** One world-space actor per on-duty staff ID. Walking animation follows
  * distance, so an idle vendor or a paused game holds its last pose. */
 export function createVendorScene(layer: Container, createGraphics: () => Graphics, scale: number) {
-  const staff = new Map<string, { ink: Graphics; pose?: string }>();
+  const staff = new Map<string, { ink: Graphics; pose?: string; art?: ReturnType<typeof staffSprites> }>();
+  function retire(actor: { ink: Graphics; art?: ReturnType<typeof staffSprites> }) {
+    actor.ink.parent?.removeChild(actor.ink);
+    actor.ink.destroy();
+    const body = actor.art?.holder;
+    body?.parent?.removeChild(body);
+    body?.destroy({ children: true });
+  }
+  function hideActor(actor: { ink: Graphics; art?: ReturnType<typeof staffSprites> }) {
+    actor.ink.visible = false;
+    if (actor.art) actor.art.holder.visible = false;
+  }
   function hide() {
-    for (const { ink } of staff.values()) ink.visible = false;
+    for (const actor of staff.values()) hideActor(actor);
   }
   function reset() {
-    for (const { ink } of staff.values()) {
-      ink.parent?.removeChild(ink);
-      ink.destroy();
-    }
+    for (const actor of staff.values()) retire(actor);
     staff.clear();
   }
   function tick(frames: readonly VendorPose[], rotation: IsoRotation, height: (x: number, y: number) => number,
-    reduced: boolean, bounds?: { left: number; right: number; top: number; bottom: number }) {
+    reduced: boolean, bounds?: { left: number; right: number; top: number; bottom: number }, nowMs = performance.now()) {
     for (const [id, actor] of staff) {
       if (frames.some(frame => frame.id === id)) continue;
-      actor.ink.parent?.removeChild(actor.ink);
-      actor.ink.destroy();
+      retire(actor);
       staff.delete(id);
     }
     for (const f of frames) {
       const { screen, depth } = groundedGolferFrame(f.x, f.y, rotation, height);
       let actor = staff.get(f.id);
       if (bounds && (screen.x < bounds.left || screen.x > bounds.right || screen.y < bounds.top || screen.y > bounds.bottom)) {
-        if (actor) actor.ink.visible = false;
+        if (actor) hideActor(actor);
         continue;
       }
       if (!actor) {
@@ -118,10 +175,25 @@ export function createVendorScene(layer: Container, createGraphics: () => Graphi
         actor = { ink };
         staff.set(f.id, actor);
       }
+      if (!actor.art && golfersAtlasReady()) {
+        const art = staffSprites(f.id, createGraphics(), scale);
+        actor.art = art;
+        layer.addChild(art.holder);
+      }
+      if (actor.art) {
+        const { holder, draw } = actor.art;
+        holder.visible = draw(f, rotation, reduced, nowMs);
+        if (holder.visible) {
+          actor.ink.visible = false;
+          holder.position.set(screen.x, screen.y);
+          holder.zIndex = depth;
+          continue;
+        }
+      }
       const { ink } = actor;
       const dir = worldToIso(f.dx, f.dy, 0, rotation);
       const pass = f.handoffProgress == null ? undefined : reduced
-        ? f.handoffProgress < CUP_TRANSFER_PROGRESS ? 0 : 1 : Math.round(f.handoffProgress * 48) / 48;
+        ? f.handoffProgress < CUP_TRANSFER_PROGRESS ? 0 : 1 : f.handoffProgress;
       const contact = f.contact && { x: f.contact.x / (dir.x < 0 ? -scale : scale), y: f.contact.y / scale };
       const step = reduced ? 0 : pass !== undefined
         ? Math.sin(Math.PI * Math.min(1, pass / .24)) - Math.sin(Math.PI * Math.min(1, (1 - pass) / .21))

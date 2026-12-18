@@ -7,9 +7,10 @@ import { openingGolferPose, openingPairRoutes, openingWalkRoute, type OpeningWal
 import type { RenderSnapshot } from "../../../game/render/renderSnapshot";
 import { openingGolferKit } from "../../openingGolferKit";
 
-const edge = 0x172e30;
+const edge = 0x262335;
+type Contact = Point & { reach: number };
 
-function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kitId?: string, sip = 0) {
+function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kitId?: string, sip = 0, contact?: Contact, cup = false) {
   const { feet, waist, chest, head, arms, look, club, grip, bag } = actor;
   const alpha = actor.opacity;
   const colors = openingGolferKit(kitId ?? actor.golferId, alternate);
@@ -36,8 +37,10 @@ function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kit
   if (bag && bag.rim.depth <= 0) drawBag();
   const farLegFirst = feet[0].ankle.depth < feet[1].ankle.depth ? feet : [feet[1], feet[0]];
   for (const { ankle, toe, knee, hip } of farLegFirst) {
-    limb(hip, knee, 3.1, colors.pants, colors.crease);
-    limb(knee, ankle, 2.35, colors.pants, colors.crease);
+    limb(hip, knee, 3.55, colors.pants, colors.crease);
+    limb(knee, ankle, 2.84, colors.pants, colors.crease);
+    line({ x: hip.x + 1, y: hip.y }, { x: knee.x + 1, y: knee.y }, .72, colors.crease);
+    line({ x: knee.x + 1, y: knee.y }, { x: ankle.x + .85, y: ankle.y }, .64, colors.crease);
     line({ x: ankle.x, y: ankle.y - .85 }, { x: toe.x, y: ankle.y - .57 }, 2.35, edge);
     line({ x: ankle.x, y: ankle.y - 1.26 }, { x: toe.x, y: ankle.y - .98 }, .78, 0xf6f5e5);
   }
@@ -45,13 +48,19 @@ function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kit
   // outside the torso. The other hand continues holding the club.
   const free = arms[0]!;
   const side = free.shoulder.x < chest.x ? -1 : 1;
-  if (sip) {
+  if (contact || cup) {
     const { hand, elbow, shoulder } = free;
     hand.x += (head.x + side * 2.4 - hand.x) * sip;
     hand.y += (head.y + 3.8 - hand.y) * sip;
     hand.depth = chest.depth + 1;
     elbow.x += (shoulder.x + side * 3.7 - elbow.x) * sip;
     elbow.y += (shoulder.y + 3.4 - elbow.y) * sip;
+    if (contact) {
+      hand.x += (contact.x - hand.x) * contact.reach;
+      hand.y += (contact.y - hand.y) * contact.reach;
+      elbow.x += ((shoulder.x + hand.x) / 2 - elbow.x) * contact.reach;
+      elbow.y += ((shoulder.y + hand.y) / 2 + 3 - elbow.y) * contact.reach;
+    }
   }
   const drawArm = ({ shoulder, elbow, hand }: typeof arms[number]) => {
     limb(shoulder, elbow, 2.05, colors.skin);
@@ -59,6 +68,7 @@ function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kit
     const sleeve = { x: (shoulder.x + elbow.x) / 2, y: (shoulder.y + elbow.y) / 2 };
     limb(shoulder, sleeve, 3.25, colors.shirt, colors.shade);
     line(shoulder, sleeve, .85, colors.light);
+    line({ x: sleeve.x - 1.18, y: sleeve.y }, { x: sleeve.x + 1.18, y: sleeve.y }, .85, 0xfff6dc);
     if (actor.reaction && hand.y < shoulder.y + 2) {
       g.circle(hand.x, hand.y, 1.65).fill({ color: colors.skin, alpha }).stroke({ color: edge, width: .65, alpha });
     }
@@ -79,12 +89,12 @@ function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kit
     line(club, { x: club.x + (club.x < grip.x ? -1.85 : 1.85), y: club.y - .55 }, 1.85, edge);
     const glove = arms[1].hand;
     const trail = arms[0].hand;
-    if (!sip) g.circle(trail.x, trail.y, 1.15).fill({ color: colors.skin, alpha });
+    if (!cup) g.circle(trail.x, trail.y, 1.15).fill({ color: colors.skin, alpha });
     g.circle(glove.x, glove.y, 1.32).fill({ color: 0xfffaea, alpha }).stroke({ width: .45, color: edge, alpha });
   }
   const px = look.x / 44;
   const front = look.y > -5;
-  const hair = colors.pants === 0x425569 ? 0x412829 : 0x653623;
+  const hair = colors.hair;
   g.ellipse(head.x, head.y, 3.68, 3.94).fill({ color: hair, alpha }).stroke({ width: .82, alpha, color: edge });
   if (front) {
     const x = head.x + px * 1.2;
@@ -98,16 +108,25 @@ function drawBody(g: Graphics, actor: OpeningGolferPose, alternate: boolean, kit
     const mouth = { x: x + px * 1.44, y: head.y + 2.2 };
     line({ x: mouth.x - .6, y: mouth.y }, { x: mouth.x + .65, y: mouth.y - .24 }, .43, 0x753727);
   }
-  g.ellipse(head.x, head.y - 2.46, 4, 2.7).fill({ color: colors.cap, alpha }).stroke({ width: .76, alpha, color: edge });
-  g.ellipse(head.x - 1, head.y - 3.6, 1.85, .87).fill({ color: 0xfff9e7, alpha });
-  if (front) {
+  const visor = colors.hat === "visor";
+  g.ellipse(head.x, head.y - 2.46, 4, 2.7).fill({ color: visor ? hair : colors.cap, alpha }).stroke({ width: .76, alpha, color: edge });
+  if (visor) {
+    g.ellipse(head.x - px * 3.96, head.y - .1, 1.58, 2.58).fill({ color: hair, alpha });
+    line({ x: head.x - 3.68, y: head.y - 1.91 }, { x: head.x + 3.68, y: head.y - 1.91 }, 1.54, colors.cap);
+  } else {
+    g.ellipse(head.x - 1, head.y - 3.6, 1.85, .87).fill({ color: 0xfff9e7, alpha });
+    line({ x: head.x + .6, y: head.y - 4.61 }, { x: head.x + 2.28, y: head.y - 2.16 }, .6, colors.crease);
+  }
+  if (colors.hat === "bucket") {
+    g.ellipse(head.x, head.y - 1.36, 5.28, 1.18).fill({ color: colors.cap, alpha }).stroke({ width: .82, color: edge, alpha });
+  } else if (front) {
     const brim = { x: head.x + px * 5.35, y: head.y - 1.03 + look.y * .025 };
     limb({ x: head.x - px, y: head.y - 1.08 }, brim, 1.12, colors.cap);
     g.circle(head.x + px * 2.9, head.y - 2.15, .79).fill({ color: colors.shirt, alpha });
   } else {
     line({ x: head.x - 1.5, y: head.y }, { x: head.x + 1.5, y: head.y }, .89, colors.shade);
   }
-  if (sip) {
+  if (cup) {
     const { x, y } = free.hand;
     const rim = { x: x - side * 1.8 * sip, y: y - 2.5 };
     limb({ x: x + side * sip, y: y + .7 }, rim, 2.5, 0x60cbe3);
@@ -130,7 +149,7 @@ export function createOpeningGolfers(alternate = false) {
     clear() { cache = undefined; },
     draw(g: Graphics, snapshot: Pick<RenderSnapshot,
       "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion">, ballOffset: number, kitIds?: readonly string[],
-      detours?: readonly PracticeDetour[]) {
+      detours?: readonly PracticeDetour[], contacts?: ReadonlyMap<string, Contact>) {
       const { openingMarker: marker, course, rotation, surfaceHeightAt, reducedMotion } = snapshot;
       if (!marker) return;
       if (cache?.course !== course || cache.tiles !== snapshot.effectiveTiles) {
@@ -174,9 +193,11 @@ export function createOpeningGolfers(alternate = false) {
       }
       for (const actor of group) {
         const seat = kitIds?.indexOf(actor.golferId);
-        const progress = reducedMotion ? 0 : detours?.find(d => d.id === actor.golferId)?.sip ?? 0;
-        const sip = progress > 0 && progress < 1 ? Math.min(1, Math.sin(progress * Math.PI) * 1.4) : 0;
-        drawBody(g, actor, alternate, seat?.toString(), sip);
+        const stop = detours?.find(d => d.id === actor.golferId);
+        const progress = stop?.sip ?? 0;
+        const sip = reducedMotion ? 0 : Math.min(1, Math.sin(progress * Math.PI) * 1.4);
+        drawBody(g, actor, alternate, seat?.toString(), sip, contacts?.get(actor.golferId),
+          stop?.sip != null && stop.item !== "snack");
       }
       return group;
     },

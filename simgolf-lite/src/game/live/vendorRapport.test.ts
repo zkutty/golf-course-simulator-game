@@ -59,4 +59,6 @@ it("keeps a veteran's identity across modes and gives customers a dry comeback w
   expect(validRefreshment({ ...scene.receipt, tip: 1 })).toBe(false);
   expect(validRefreshment({ ...scene.receipt, reaction: "salute" })).toBe(false);
   expect(refreshmentNote(scene.receipt)).toContain("Offered by Kit");
+  expect(refreshmentNote(scene.receipt)).toContain(say("reply").text);
+  expect(refreshmentNote({ ...scene.receipt, vendorId: undefined })).not.toContain(say("reply").text);
 });

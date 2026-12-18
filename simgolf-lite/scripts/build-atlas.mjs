@@ -119,6 +119,9 @@ function buildAtlas(srcDir, outName, include = () => true, scale = "1", options 
   });
 
   // Shelf packing (row by row) of whole sheets.
+  // Group equally tall golfer sheets to avoid paying the height of an
+  // eight-direction swing for a row of small gestures. Ties retain file order.
+  if (options.tallFirst) sprites.sort((a, b) => b.png.height - a.png.height || b.png.width - a.png.width);
   const maxWidth = options.maxWidth ?? MAX_W;
   let x = PAD;
   let y = PAD;
@@ -216,7 +219,7 @@ buildAtlas(BUILDING_SRC, "buildings-decor", (name) => new RegExp(`^(clubhouse|pr
 // the 4096px texture limit on both the legacy and hashed delivery paths.
 // Repeated flat sprite rows compress better without per-row predictors.
 // Keep the same decoded RGBA pixels on both delivery paths.
-const golferPacking = { maxWidth: 2048, pngWriteOptions: { filterType: 0, deflateStrategy: 0, deflateLevel: 9 } };
+const golferPacking = { maxWidth: 2432, tallFirst: true, pngWriteOptions: { filterType: 0, deflateStrategy: 0, deflateLevel: 9 } };
 buildAtlas(path.join(SRC, "golfers"), "golfers", undefined, "1", golferPacking);
 
 // M35 delivery contract: one immutable, content-hashed bundle per biome and

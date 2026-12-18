@@ -1,8 +1,24 @@
 import { worldToIso } from "../../../game/render/iso";
 import { describe, expect, it } from "vitest";
-import { CUP_TRANSFER_PROGRESS, golferRefreshmentPose, handoffReach, handoffStep } from "./golferRefreshment";
+import { CUP_TRANSFER_PROGRESS, golferRefreshmentPose, handoffReach, handoffStep, practiceServiceProgress, serviceFrames } from "./golferRefreshment";
 
 describe("public golfer refreshment choreography", () => {
+  it("transfers ownership on the same frame for both actors, including reduced motion", () => {
+    expect(serviceFrames(.29999, false)).toEqual({ serve: 3, drink: 3 });
+    expect(serviceFrames(.30, false)).toEqual({ serve: 4, drink: 4 });
+    expect(serviceFrames(.29999, true)).toEqual({ serve: 0, drink: 0 });
+    expect(serviceFrames(.30, true)).toEqual({ serve: 8, drink: 11 });
+    expect(serviceFrames(.64, false)).toEqual({ serve: 8, drink: 8 });
+    expect(serviceFrames(.91, false, "salute")).toEqual({ serve: 7, drink: 12 });
+    expect(serviceFrames(.91, true, "salute").drink).toBe(11);
+  });
+
+  it("matches the practice receipt exactly, including a restored mid-service frame", () => {
+    expect([0, .5, 1].map(practiceServiceProgress)).toEqual([0, .30, 1]);
+    expect(serviceFrames(practiceServiceProgress(.499), false).serve).toBe(3);
+    expect(serviceFrames(practiceServiceProgress(.5), false).serve).toBe(4);
+  });
+
   it("steps into reach without covering the guest, then resumes the same patrol across all camera angles", () => {
     const guest = { x: 106, y: 64 };
     for (const vendor of [{ x: 106, y: 62.77 }, { x: 106.78, y: 64.95 }]) {

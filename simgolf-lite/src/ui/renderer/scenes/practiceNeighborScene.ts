@@ -13,6 +13,7 @@ import { tileCenterIso } from "../../../game/render/iso";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import { createVendorLabels } from "./vendorLabels";
 import { createVendorScene } from "./refreshmentHandoff";
+import { handoffStep, handoffReach, practiceServiceProgress } from "./golferRefreshment";
 import { createOpeningGolfers } from "./openingGolferArt";
 
 export type NeighborFrame = {
@@ -84,10 +85,24 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
       const playing = groups;
       const states = advanceNeighbors(playing, restoring ? 0 : dtMs);
       const detours = playing.map(practiceDetours);
-      const staff = practiceVendors(playing);
       deck ??= crossingSurface(snapshot.course, snapshot.surfaceHeightAt);
-      vendors.tick(staff, snapshot.rotation, deck, false);
       const surface = deck;
+      const contacts = new Map<string, { x: number; y: number; reach: number }>();
+      const staff = practiceVendors(playing).map(v => {
+        if (v.handoffProgress == null || !v.guestId) return v;
+        const guest = detours.flat().find(d => d.id === v.guestId);
+        if (!guest) return v;
+        const p = practiceServiceProgress(v.handoffProgress);
+        const foot = handoffStep(v, guest.point, snapshot.rotation, snapshot.reducedMotion ? .5 : p);
+        const at = tileCenterIso(foot.x, foot.y, surface(foot.x + .5, foot.y + .5), snapshot.rotation);
+        const facing = { x: guest.point.x - foot.x, y: guest.point.y - foot.y };
+        if (!snapshot.reducedMotion) {
+          const sign = at.x < project(guest.point).x ? 1 : -1;
+          contacts.set(guest.id, { x: at.x + sign * 11, y: at.y - 21, reach: handoffReach(p) });
+        }
+        return { ...v, ...foot, dx: facing.x, dy: facing.y, handoffProgress: p };
+      });
+      vendors.tick(staff, snapshot.rotation, deck, snapshot.reducedMotion);
       const vendorPoint = (p: { x: number; y: number }, lift = 0) => {
         const xy = tileCenterIso(p.x, p.y, surface(p.x + .5, p.y + .5), snapshot.rotation);
         return screen.toLocal({ x: xy.x, y: xy.y - lift }, layer);
@@ -125,8 +140,8 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
         } : marker;
         const actors = display.players.draw(ink, {
           course: group.course, effectiveTiles: group.course.tiles, openingMarker: moving,
-          surfaceHeightAt: deck, rotation: snapshot.rotation, reducedMotion: false,
-        }, 4, group.cursor.golferIds, detours[i]);
+          surfaceHeightAt: deck, rotation: snapshot.rotation, reducedMotion: snapshot.reducedMotion,
+        }, 4, group.cursor.golferIds, detours[i], contacts);
         // Stack captions above both heads at close zoom. A pin can sit well
         // below the golfer, especially when the green slopes toward camera.
         const heads = actors?.map(a => screen.toLocal(a.head, layer)) ?? [];

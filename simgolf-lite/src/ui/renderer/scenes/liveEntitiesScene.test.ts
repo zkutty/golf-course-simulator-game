@@ -146,9 +146,10 @@ function snapshot(revision = 1, patch: Partial<RenderSnapshot> = {}): RenderSnap
 
 const unbounded = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity };
 
-function fixture(options: { atlasReady?: boolean; addLog?: string[]; readPopulation?: () => { readonly generation: symbol; readonly golfers: readonly GolferRenderData[] } } = {}) {
+function fixture(options: { missingServiceArt?: boolean; atlasReady?: boolean; addLog?: string[]; readPopulation?: () => { readonly generation: symbol; readonly golfers: readonly GolferRenderData[] } } = {}) {
   const world = new FakeContainer();
   world.scale.set(1);
+  const frames: string[] = [];
   const objects = new FakeContainer();
   objects.label = "objects";
   const terrainDecals = new FakeContainer();
@@ -173,7 +174,10 @@ function fixture(options: { atlasReady?: boolean; addLog?: string[]; readPopulat
     {
       ...{ readPopulation: options.readPopulation },
       atlasReady: () => options.atlasReady ?? false,
-      golferFrame: () => texture as unknown as PIXI.Texture,
+      golferFrame: name => {
+        frames.push(name);
+        return options.missingServiceArt && name.includes("_drink") ? undefined : texture as unknown as PIXI.Texture;
+      },
       createContainer: () => {
         const container = new FakeContainer();
         containers.push(container);
@@ -192,7 +196,7 @@ function fixture(options: { atlasReady?: boolean; addLog?: string[]; readPopulat
       createText: () => new FakeText() as unknown as PIXI.Text,
     },
   );
-  return { objects, terrainDecals, fx, screenOverlay, containers, graphics, sprites, texture, system };
+  return { frames, objects, terrainDecals, fx, screenOverlay, containers, graphics, sprites, texture, system };
 }
 
 function tick(scene: ReturnType<typeof fixture>, golfers: readonly GolferRenderData[], tickMobilityEntities = vi.fn()) {
@@ -238,7 +242,7 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
     draw();
     expect(line.text).toBe("Robin · Here you go, Quinn!");
     // The speaker steps in with the cup, moving the caption with them.
-    expect(line.position.x).toBe(259);
+    expect(line.position.x).toBe(245);
     guest.handoffProgress = .5;
     draw();
     expect(line.text).toMatch(/^Quinn · /);
@@ -252,14 +256,73 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
     expect(scene.screenOverlay.children.every(c => c.label !== "beverage-staff-label" || !c.visible)).toBe(true);
   });
 
-  it("anchors timed refusals and late service replies to the actual guest and retires their captions", () => {
+  it("keeps a quick reply readable on departure, then yields to play or expires", () => {
+    const guest = golfer(7, { x: 3, y: 4, speaker: "Quinn", segKind: "pause", vendorId: "a",
+      vendorOffer: { phase: "reply", progress: .7, result: "cost" },
+      refreshment: { ...receipt(), result: "cost", amount: 0 } });
+    const population = { generation: Symbol(), golfers: [guest], vendors: [
+      { id: "a", name: "Robin", courseId: "main", x: 5, y: 4, dx: -1, dy: 0, distance: 0, guestId: 7 },
+    ] };
+    const scene = fixture({ readPopulation: () => population });
+    scene.system.create!(snapshot());
+    const draw = (nowMs: number) => scene.system.tickEntities({
+      viewportWidth: 720, viewportHeight: 600, nowMs, animationsEnabled: true, golfers: [], cullBounds: unbounded,
+      worldPointToScreen: (x, y) => ({ x: x * 64, y: y * 64 }), followCamera: vi.fn(),
+      startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn(),
+    });
+    draw(1000);
+    const line = scene.screenOverlay.children.find(c => c.label === "course-encounter") as FakeText;
+    const answer = line.text;
+    guest.vendorOffer = undefined;
+    guest.vendorId = undefined;
+    guest.x++;
+    draw(1250);
+    expect(line.visible).toBe(true);
+    expect(line.text).toBe(answer);
+    expect(line.position.x).toBe(288);
+    draw(2801);
+    expect(line.visible).toBe(false);
+    scene.system.destroy!();
+  });
+
+  it("keeps the same shirt, feet and sprites throughout the handoff and uses an empty-hand refusal", () => {
+    const guest = golfer(7, { x: 3, y: 4, segKind: "pause", detour: "service", detourKind: "cart",
+      handoffProgress: .18, vendorId: "a", refreshment: { ...receipt(), reaction: "chuckle" } });
+    const population = { generation: Symbol(), golfers: [guest], vendors: [
+      { id: "a", courseId: "main", x: 4, y: 4, dx: -1, dy: 0, distance: 0, guestId: 7 },
+    ] };
+    const scene = fixture({ atlasReady: true, readPopulation: () => population });
+    scene.system.create!(snapshot());
+    tick(scene, []);
+    const original = [...scene.sprites];
+    const shirt = scene.frames.at(-1)!.split("_")[0];
+    for (const [p, col] of [[.18, 2], [.30, 4], [.64, 8], [.93, 15]]) {
+      guest.handoffProgress = p;
+      tick(scene, []);
+      expect(scene.frames.at(-1)).toBe(shirt + "_drink_t_0_" + col);
+      expect(scene.sprites).toEqual(original);
+      expect(scene.sprites.every(s => s.visible)).toBe(true);
+      expect(scene.system.golferGrounding(7, [guest])!.holder).toMatchObject({ visible: true });
+    }
+    guest.detour = "return";
+    tick(scene, []);
+    expect(scene.frames.at(-1)).not.toContain("drink");
+    guest.detour = undefined;
+    guest.vendorOffer = { phase: "reply", progress: .5, result: "cost" };
+    guest.refreshment = { ...receipt(), result: "cost", amount: 0, reaction: "doubleTake" };
+    tick(scene, []);
+    expect(scene.frames.at(-1)).toBe(shirt + "_drink_t_0_17");
+    scene.system.destroy!();
+  });
+
+  it("uses fallback art for timed refusals and late service replies to the actual guest and retires their captions", () => {
     const guest = golfer(7, { x: 3, y: 4, speaker: "Quinn", segKind: "pause", vendorId: "a",
       vendorOffer: { phase: "reply", progress: .7, result: "cost" },
       refreshment: { ...receipt(), result: "cost", amount: 0, reaction: "doubleTake" } });
     const population = { generation: Symbol(), golfers: [guest], vendors: [
       { id: "a", name: "Robin", courseId: "main", x: 5, y: 4, dx: -1, dy: 0, distance: 0, guestId: 7 },
     ] };
-    const scene = fixture({ atlasReady: true, readPopulation: () => population });
+    const scene = fixture({ atlasReady: true, missingServiceArt: true, readPopulation: () => population });
     scene.system.create!(snapshot());
     scene.system.tickEntities({ viewportWidth: 720, viewportHeight: 600, nowMs: 1000, animationsEnabled: true,
       golfers: [], cullBounds: unbounded, worldPointToScreen: (x, y) => ({ x: x * 64, y: y * 64 }),
@@ -278,13 +341,13 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
     expect(replyActor.visible).toBe(false);
   });
 
-  it("renders a grounded owned cup only at committed service and restores the golfer on departure", () => {
+  it("renders a grounded fallback cup only at committed service and restores the golfer on departure", () => {
     const guest = golfer(7, { x: 3, y: 4, segKind: "pause", detour: "service", detourKind: "cart",
       handoffProgress: .64, vendorId: "a", refreshment: receipt() });
     const population = { generation: Symbol(), golfers: [guest], vendors: [
       { id: "a", courseId: "main", x: 4, y: 4, dx: -1, dy: 0, distance: 0, guestId: 7 },
     ] };
-    const scene = fixture({ atlasReady: true, readPopulation: () => population });
+    const scene = fixture({ atlasReady: true, missingServiceArt: true, readPopulation: () => population });
     scene.system.create!(snapshot());
     tick(scene, []);
     const cupActor = scene.graphics.find(g => g.label === "golfer-refreshment-7")!;
@@ -1023,7 +1086,7 @@ describe("live golfer pose authority", () => {
       expect(riding.walkPhase).toBe(0);
       const moving = sample({ segKind: "walk", x: 20.1, mobilityUnitMode: "walk" });
       expect(moving.frame).toContain("_walk_");
-      expect(moving.walkPhase).toBeCloseTo(.135);
+      expect(moving.walkPhase).toBeCloseTo(1 / 8); // One pose per world update.
       expect(sample({ segKind: "walk", x: 20.1 }).walkPhase).toBe(moving.walkPhase);
       sample({ scoredHoles: 1, lastHoleDelta: -2 }, false);
       expect(sample({ scoredHoles: 1, lastHoleDelta: -2 }).frame).toContain("_idle_");
