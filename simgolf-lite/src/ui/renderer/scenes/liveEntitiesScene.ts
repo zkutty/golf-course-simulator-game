@@ -1,3 +1,5 @@
+import { flagBounds, greenLabel, silhouette, type Box } from "./greenLayout";
+import { getPinPosition } from "../../../game/models/courseSetup";
 import { createVendorLabels } from "./vendorLabels";
 import { vendorExchange } from "../../courseEncounterNotes";
 import { drawGolferRefreshment, golferRefreshmentPose, handoffStep, serviceFrames } from "./golferRefreshment";
@@ -1025,6 +1027,26 @@ export function createLiveEntitiesSceneSystem(
     const keepReply = reply && owner && !attendant && !owner.vendorOffer
       && (owner.detour === "return" || (!owner.detour && !owner.vendorId && !owner.courseRemark));
     if (keepReply) speaker = owner;
+    const viewport = input.viewportWidth && input.viewportHeight
+      ? { width: input.viewportWidth, height: input.viewportHeight } : undefined;
+    const panel = selectedGolferId != null && viewport ? { right: 320, bottom: viewport.height } : undefined;
+    const occupied: Box[] = [];
+    const zoom = layers.objects.parent!.scale.x;
+    if (viewport && (speaker || scheduler.active.length)) {
+      const project = (x: number, y: number) => worldPointToScreen(x + .5, y + .5, deckHeightAt(x + .5, y + .5));
+      for (const g of golfers) {
+        if (!pool.get(g.id)?.holder.visible) continue;
+        occupied.push(silhouette(project(g.x, g.y), zoom));
+        if (g.ballX != null && g.ballY != null) {
+          const ball = project(g.ballX, g.ballY);
+          occupied.push({ x: ball.x - 5 * zoom, y: ball.y - 9 * zoom, width: 10 * zoom, height: 12 * zoom });
+        }
+      }
+      for (const hole of course.holes) {
+        const pin = getPinPosition(hole, course.activePinRotation ?? "A") ?? hole.green;
+        if (pin) occupied.push(flagBounds(project(pin.x, pin.y), zoom));
+      }
+    }
     if (speaker && (speaker.courseRemark || attendant || keepReply)) {
       const world = (g: { x: number; y: number }) => worldPointToScreen(g.x + .5, g.y + .5, surfaceHeightAt(g.x + .5, g.y + .5));
       const guestSpeaking = speaker.vendorOffer?.phase === "reply" || (speaker.handoffProgress ?? 0) >= .5;
@@ -1079,8 +1101,17 @@ export function createLiveEntitiesSceneSystem(
           const line = translateCurrent(`live.remark.${speaker.courseRemark}`, { guest: speaker.speaker ?? "" });
           caption.text = speaker.courseRemark === "served" ? line : [speaker.speaker, line].filter(Boolean).join(" · ");
         }
-        caption.position.set(Math.round(labelX), Math.round(y));
-        caption.visible = true;
+        if (viewport && caption.width) {
+          const box = greenLabel({ x: at.x, y }, caption, viewport, occupied, panel);
+          if (box) {
+            caption.position.set(box.x + box.width / 2, box.y + box.height);
+            caption.visible = true;
+            occupied.push(box);
+          }
+        } else {
+          caption.position.set(Math.round(labelX), Math.round(y));
+          caption.visible = true;
+        }
       }
     }
     if (scheduler.active.length > 0) {
@@ -1091,8 +1122,13 @@ export function createLiveEntitiesSceneSystem(
         const point = worldPointToScreen(golfer.x + 0.5, golfer.y + 0.5, elevation);
         return { x: point.x, y: point.y - Math.max(16, Math.min(64, 42 * layers.objects.parent!.scale.x)) };
       });
-      const offsets = resolveOverlaps(anchors);
-      for (let index = 0; index < scheduler.active.length; index++) {
+      const offsets = viewport ? undefined : resolveOverlaps(anchors);
+      // Reserve the maximum pop and rise even while the icon is still
+      // growing. The selected golfer has first choice in a tight cluster.
+      const order = scheduler.active.map((_, index) => index);
+      if (selectedGolferId != null) order.sort((a, b) => Number(scheduler.active[b].golferId === selectedGolferId)
+        - Number(scheduler.active[a].golferId === selectedGolferId));
+      for (const index of order) {
         const emote = scheduler.active[index];
         let container = bubbles.get(emote.golferId);
         if (!container) {
@@ -1101,10 +1137,14 @@ export function createLiveEntitiesSceneSystem(
           bubbles.set(emote.golferId, container);
         }
         const presentation = animationsEnabled ? emotePresentation(nowMs - emote.t0) : { scale: 1, alpha: 1, rise: 0 };
-        container.position.set(anchors[index].x + offsets[index], anchors[index].y - presentation.rise);
+        const anchor = anchors[index];
+        const box = viewport && greenLabel(anchor, { width: 40, height: 51 }, viewport, occupied, panel);
+        if (box) occupied.push(box);
+        container.position.set(box ? box.x + 20 : anchor.x + (offsets?.[index] ?? 0),
+          (box ? box.y + 51 : anchor.y) - presentation.rise);
         container.scale.set(presentation.scale);
         container.alpha = presentation.alpha;
-        container.visible = anchors[index].x > -9000;
+        container.visible = viewport ? !!box : anchor.x > -9000;
       }
     }
   }

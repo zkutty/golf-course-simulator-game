@@ -1,3 +1,4 @@
+import { practicePennant, type Box } from "./greenLayout";
 import * as PIXI from "pixi.js";
 import { getPinPosition, getTeeBox, resolveCourseSetup } from "../../../game/models/courseSetup";
 import { PIN_ROTATIONS, TEE_SETS, type Point, type TeeSet } from "../../../game/models/types";
@@ -18,7 +19,7 @@ export interface HoleMarkersSceneDependencies {
 
 export interface HoleMarkersSceneSystem extends RenderSceneSystem {
   readonly id: "holeMarkers";
-  tick(nowMs: number, golfers?: readonly LivePosition[], tendedHoleId?: string): void;
+  tick(nowMs: number, golfers?: readonly LivePosition[], tendedHoleId?: string, practice?: readonly Box[]): void;
   markerCount(): number;
   flagCount(): number;
   rebuildCount(): number;
@@ -87,7 +88,7 @@ export function createHoleMarkersSceneSystem(
     graphic.stroke({ width: 1, color: 0xe9efe4, alpha: 0.85 * alpha });
   };
 
-  const drawFlag = (graphic: PIXI.Graphics, snapshot: RenderSnapshot, holeIndex: number, nowMs: number, golfers?: readonly LivePosition[], tendedHoleId?: string) => {
+  const drawFlag = (graphic: PIXI.Graphics, snapshot: RenderSnapshot, holeIndex: number, nowMs: number, golfers?: readonly LivePosition[], tendedHoleId?: string, practice?: readonly Box[]) => {
     const phase = snapshot.animationsEnabled ? nowMs / 160 + holeIndex * 1.3 : 0;
     const waveOne = Math.sin(phase) * 2.8;
     const waveTwo = Math.sin(phase + 0.9) * 4;
@@ -130,16 +131,18 @@ export function createHoleMarkersSceneSystem(
         })) return;
       }
     }
+    const width = practice?.length ? practicePennant(graphic.position, practice) : 1;
+    if (!width) return;
     graphic.moveTo(0, 1);
     graphic.lineTo(0, -46);
     graphic.stroke({ width: 4, color: 0x173f31, alpha: 0.92 });
     graphic.moveTo(0, 0);
     graphic.lineTo(0, -46);
     graphic.stroke({ width: 2, color: 0xfff9dc, alpha: 1 });
-    graphic.poly([0, -46, 18, -40.5 + waveOne, 0, -33]);
+    graphic.poly([0, -46, 18 * width, -40.5 + waveOne, 0, -33]);
     graphic.fill(flagColor);
     graphic.stroke({ width: 1.5, color: 0x173f31, alpha: 0.9 });
-    graphic.poly([12, -42 + waveOne * 0.8, 18, -40.5 + waveOne, 22, -39 + waveTwo, 12, -37.5]);
+    graphic.poly([12 * width, -42 + waveOne * 0.8, 18 * width, -40.5 + waveOne, 22 * width, -39 + waveTwo, 12 * width, -37.5]);
     graphic.fill({ color: flagColor, alpha: 0.85 });
     graphic.stroke({ width: 1.2, color: 0x173f31, alpha: 0.8 });
   };
@@ -239,7 +242,7 @@ export function createHoleMarkersSceneSystem(
     },
     update: render,
     destroy,
-    tick(nowMs, golfers, tendedHoleId) {
+    tick(nowMs, golfers, tendedHoleId, practice) {
       if (!current) return;
       if (liveDecks.size) {
         // The player at address can use a different deck from the inspector.
@@ -253,7 +256,7 @@ export function createHoleMarkersSceneSystem(
           for (const pad of pads) pad.marker.alpha = pad === occupied ? 1 : .73;
         }
       }
-      for (const [holeIndex, graphic] of flags) drawFlag(graphic, current, holeIndex, nowMs, golfers, tendedHoleId);
+      for (const [holeIndex, graphic] of flags) drawFlag(graphic, current, holeIndex, nowMs, golfers, tendedHoleId, practice);
     },
     markerCount: () => activeMarkerCount,
     flagCount: () => flags.size,

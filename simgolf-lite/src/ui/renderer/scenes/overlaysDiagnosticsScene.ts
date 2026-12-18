@@ -1,3 +1,4 @@
+import { flagBounds, greenLabel, silhouette, type Box } from "./greenLayout";
 import { createPracticeNeighborScene, type PracticeInput, type NeighborFrame } from "./practiceNeighborScene";
 import { passingPair, practicePath } from "../practicePassers";
 import { practiceResponse } from "../practiceConversation";
@@ -164,6 +165,7 @@ export interface OverlaysDiagnosticsSceneSystem extends RenderSceneSystem {
   markPerf(name: string): void;
   finishFrame(nowMs: number, dtMs: number, diagnostics: () => PerfHudFrameDiagnostics): void;
   terrainPreview(): TerrainPreviewRenderDiagnostics | null;
+  practiceBounds(): readonly Box[];
   tendedHoleId(): string | undefined;
   playerShotPlayback(): PlayerShotRenderDiagnostics | null;
 }
@@ -638,9 +640,15 @@ export function createOverlaysDiagnosticsSceneSystem(
               fontSize: 16, fontWeight: "bold", fill: 0xfff5cc, stroke: { color: 0x163a30, width: 4, join: "round" } } }));
             speech.text = response;
             const screen = input.worldPointToScreen(point.x + .5, point.y + .5, elevation);
-            const top = screen.y - 42 * size * input.practice.zoom - 26;
-            speech.visible = top > 45 && screen.x > 0 && screen.x < input.viewportSize.width && screen.y < input.viewportSize.height;
-            speech.position.set(Math.max(6, Math.min(input.viewportSize.width - speech.width - 6, screen.x - speech.width / 2)), top);
+            const zoom = input.practice.zoom;
+            const pin = round.course.holes[round.currentHoleIndex]!.pin;
+            const project = (p: Point) => input.worldPointToScreen(p.x + .5, p.y + .5, physicalHeightAt(p));
+            const blocked = [silhouette(screen, size * zoom), silhouette(project(golferPoint), size * zoom),
+              flagBounds(project(pin), zoom)];
+            const box = greenLabel({ x: screen.x, y: screen.y - 42 * size * zoom }, speech,
+              input.viewportSize, blocked, input.practice.gallery?.panel, screen.y + 6 * size * zoom);
+            speech.visible = !!box;
+            if (box) speech.position.set(box.x, box.y);
           }
           const watching = golferPose({ ...(reply && reply.pose), segKind: walking ? "walk" : null, segT: 0, shot: null, reaction: null,
             walkPhase: walking ? (walker?.distance ?? exit!.distance) * WALK_STRIDES_PER_TILE : 0,
@@ -1132,6 +1140,7 @@ export function createOverlaysDiagnosticsSceneSystem(
     beginFrame,
     markPerf,
     finishFrame,
+    practiceBounds: () => neighbors.bounds,
     tendedHoleId: () => tendedHole,
     playerShotPlayback: () => playerDiagnostics ? { ...playerDiagnostics, point: { ...playerDiagnostics.point }, ball: { ...playerDiagnostics.ball }, shadow: { ...playerDiagnostics.shadow }, ...(playerDiagnostics.golferPoint && { golferPoint: { ...playerDiagnostics.golferPoint } }),
       ...(playerDiagnostics.watcher && { watcher: { ...playerDiagnostics.watcher, point: { ...playerDiagnostics.watcher.point } } }) } : null,

@@ -1,9 +1,10 @@
 import type { Course, Point } from "../models/types";
+import { getPinPosition } from "../models/courseSetup";
 import { findWalkPathCells } from "../live/walkPath";
 import type { OpeningStation } from "../onboarding/openingPair";
 import type { OpeningPlaybackFrame } from "../onboarding/openingDemo";
 import { MAX_WALK_CYCLES_PER_SECOND } from "./golferSprites";
-import { tileCenterIso, worldToIso, type IsoRotation } from "./iso";
+import { TILE_H, TILE_W, tileCenterIso, worldToIso, type IsoRotation } from "./iso";
 
 /** Presentation only. All timing comes from this one retained playback frame.
  * Coordinates use the reviewed natural-golfer proportions (64.1 model units,
@@ -224,13 +225,27 @@ function clearance(a: Point, b: Point) {
 function pairAddress(lie: Point, aim: Point, pin: Point, ground: OpeningGround) {
   const target = bearing(lie, aim);
   let best = addressFoot(lie, target, ground);
-  let score = clearance(best, pin);
-  if (score >= .27) return best;
+  // A diagonal address can project both shoes directly onto the ball.
+  // Keep the golfer within club reach even if the bank limits the stance.
+  const close = Math.hypot(lie.x - pin.x, lie.y - pin.y) <= 3;
+  const space = (p: Point) => {
+    if (!close) return clearance(p, pin);
+    // The cap leans toward the ball at address. A clear pair of shoes
+    // can still leave the cup directly behind the putter's head.
+    const cap = move(p, turn(target), .225);
+    const dx = cap.x - pin.x, dy = cap.y - pin.y;
+    const headGap = Math.min(...[1, -1].map(sign =>
+      Math.hypot(TILE_W / 2 * (dx - sign * dy), TILE_H / 2 * Math.abs(dx + sign * dy) - 31)));
+    return Math.min(clearance(p, pin), .54) + Math.min(clearance(p, lie), .28) -
+      Math.max(0, 13 - headGap) / 20;
+  };
+  let score = space(best);
+  if (score >= (close ? .82 : .27)) return best;
   // Adjust the stance, never the lie or the club's contact point.
-  for (const back of [.22, -.08, .05]) {
-    for (const reach of [.34, .25, .4]) {
+  for (const back of close ? [.22, -.08, .05, -.19] : [.22, -.08, .05]) {
+    for (const reach of close ? [.34, .25, .4, .48] : [.34, .25, .4]) {
       const p = move(move(lie, turn(target), -reach), target, -back);
-      const gap = clearance(p, pin);
+      const gap = space(p);
       if (gap > score && supported(ground, lie, p, .14)) {
         best = p;
         score = gap;
@@ -240,16 +255,34 @@ function pairAddress(lie: Point, aim: Point, pin: Point, ground: OpeningGround) 
   return best;
 }
 
-export function stationFeet(stations: OpeningStation[], pin: Point, ground: OpeningGround) {
+export function stationFeet(stations: OpeningStation[], pin: Point, ground: OpeningGround, course?: Course) {
+  // Keep a waiting golfer on their own side of a shared green. Use the
+  // fixed pins, so a changing turn on the other hole never moves their feet.
+  const neighbors: Point[] = [];
+  if (course && stations.some(s => Math.hypot(s.lie.x - pin.x, s.lie.y - pin.y) < 3)) {
+    for (const hole of course.holes) {
+      const other = getPinPosition(hole, course.activePinRotation ?? "A") ?? hole.green;
+      if (!other) continue;
+      const d = Math.hypot(other.x - pin.x, other.y - pin.y);
+      if (d > .01 && d < 6) neighbors.push(other);
+    }
+  }
   const active = stations.find(player => player.aim);
   const striker = active && pairAddress(active.lie, active.aim!, pin, ground);
   const waitingSpot = (player: OpeningStation, i: number, avoid: Point[]) => {
     const sign = i ? -1 : 1;
-    let best = player.lie, score = -1;
+    let best = player.lie, score = -Infinity;
+    const onGreen = Math.hypot(player.lie.x - pin.x, player.lie.y - pin.y) < 3;
     for (const radius of player.finished ? [1.45, 1.12, .8, .52] : [1.32, 1, .74, .52]) {
       for (const dir of [{ x: sign, y: 0 }, { x: 0, y: sign }, { x: -sign, y: 0 }, { x: 0, y: -sign }]) {
         const p = move(player.lie, dir, radius);
-        const separation = Math.min(...avoid.map(q => clearance(p, q)), radius, .78);
+        // Allow room for the bag and clubs as well as the torso. At the
+        // cup prefer a clear lane past the adjacent pin in both projections.
+        let separation = Math.min(...avoid.map(q => clearance(p, q)), radius, onGreen && !player.finished ? 1.04 : .78);
+        if (onGreen && neighbors.length) {
+          const lane = Math.min(...neighbors.map(q => clearance(p, q)));
+          separation += .35 * Math.min(2.5, lane);
+        }
         if (separation > score && supported(ground, player.lie, p, .15)) {
           best = p;
           score = separation;
@@ -314,8 +347,8 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
   const transfers = new Map<string, OpeningTransfer>();
   const pair = marker.pair;
   if (!pair) return transfers;
-  const from = stationFeet(pair.start, pair.startPin ?? pair.pin, ground);
-  const to = stationFeet(pair.end, pair.pin, ground);
+  const from = stationFeet(pair.start, pair.startPin ?? pair.pin, ground, course);
+  const to = stationFeet(pair.end, pair.pin, ground, course);
   const striker = pair.end.find(player => player.aim);
   for (const [i, player] of pair.end.entries()) {
     const forward = player.aim ? turn(bearing(player.lie, player.aim)) : bearing(to[i], striker?.lie ?? pair.pin);

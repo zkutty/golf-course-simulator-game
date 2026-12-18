@@ -4286,7 +4286,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const perfMark = (name: string) => overlaysDiagnostics?.markPerf(name);
 
       const list = liveActive && tickerShowGolfers !== false ? golfersRef?.current ?? [] : [];
-      holeMarkersSceneRef.current?.tick(nowMs, list, overlaysDiagnostics?.tendedHoleId());
+      holeMarkersSceneRef.current?.tick(nowMs, list, overlaysDiagnostics?.tendedHoleId(), overlaysDiagnostics?.practiceBounds());
 
       perfMark("hover+flags");
       terrainWaterSceneRef.current?.tickWater(

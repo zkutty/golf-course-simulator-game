@@ -108,7 +108,7 @@ function validSavedExcursion(group: NeighborGroup, groups: NeighborGroup[]) {
   const pair = (saved.midHole ? group.plan.shots[group.cursor.turn] : group.plan.shots.at(-1))?.pair;
   if (!pair || !saved.walks || !saved.duration) return false;
   const { isWalkable } = walkPathAuthority(group.course);
-  const origins = stationFeet(pair.end, pair.pin, { rotation: 0, surfaceHeightAt: () => 0, walkable: isWalkable });
+  const origins = stationFeet(pair.end, pair.pin, { rotation: 0, surfaceHeightAt: () => 0, walkable: isWalkable }, group.course);
   const cart = group.service.operations.beverage;
   const patrol = groups[0]?.cursor.patrol;
   const path = patrols.get(group.service);
@@ -236,7 +236,7 @@ function declineAtGreen(group: NeighborGroup, vendor: PracticeVendor, stops: Sea
     || stops.some(stop => stop === "snack" || stop === "beer" || stop === "refreshment")
     || c.drinks?.some(r => r.holeId === c.holeId && r.seat === seat)) return;
   const feet = stationFeet(pair.end, pair.pin, { rotation: 0, surfaceHeightAt: () => 0,
-    walkable: walkPathAuthority(group.course).isWalkable });
+    walkable: walkPathAuthority(group.course).isWalkable }, group.course);
   const from = feet[seat]!;
   if (distance(vendor, from) > 3) return;
   const path = findWalkPathCells(group.course, from, vendor, 32);
@@ -276,7 +276,7 @@ export function beginExcursion(group: NeighborGroup, groups: NeighborGroup[], mi
   const pair = (midHole ? group.plan.shots[c.turn] : group.plan.shots.at(-1))?.pair;
   if (!pair) return false;
   const { isWalkable } = walkPathAuthority(group.course);
-  const origins = stationFeet(pair.end, pair.pin, { rotation: 0, surfaceHeightAt: () => 0, walkable: isWalkable });
+  const origins = stationFeet(pair.end, pair.pin, { rotation: 0, surfaceHeightAt: () => 0, walkable: isWalkable }, group.course);
   const center = midHole ? { x: (origins[0]!.x + origins[1]!.x) / 2, y: (origins[0]!.y + origins[1]!.y) / 2 } : pair.pin;
   const vendor = practiceVendors(groups).filter(v => v.moving && (!saved || v.id === saved.vendorId)
     && distance(v, center) <= 8).sort((a, b) => distance(a, center) - distance(b, center))[0];

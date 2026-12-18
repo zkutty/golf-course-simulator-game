@@ -31,13 +31,16 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
   if (cached?.course === course) return cached.point;
   const putt = stagedCupPutt(golfer, index)!;
   const members = golfers.filter(g => g.groupId && g.courseId === golfer.courseId).slice().sort((a, b) => a.id - b.id);
+  // A double green can have two distinct hole IDs. A bag at the edge of
+  // either putting surface can overlap a player up to two waiting radii
+  // and a body width away. Only concurrent waits consume a shared slot.
+  const adjacent = (s: Segment) => Math.hypot(s.to.x - putt.to.x, s.to.y - putt.to.y) <= 5.8;
   const origins = members.flatMap(g => g.segments.filter(s => s.kind === "flight"
-    && s.holeIndex === putt.holeIndex && s.motion?.identity.club === "Putter"
-    && Math.hypot(s.to.x - putt.to.x, s.to.y - putt.to.y) < 3));
+    && s.motion?.identity.club === "Putter" && adjacent(s)));
   const reserved: { id: number; point: Point; start: number; end: number }[] = [];
   for (const g of members) for (let i = 0; i < g.segments.length; i++) {
     const stroke = stagedCupPutt(g, i);
-    if (!stroke || stroke.holeIndex !== putt.holeIndex || Math.hypot(stroke.to.x - putt.to.x, stroke.to.y - putt.to.y) > 1.7) continue;
+    if (!stroke || !adjacent(stroke)) continue;
     const segment = g.segments[i], known = slots.get(segment);
     // A later group can reuse a fringe slot after the previous party leaves.
     const end = (g.groupStartedAt ?? 0) + g.segments.slice(0, i + 1).reduce((t, s) => t + s.dur, 0);
@@ -57,7 +60,7 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
           if (origins.some(s => {
             const dx = s.to.x - s.from.x, dy = s.to.y - s.from.y, length = dx * dx + dy * dy;
             const t = length ? Math.max(0, Math.min(1, ((candidate.x - s.from.x) * dx + (candidate.y - s.from.y) * dy) / length)) : 0;
-            return !clear(candidate, s.from) || Math.hypot(candidate.x - s.from.x - dx * t, candidate.y - s.from.y - dy * t) < .7;
+            return !clear(candidate, s.from) || !clear(candidate, s.to) || Math.hypot(candidate.x - s.from.x - dx * t, candidate.y - s.from.y - dy * t) < .7;
           })) continue;
           // Prefer the same side as the incoming walk and the real ball,
           // so the golfer can step up without crossing a partner at the cup.

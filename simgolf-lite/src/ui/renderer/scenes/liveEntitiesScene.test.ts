@@ -862,6 +862,25 @@ describe("ZK-1498 population lifecycle controls", () => {
     } finally { scene.system.destroy!(); record.mockRestore(); }
   });
 
+  it("keeps simultaneous public reactions inside the right edge and above nearby heads", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot(1, { course: { ...DEFAULT_COURSE, holes: [], baseGreenFee: 120 } }));
+    try {
+      scene.system.tickEntities({
+        nowMs: 1000, animationsEnabled: true, golfers: [golfer(6), golfer(7)], cullBounds: unbounded,
+        viewportWidth: 720, viewportHeight: 600, worldPointToScreen: () => ({ x: 715, y: 340 }),
+        followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn(),
+      });
+      const [a, b] = scene.screenOverlay.children;
+      for (const icon of [a, b]) {
+        expect(icon.visible).toBe(true);
+        expect(icon.position.x + 20).toBeLessThanOrEqual(712);
+        expect(icon.position.y).toBeLessThan(301);
+      }
+      expect(Math.abs(a.position.y - b.position.y)).toBeGreaterThanOrEqual(51);
+    } finally { scene.system.destroy!(); }
+  });
+
   it("ZK-1498 correction3 retires recent thoughts on generation replacement but leaves renderer-only disposal unchanged", () => {
     emoteFeed.__resetEmoteFeedForTests();
     const generation = Symbol();
