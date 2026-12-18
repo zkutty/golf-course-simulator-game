@@ -14,8 +14,10 @@ test("a painted Parkland bend keeps its tile picks, price and undo history throu
   if (await mini.isVisible()) await mini.click();
   const dock = page.getByTestId("design-dock");
   const expand = dock.getByRole("button", { name: "Expand design dock" });
-  // Quick Start already opens the fairway curve with the dock collapsed.
-  await expect(dock).toHaveAttribute("data-collapsed", "true");
+  // A blank parcel starts at Tee; choose the brush before painting.
+  await expect(dock).toHaveAttribute("data-collapsed", "false");
+  await dock.getByTestId("design-card-terrain-fairway").click();
+  await dock.getByRole("button", { name: "Collapse design dock" }).click();
   await expect.poll(() => page.evaluate(() =>
     JSON.parse(window.render_game_to_text?.() ?? "{}").editor,
   )).toMatchObject({ mode: "PAINT", terrainTool: "curve", selectedTerrain: "fairway" });
@@ -140,6 +142,7 @@ test("a painted Parkland bend keeps its tile picks, price and undo history throu
   await dock.getByRole("button", { name: "Redo terrain edit" }).click();
   await expect.poll(() => readEditorOutcome(after)).toEqual({ courseMatches: true, feedback: { role: "status", message: "Terrain edit restored." } });
   await expand.click();
+  await dock.getByTestId("design-details").click();
   await dock.getByRole("checkbox", { name: "Show full cost breakdown" }).check();
   await dock.getByRole("button", { name: "Collapse design dock" }).click();
   await page.evaluate(() => window.__coursecraftTest!.setPaintCash(1));

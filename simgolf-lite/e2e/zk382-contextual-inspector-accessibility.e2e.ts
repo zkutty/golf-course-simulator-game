@@ -26,15 +26,20 @@ test("ZK-382 inspector tabs support keyboard roving focus and preserve actions",
   await page.keyboard.press("Home");
   await expect(tabs.nth(0)).toBeFocused();
 
-  await inspector.getByRole("button", { name: "Cozy view" }).click();
-  await inspector.getByRole("button", { name: "Architect view" }).click();
-  await expect(page.getByTestId("callback-log")).toHaveJSProperty("value", "view-cozy,view-architect");
+  const grid = inspector.getByRole("checkbox", { name: "Show grid" });
+  await expect(grid).not.toBeChecked();
+  await grid.focus();
+  await page.keyboard.press("Space");
+  await expect(grid).toBeChecked();
+  await page.keyboard.press("Space");
+  await expect(grid).not.toBeChecked();
+  await expect(page.getByTestId("callback-log")).toHaveJSProperty("value", "view-architect,view-cozy");
   await tabs.nth(1).click();
   for (const preset of ["Relaxed", "Balanced", "Brisk"]) {
     await inspector.getByRole("button", { name: preset, exact: true }).click();
     await inspector.getByRole("button", { name: "Apply preset", exact: true }).click();
   }
-  await expect(page.getByTestId("callback-log")).toHaveJSProperty("value", "view-cozy,view-architect,pace-relaxed,pace-balanced,pace-brisk");
+  await expect(page.getByTestId("callback-log")).toHaveJSProperty("value", "view-architect,view-cozy,pace-relaxed,pace-balanced,pace-brisk");
 
   for (const [index, key] of [[1, "live"], [2, "property"], [3, "people"], [4, "legacy"], [0, "courses"]] as const) {
     await tabs.nth(index).click();
@@ -108,7 +113,7 @@ test("ZK-382 inspector remains contained with 130 percent pseudo-locale text on 
     });
     expect(fullyVisible).toBe(true);
 
-    for (const button of await inspector.getByRole("button").all()) {
+    for (const button of await inspector.locator("button, input[type=checkbox]").all()) {
       await button.focus();
       await expect(button).toBeFocused();
       const fullyVisible = await button.evaluate((element) => {

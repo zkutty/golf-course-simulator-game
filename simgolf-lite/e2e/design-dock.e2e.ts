@@ -45,8 +45,13 @@ async function enterGame(page: Page) {
   }
   const designDock = page.getByTestId("design-dock");
   await expect(designDock).toBeVisible();
-  await designDock.getByRole("button", { name: "Expand design dock" }).click();
+  const expand = designDock.getByRole("button", { name: "Expand design dock" });
+  if (await expand.isVisible()) await expand.click();
   await expect(designDock).toHaveAttribute("data-collapsed", "false");
+  await designDock.getByTestId("design-card-terrain-fairway").click();
+  await designDock.getByTestId("design-more-surfaces").click();
+  await expect(page.getByTestId("course-renderer-loading")).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.__coursecraftPixiTest?.viewport())).toBeTruthy();
 }
 
 test("registry Design dock supports keyboard, touch, responsive layout, and exact inspector facts", async ({ page }) => {
@@ -99,9 +104,9 @@ test("registry Design dock supports keyboard, touch, responsive layout, and exac
   expect(firstBox).not.toBeNull();
   expect(secondBox).not.toBeNull();
   expect(thirdBox).not.toBeNull();
-  expect(Math.abs(firstBox!.x - secondBox!.x)).toBeLessThan(2);
-  expect(secondBox!.y).toBeGreaterThan(firstBox!.y);
-  expect(thirdBox!.x).toBeGreaterThan(firstBox!.x);
+  expect(Math.abs(firstBox!.y - secondBox!.y)).toBeLessThan(2);
+  expect(secondBox!.x).toBeGreaterThanOrEqual(firstBox!.x + firstBox!.width);
+  expect(thirdBox!.x).toBeGreaterThanOrEqual(secondBox!.x + secondBox!.width);
   expect(firstBox!.width).toBeGreaterThanOrEqual(60);
   expect(firstBox!.height).toBeGreaterThanOrEqual(46);
 
@@ -229,6 +234,7 @@ test("tool and new-run activation keep the full design selection coherent", asyn
   });
 
   await dock.getByRole("tab", { name: "Terrain" }).click();
+  await dock.getByTestId("design-details").click();
   await dock.getByTestId("design-tool-curve").click();
   await expect.poll(
     () => page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor),
@@ -244,6 +250,7 @@ test("tool and new-run activation keep the full design selection coherent", asyn
   await page.getByTestId("design-card-decor-bridge").focus();
   await page.keyboard.press("Enter");
   await dock.getByRole("tab", { name: "Terrain" }).click();
+  await dock.getByTestId("design-details").click();
   await page.getByTestId("design-tool-curve").click();
   await expect.poll(
     () => page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor),
@@ -268,6 +275,7 @@ test("tool and new-run activation keep the full design selection coherent", asyn
     selectedPlantId: "parkland-oak",
   });
   await dock.getByRole("tab", { name: "Terrain" }).click();
+  await dock.getByTestId("design-details").click();
   await dock.getByTestId("design-tool-curve").click();
   await expect.poll(
     () => page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor),
@@ -295,7 +303,7 @@ test("tool and new-run activation keep the full design selection coherent", asyn
   await expect.poll(
     () => page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor),
   ).toMatchObject({
-    mode: "PAINT",
+    mode: "HOLE_WIZARD",
     terrainTool: "curve",
     selectedTerrain: "fairway",
     selectedDesignItem: "terrain:fairway",
@@ -316,16 +324,18 @@ test("terrain drag exposes the shared material ghost and full precommit summary"
   const canvas = page.locator(".cc-course-pane canvas").first();
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
-  const x = box!.x + box!.width * 0.48;
-  const y = box!.y + box!.height * 0.34;
+  const x = box!.x + box!.width * 0.65;
+  const y = box!.y + box!.height * 0.67;
   await expect.poll(() => canvas.evaluate((element, point) => (
     document.elementFromPoint(point.x, point.y) === element
   ), { x, y })).toBe(true);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 45, y + 18, { steps: 4 });
+  await page.keyboard.down("Shift");
   const summary = page.getByTestId("terrain-stroke-preview");
   await expect(summary).toBeVisible();
+  await expect(summary).toHaveAttribute("data-breakdown", "true");
   await expect(summary).toContainText("Precommit summary");
   await expect(summary).toContainText("Construction");
   await expect(summary).toContainText("terrain salvage");
@@ -338,6 +348,7 @@ test("terrain drag exposes the shared material ghost and full precommit summary"
     contentType: "image/png",
   });
   await page.mouse.up();
+  await page.keyboard.up("Shift");
 });
 
 test("live terrain ghosts clear when the selected material changes", async ({ page }) => {
@@ -358,8 +369,8 @@ test("live terrain ghosts clear when the selected material changes", async ({ pa
   const canvas = page.locator(".cc-course-pane canvas").first();
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
-  const x = box!.x + box!.width * 0.48;
-  const y = box!.y + box!.height * 0.34;
+  const x = box!.x + box!.width * 0.65;
+  const y = box!.y + box!.height * 0.67;
   // Compare two idle frames. Hovering the course already draws a tile and
   // price, both of which should disappear when switching tools mid-drag.
   await page.getByTestId("design-card-terrain-green").hover();
@@ -370,7 +381,7 @@ test("live terrain ghosts clear when the selected material changes", async ({ pa
   const hover = PNG.sync.read(await canvas.screenshot());
   await page.mouse.down();
   await page.mouse.move(x + 36, y + 14, { steps: 4 });
-  await expect(page.getByTestId("terrain-stroke-preview")).toContainText("Green stroke");
+  await expect(page.getByTestId("terrain-stroke-preview")).toContainText("Green turf stroke");
   await page.waitForTimeout(100);
   const active = PNG.sync.read(await canvas.screenshot());
   await page.evaluate(() => {

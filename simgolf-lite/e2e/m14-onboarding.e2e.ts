@@ -340,7 +340,7 @@ async function buildFirstHole(page: Page, operatorDemo = false) {
   await overlay(page).getByRole("button", { name: "Continue" }).click();
   await expectStep(page, "place-hole");
   await clickTile(page, await canvas(page), start);
-  await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("design-hole-status")).toContainText("Place flag");
   await clickTile(page, await canvas(page), end);
   await expect(overlay(page).getByRole("button", { name: "Continue" })).toBeEnabled();
   await overlay(page).getByRole("button", { name: "Continue" }).click();
@@ -352,29 +352,29 @@ async function buildFirstHole(page: Page, operatorDemo = false) {
   await expectStep(page, "invite-group");
 }
 
-async function prepareAdditionalHole(page: Page, options: { freezeLive?: boolean; preserveOffer?: boolean }) {
+async function prepareAdditionalHole(page: Page, options: { freezeLive?: boolean }) {
   // At full-course zoom the minimap can cover the far end of a new hole.
   const collapseMap = page.getByRole("button", { name: "Collapse course minimap" });
   if (await collapseMap.isVisible()) await collapseMap.click();
   const surface = await page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState());
   const [start, end] = candidateRoute(surface);
   await page.locator('[data-tutorial-target="editor-tools"]').getByRole("button", { name: "Design", exact: true }).click();
-  // Leaving Hole Wizard can reveal the previous hole's deferred tee offer.
-  // Clear it before the next drag so it cannot intercept the pointer.
-  if (!options.preserveOffer) await dismissPostOperationOverlays(page, options.freezeLive);
+  await dismissPostOperationOverlays(page, options.freezeLive);
+  const collapseTray = page.getByRole("button", { name: "Collapse design dock" });
+  if (await collapseTray.isVisible()) await collapseTray.click();
   await page.evaluate(() => window.__coursecraftPixiTest!.fitWholeCourse());
   await dragRoute(page, await canvas(page), start, end);
   await expect.poll(() => page.evaluate(({ start, end }) => {
     const { width, tiles } = window.__coursecraftTest!.terrainSurfaceState();
     return tiles.slice(start.y * width + start.x + 1, start.y * width + end.x).filter(tile => tile === "fairway").length;
   }, { start, end })).toBeGreaterThanOrEqual(5);
-  await page.getByRole("button", { name: "Hole Wizard" }).click();
   const slot = surface.holes.findIndex(hole => !hole.tee && !hole.green);
   expect(slot).toBeGreaterThanOrEqual(0);
-  const picker = page.getByLabel("Choose hole", { exact: true });
+  const picker = page.getByLabel("Selected hole", { exact: true });
   await picker.selectOption(String(slot));
   await expect(picker).toHaveValue(String(slot));
-  await expect(page.getByText("Click to place tee", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Place tee", exact: true }).click();
+  await expect(page.getByTestId("design-hole-status")).toContainText("Place tee");
   return [start, end, slot] as const;
 }
 
@@ -382,7 +382,7 @@ async function buildAdditionalHole(page: Page, freezeLive = false) {
   await dismissPostOperationOverlays(page, freezeLive);
   const [start, end, slot] = await prepareAdditionalHole(page, { freezeLive });
   await clickTile(page, await canvas(page), start);
-  await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("design-hole-status")).toContainText("Place flag");
   await clickTile(page, await canvas(page), end);
   await expect.poll(() => page.evaluate(index =>
     window.__coursecraftTest!.terrainSurfaceState().holes[index], slot))
@@ -938,7 +938,7 @@ for (const pathName of ["Watch", "Reduced motion", "Skip to reactions"] as const
     await page.getByRole("button", { name: "Next →" }).click();
     await page.getByRole("button", { name: "⛳ Start building" }).click();
     await page.getByRole("button", { name: "Start guided course" }).click();
-    await guide.getByRole("button", { name: "Place tee and flag" }).click();
+    await guide.getByRole("button", { name: "New hole" }).click();
     await expectStep(page, "place-hole");
     const stage = await canvas(page);
     // The Pixi canvas mounts before the first playable terrain frame.
@@ -957,7 +957,7 @@ for (const pathName of ["Watch", "Reduced motion", "Skip to reactions"] as const
       return document.elementFromPoint(x, y) === element;
     }, tee)).toBe(true);
     await clickTile(page, stage, tee);
-    await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("design-hole-status")).toContainText("Place flag");
     await clickTile(page, stage, { x: 105, y: 75 });
     await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState().holes[0]))
       .toMatchObject({ tee: { x: 105, y: 101 }, green: { x: 105, y: 75 } });
@@ -1394,7 +1394,7 @@ test("Classic completes three-hole public operations through weekly results and 
   await page.screenshot({ path: path.join(evidenceDir, "03-classic-nine-hole-management-cycle.png"), fullPage: true });
 });
 
-test("an optional tee offer waits for the player to leave the wizard, including after Redo", async ({ page }) => {
+test("additional tees are opt-in through Details, including after restarting the draft", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Quick Start", exact: true }).click();
   await page.getByRole("dialog", { name: "First-launch tutorial" }).getByRole("button", { name: "Skip tutorial", exact: true }).click();
@@ -1402,20 +1402,18 @@ test("an optional tee offer waits for the player to leave the wizard, including 
   await buildAdditionalHole(page, true);
   await dismissAchievementToasts(page);
   const offer = page.getByTestId("tee-setup-offer");
-  const finishPlacement = page.getByRole("button", { name: "Keep building", exact: true });
   await expect(offer).toBeHidden();
-  await finishPlacement.click();
-  await expect(offer).toBeVisible();
+  await expect(page.getByRole("button", { name: "New hole", exact: true })).toBeVisible();
 
-  const [tee, green] = await prepareAdditionalHole(page, { preserveOffer: true });
+  const [tee, green] = await prepareAdditionalHole(page, { freezeLive: true });
   const placeTee = async () => {
     await clickTile(page, await canvas(page), tee);
-    await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("design-hole-status")).toContainText("Place flag");
     await expect(offer).toBeHidden();
   };
   await placeTee();
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
-  await expect(page.getByText("Click to place tee", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Back to tee", exact: true }).click();
+  await expect(page.getByTestId("design-hole-status")).toContainText("Place tee");
   await expect(offer).toBeHidden();
 
   await placeTee();
@@ -1423,11 +1421,12 @@ test("an optional tee offer waits for the player to leave the wizard, including 
   await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState().holes.filter(hole => hole.valid).length)).toBe(2);
   await dismissAchievementToasts(page);
   await expect(offer).toBeHidden();
-  await finishPlacement.click();
+  await page.locator(".cc-studio-details-toggle").click();
+  await page.getByRole("button", { name: "Additional tee boxes", exact: true }).click();
   await expect(offer).toBeVisible();
   await offer.getByTestId("offer-forward-tee").click();
   await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text!()).editor)).toMatchObject({
-    activeHole: 1,
+    activeHole: 2,
     setupPlacement: { kind: "tee", key: "forward" },
   });
 });
@@ -1527,7 +1526,7 @@ test.describe("ZK-1649 · tee and flag from New Game", () => {
       await button("Next →").click();
       await button("⛳ Start building").click();
       await button("Start guided course").click();
-      await button("Place tee and flag").click();
+      await button("New hole").click();
       const stage = await canvas(page);
       const aim = page.getByLabel(/Hole placement\. Aim/);
       const place = async (x: number, y: number) => {
@@ -1547,14 +1546,14 @@ test.describe("ZK-1649 · tee and flag from New Game", () => {
       const teeY = input === "touch" ? 95 : 101;
       const initial = await state();
       await place(105, teeY);
-      await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("design-hole-status")).toContainText("Place flag");
       expect((await state()).cash).toBe(initial.cash);
       await place(105, 75);
-      await expect(overlay(page).getByText("Open hole", { exact: true })).toBeVisible();
+      await expect(overlay(page).getByText("Open free practice", { exact: true })).toBeVisible();
       const saved = await state();
       expect(saved.holes[0]).toEqual({ tee: { x: 105, y: teeY }, green: { x: 105, y: 75 } });
       expect(saved.cash).toBeLessThan(initial.cash);
-      await overlay(page).getByText("Open hole", { exact: true }).click();
+      await overlay(page).getByText("Open free practice", { exact: true }).click();
       await expect(page.getByTestId("live-stat-on-course")).toContainText("2");
       await expect(page.getByLabel("Local practice", { exact: true })).toContainText(/\w+ [A-Z]\./);
       if (input === "touch") {
@@ -1562,33 +1561,94 @@ test.describe("ZK-1649 · tee and flag from New Game", () => {
         const [pane, score] = await Promise.all([stage.boundingBox(), row.boundingBox()]);
         expect(score!.y).toBeGreaterThanOrEqual(pane!.y + pane!.height);
         await expect(row.locator("small")).toBeInViewport({ ratio: 1 });
-        await expect(button("Close hole")).toBeInViewport({ ratio: 1 });
+        await expect(page.getByLabel("Local practice", { exact: true }).getByRole("button", { name: "Close free practice" })).toBeInViewport({ ratio: 1 });
       }
-      await button("Close hole").click();
+      await page.getByLabel("Local practice", { exact: true }).getByRole("button", { name: "Close free practice" }).click();
       await expect(page.getByLabel("Local practice", { exact: true })).toContainText("Finishing");
-      await button("Hole Wizard").click();
-      const pick = page.getByLabel("Choose hole");
+      const pick = page.getByLabel("Selected hole");
       await expect(pick).toHaveValue("0");
-      await button("Next hole").click();
+      await button("New hole").click();
       await expect(pick).toHaveValue("1");
-      await expect(page.getByText("Draft: tee— • green —")).toBeVisible();
+      await expect(page.getByTestId("design-hole-status")).toContainText("Place tee");
       await pick.selectOption("8");
-      await button("Next hole").click();
+      await expect(pick).toHaveValue("8");
+      await pick.selectOption("0");
+      await button("New hole").click();
       await expect(pick).toHaveValue("1");
       await pick.selectOption("0");
-      await expect(page.getByText(`Draft: tee(105,${teeY}) • green (105,75)`)).toBeVisible();
+      await expect(page.getByTestId("design-hole-status")).toContainText("yd · Par");
       await pick.selectOption("2");
       expect(await state()).toEqual(saved);
-      await aim.focus();
+      await page.getByTestId("design-hole-status").click();
       await page.keyboard.press("Control+KeyS");
       await expect(page.locator('.sr-only[role="status"]')).toContainText("Quick save complete");
       await page.reload();
       await page.getByRole("button", { name: /Continue/ }).click();
       await canvas(page);
       await expect.poll(state).toEqual(saved);
-      await button("Hole Wizard").click();
       await pick.selectOption("2");
-      await expect(page.getByText("Draft: tee— • green —")).toBeVisible();
+      await expect(page.getByTestId("design-hole-status")).toContainText("Unfinished");
+      await button("Place tee").click();
+      await expect(page.getByTestId("design-hole-status")).toContainText("Place tee");
     });
   }
+});
+
+test("ZK-1710 · a blank parcel opens on real markers and hands off to Fairway without moving the camera", async ({ page }) => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const status = page.getByTestId("design-hole-status");
+  const state = () => page.evaluate(() => {
+    const { economy, camera, editor } = JSON.parse(window.render_game_to_text!());
+    const { tee, green, valid } = window.__coursecraftTest!.terrainSurfaceState().holes[0];
+    return { cash: economy.cash, center: camera.center, zoom: camera.zoom, tee, green, valid,
+      selected: editor.selectedDesignItem, mode: editor.mode };
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await button("New Game").click();
+  await button("Next →").click();
+  await page.locator('input[type="number"]').fill("995458");
+  await button("Next →").click();
+  await button("Next →").click();
+  await button("⛳ Start building").click();
+  await button("Skip tutorial").click();
+  const stage = await canvas(page);
+  await page.getByTestId("course-renderer-loading").waitFor({ state: "hidden" });
+  await expect(status).toHaveText("Hole 1 · Place tee");
+  const marker = page.getByTestId("design-place-tee");
+  await expect(marker).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("design-place-flag")).toBeDisabled();
+  await expect(page.getByTestId("design-card-terrain-tee")).toBeHidden();
+  await expect(page.getByTestId("design-card-terrain-green")).toBeHidden();
+  const initial = await state();
+  const tee = { x: 105, y: 101 };
+  const green = { x: 105, y: 75 };
+  const place = async (tile: typeof tee) => {
+    const point = await pagePoint(page, stage, tile);
+    expect(await stage.evaluate((canvas, p) => document.elementFromPoint(p.x, p.y) === canvas, point)).toBe(true);
+    await page.mouse.click(point.x, point.y);
+  };
+  await place(tee);
+  await expect(status).toHaveText("Hole 1 · Place flag");
+  await place(tee);
+  expect(await state()).toEqual(initial);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("design-place-flag")).toBeDisabled();
+  expect(await state()).toMatchObject({ tee: null, green: null, cash: initial.cash });
+  await marker.click();
+  await place(tee);
+  await page.locator(".cc-studio-details-toggle").click();
+  await expect(status).toHaveText("Hole 1 · Place flag");
+  await page.locator(".cc-studio-details-toggle").click();
+  await place(green);
+  await expect(status).toHaveText("Hole 1 · 260 yd · Par 3");
+  await expect.poll(state).toMatchObject({ tee, green, valid: true, cash: initial.cash - 450,
+    center: initial.center, zoom: initial.zoom, selected: "terrain:fairway", mode: "PAINT" });
+  await expect(page.getByTestId("tee-setup-offer")).toBeHidden();
+  await expect(button("Open free practice")).toBeEnabled();
+  await expect(button("New hole")).toBeEnabled();
+  await page.getByTestId("design-more-surfaces").click();
+  await expect(page.getByTestId("design-turf-only-warning")).toContainText("grass only");
+  await page.getByTestId("design-card-terrain-green").click();
+  await expect.poll(state).toMatchObject({ tee, green, selected: "terrain:green", mode: "PAINT", cash: initial.cash - 450 });
 });

@@ -13,7 +13,7 @@ test("fresh Parkland touch edits show the charge and remaining cash below naviga
   await expect.poll(() => page.evaluate(() => window.__coursecraftPixiTest?.viewport())).toBeTruthy();
   const achievement = page.getByTestId("achievement-toast").first();
   if (await achievement.isVisible()) await achievement.tap();
-  await page.getByRole("button", { name: "Expand design dock", exact: true }).tap();
+  await expect(page.getByTestId("design-dock")).toHaveAttribute("data-collapsed", "false");
   await page.getByTestId("design-card-terrain-fairway").tap();
   await page.getByRole("button", { name: "Collapse design dock", exact: true }).tap();
 

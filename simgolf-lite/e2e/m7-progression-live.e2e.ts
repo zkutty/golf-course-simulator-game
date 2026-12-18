@@ -50,10 +50,11 @@ test("M7 progression locks unavailable build content", async ({ page }) => {
     () => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").progression?.tier),
     { timeout: 30_000 },
   ).toBe("local");
-  await page.getByRole("button", { name: "Architect" }).click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   const designDock = page.getByTestId("design-dock");
   await designDock.getByRole("button", { name: "Expand design dock" }).click();
   await expect(designDock).toHaveAttribute("data-collapsed", "false");
+  await designDock.getByRole("button", { name: "More surfaces", exact: true }).click();
   await expect(page.getByRole("option", { name: /Deep rough.*Locked until reputation 45/ })).toHaveAttribute("aria-disabled", "true");
   await designDock.getByRole("tab", { name: "Nature" }).click();
   await expect(designDock.getByRole("option", { name: /rock.*Locked until reputation/ })).toHaveAttribute("aria-disabled", "true");

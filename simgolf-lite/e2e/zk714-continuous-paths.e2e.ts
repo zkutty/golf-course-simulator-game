@@ -520,9 +520,11 @@ test("P714 [responsive] two unoccluded path views with separately visible design
   let pathCaptures = 0, controlCaptures = 0;
   for (const [width, height, zoom] of [[390, 844, 1], [1024, 768, 2.25]]) {
     await page.setViewportSize({ width, height });
-    await page.getByRole("button", { name: "Expand design dock" }).click();
+    const dock = page.getByTestId("design-dock");
+    if (await dock.getAttribute("data-collapsed") === "true") await dock.getByRole("button", { name: "Expand design dock" }).click();
     await expect(page.getByTestId("design-dock")).toHaveAttribute("data-collapsed", "false");
     await page.getByTestId("design-card-terrain-path").click(); await expect(page.getByTestId("design-path-width")).toBeVisible();
+    await page.getByTestId("design-details").click();
     await page.getByTestId("design-tool-edit").click(); await expect(page.getByTestId("design-tool-edit")).toBeVisible();
     await expect(page.getByTestId("design-tool-edit")).toHaveAttribute("aria-pressed", "true");
     const controlsLabel = `responsive-controls-${width}x${height}`;
@@ -841,18 +843,20 @@ test(`P714 [responsive-controls-touch] @${width}x${height} real touch toggles th
 }
 
 async function openDesignDock(page: Page) {
-  // Loading remounts the dock in its collapsed state. These public controls
-  // restore its workspace/mode without changing the terrain tool or draft.
+  // Restore the workspace and reveal precision tools without selecting a
+  // material: a new selection would clear a saved-path width draft.
   await page.getByTestId("workspace-design").click();
   await expect(page.getByTestId("workspace-design")).toHaveAttribute("aria-current", "page");
-  await page.locator('[data-tutorial-target="editor-tools"]').getByRole("button", { name: "Design", exact: true }).click();
   const dock = page.getByTestId("design-dock"); await expect(dock).toBeVisible();
   if (await dock.getAttribute("data-collapsed") === "true") await page.getByRole("button", { name: "Expand design dock", exact: true }).click();
   await expect(dock).toHaveAttribute("data-collapsed", "false");
+  const details = dock.getByTestId("design-details");
+  if (await details.getAttribute("aria-expanded") === "false") await details.click();
 }
 async function editorReady(page: Page, file: SaveFile) {
   await page.setViewportSize({ width: 1600, height: 1000 }); await boot(page); await publicLoad(page, file);
   await openDesignDock(page); await page.getByTestId("design-card-terrain-path").click();
+  if (await page.getByTestId("design-details").getAttribute("aria-expanded") === "false") await page.getByTestId("design-details").click();
   await page.evaluate(() => window.__coursecraftPixiTest!.focusTileForTest(8, 5, 1.5)); await frame(page);
 }
 async function mousePoint(page: Page, point: Point) {
@@ -905,7 +909,7 @@ test("P714 [ui-prefix] width draft cancel apply undo redo and exact public reloa
   expect(applied.features[1]).toEqual(initial.features[1]); expect((await diagnostic(page)).planKey).toBe(draft.samples.at(-1)!.key);
   await page.getByRole("button", { name: "Undo terrain edit", exact: true }).click(); expect(await surface(page)).toEqual(initial); expect(await cash(page)).toBe(initialCash);
   await page.getByRole("button", { name: "Redo terrain edit", exact: true }).click(); expect(await surface(page)).toEqual(applied); expect(await cash(page)).toBe(expected.preview.projectedCash);
-  await page.getByTestId("design-dock").locator(".cc-design-toolbar strong").click(); await page.keyboard.press("Control+KeyS");
+  await page.getByTestId("design-selection").click(); await page.keyboard.press("Control+KeyS");
   await expect(page.locator('.sr-only[role="status"]')).toContainText("Quick save complete", { timeout: 30_000 });
   await page.getByRole("button", { name: "Open pause menu", exact: true }).click(); await page.getByRole("button", { name: /load game/i }).click();
   await loadPublicSlot(page, page.getByTestId("save-slot-quick-save").getByRole("button", { name: "Load", exact: true }), expectedKey); await page.evaluate(() => window.__coursecraftTest!.pauseLiveSimulation());

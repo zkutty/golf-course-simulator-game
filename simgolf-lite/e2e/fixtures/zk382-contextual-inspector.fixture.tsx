@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client";
+import { useState } from "react";
 import { setActiveLocale } from "../../src/i18n/core";
 import { ContextualInspectorPanel } from "../../src/ui/ContextualInspectorPanel";
 import "../../src/index.css";
@@ -15,7 +16,9 @@ const record = (name: string) => () => {
 };
 const root = createRoot(document.getElementById("root")!);
 
-root.render(
+export function InspectorFixture() {
+  const [viewMode, setViewMode] = useState<"COZY" | "ARCHITECT">("COZY");
+  return (
   <>
     <output data-testid="callback-log" aria-live="polite" />
     <ContextualInspectorPanel
@@ -34,9 +37,13 @@ root.render(
       onOpenProperty={record("open-property")}
       onOpenPeople={record("open-people")}
       onOpenLegacy={record("open-legacy")}
-      onSetViewMode={(mode) => note(`view-${mode.toLowerCase()}`)}
+      viewMode={viewMode}
+      onSetViewMode={(mode) => { setViewMode(mode); note(`view-${mode.toLowerCase()}`); }}
       onSetPacePreset={(preset) => note(`pace-${preset}`)}
       onClose={record("close")}
     />
-  </>,
-);
+  </>
+  );
+}
+
+root.render(<InspectorFixture />);

@@ -8,6 +8,8 @@ test("ZK-376 contextual inspector keeps summaries concise and routes to detail s
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?m20Fixture=1");
   await expect.poll(() => page.evaluate(() => window.__coursecraftTest?.state().screen), { timeout: 120_000 }).toBe("game");
+  await expect(page.getByTestId("course-renderer-loading")).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.__coursecraftPixiTest?.viewport())).toBeTruthy();
 
   await page.getByTestId("open-contextual-inspector").click();
   const inspectTrigger = page.getByTestId("open-contextual-inspector");
@@ -19,14 +21,18 @@ test("ZK-376 contextual inspector keeps summaries concise and routes to detail s
   await expect(inspector).toHaveAttribute("aria-describedby", "contextual-inspector-description");
   await expect(inspector.getByRole("tab", { name: "Course" })).toHaveAttribute("aria-selected", "true");
   await expect(inspector).toContainText("Course inspector");
-  await expect(inspector).toContainText("Open holes");
+  await expect(inspector).toContainText("Built holes");
   const closeButton = inspector.getByRole("button", { name: "Close contextual inspector" });
   await expect(closeButton.locator("svg[aria-hidden='true']")).toHaveCount(1);
   await expect(closeButton).not.toContainText("×");
   await expect(inspector.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "contextual-inspector-tab-course");
   await page.screenshot({ path: "artifacts/zk376-contextual-inspector-open.png", fullPage: true });
-  await inspector.getByRole("button", { name: "Architect view" }).click();
-  await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").workspace)).toBe("design");
+  const beforeGrid = await page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").camera);
+  await inspector.getByRole("checkbox", { name: "Show grid" }).check();
+  await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").camera.viewMode)).toBe("ARCHITECT");
+  const afterGrid = await page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").camera);
+  expect(afterGrid.center).toEqual(beforeGrid.center);
+  expect(afterGrid.zoom).toBe(beforeGrid.zoom);
 
   await inspector.getByRole("tab", { name: "Operations" }).click();
   await expect(inspector).toContainText("Operations inspector");
