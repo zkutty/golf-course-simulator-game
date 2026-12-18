@@ -1712,6 +1712,12 @@ export function PixiStage(requestedProps: PixiStageProps) {
           if ((top + bottom) / 2 < app.screen.height / 2) bounds.top = Math.max(bounds.top, bottom + 6);
           else bounds.bottom = Math.min(bounds.bottom, top - 6);
         }
+        const shotPanel = element.closest(".cc-course-pane")?.querySelector('[data-shot-aiming="true"]');
+        if (shotPanel) {
+          const hud = shotPanel.getBoundingClientRect();
+          if (hud.width > stage.width / 2) bounds.bottom = Math.min(bounds.bottom, (hud.top - stage.top) * app.screen.height / stage.height - 8);
+          else bounds.right = Math.min(bounds.right, (hud.left - stage.left) * app.screen.width / stage.width - 8);
+        }
         return bounds;
       },
       puttCloseUpOcclusion: () => {
@@ -2434,6 +2440,24 @@ export function PixiStage(requestedProps: PixiStageProps) {
       props.cameraJump.center, props.cameraJump.endpoints, props.cameraJump.practice,
     );
   }, [appReady, props.cameraJump]);
+
+  // Frame a new decision once. Club changes and taps must never undo a pan.
+  const framedShot = useRef<string | null>(null);
+  useEffect(() => {
+    const round = props.playerRound;
+    if (!round || round.phase !== "awaiting_shot") {
+      framedShot.current = null;
+      return;
+    }
+    const path = props.playerShotPreview?.expectedFlight;
+    if (!appReady || !path || (props.puttCloseUp && path.groundOnly) || (round.kind === "exhibition" && round.course.holes.length === 1)
+      || path.from.x !== round.ball.x || path.from.y !== round.ball.y) return;
+    const key = [round.id, round.currentHoleIndex, round.ball.x, round.ball.y].join("/");
+    if (framedShot.current === key) return;
+    framedShot.current = key;
+    const finish = path.groundPath?.at(-1) ?? path.landing;
+    viewportInputControllerRef.current?.jump(round.ball, [round.ball, path.landing, finish], true);
+  }, [appReady, props.playerRound, props.playerShotPreview, props.puttCloseUp]);
 
   // Wheel, gesture, pan, key, edge-scroll, smoothing and rotation input
   // are attached exactly once by ViewportInputController.
@@ -4323,6 +4347,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         decorationSpan: tickerDecorationSpan,
         playerShotPlayback: playerShotPlaybackRef?.current ?? null,
         playerShotPreview: tickerPlayerShotPreview,
+        previewZoom: layers.world.scale.x,
       });
       (window as unknown as { __ccPlayerShotPlayback?: ReturnType<OverlaysDiagnosticsSceneSystem["playerShotPlayback"]> }).__ccPlayerShotPlayback
         = overlaysDiagnostics?.playerShotPlayback() ?? null;

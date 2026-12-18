@@ -9,7 +9,7 @@ import {
 /** Internal CourseCraft balance assumptions, not measured launch-monitor data. */
 export const SHOT_STYLE_VERSION = 1 as const;
 export const CLUB_IMPACT_VERSION = 1 as const;
-export type ShotStyleId = "straight_run" | "high_spin" | "pitch" | "draw" | "fade" | "chip" | "punch" | "flop" | "putt";
+export type ShotStyleId = "straight_run" | "high_spin" | "pitch" | "draw" | "fade" | "chip" | "punch" | "stinger" | "flop" | "putt";
 
 export interface ShotStyleDefinition {
   id: ShotStyleId;
@@ -28,6 +28,7 @@ export const SHOT_STYLES: readonly ShotStyleDefinition[] = [
   { id: "fade", label: "Fade", technique: "fade", flightProfile: null },
   { id: "chip", label: "Chip / Bump-and-run", technique: "normal", flightProfile: "low" },
   { id: "punch", label: "Punch", technique: "punch", flightProfile: "low" },
+  { id: "stinger", label: "Stinger", technique: "punch", flightProfile: "low" },
   { id: "flop", label: "Flop", technique: "flop", flightProfile: "high" },
   { id: "putt", label: "Putt", technique: "normal", flightProfile: "standard" },
 ];
@@ -141,6 +142,14 @@ export function isClubImpactV1(value: unknown): value is ClubImpactV1 {
     && candidate.rollbackSupported === false;
 }
 
+/** Fraction of clean-lie spin available before strike, loadout and club effects.
+ * These are game balance values. Recovery restores at most a quarter of the loss. */
+export function lieSpinRetention(lie: ShotLie, recoverySkill: number): number {
+  const control = lie === "rough" ? .55 : lie === "deep_rough" ? .25
+    : lie === "sand" ? .45 : lie === "waste_area" ? .65 : 1;
+  return control + (1 - control) * bounded(recoverySkill, 0, 0, 100) / 400;
+}
+
 export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotStyleResult {
   const style = SHOT_STYLES.find((candidate) => candidate.id === selection.style);
   if (!style) return { ok: false, blocker: { code: "unknown_style", message: `Unknown shot style "${selection.style}".` } };
@@ -149,7 +158,14 @@ export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotSt
   if (!["tee", "fairway", "rough", "deep_rough", "waste_area", "sand", "green", "path", "water", "wetland", "out_of_bounds"].includes(selection.lie)) {
     return { ok: false, blocker: { code: "unknown_lie", message: "This lie is not supported." } };
   }
-  if ((style.id === "pitch" && club.family !== "wedge")
+  // The stinger is a full, delofted strike from a clean lie. The ordinary
+  // punch remains available as the lower-powered recovery from trouble.
+  const stinger = style.id === "stinger";
+  if (stinger && selection.lie !== "tee" && selection.lie !== "fairway") {
+    return { ok: false, blocker: { code: "club_lie_mismatch", message: "A stinger needs a tee or fairway lie." } };
+  }
+  if ((stinger && club.family !== "iron" && club.id !== "three_wood")
+    || (style.id === "pitch" && club.family !== "wedge")
     || (style.id === "chip" && club.id !== "chip")
     || (style.id === "putt" && club.id !== "putter")
     || (club.id === "putter" && style.id !== "putt")) {
@@ -170,12 +186,9 @@ export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotSt
   const quality = bounded(selection.strikeQuality, 1, 0, 1);
   const shortGame = bounded(selection.shortGameSkill, 0, 0, 100) / 100;
   const equipment = bounded(selection.spinCapabilityMultiplier, 1, .75, 1.25);
-  const lieControl = selection.lie === "rough" ? .55 : selection.lie === "deep_rough" ? .25
-    : selection.lie === "sand" ? .45 : selection.lie === "waste_area" ? .65 : 1;
-  // Recovery can regain a small share but cannot turn rough into fairway spin.
-  const recoveredControl = lieControl + (1 - lieControl) * recoverySkill / 400;
+  const recoveredControl = lieSpinRetention(selection.lie, recoverySkill);
   const spinControl = rounded(bounded(recoveredControl * quality * (.75 + shortGame * .25)
-    * Math.min(1, Math.sqrt(power)) * equipment, 0, 0, 1));
+    * Math.min(1, Math.sqrt(power)) * equipment * (stinger ? .72 : 1), 0, 0, 1));
   const flightStop = flightProfile === "low" ? -.08 : flightProfile === "high" ? .08 : 0;
   const styleStop = style.id === "high_spin" ? .08 + baseline.stoppingPotential * .22
     : style.id === "fade" ? .025 : style.id === "draw" ? -.025 : 0;
@@ -184,15 +197,15 @@ export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotSt
   ));
   // Partial pitches have an intermediate arc; they never borrow flop's launch.
   const launchAngleDegrees = club.id === "putter" ? 0 : rounded(bounded(
-    calculated.value.flight.launchAngleDegrees + (style.id === "pitch" ? -2 : 0), 0, 0, 55,
+    calculated.value.flight.launchAngleDegrees + (stinger ? -4 : style.id === "pitch" ? -2 : 0), 0, 0, 55,
   ));
   const flightDescent = flightProfile === "low" ? -10 : flightProfile === "high" ? 10 : 0;
   const landingAngleDegrees = club.id === "putter" ? 0 : rounded(bounded(
-    baseline.landingAngleDegrees + flightDescent + (style.id === "pitch" ? -4 : 0)
+    baseline.landingAngleDegrees + flightDescent + (stinger ? -6 : style.id === "pitch" ? -4 : 0)
       + (power - 1) * 8, 0, 8, 75,
   ));
   const flightRoll = flightProfile === "low" ? 1.4 : flightProfile === "high" ? .6 : 1;
-  const styleRoll = style.id === "flop" ? .65 : style.id === "draw" ? 1.06 : style.id === "fade" ? .95 : 1;
+  const styleRoll = stinger ? 1.23 : style.id === "flop" ? .65 : style.id === "draw" ? 1.06 : style.id === "fade" ? .95 : 1;
   // Give a lofted chip a softer landing and tighter spread than a low
   // bump from the collar. Both return to full dispersion at half power.
   // The planner and the actual strike share this adjustment.
@@ -202,6 +215,11 @@ export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotSt
     club.rolloutYards * Math.pow(power, .7) * touch * flightRoll * styleRoll
       * (1 + (baseline.stoppingPotential - stoppingPotential) * .95), 0, 0, 80,
   ));
+  // A driven stinger carries farther than a low recovery punch but trades
+  // accuracy for run. Apply the adjustment before player carry calibration.
+  const modifiers = stinger ? { ...calculated.value.modifiers,
+    carryMultiplier: .94, dispersionMultiplier: rounded(calculated.value.modifiers.dispersionMultiplier * 1.2),
+  } : calculated.value.modifiers;
   const impact: ClubImpactV1 = {
     version: CLUB_IMPACT_VERSION, clubId: club.id, style: style.id, power,
     launchAngleDegrees, landingAngleDegrees, spinControl, stoppingPotential,
@@ -213,11 +231,14 @@ export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotSt
       version: SHOT_STYLE_VERSION, style: style.id, effectiveSelection,
       effects: {
         ...calculated.value,
-        dispersionTiles: calculated.value.dispersionTiles * touch,
+        modifiers,
+        carryYards: stinger ? rounded(club.carryYards * modifiers.carryMultiplier) : calculated.value.carryYards,
+        dispersionTiles: stinger ? rounded(club.dispersionTiles * modifiers.dispersionMultiplier) : calculated.value.dispersionTiles * touch,
         flight: {
           ...calculated.value.flight,
+          effectiveLoftDegrees: calculated.value.flight.effectiveLoftDegrees - (stinger ? 5 : 0),
           launchAngleDegrees,
-          apexHeightYards: rounded(calculated.value.flight.apexHeightYards * Math.sqrt(power)),
+          apexHeightYards: rounded(calculated.value.flight.apexHeightYards * Math.sqrt(power) * (stinger ? .62 : 1)),
         },
         // This is the complete pre-surface budget; do not multiply it by legacy
         // effects.modifiers.rollMultiplier or equipment spin a second time.

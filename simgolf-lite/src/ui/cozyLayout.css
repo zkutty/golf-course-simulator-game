@@ -721,3 +721,19 @@
 .cc-watch-invite button { min-height: 32px; }
 .cc-watch-invite button:last-child { min-width: 32px; font-size: 18px; background: transparent; border-color: transparent; }
 .cc-photo-mode .cc-watch-invite { display: none; }
+
+/* Following a public golfer borrows the entire landscape. Keep the sidebar and
+   dock mounted so stopping follow restores the same workspace and tool state. */
+.cc-watch-mode .cc-main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.cc-watch-mode .cc-sidebar-frame,
+.cc-watch-mode .cc-design-dock {
+  display: none !important;
+}
+@media (min-width: 769px) {
+  .cc-app.cc-watch-mode:has(.cc-news) .cc-news {
+    right: calc(var(--cc-shell-padding) + 4px) !important;
+  }
+}

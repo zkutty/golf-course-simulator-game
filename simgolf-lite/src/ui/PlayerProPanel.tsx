@@ -21,8 +21,10 @@ import {
 import {
   availablePlayerClubs,
   checkPlayerShotCenterline,
+  estimatePlayerRoll,
   flightProfileForTechnique,
   previewPlayableShot,
+  withPlayerShotPath,
   type PlayerOpponent,
   type PlayerShotSelection,
   type PlayerShotPreview,
@@ -43,7 +45,7 @@ import { formatHandicapIndex } from "../game/competition/persistence";
 import { courseHandicap, playingHandicapFromUnrounded, strokesByHole } from "../game/competition/handicap";
 import { authoredEquipmentModifiers, mentorTechniqueDefinition, mentorTechniqueEligibility, startEquippedPlayableRound } from "../game/competition/equipmentMentor";
 import { DISPERSION_CLUBS, dispersionClubIdForLabel } from "../game/rules/dispersionRegistry";
-import { calculateShotStyleEffects, defaultShotStyle, SHOT_STYLES, shotStyleForTechnique, type ShotStyleId } from "../game/rules/shotStyles";
+import { calculateShotStyleEffects, defaultShotStyle, lieSpinRetention, SHOT_STYLES, shotStyleForTechnique, type ShotStyleId } from "../game/rules/shotStyles";
 import { usesClubShotModel } from "../game/rules/shotModelSnapshot";
 import { plannerDistanceProfile, projectPlannerClubCarries } from "../game/rules/plannerClubProjection";
 import type { ShotLie } from "../game/rules/contracts";
@@ -814,7 +816,7 @@ export function PlayerShotHud(props: {
   const [club, setClub] = useState(caddie.selection.club);
   const [power, setPower] = useState(caddie.selection.power);
   const [technique, setTechnique] = useState<PlayerShotTechnique>("normal");
-  const [flightProfile, setFlightProfile] = useState<ShotFlightProfile>("standard");
+  const [flightProfile, setFlightProfile] = useState<ShotFlightProfile>(() => flightProfileForTechnique(caddie.selection.technique, caddie.selection.flightProfile));
   const [flightNotice, setFlightNotice] = useState<string | null>(null);
   const newModel = usesClubShotModel(props.round.course.shotModel);
   const [styleChoice, setStyleChoice] = useState(() => ({ club: caddie.selection.club,
@@ -833,10 +835,12 @@ export function PlayerShotHud(props: {
   };
   const preview = previewPlayableShot(props.round, props.career.skills, selection);
   const { onPreview } = props;
-  useEffect(() => { onPreview?.(preview); }, [preview, onPreview]);
   const aiming = props.round.phase === "awaiting_shot";
   const centerline = aiming && newModel ? checkPlayerShotCenterline(props.round.course, preview) : null;
   const expectedFlight = aiming && newModel ? preview.expectedFlight : null;
+  const expectedRoll = aiming && newModel ? estimatePlayerRoll(props.round, preview, centerline) : null;
+  const expectedContactYards = centerline && centerline.collision.kind !== "none" ? centerline.collision.distanceFromStartYards : null;
+  useEffect(() => { onPreview?.(withPlayerShotPath(preview, centerline, expectedRoll)); }, [preview, centerline, expectedRoll, onPreview]);
   const yardsPerTile = props.round.course.yardsPerTile;
   const aimDx = props.aim.x - props.round.ball.x;
   const aimDy = props.aim.y - props.round.ball.y;
@@ -849,6 +853,9 @@ export function PlayerShotHud(props: {
   const expectedLandingYards = Math.round(Math.hypot(landingDx, landingDy) * yardsPerTile);
   const landingOffsetYards = aimLength > 0 ? Math.round((aimDx * landingDy - aimDy * landingDx) / aimLength * yardsPerTile) : 0;
   const isPutter = clubId === "putter";
+  const lieEffects = preview.shotEffects?.lieEffect;
+  const sourceLieSpin = newModel && lieEffects ? lieSpinRetention(lieEffects.sourceLie, preview.shotEffects!.recoverySkill) : null;
+  const carryLoss = lieEffects ? Math.round((1 - lieEffects.carryMultiplier) * 100) : 0;
   const restrictedClubs = newModel ? DISPERSION_CLUBS.filter((candidate) => !baseClubs.some((option) => option.name === candidate.label)) : [];
   const previewRouteEvidence = !newModel && preview.sharedOutcome ? clearanceLabel(preview.sharedOutcome.flight.clearance, t) : null;
   const techniques = playerTechniqueCatalog(props.career.skills);
@@ -857,7 +864,7 @@ export function PlayerShotHud(props: {
       power, recoverySkill: props.career.skills.recovery, shortGameSkill: props.career.skills.shortGame });
     const gate = techniques.find((candidate) => candidate.technique === style.technique);
     const [skill, value] = gate?.requirement?.split(":") ?? [];
-    const reason = !calculated.ok ? t("playerPro.shot.style.incompatible", { club: selectedClub, lie: props.round.lie.replaceAll("_", " ") })
+    const reason = !calculated.ok ? t("playerPro.shot.style.incompatible", { club: selectedClub, lie: lieLabel(props.round.lie, t) })
       : gate?.requirement ? t("playerPro.technique.locked", { skill: t(labelKey(skill as PlayerProSkill)), value }) : null;
     return { ...style, reason };
   });
@@ -923,9 +930,9 @@ export function PlayerShotHud(props: {
     setFlightNotice(null);
   };
 
-  const showFlightStrip = props.round.phase === "flight" && (isPractice || Boolean(props.puttCloseUp && props.onPuttCloseUpChange));
+  const showFlightStrip = props.round.phase === "flight" && (isPractice || Boolean(props.onSkipShot || (props.puttCloseUp && props.onPuttCloseUpChange)));
   return (
-    <section role="region" aria-label={t("playerPro.shot.title")} data-testid="player-shot-hud" data-practice-flight={showFlightStrip || undefined} style={{ position: "absolute", zIndex: 215, right: 14, bottom: 78, width: "min(370px,calc(100% - 28px))", maxHeight: "calc(100% - 150px)", overflow: "auto", border: "2px solid #755824", borderRadius: 13, background: "linear-gradient(150deg,#fff9e7,#e9cd8c)", color: "#302819", boxShadow: "0 16px 38px rgba(0,0,0,.4)", padding: 12, boxSizing: "border-box", overflowWrap: "anywhere" }}>
+    <section role="region" aria-label={t("playerPro.shot.title")} data-testid="player-shot-hud" data-shot-aiming={aiming || undefined} data-practice-flight={showFlightStrip || undefined} style={{ position: "absolute", zIndex: 215, right: 14, bottom: 78, width: "min(370px,calc(100% - 28px))", maxHeight: "calc(100% - 150px)", overflow: "auto", border: "2px solid #755824", borderRadius: 13, background: "linear-gradient(150deg,#fff9e7,#e9cd8c)", color: "#302819", boxShadow: "0 16px 38px rgba(0,0,0,.4)", padding: 12, boxSizing: "border-box", overflowWrap: "anywhere" }}>
       {!showFlightStrip && <header style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
         <div><small>{t("playerPro.shot.title")}</small><h2 style={{ margin: 0, fontSize: 18 }}>{t("playerPro.shot.hole", { hole: props.round.currentHoleIndex + 1, count: props.round.course.holes.length, name: hole.name })}</h2><div>{t("playerPro.shot.lie", { lie: lieLabel(props.round.lie, t), yards })}</div></div>
         <strong title={t("playerPro.shot.roundScore", { score: props.round.strokes + props.round.penalties })}>{props.round.strokes + props.round.penalties}</strong>
@@ -941,6 +948,11 @@ export function PlayerShotHud(props: {
         </label>}
       {latestShot && props.round.phase !== "flight" && <PlayerShotResult shot={latestShot} nextLieYards={aiming && latestShot.holeId === hole.id ? yards : null} />}
       {aiming && <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+        {newModel && lieEffects && sourceLieSpin !== null && <div data-testid="player-shot-lie-effects" className="cc-shot-lie" data-penalized={carryLoss > 0 || sourceLieSpin < 1 || undefined}>
+          <strong>{t("playerPro.shot.lieImpact", { lie: lieLabel(lieEffects.sourceLie, t) })}</strong>
+          <span>{t(carryLoss > 0 ? "playerPro.shot.lieCarryLoss" : "playerPro.shot.lieCarryFull", { loss: carryLoss })} · {t("playerPro.shot.lieSpinRetained", { spin: Math.round(sourceLieSpin * 100) })}</span>
+          {lieEffects.dispersionMultiplier > 1 && <small>{t("playerPro.shot.lieSpread", { spread: Math.round((lieEffects.dispersionMultiplier - 1) * 100) })}</small>}
+        </div>}
         <div>
           <label>{t("playerPro.shot.club")}<select data-testid="player-shot-club" aria-describedby={restrictedClubs.length > 0 ? "player-shot-club-restrictions" : undefined} value={selectedClub} onChange={(event) => chooseClub(event.target.value)} style={{ display: "block", width: "100%", maxWidth: "100%", minWidth: 0, padding: 8 }}>{clubs.map((candidate) => <option key={candidate.name} value={candidate.name}>{t("playerPro.shot.clubOption", { club: candidate.name, yards: Math.round(candidate.carryYards) })}</option>)}</select></label>
           {restrictedClubs.length > 0 && <small id="player-shot-club-restrictions">{t("playerPro.shot.clubsRestricted", {
@@ -952,21 +964,29 @@ export function PlayerShotHud(props: {
           <label>{t("playerPro.shot.style.label")}<select data-testid="player-shot-style" aria-describedby="player-shot-style-hint" value={selectedStyle} onChange={(event) => chooseStyle(event.target.value as ShotStyleId)} style={{ display: "block", width: "100%", minWidth: 0, padding: 8 }}>
             {styleOptions.map((style) => <option key={style.id} value={style.id} disabled={Boolean(style.reason)}>{t(styleKey(style.id))}{style.reason ? ` · ${style.reason}` : ""}</option>)}
           </select></label>
-          <small id="player-shot-style-hint" role="status" style={{ display: "block", marginTop: 5 }}>{t(selectedStyle === "pitch" ? "playerPro.shot.style.pitchHint" : "playerPro.shot.style.hint")}</small>
-          <details><summary>{t("playerPro.shot.style.availability")}</summary>{styleOptions.filter((style) => style.reason).map((style) => <div key={style.id}>{t(styleKey(style.id))}: {style.reason}</div>)}</details>
+          <small id="player-shot-style-hint" role="status" style={{ display: "block", marginTop: 5 }}>{t(`playerPro.shot.style.${selectedStyle}Hint` as MessageKey)}</small>
+          <details className="cc-shot-availability"><summary>{t("playerPro.shot.style.availability")}</summary>{styleOptions.filter((style) => style.reason).map((style) => <div key={style.id}>{t(styleKey(style.id))}: {style.reason}</div>)}</details>
         </div> : <label>{t("playerPro.shot.technique")}<select value={technique} onChange={(event) => chooseTechnique(event.target.value as PlayerShotTechnique)} style={{ display: "block", width: "100%", padding: 8 }}>{techniques.map((item) => <option key={item.technique} value={item.technique} disabled={!item.unlocked}>{t(techniqueKey(item.technique))}{item.requirement ? ` · ${item.requirement}` : ""}</option>)}</select></label>}
         <fieldset style={{ margin: 0, padding: 8, border: "1px solid rgba(73,55,23,.28)", borderRadius: 8 }}>
-          <legend style={{ fontSize: 12, fontWeight: 800 }}>{t("playerPro.shot.flight")}</legend>
+          <legend style={{ fontSize: 12, fontWeight: 800 }}>{t(newModel ? "playerPro.shot.loft" : "playerPro.shot.flight")}</legend>
           <div role="group" aria-label={t("playerPro.shot.flightProfile")} style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 5 }}>
             {FLIGHT_PROFILES.map((profile) => {
               const blocked = requiredFlight !== null && profile !== requiredFlight;
-              return <button key={profile} type="button" data-testid={`player-shot-flight-${profile}`} aria-pressed={selectedFlight === profile} aria-disabled={newModel && blocked ? true : undefined} aria-describedby={blocked ? "player-shot-flight-constraint" : undefined} onClick={() => chooseFlight(profile)} style={{ padding: "6px 3px", borderRadius: 6, border: selectedFlight === profile ? "2px solid #426143" : "1px solid rgba(73,55,23,.28)", background: blocked ? "rgba(73,55,23,.08)" : selectedFlight === profile ? "#dcebd5" : "#fff9e7", opacity: blocked ? .64 : 1, textTransform: "capitalize" }}>{newModel ? t(`shotTruth.flight.${profile}` as MessageKey) : profile}</button>;
+              return <button key={profile} type="button" data-testid={`player-shot-flight-${profile}`} aria-pressed={selectedFlight === profile} aria-disabled={newModel && blocked ? true : undefined} aria-describedby={blocked ? "player-shot-flight-constraint" : undefined} onClick={() => chooseFlight(profile)} style={{ padding: "6px 3px", borderRadius: 6, border: selectedFlight === profile ? "2px solid #426143" : "1px solid rgba(73,55,23,.28)", background: blocked ? "rgba(73,55,23,.08)" : selectedFlight === profile ? "#dcebd5" : "#fff9e7", opacity: blocked ? .64 : 1, textTransform: "capitalize" }}>{newModel ? t(`playerPro.shot.loft.${profile}` as MessageKey) : profile}</button>;
             })}
           </div>
           <small id="player-shot-flight-constraint" role="status" style={{ display: "block", marginTop: 5 }}>{flightNotice ?? (requiredFlight ? t("playerPro.shot.flightLocked", { technique: newModel ? t(styleKey(selectedStyle)) : t(techniqueKey(technique)), flight: requiredFlight }) : t("playerPro.shot.flightHint"))}</small>
         </fieldset>
         <div data-testid="player-shot-preview" style={{ padding: 8, borderRadius: 8, background: preview.risk === "high" ? "#f4d5c8" : preview.risk === "medium" ? "#f4e4b8" : "#dcebd5" }}>
-          <strong>{t("playerPro.shot.aim", { x: Math.round(props.aim.x), y: Math.round(props.aim.y) })}</strong>
+          {newModel && <strong data-testid="player-shot-selected">{t("playerPro.shot.selected", { club: selectedClub, style: t(styleKey(selectedStyle)), power: Math.round(power * 100) })}</strong>}
+          {!newModel && <strong>{t("playerPro.shot.aim", { x: Math.round(props.aim.x), y: Math.round(props.aim.y) })}</strong>}
+          {newModel && preview.available && !isPutter && preview.impact && <dl className="cc-shot-metrics" data-testid="player-shot-metrics">
+            <div><dt>{t(expectedContactYards !== null ? "playerPro.shot.metric.contact" : "playerPro.shot.metric.carry")}</dt><dd data-testid="player-shot-carry">{t("playerPro.shot.metric.yards", { yards: Math.round(expectedContactYards ?? (expectedFlight ? expectedLandingYards : preview.carryYards)) })}</dd></div>
+            <div><dt>{t("playerPro.shot.metric.launch")}</dt><dd data-testid="player-shot-launch">{t("playerPro.shot.metric.degrees", { degrees: preview.impact.launchAngleDegrees.toFixed(0) })}</dd></div>
+            <div><dt>{t("playerPro.shot.metric.spin")}</dt><dd data-testid="player-shot-spin-control">{t("playerPro.shot.metric.percent", { percent: Math.round(preview.impact.spinControl * 100) })}</dd></div>
+            <div><dt>{t(expectedRoll ? "playerPro.shot.metric.groundRoll" : "playerPro.shot.metric.roll")}</dt><dd data-testid={expectedRoll ? "player-shot-ground-roll" : "player-shot-roll-potential"}>{t("playerPro.shot.metric.yards", { yards: (expectedRoll?.rollYards ?? preview.impact.forwardRollPotentialYards).toFixed(1) })}</dd></div>
+          </dl>}
+          {newModel && preview.available && !isPutter && preview.impact && <small className="cc-shot-metric-hint">{t(expectedRoll ? "playerPro.shot.metric.groundHint" : "playerPro.shot.metric.hint")}</small>}
           {preview.available && (newModel ? <div>{isPutter
             ? t("playerPro.shot.expectedPutt", { yards: expectedLandingYards, lie: expectedLie, risk: riskLabel(preview.risk, t) })
             : t("playerPro.shot.expectedCarry", { club: selectedClub, carry: Math.round(preview.carryYards), risk: riskLabel(preview.risk, t) })}</div>
@@ -980,10 +1000,9 @@ export function PlayerShotHud(props: {
           {preview.available && <small>{newModel
             ? t("playerPro.shot.expectedTarget", { yards: Math.round(preview.targetYards), dispersion: preview.dispersionTiles.toFixed(1) })
             : t("playerPro.shot.target", { yards: Math.round(preview.targetYards), penalty: preview.expectedPenalty.toFixed(2) })}</small>}
-          {preview.available && preview.shotEffects && <div data-testid="player-shot-lie-effects" style={{ marginTop: 6, fontSize: 12 }}>{t("playerPro.shot.effectiveLie", { source: lieLabel(preview.shotEffects.lieEffect.sourceLie, t), effective: lieLabel(preview.shotEffects.lieEffect.effectiveLie, t), carry: preview.shotEffects.lieEffect.carryMultiplier.toFixed(2), dispersion: preview.shotEffects.lieEffect.dispersionMultiplier.toFixed(2) })}</div>}
+          {!newModel && preview.available && preview.shotEffects && <div data-testid="player-shot-lie-effects" style={{ marginTop: 6, fontSize: 12 }}>{t("playerPro.shot.effectiveLie", { source: lieLabel(preview.shotEffects.lieEffect.sourceLie, t), effective: lieLabel(preview.shotEffects.lieEffect.effectiveLie, t), carry: preview.shotEffects.lieEffect.carryMultiplier.toFixed(2), dispersion: preview.shotEffects.lieEffect.dispersionMultiplier.toFixed(2) })}</div>}
           {newModel && preview.available && !isPutter && preview.shotEffects && <div data-testid="player-shot-expected-style" style={{ display: "grid", gap: 4, marginTop: 6, fontSize: 12 }}>
             <div>{t("playerPro.shot.style.expected")}</div>
-            <div>{t("playerPro.shot.flightEvidence", { profile: selectedFlight, launch: preview.shotEffects.flight.launchAngleDegrees.toFixed(0), apex: preview.shotEffects.flight.apexHeightYards.toFixed(1) })}</div>
             {expectedFlight && centerline?.collision.kind === "none" && <>
               <div>{t("playerPro.shot.expectedLanding", { lie: expectedLie, yards: expectedLandingYards })}</div>
               <div>{landingOffsetYards ? t("playerPro.shot.expectedOffset", {
@@ -991,8 +1010,16 @@ export function PlayerShotHud(props: {
               }) : t("playerPro.shot.expectedOnLine")}</div>
             </>}
             {centerline && <strong data-testid="player-shot-centerline">{centerlineLabel(centerline, yardsPerTile, t)}</strong>}
+            <details><summary>{t("playerPro.shot.flightDetails")}</summary>
+            <div>{t("playerPro.shot.flightEvidence", { profile: selectedFlight, launch: preview.shotEffects.flight.launchAngleDegrees.toFixed(0), apex: preview.shotEffects.flight.apexHeightYards.toFixed(1) })}</div>
             {preview.impact && <div>{t("playerPro.shot.style.stopping", { potential: t(preview.impact.stoppingPotential >= .6 ? "playerPro.shot.style.stop.high" : preview.impact.stoppingPotential >= .3 ? "playerPro.shot.style.stop.moderate" : "playerPro.shot.style.stop.low"), roll: preview.impact.forwardRollPotentialYards.toFixed(1) })}</div>}
+            </details>
           </div>}
+          {newModel && expectedFlight && (!isPutter || expectedRoll || expectedContactYards !== null) && <small data-testid="player-shot-path-key" className="cc-shot-path-key">
+            {!isPutter && <span>{t("playerPro.shot.path.flight")}</span>}
+            {expectedRoll && <span>{t("playerPro.shot.path.roll")}</span>}
+            {centerline && centerline.collision.kind !== "none" && <span>{t("playerPro.shot.path.blocked")}</span>}
+          </small>}
           {newModel && previewWindCues.length > 0 && <div data-testid="player-shot-wind-preview" style={{ display: "grid", gap: 2 }}>{previewWindCues.map((cue) => <span key={cue}>{cue}</span>)}</div>}
           {!newModel && preview.automaticPuttingEstimate && <div data-testid="player-shot-auto-putt-preview" style={{ marginTop: 6, fontSize: 12 }}>{t("playerPro.shot.autoPuttingPreview", { expected: preview.automaticPuttingEstimate.expectedPutts.toFixed(1), distance: preview.automaticPuttingEstimate.leaveDistanceYards.toFixed(1), break: preview.automaticPuttingEstimate.breakTiles.toFixed(2), speed: preview.automaticPuttingEstimate.realizedSpeedFeet.toFixed(1) })}</div>}
           {!newModel && preview.sharedOutcome && <div data-testid="player-shot-rules-preview" style={{ display: "grid", gap: 3, marginTop: 7, paddingTop: 7, borderTop: "1px solid rgba(73,55,23,.2)", fontSize: 12 }}>

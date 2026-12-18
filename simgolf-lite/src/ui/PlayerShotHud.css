@@ -47,6 +47,10 @@
     bottom: 12px !important;
     max-height: calc(100% - 24px) !important;
   }
+  [data-testid="player-shot-hud"][data-shot-aiming="true"] {
+    max-height: 45% !important;
+    overscroll-behavior: contain;
+  }
 }
 
 /* Keep the fairway clear while either practice ball is moving. The full
@@ -101,4 +105,48 @@
   [data-practice-flight="true"] [data-testid="player-shot-action"] {
     min-height: 1.25em;
   }
+}
+
+/* Shared preview values stay readable in the compact shot planner. */
+[data-testid="player-shot-hud"] .cc-shot-lie {
+  display: grid;
+  gap: 2px;
+  padding: 7px 9px;
+  border: 1px solid #86976d;
+  border-radius: 8px;
+  background: #edf3df;
+}
+[data-testid="player-shot-hud"] .cc-shot-lie[data-penalized="true"] {
+  border-color: #9e7134;
+  background: #fff0cd;
+}
+[data-testid="player-shot-hud"] .cc-shot-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin: 7px 0;
+}
+[data-testid="player-shot-hud"] .cc-shot-metrics > div {
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .6);
+}
+[data-testid="player-shot-hud"] .cc-shot-metrics dt,
+[data-testid="player-shot-hud"] .cc-shot-metric-hint,
+[data-testid="player-shot-hud"] .cc-shot-availability {
+  font-size: .75rem;
+}
+[data-testid="player-shot-hud"] .cc-shot-metrics dd {
+  margin: 1px 0 0;
+  font-weight: 850;
+  font-size: 1rem;
+}
+[data-testid="player-shot-hud"] .cc-shot-metric-hint { display: block; }
+
+[data-testid="player-shot-hud"] .cc-shot-path-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 9px;
+  margin-top: 5px;
+  font-size: .75rem;
 }

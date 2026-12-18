@@ -1133,7 +1133,7 @@ function sandBesidePin(snapshot: PlayerRoundCourseSnapshot, pin: Point): boolean
 /** Centerline landing search; no preview or committed outcome RNG is consulted. */
 function physicalShortGreenChip(args: {
   course: Course; pin: Point; from: Point; snapshot: PlayerRoundCourseSnapshot;
-  lie: ShotLie; capabilities: GolferCapabilities; stalled?: boolean;
+  lie: ShotLie; capabilities: GolferCapabilities; stalled?: boolean; boundaryReturn?: boolean;
 }): ShortGreenChip | null {
   // Search the short-chip range before longer recovery routes share the inset.
   const yards = distance(args.from, args.pin) * args.snapshot.yardsPerTile;
@@ -1146,7 +1146,11 @@ function physicalShortGreenChip(args: {
   // Equivalent eight-yard lies can differ by a few floating-point bits
   // after course rotation. Use the same touch shot in either direction.
   const close = distance(args.from, args.pin) * args.snapshot.yardsPerTile <= 8 + 1e-8;
-  const tiny = yards <= 1 + 1e-8;
+  // Boundary chips from turf need enough landing margin to cross the seam
+  // despite short-game strike scatter. Preserve the bunker and deep-rough grid.
+  const boundaryTouch = (yards > 1 || args.boundaryReturn) && yards <= 2 + 1e-8
+    && (args.lie === "rough" || args.lie === "fairway");
+  const tiny = yards <= 1 + 1e-8 || boundaryTouch;
   const touch = close && (needsSoftLanding(args.lie) || args.lie === "fairway");
   // A cut bank can leave green turf on either side of the grid line.
   // Search both sides only for a short recovery beside that bank.
@@ -1182,7 +1186,6 @@ function physicalShortGreenChip(args: {
   // despite a good nominal landing. Compare the same nine strike offsets
   // used for touch shots before deciding whether to fly the ball higher.
   const checkFringe = !close && (args.lie === "rough" || args.lie === "fairway")
-    && distance(args.from, args.pin) * args.snapshot.yardsPerTile <= 20
     && !hasFlatChipCorridor(args.snapshot, args.from, center, args.lie);
   const search = (flightProfile: ShortGreenChip["flightProfile"], style: ShortGreenChip["style"], incumbent?: Point) => {
     const best: { value: (ShortGreenChip & { rest: Point; cost: number; onGreen: boolean; dispersionTiles: number; greenSamples: number }) | null } = { value: null };
@@ -1228,8 +1231,9 @@ function physicalShortGreenChip(args: {
       if (spread) {
         // Leave extra room for dispersion in deep rough and on a bank
         // that has already sent consecutive short shots off the green.
-        const wideMargin = args.lie === "deep_rough" || (args.stalled && onBank);
-        const margin = !touch ? 1 : wideMargin ? 2 : 1.3;
+        const wideMargin = args.lie === "deep_rough" || (args.stalled && onBank)
+          || (boundaryTouch && args.lie === "fairway");
+        const margin = !touch ? 1 : wideMargin ? 2 : boundaryTouch ? 1.85 : 1.3;
         const along = spread.along * margin, across = spread.across * margin;
         // Probe the expected landing spread, independently of the shot seed.
         // Landing on a fringe next to the green changes the bounce and roll.
@@ -1267,7 +1271,7 @@ function physicalShortGreenChip(args: {
       y: center.y - direction.y * retreat * index / 6 });
     // Search off the centerline toward the pin. Leave some margin
     // even on the closest row, where landing scatter can cross the edge.
-    // Inside a yard, a coarse landing grid can leave several extra feet.
+    // Beside the cup, a coarse landing grid can leave several extra feet.
     // Refine the aim while retaining the same independent spread margin.
     const offsets = tiny ? [.875, .75, .625, .5, .375, 0] : [.75, .375, 0];
     if (touch) for (const dx of offsets) for (const dy of offsets) {
@@ -1310,12 +1314,19 @@ function physicalShortGreenChip(args: {
     && distance(args.from, args.pin) * args.snapshot.yardsPerTile <= 20
     && low?.greenSamples !== 9;
   if (!low) return null;
-  const reliableBump = checkFringe ? low.greenSamples >= 8 : close ? low.cost <= .08 : !dispersedShortRecovery;
+  // Longer bumps must hold their landing spread as well as the nominal line.
+  // Otherwise compare the softer flight before accepting a repeat chip.
+  const reliableBump = checkFringe ? low.greenSamples >= 8 : close ? low.cost <= .08
+    : yards > 20 && (args.lie === "rough" || args.lie === "fairway")
+      ? low.greenSamples >= 8 : !dispersedShortRecovery;
   if (low.onGreen && reliableBump) return low;
   // Compare a softer landing if the bump runs through or leaves
   // a long return putt from beside the cup.
   const high = search("high", "straight_run");
-  if (!high || (!touch && high.greenSamples !== low.greenSamples
+  // A loft that needs an overpowered swing gives up distance control.
+  // Preserve the established bump when its nominal landing already holds.
+  if (!high || (yards > 20 && high.power > 1 && low.onGreen)
+    || (!touch && high.greenSamples !== low.greenSamples
     ? high.greenSamples < low.greenSamples : high.cost >= low.cost)) return low;
   const effects = calculateShotEffects({ clubId: "chip", lie: args.lie, recoverySkill: skills.recovery,
     technique: "normal", flightProfile: "high" });
@@ -2511,7 +2522,13 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
     && shot.aim && recent[0].aim && distance(shot.aim, recent[0].aim) < .05
     && distance(shot.from, target) * snapshot.yardsPerTile <= 30
     && distance(shot.from, shot.rest) * snapshot.yardsPerTile <= 12);
-  const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie, stalled });
+  // A clean chip that stopped just outside the boundary is evidence that
+  // the next touch needs a wider seam margin, even before two chips stall.
+  const prior = recent?.at(-1);
+  const boundaryReturn = prior?.club === "Chip" && !prior.penaltyStrokes
+    && prior.sharedOutcome?.collision.kind === "none" && prior.lieAfter === args.lie
+    && distance(prior.rest, from) < .01 && distance(prior.from, target) * snapshot.yardsPerTile > 2;
+  const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie, stalled, boundaryReturn });
   if (!chip) return null;
   const club = { name: "Chip", power: chip.power };
   const profile = profileFor(args.capabilities, args.course, snapshot);

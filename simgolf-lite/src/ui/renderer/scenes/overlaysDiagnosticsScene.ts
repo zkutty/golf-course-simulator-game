@@ -110,6 +110,7 @@ export interface OverlayTickInput {
   readonly decorationRotation?: DecorationRotation;
   readonly decorationSpan?: number;
   readonly playerShotPlayback?: PlayerShotPlaybackFrame | null;
+  readonly previewZoom?: number;
   readonly playerShotPreview?: PlayerShotPreview | null;
 }
 
@@ -224,6 +225,7 @@ export function createOverlaysDiagnosticsSceneSystem(
   let striker: GolferDisplay | undefined;
   let waiting: GolferDisplay | undefined;
   let lastExpected: PlayerShotPreview | null | undefined;
+  let lastPreviewScale = 1;
   let lastExpectedRotation: IsoRotation | null = null;
   let playerDiagnostics: PlayerShotRenderDiagnostics | null = null;
   let treeReviewScene: ReturnType<typeof createTreeReviewScene> | undefined;
@@ -444,7 +446,11 @@ export function createOverlaysDiagnosticsSceneSystem(
     const physicalHeightAt = (point: Point) => frozenHeightAt?.(point) ?? input.surfaceHeightAt(point.x + .5, point.y + .5);
     if (!active && !expected?.expectedFlight && !movingOverlay) return;
     ensurePlayerMotionDisplays();
-    if (expectedOverlay && (expected !== lastExpected || input.rotation !== lastExpectedRotation)) {
+    // Keep the aiming guide legible at course-fit zoom without growing its
+    // markers over the ball when the player zooms in. Quantize while panning.
+    const scale = Math.max(.65, Math.min(4, Math.round(10 / (input.previewZoom || 1)) / 10));
+    if (expectedOverlay && (expected !== lastExpected || input.rotation !== lastExpectedRotation || (expected && scale !== lastPreviewScale))) {
+      lastPreviewScale = scale;
       lastExpected = expected; lastExpectedRotation = input.rotation;
       expectedOverlay.clear();
       const path = expected?.expectedFlight;
@@ -452,29 +458,64 @@ export function createOverlaysDiagnosticsSceneSystem(
         const envelope = path.envelope.map((point) => worldToIso(point.x + .5, point.y + .5, physicalHeightAt(point), input.rotation));
         if (envelope.length >= 3) {
           expectedOverlay.poly(envelope.flatMap((point) => [point.x, point.y]));
-          expectedOverlay.fill({ color: 0xffdc74, alpha: .1 }); expectedOverlay.stroke({ color: 0xffdc74, width: 1.3, alpha: .7 });
+          expectedOverlay.fill({ color: 0xffdc74, alpha: .1 }); expectedOverlay.stroke({ color: 0xffdc74, width: 1.3 * scale, alpha: .7 });
         }
-        const startHeight = physicalHeightAt(path.from);
-        const endHeight = physicalHeightAt(path.landing);
-        const geometry = { version: 1 as const, from: path.from, to: path.landing,
-          startHeightYards: startHeight * ELEVATION_STEP_YARDS, endHeightYards: endHeight * ELEVATION_STEP_YARDS,
-          apexHeightYards: path.apexHeightYards, curve: { kind: "lateral_quadratic_v1" as const, lateralOffsetTiles: path.curveOffsetTiles } };
-        const samples = Array.from({ length: 33 }, (_, index) => sampleAuthoritativeFlightGeometry(geometry, index / 32));
-        if (path.apexHeightYards > 0) {
-          for (const [index, { point }] of samples.entries()) {
-            const iso = worldToIso(point.x + .5, point.y + .5, physicalHeightAt(point), input.rotation);
-            if (index === 0) expectedOverlay.moveTo(iso.x, iso.y); else expectedOverlay.lineTo(iso.x, iso.y);
+        const overlay = expectedOverlay;
+        const ground = (point: Point) => worldToIso(point.x + .5, point.y + .5, physicalHeightAt(point), input.rotation);
+        if (!path.groundOnly) {
+          const geometry = { version: 1 as const, from: path.from, to: path.landing,
+            startHeightYards: physicalHeightAt(path.from) * ELEVATION_STEP_YARDS,
+            endHeightYards: physicalHeightAt(path.landing) * ELEVATION_STEP_YARDS,
+            apexHeightYards: path.apexHeightYards, curve: { kind: "lateral_quadratic_v1" as const, lateralOffsetTiles: path.curveOffsetTiles } };
+          // Sample the same curve and contact fraction as flight playback. Never
+          // continue through the trunk to an unreachable landing or roll marker.
+          const samples = Array.from({ length: 33 }, (_, index) =>
+            sampleAuthoritativeFlightGeometry(geometry, (path.blockedAt ?? 1) * index / 32));
+          if (path.apexHeightYards > 0) {
+            for (const [index, { point }] of samples.entries()) {
+              const iso = ground(point);
+              if (index === 0) overlay.moveTo(iso.x, iso.y); else overlay.lineTo(iso.x, iso.y);
+            }
+            overlay.stroke({ color: 0x342b1b, width: 1.5 * scale, alpha: .58 });
           }
-          expectedOverlay.stroke({ color: 0x342b1b, width: 1.5, alpha: .58 });
+          const arc = samples.map(source => worldToIso(source.point.x + .5, source.point.y + .5,
+            source.pathHeightYards / ELEVATION_STEP_YARDS, input.rotation));
+          for (const [width, color, alpha] of [[4.4, 0x263622, .64], [2.2, 0xfff2be, .98]]) {
+            for (const [index, iso] of arc.entries()) {
+              if (index === 0) overlay.moveTo(iso.x, iso.y - 2); else overlay.lineTo(iso.x, iso.y - 2);
+            }
+            overlay.stroke({ color, width: width * scale, alpha });
+          }
+          const end = arc[arc.length - 1];
+          if (path.blockedAt != null) {
+            for (const [width, color] of [[6, 0x4c2919], [3, 0xff974c]]) {
+              overlay.moveTo(end.x - 6 * scale, end.y - 2 - 6 * scale); overlay.lineTo(end.x + 6 * scale, end.y - 2 + 6 * scale);
+              overlay.moveTo(end.x - 6 * scale, end.y - 2 + 6 * scale); overlay.lineTo(end.x + 6 * scale, end.y - 2 - 6 * scale);
+              overlay.stroke({ color, width: width * scale });
+            }
+          } else {
+            overlay.ellipse(end.x, end.y, 5 * scale, 3 * scale);
+            overlay.stroke({ color: 0xfff2be, width: 2 * scale, alpha: .98 });
+          }
         }
-        for (const [index, source] of samples.entries()) {
-          const iso = worldToIso(source.point.x + .5, source.point.y + .5, source.pathHeightYards / ELEVATION_STEP_YARDS, input.rotation);
-          if (index === 0) expectedOverlay.moveTo(iso.x, iso.y - 2); else expectedOverlay.lineTo(iso.x, iso.y - 2);
+        if (path.groundPath?.length && path.blockedAt == null) {
+          // Space dots by projected distance, independent of the solver's
+          // temporal sample rate. This follows slopes even as the ball slows.
+          const points = path.groundPath.map(ground);
+          let gap = 6 * scale;
+          for (let i = 1; i < points.length; i++) {
+            const a = points[i - 1], b = points[i];
+            const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+            for (; gap < length; gap += 7 * scale) {
+              overlay.circle(a.x + dx * gap / length, a.y + dy * gap / length - 1, 2 * scale);
+            }
+            gap -= length;
+          }
+          const stop = points[points.length - 1];
+          overlay.circle(stop.x, stop.y - 1, 4 * scale);
+          overlay.fill({ color: 0x73ffec });
+          overlay.stroke({ color: 0x123b36, width: 1.2 * scale });
         }
-        expectedOverlay.stroke({ color: 0xffedaa, width: 1.6, alpha: .78 });
-        const landing = worldToIso(path.landing.x + .5, path.landing.y + .5, endHeight, input.rotation);
-        expectedOverlay.ellipse(landing.x, landing.y, 4, 2.5);
-        expectedOverlay.stroke({ color: 0xffedaa, width: 1.4, alpha: .9 });
       }
     }
     if (!movingOverlay || !movingBall || !movingShadow || !contactEffect) return;

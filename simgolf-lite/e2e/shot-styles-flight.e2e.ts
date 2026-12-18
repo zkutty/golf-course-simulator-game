@@ -20,7 +20,7 @@ function watchErrors(page: Page) {
   return errors;
 }
 
-async function enterRound(page: Page, shotStyles = true, pseudo = false) {
+async function enterRound(page: Page, shotStyles = true, pseudo = false, fitWholeCourse = true) {
   await page.getByRole("button", { name: pseudo ? /Qüïçk Stárt/ : "Quick Start", exact: !pseudo }).click();
   await expect.poll(() => page.evaluate(() => window.__coursecraftTest?.state().screen)).toBe("game");
   const tutorial = page.getByRole("dialog", { name: pseudo ? /Fïrst-láüñçh tütôrïál/ : "First-launch tutorial" });
@@ -33,7 +33,7 @@ async function enterRound(page: Page, shotStyles = true, pseudo = false) {
   await expect(page.getByTestId("player-shot-hud")).toBeVisible();
   await expect.poll(async () => (await roundState(page))?.phase).toBe("awaiting_shot");
   await expect.poll(() => page.evaluate(() => Boolean(window.__coursecraftPixiTest))).toBe(true);
-  await page.evaluate(() => window.__coursecraftPixiTest!.fitWholeCourse());
+  if (fitWholeCourse) await page.evaluate(() => window.__coursecraftPixiTest!.fitWholeCourse());
 }
 
 async function aimForward(page: Page) {
@@ -829,4 +829,38 @@ test("club labels use the actual round's frozen actor carries", async ({ page },
   writeFileSync(info.outputPath("calibrated-club-labels.json"), JSON.stringify({ profile,
     labels: await page.getByTestId("player-shot-club").locator("option").allTextContents(), errors }, null, 2));
   expect(errors).toEqual([]);
+});
+
+test("phone leaves the shot line tappable and a stinger runs farther than high loft", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await enterRound(page, true, false, false);
+  const panel = page.getByTestId("player-shot-hud");
+  const stage = page.locator(".cc-pixi-stage");
+  await expect.poll(async () => {
+    const hud = await panel.boundingBox(), course = await stage.boundingBox();
+    return hud && course ? (hud.y - course.y) / course.height : 0;
+  }).toBeGreaterThan(.5);
+  await expect.poll(() => page.evaluate(() => {
+    const pixi = window.__coursecraftPixiTest!;
+    const tee = pixi.tileToScreen(4, 8), target = pixi.tileToScreen(18, 8);
+    return tee && target ? Math.abs(tee.x - target.x) : 0;
+  })).toBeGreaterThan(110);
+  await aimForward(page);
+  await page.getByTestId("player-shot-club").selectOption("5 Iron");
+  await page.getByTestId("player-shot-power").fill("90");
+  const style = page.getByTestId("player-shot-style");
+  await style.selectOption("straight_run");
+  await page.getByTestId("player-shot-flight-high").click();
+  const number = async (metric: string) => parseFloat(await page.getByTestId("player-shot-" + metric).innerText());
+  const launch = await number("launch"), roll = await number("ground-roll");
+  await style.selectOption("stinger");
+  expect(await number("launch")).toBeLessThan(launch);
+  expect(await number("ground-roll")).toBeGreaterThan(roll);
+  await expect(page.getByTestId("player-shot-path-key")).toBeAttached();
+  await page.getByTestId("commit-player-shot").click();
+  await expect.poll(async () => (await roundState(page)).ball.x).toBeGreaterThan(18);
+  const next = await roundState(page);
+  expect(next.aim.x).toBeGreaterThan(next.ball.x);
+  await expect(style).not.toHaveValue("stinger");
 });

@@ -524,14 +524,25 @@ describe("overlay and diagnostics scene ownership", () => {
     scene.system.tick(tickInput({ playerShotPreview: preview }));
     const arc = scene.graphics.at(-1)!;
     expect(arc.poly).toHaveBeenCalledOnce();
-    expect(arc.lineTo).toHaveBeenCalledTimes(64);
+    expect(arc.lineTo).toHaveBeenCalledTimes(96);
     const expectedLanding = worldToIso(11.5, 5.5, 0, 0);
-    expect(arc.ellipse).toHaveBeenCalledWith(expectedLanding.x, expectedLanding.y, 4, 2.5);
+    expect(arc.ellipse).toHaveBeenCalledWith(expectedLanding.x, expectedLanding.y, 5, 3);
     scene.system.tick(tickInput({ playerShotPreview: preview }));
     expect(arc.clear).toHaveBeenCalledOnce();
     scene.system.tick(tickInput({ playerShotPreview: { ...preview, expectedFlight: { ...preview.expectedFlight!, curveOffsetTiles: -2 } } }));
     expect(arc.clear).toHaveBeenCalledTimes(2);
-    expect(arc.lineTo).toHaveBeenCalledTimes(128);
+    expect(arc.lineTo).toHaveBeenCalledTimes(192);
+    const path = { ...preview.expectedFlight!, groundPath: [{ x: 11, y: 5 }, { x: 12, y: 5 }, { x: 13, y: 6 }] };
+    scene.system.tick(tickInput({ playerShotPreview: { ...preview, expectedFlight: path }, previewZoom: .5 }));
+    const finish = worldToIso(13.5, 6.5, 0, 0);
+    expect(arc.circle).toHaveBeenCalledWith(finish.x, finish.y - 1, 8);
+    const dots = arc.circle.mock.calls.length;
+    const landings = arc.ellipse.mock.calls.length;
+    scene.system.tick(tickInput({ playerShotPreview: { ...preview,
+      expectedFlight: { ...path, blockedAt: .5, envelope: [] } } }));
+    expect(arc.circle).toHaveBeenCalledTimes(dots);
+    expect(arc.ellipse).toHaveBeenCalledTimes(landings);
+    expect(arc.stroke).toHaveBeenCalledWith({ color: 0xff974c, width: 3 });
     expect(scene.system.playerShotPlayback()).toBeNull();
   });
 

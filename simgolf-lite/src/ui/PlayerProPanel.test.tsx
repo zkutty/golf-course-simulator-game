@@ -5,7 +5,7 @@ import { translate, type Locale } from "../i18n/core";
 import * as playerShots from "../game/playerPro/playerPro";
 import type { PlayerPlayableRound, PlayerProCareer } from "../game/models/playerProTypes";
 import type { PlayerShotPreview, PlayerShotSelection } from "../game/playerPro/playerPro";
-import type { SharedShotOutcome } from "../game/rules/contracts";
+import type { SharedShotOutcome, ShotLie } from "../game/rules/contracts";
 import { dispersionClubIdForLabel } from "../game/rules/dispersionRegistry";
 import { defaultShotStyle, calculateShotStyleEffects } from "../game/rules/shotStyles";
 import { createShotModelSnapshotV1 } from "../game/rules/shotModelSnapshot";
@@ -58,15 +58,16 @@ function renderRoundHud(career: PlayerProCareer, round: PlayerPlayableRound, aim
   </I18nContext.Provider>);
 }
 
-function renderHud(options: { newModel?: boolean; club?: string; style?: PlayerShotSelection["style"]; locale?: Locale; locked?: boolean; phase?: PlayerPlayableRound["phase"]; skip?: boolean; blocked?: boolean; frozenPower?: number; closeUp?: boolean } = {}) {
+function renderHud(options: { newModel?: boolean; club?: string; style?: PlayerShotSelection["style"]; locale?: Locale; locked?: boolean; phase?: PlayerPlayableRound["phase"]; skip?: boolean; blocked?: boolean; frozenPower?: number; closeUp?: boolean; lie?: ShotLie; recovery?: number } = {}) {
   const career: PlayerProCareer = createDefaultPlayerPro({ seed: 332 });
-  career.skills = { power: 80, driving: 80, irons: options.locked ? 20 : 80, shortGame: 80, putting: 80, recovery: 80 };
+  career.skills = { power: 80, driving: 80, irons: options.locked ? 20 : 80, shortGame: 80, putting: 80, recovery: options.recovery ?? 80 };
   const round = hudRound(options.newModel ?? true);
   if (round.course.shotModel) round.course.distanceProfile = freezeProfileCalibration({ ...career.skills, power: options.frozenPower ?? career.skills.power });
   round.phase = options.phase ?? "awaiting_shot";
+  round.lie = options.lie ?? "fairway";
   const selection: PlayerShotSelection = { club: options.club ?? "7 Iron", aim: { x: 15, y: 5 }, power: 1, technique: "normal", ...(options.style ? { style: options.style } : {}) };
   const selectedClubId = dispersionClubIdForLabel(selection.club)!;
-  const styled = calculateShotStyleEffects({ clubId: selectedClubId, lie: "fairway", style: options.style ?? defaultShotStyle(selectedClubId), power: 1, recoverySkill: 80, shortGameSkill: 80 });
+  const styled = calculateShotStyleEffects({ clubId: selectedClubId, lie: options.lie ?? "fairway", style: options.style ?? defaultShotStyle(selectedClubId), power: 1, recoverySkill: options.recovery ?? 80, shortGameSkill: 80 });
   if (!styled.ok) throw new Error(styled.blocker.message);
   const preview: PlayerShotPreview = { available: !options.blocked, blocker: options.blocked ? "style_club_mismatch" : null,
     carryYards: 122, targetYards: 130, dispersionTiles: 1.5, expectedPenalty: .05, landingTerrain: "fairway", risk: "low", recommended: true,
@@ -98,6 +99,38 @@ describe("Player shot styles and expected preview surface", () => {
     for (const secret of ["SECRET_SEEDED", "987.6", "543.2", 'data-testid="player-shot-rules-preview"', 'data-testid="player-shot-auto-putt-preview"', 'data-testid="player-shot-green-rollout-preview"', "RPM"]) expect(markup).not.toContain(secret);
     expect(markup).toContain('aria-describedby="player-shot-style-hint"');
     expect(markup).toContain("overflow-wrap:anywhere");
+  });
+
+  it("makes the active shot, loft choices and authoritative impact values explicit", () => {
+    const { markup } = renderHud({ style: "high_spin" });
+    expect(markup).toContain('data-testid="player-shot-selected">7 Iron · High Spin · 100%');
+    expect(markup).toContain("Less loft");
+    expect(markup).toContain("Stock loft");
+    expect(markup).toContain("More loft");
+    expect(markup).toContain('data-testid="player-shot-carry">122 yd');
+    expect(markup).toContain('data-testid="player-shot-spin-control">95%');
+    const styled = calculateShotStyleEffects({ clubId: "seven_iron", lie: "fairway", style: "high_spin", power: 1, recoverySkill: 80, shortGameSkill: 80 });
+    if (!styled.ok) throw new Error(styled.blocker.message);
+    expect(markup).toContain(`data-testid="player-shot-launch">${styled.value.impact.launchAngleDegrees.toFixed(0)}°`);
+    expect(markup).toContain(`data-testid="player-shot-roll-potential">${styled.value.impact.forwardRollPotentialYards.toFixed(1)} yd`);
+  });
+
+  it.each([["rough", 10, 64], ["deep_rough", 30, 40], ["sand", 35, 56]] as const)("shows %s carry loss separately from source lie spin retention", (lie, carryLoss, retained) => {
+    const { markup } = renderHud({ club: "Sand Wedge", lie, recovery: 80 });
+    // Recovery retains 40% of the carry penalty, but only 20% of the spin loss.
+    expect(markup).toContain(`Carry −${Math.round(carryLoss * .6)}%`);
+    expect(markup).toContain(`Spin retained ${retained}%`);
+    expect(markup).toContain('data-penalized="true"');
+    expect(markup.indexOf('data-testid="player-shot-lie-effects"')).toBeLessThan(markup.indexOf('data-testid="player-shot-club"'));
+  });
+
+  it("offers the low running Stinger only for its compatible clubs and retains the Punch unlock", () => {
+    const { markup, previewSpy } = renderHud({ style: "stinger", club: "5 Iron" });
+    expect(previewSpy.mock.calls[0][2]).toMatchObject({ style: "stinger", technique: "punch", flightProfile: "low" });
+    expect(markup).toContain("Uses the Punch skill unlock");
+    expect(markup).toMatch(/data-testid="player-shot-flight-low" aria-pressed="true"/);
+    vi.restoreAllMocks();
+    expect(renderHud({ club: "Sand Wedge" }).markup).toMatch(/<option value="stinger" disabled="">Stinger/);
   });
 
   it("keeps the historical technique and seeded preview surface for legacy rounds", () => {
@@ -144,7 +177,7 @@ describe("Player shot styles and expected preview surface", () => {
   it("explains incompatible and skill-locked options in native keyboard controls", () => {
     const { markup } = renderHud({ locked: true });
     expect(markup).toMatch(/<option value="high_spin" disabled="">High Spin · Requires Irons 62/);
-    expect(markup).toMatch(/<option value="pitch" disabled="">Pitch · Unavailable with 7 Iron from fairway/);
+    expect(markup).toMatch(/<option value="pitch" disabled="">Pitch · Unavailable with 7 Iron from Fairway/);
     expect(markup).toContain('id="player-shot-style-hint" role="status"');
   });
 
@@ -213,12 +246,21 @@ describe("Player shot styles and expected preview surface", () => {
     const contact = renderRoundHud(career, round, aim);
     expect(contact).toContain("Centerline meets a tree");
     expect(contact).not.toContain("Expected landing:");
+    expect(contact).toContain("To contact");
+    expect(contact).not.toContain('data-testid="player-shot-ground-roll"');
+    expect(contact).toContain("Orange cross: blocked");
+    expect(contact).not.toContain("Dotted turquoise: roll");
     expect(contact).toEqual(renderRoundHud(career, { ...round, rngSeed: 123456, rngCursor: 19 }, aim));
     caddie.mockReturnValue({ selection: high, preview: highPreview, shotSlope: null });
     const clear = renderRoundHud(career, round, aim);
     expect(clear).toContain("Centerline passes over the tree");
     expect(clear).toContain("Expected landing: Fairway");
     expect(clear).not.toContain("Centerline meets");
+    const estimated = playerShots.estimatePlayerRoll(round, highPreview, playerShots.checkPlayerShotCenterline(round.course, highPreview));
+    expect(estimated).not.toBeNull();
+    expect(clear).toContain(`data-testid="player-shot-ground-roll">${estimated!.rollYards.toFixed(1)} yd`);
+    expect(clear).toContain("Dotted turquoise: roll");
+    expect(clear).not.toContain("Orange cross: blocked");
   });
 
   it("keeps a bunker lie and its club restrictions distinct from a penalty", () => {
