@@ -713,6 +713,19 @@ describe("ViewportInputController", () => {
     expect(controller.snapshot().attached).toBe(false);
   });
 
+  it("routes touch to the shot while a tee or pin tool is still selected", () => {
+    const onPrimaryPointer = vi.fn();
+    const { config, controller, stageListeners } = harness({ onPrimaryPointer });
+    controller.initializeDefault();
+    const touch = { button: 0, pointerType: "touch", global: { x: 400, y: 300 } };
+    for (const playableShotMode of [false, true, false]) {
+      controller.update({ ...config, editor: { ...config.editor, mode: "HOLE_WIZARD", playableShotMode } });
+      stageListeners.get("pointerdown")?.(touch as never);
+    }
+    expect(onPrimaryPointer).toHaveBeenCalledExactlyOnceWith(touch, controller);
+    controller.destroy();
+  });
+
   it("previews touch placement before release and discards canceled markers", () => {
     const onClickTile = vi.fn();
     const { config, controller, element, overlay } = harness();

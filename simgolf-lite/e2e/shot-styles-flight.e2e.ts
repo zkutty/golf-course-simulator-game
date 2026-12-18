@@ -36,13 +36,14 @@ async function enterRound(page: Page, shotStyles = true, pseudo = false, fitWhol
   if (fitWholeCourse) await page.evaluate(() => window.__coursecraftPixiTest!.fitWholeCourse());
 }
 
-async function aimForward(page: Page) {
+async function aimForward(page: Page, touch = false) {
   const round = await roundState(page);
   const target = { x: Math.min(54, round.ball.x + 14), y: 8 };
   const screen = await page.evaluate((at) => window.__coursecraftPixiTest!.tileToScreen(at.x, at.y), target);
   if (!screen) throw new Error("Aim target has no visible projection");
   const stage = page.locator(".cc-pixi-stage");
-  await stage.click({ position: screen });
+  if (touch) await stage.tap({ position: screen });
+  else await stage.click({ position: screen });
   await expect.poll(async () => (await roundState(page)).aim?.x).not.toBeNull();
   const picked = (await roundState(page)).aim;
   expect(Math.abs(picked.x - target.x)).toBeLessThan(1);
@@ -832,59 +833,66 @@ test("club labels use the actual round's frozen actor carries", async ({ page },
   expect(errors).toEqual([]);
 });
 
-test("phone leaves the shot line tappable and a stinger runs farther than high loft", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  await enterRound(page, true, false, false);
-  const panel = page.getByTestId("player-shot-hud");
-  const stage = page.locator(".cc-pixi-stage");
-  await expect.poll(async () => {
-    const hud = await panel.boundingBox(), course = await stage.boundingBox();
-    return hud && course ? (hud.y - course.y) / course.height : 0;
-  }).toBeGreaterThan(.5);
-  await expect.poll(() => page.evaluate(() => {
-    const pixi = window.__coursecraftPixiTest!;
-    const tee = pixi.tileToScreen(4, 8), target = pixi.tileToScreen(18, 8);
-    return tee && target ? Math.abs(tee.x - target.x) : 0;
-  })).toBeGreaterThan(110);
-  const details = page.getByTestId("player-shot-details");
-  const play = page.getByTestId("commit-player-shot");
-  await expect(play).toBeInViewport({ ratio: 1 });
-  await expect(page.getByTestId("player-shot-metrics")).not.toBeVisible();
-  await aimForward(page);
-  await expect(page.getByTestId("player-shot-club")).toHaveValue("7 Iron");
-  await expect(page.getByTestId("player-shot-power")).toHaveValue("96");
-  await expect(page.getByTestId("landing-readout-carry")).toHaveText("140 yd");
-  await expect(page.getByTestId("player-shot-landing-readout")).toBeVisible();
-  await expect(play).toBeInViewport({ ratio: 1 });
-  await page.getByTestId("player-shot-club").selectOption("5 Iron");
-  await page.getByTestId("player-shot-power").fill("90");
-  const style = page.getByTestId("player-shot-style");
-  await style.selectOption("straight_run");
-  await page.getByTestId("player-shot-flight-high").click();
-  await details.locator("summary").first().click();
-  await expect(page.getByTestId("player-shot-metrics")).toBeVisible();
-  const number = async (metric: string) => parseFloat(await page.getByTestId("player-shot-" + metric).innerText());
-  const launch = await number("launch"), roll = await number("ground-roll");
-  await style.selectOption("stinger");
-  expect(await number("launch")).toBeLessThan(launch);
-  expect(await number("ground-roll")).toBeGreaterThan(roll);
-  await expect(page.getByTestId("player-shot-path-key")).toBeVisible();
-  await expect(page.getByTestId("landing-readout-roll")).toHaveText(await page.getByTestId("player-shot-ground-roll").innerText());
-  await details.locator("summary").first().click();
-  const closer = await page.evaluate(() => window.__coursecraftPixiTest!.tileToScreen(12, 8));
-  if (!closer) throw new Error("Closer target should be tappable");
-  await stage.click({ position: closer });
-  await expect.poll(async () => (await roundState(page)).aim.x).toBe(12);
-  await expect(page.getByTestId("player-shot-club")).toHaveValue("5 Iron");
-  await expect(page.getByTestId("player-shot-power")).toHaveValue("90");
-  await expect(style).toHaveValue("stinger");
-  await aimForward(page);
-  await page.getByTestId("commit-player-shot").click();
-  await expect.poll(async () => (await roundState(page)).ball.x).toBeGreaterThan(18);
-  const next = await roundState(page);
-  expect(next.aim.x).toBeGreaterThan(next.ball.x);
-  await expect(style).not.toHaveValue("stinger");
+test.describe("Phone aiming", () => {
+  test.use({ hasTouch: true });
+
+  test("phone leaves the shot line tappable and a stinger runs farther than high loft", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await enterRound(page, true, false, false);
+    const panel = page.getByTestId("player-shot-hud");
+    const stage = page.locator(".cc-pixi-stage");
+    await expect.poll(async () => {
+      const hud = await panel.boundingBox(), course = await stage.boundingBox();
+      return hud && course ? (hud.y - course.y) / course.height : 0;
+    }).toBeGreaterThan(.5);
+    await expect.poll(() => page.evaluate(() => {
+      const pixi = window.__coursecraftPixiTest!;
+      const tee = pixi.tileToScreen(4, 8), target = pixi.tileToScreen(18, 8);
+      return tee && target ? Math.abs(tee.x - target.x) : 0;
+    })).toBeGreaterThan(110);
+    const details = page.getByTestId("player-shot-details");
+    const play = page.getByTestId("commit-player-shot");
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("player-shot-metrics")).not.toBeVisible();
+    await expect(page.getByTestId("player-shot-aim-hint")).toBeVisible();
+    await expect(page.locator(".cc-round-edit-lock")).toHaveCount(0);
+    await aimForward(page, true);
+    await expect(page.getByTestId("player-shot-aim-hint")).not.toBeVisible();
+    await expect(page.getByTestId("player-shot-club")).toHaveValue("7 Iron");
+    await expect(page.getByTestId("player-shot-power")).toHaveValue("96");
+    await expect(page.getByTestId("landing-readout-carry")).toHaveText("140 yd");
+    await expect(page.getByTestId("player-shot-landing-readout")).toBeVisible();
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await page.getByTestId("player-shot-club").selectOption("5 Iron");
+    await page.getByTestId("player-shot-power").fill("90");
+    const style = page.getByTestId("player-shot-style");
+    await style.selectOption("straight_run");
+    await page.getByTestId("player-shot-flight-high").tap();
+    await details.locator("summary").first().tap();
+    await expect(page.getByTestId("player-shot-metrics")).toBeVisible();
+    const number = async (metric: string) => parseFloat(await page.getByTestId("player-shot-" + metric).innerText());
+    const launch = await number("launch"), roll = await number("ground-roll");
+    await style.selectOption("stinger");
+    expect(await number("launch")).toBeLessThan(launch);
+    expect(await number("ground-roll")).toBeGreaterThan(roll);
+    await expect(page.getByTestId("player-shot-path-key")).toBeVisible();
+    await expect(page.getByTestId("landing-readout-roll")).toHaveText(await page.getByTestId("player-shot-ground-roll").innerText());
+    await details.locator("summary").first().tap();
+    const closer = await page.evaluate(() => window.__coursecraftPixiTest!.tileToScreen(12, 8));
+    if (!closer) throw new Error("Closer target should be tappable");
+    await stage.tap({ position: closer });
+    await expect.poll(async () => (await roundState(page)).aim.x).toBe(12);
+    await expect(page.getByTestId("player-shot-club")).toHaveValue("5 Iron");
+    await expect(page.getByTestId("player-shot-power")).toHaveValue("90");
+    await expect(style).toHaveValue("stinger");
+    await aimForward(page, true);
+    await page.getByTestId("commit-player-shot").tap();
+    await expect.poll(async () => (await roundState(page)).ball.x).toBeGreaterThan(18);
+    const next = await roundState(page);
+    expect(next.aim.x).toBeGreaterThan(next.ball.x);
+    await expect(style).not.toHaveValue("stinger");
+  });
 });
 
 for (const terrain of ["woodland", "slopes"] as const) {

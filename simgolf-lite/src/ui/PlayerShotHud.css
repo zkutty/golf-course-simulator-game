@@ -168,17 +168,18 @@
 [data-quick-shot="true"] .cc-shot-choices {
   display: grid;
   gap: 7px;
-  grid-template-columns: 1.18fr 1fr;
+  grid-template-columns: minmax(0, 1.43fr) minmax(0, 1fr);
   font-weight: 700;
   font-size: .8125rem;
 }
 [data-quick-shot="true"] .cc-shot-choices select {
-  font-size: .9375rem;
+  font-size: .8125rem;
+  letter-spacing: -.012em;
   font-weight: 550;
   background: #fffdf1;
   color: #253e2e;
   min-height: 39px;
-  padding: 5px !important;
+  padding: 5px 2px !important;
   border-radius: 7px;
   border: 1px solid #927d4d;
   margin-top: 3px;

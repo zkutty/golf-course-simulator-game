@@ -1881,8 +1881,10 @@ export class ViewportInputController {
       this.endFlyover();
       return;
     }
-    if (this.config.editor.mode === "HOLE_WIZARD" && event.pointerType === "touch") {
-      // Native pointer events own touch placement, including release outside the stage.
+    const { mode, playableShotMode } = this.config.editor;
+    if (mode === "HOLE_WIZARD" && !playableShotMode && event.pointerType === "touch") {
+      // Only editor markers use native touch release. Aiming still uses the stage
+      // when the last design tool was a tee or pin.
       return;
     }
     this.config.onPrimaryPointer?.(event, this);

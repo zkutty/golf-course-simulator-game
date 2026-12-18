@@ -978,6 +978,8 @@ export function PlayerShotHud(props: {
           : <strong title={t("playerPro.shot.roundScore", { score: props.round.strokes + props.round.penalties })}>{props.round.strokes + props.round.penalties}</strong>}
       </header>}
 
+      {compact && !manual && onOpeningLine && props.round.lie !== "green" && !latestShot &&
+        <small data-testid="player-shot-aim-hint">{t("playerPro.shot.tapToAim")}</small>}
       {isPractice && props.round.opponent && <PracticePairCard round={props.round}
         contacts={showFlightStrip && timeline ? timeline.spans.filter(span => progress >= span.contact).length : 0} />}
       {!compact && <>{closeUpControl}{previousShot}</>}
@@ -1021,6 +1023,7 @@ export function PlayerShotHud(props: {
         <div className="cc-shot-actions" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}><button onClick={useCaddie}>{t("playerPro.shot.caddie")}</button><button data-testid="commit-player-shot" disabled={!preview.available} onClick={() => props.onCommit(selection)} style={{ flex: 1, background: "#426143", color: "white", fontWeight: 900 }}>{t("playerPro.shot.confirm")}</button></div>
         <details data-testid="player-shot-details" className="cc-shot-details" open={!compact || undefined}>
           <summary>{t("playerPro.shot.more")}</summary>
+          <small>{t("playerPro.round.editLocked")}</small>
           {compact && <>{closeUpControl}{previousShot}</>}
           {newModel && <>
             <small id="player-shot-style-hint" role="status" style={{ display: "block", marginTop: 5 }}>{t(`playerPro.shot.style.${selectedStyle}Hint` as MessageKey)}</small>
