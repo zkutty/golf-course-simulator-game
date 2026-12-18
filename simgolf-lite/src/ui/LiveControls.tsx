@@ -161,6 +161,7 @@ export function LiveControls(props: {
         <button onClick={props.onOpenOverview} aria-pressed={props.overviewOpen} aria-label={translateCurrent("live.openOverview")} style={{ minWidth: 42, padding: "5px 8px", borderRadius: 8, border: props.overviewOpen ? "1px solid #86efac" : "1px solid rgba(255,255,255,.3)", background: props.overviewOpen ? "rgba(134,239,172,.2)" : "rgba(255,255,255,.1)", color: "white", cursor: "pointer", fontWeight: 800 }}>👥 {status.onCourse}</button>
       )}
 
+      <div className="cc-live-totals" style={{ display: "contents" }}>
       <div style={{ width: 1, alignSelf: "stretch", background: "rgba(255,255,255,0.15)" }} />
 
       <Stat label={translateCurrent(props.practicing ? "localHole.practice" : "live.onCourse")} value={props.practicing ? "2" : String(status.onCourse)} testId="live-stat-on-course" />
@@ -180,6 +181,7 @@ export function LiveControls(props: {
           />
         </>
       )}
+      </div>
     </div>
   </>);
 }

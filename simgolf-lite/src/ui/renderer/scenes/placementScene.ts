@@ -49,7 +49,11 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
       const course = input.course;
       const site = markerSiteIssue(course, tile);
       if (site) wizard = { label: site, valid: false };
-      else if (tool.tee) {
+      else if (tool.tee && x === tool.tee.x && y === tool.tee.y) {
+        // The pointer is still resting on the just-placed tee. Prompt the
+        // next action here. A second click still runs the normal validation.
+        wizard = { label: t("designStudio.aim"), valid: true };
+      } else if (tool.tee) {
         const plan = holePlacement(course, tool.index, tool.tee, tile, multiplier, cash);
         const yards = Math.round(Math.hypot(x - tool.tee.x, y - tool.tee.y) * course.yardsPerTile);
         if (plan.error !== null) wizard = { label: plan.error, valid: false };
@@ -66,7 +70,7 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
       const height = input.surfaceHeightAt(x + .5, y + .5);
       const ring = tileDiamondCorners(x, y, height, input.rotation);
       footprint.poly(ring.flatMap(p => [p.x, p.y])).fill({ color, alpha: .65 }).stroke({ color, width: 2 });
-      if (tool.tee) {
+      if (tool.tee && (tool.tee.x !== x || tool.tee.y !== y)) {
         const c = tileCenterIso(x, y, height, input.rotation);
         footprint.moveTo(c.x, c.y).lineTo(c.x, c.y - 25).stroke({ width: 2, color: 0xffffff });
         footprint.poly([c.x, c.y - 25, c.x + 14, c.y - 21, c.x, c.y - 16]).fill({ color: 0xd54633 });

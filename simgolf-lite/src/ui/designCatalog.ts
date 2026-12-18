@@ -382,7 +382,7 @@ function terrainItems(input: ResolvedDesignCatalogInput): DesignCatalogItem[] {
       id: `terrain:${terrain}`,
       category: "terrain",
       label,
-      shortLabel: label,
+      shortLabel: terrain === "sand" ? input.t("designDock.bunkerShort") : label,
       terrain,
       visualKind: "terrain",
       atlasFrame: getTerrainMaterial(biome.key, terrain).baseFrames[0].frame,

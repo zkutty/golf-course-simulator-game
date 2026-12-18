@@ -101,6 +101,7 @@ export function ContextualInspectorPanel(props: {
   onOpenProperty: () => void;
   onOpenPeople: () => void;
   onOpenLegacy: () => void;
+  viewMode?: "COZY" | "ARCHITECT";
   onSetViewMode: (mode: "COZY" | "ARCHITECT") => void;
   onSetPacePreset: (preset: "relaxed" | "balanced" | "brisk") => void;
   onClose: () => void;
@@ -194,10 +195,14 @@ export function ContextualInspectorPanel(props: {
         <div className="cc-inspector-recommendation" data-tone="advisory" style={{ marginTop: 12, padding: 10, borderRadius: 10 }}>
           <strong style={{ fontSize: 11 }}>{translateCurrent("inspector.recommendation.course")}</strong>
           <div className="cc-inspector-recommendation-copy" style={{ marginTop: 4, fontSize: 11 }}>{translateCurrent("inspector.course.selected", { terrain: props.selectedTerrain })}</div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-            <button onClick={() => props.onSetViewMode("COZY")} style={buttonStyle}>{translateCurrent("inspector.preset.cozy")}</button>
-            <button onClick={() => props.onSetViewMode("ARCHITECT")} style={buttonStyle}>{translateCurrent("inspector.preset.architect")}</button>
-          </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8, fontSize: 11 }}>
+            <input
+              type="checkbox"
+              checked={props.viewMode === "ARCHITECT"}
+              onChange={(event) => props.onSetViewMode(event.target.checked ? "ARCHITECT" : "COZY")}
+            />
+            {translateCurrent("inspector.showGrid")}
+          </label>
         </div>
       </>}
 

@@ -2328,7 +2328,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const signature = [
         course.name, course.width, course.height, activeHoleIndex,
         course.activePinRotation ?? "A", selectedTeeSet ?? "member",
-        courseSceneComposition.semanticSeed, showGridOverlays ? "overview" : "normal",
+        courseSceneComposition.semanticSeed,
       ].join(":");
       controller.autoFit(signature, props.firstFairway);
     }
@@ -2336,7 +2336,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   }, [
     activeHoleIndex, appReady, cameraState, course.activePinRotation,
     course.height, course.name, course.width, courseSceneComposition,
-    props.firstFairway, props.referenceCamera, selectedTeeSet, showGridOverlays,
+    props.firstFairway, props.referenceCamera, selectedTeeSet,
   ]);
 
   useEffect(() => {

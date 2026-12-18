@@ -17,7 +17,7 @@ export function LocalHoleControls({ session, index, admission, onOpen, onClose, 
   admission: { canOpen: boolean; blockers: string[]; advice: string[] };
   onOpen: () => void;
   onClose: () => void;
-  onBuild: () => void;
+  onBuild?: () => void;
 }) {
   const here = session?.holeIndex === index;
   const busy = !!session?.playing && !here;
@@ -32,7 +32,7 @@ export function LocalHoleControls({ session, index, admission, onOpen, onClose, 
     <div>
       {open ? <button onClick={onClose}>{t("localHole.close")}</button>
         : <button disabled={busy || !admission.canOpen} onClick={onOpen}>{t("localHole.open")}</button>}
-      <button onClick={onBuild}>{t("localHole.build")}</button>
+      {onBuild && <button onClick={onBuild}>{t("localHole.build")}</button>}
     </div>
   </div>;
 }

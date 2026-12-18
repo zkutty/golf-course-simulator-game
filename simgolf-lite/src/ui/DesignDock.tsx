@@ -50,6 +50,14 @@ import {
 } from "./biomeUiTheme";
 
 interface DesignDockProps {
+  startExpanded?: boolean;
+  holeTools?: {
+    step: "tee" | "flag" | "built" | "idle";
+    onTee: () => void;
+    onFlag: () => void;
+    hasTee: boolean;
+    hasFlag: boolean;
+  };
   theme: LandTheme;
   quality: ResolvedGraphicsQuality;
   catalog: Record<DesignCategory, readonly DesignCatalogItem[]>;
@@ -326,17 +334,39 @@ export function PathWidthControl(props: PathWidthControlProps) {
 }
 
 // Keep seasonal previews and price calculations inside the on-demand editor.
+function MarkerSwatch({ flag }: { flag: boolean }) {
+  return <svg width="47" height="32" viewBox="0 0 48 32" aria-hidden="true">
+    <path fill="#3e733b" d="M2 19 24 8 46 19 46 21 24 32 2 21Z" />
+    <path fill="#92b65d" d="M2 19 24 8 46 19 24 30Z" />
+    {flag ? <>
+      <ellipse fill="#c1db7b" cx="24" cy="19" rx="15" ry="7" />
+      <ellipse fill="#3a5c2e" cx="23" cy="20" rx="3" ry="1.5" />
+      <path stroke="#31412e" strokeWidth="1.6" d="M23 20V1" />
+      <path fill="#cf4d34" d="M24 1 37 5 24 9Z" />
+    </> : <>
+      <path fill="#5d984e" d="M9 19 24 12 39 19 24 26Z" />
+      <path stroke="#fdf4cc" strokeWidth="2" d="M23 20v-5" />
+      <circle fill="#fffef7" stroke="#657c53" cx="23" cy="12" r="4" />
+      <circle fill="#f8de9e" cx="15" cy="20" r="2.5" />
+      <circle fill="#f8de9e" cx="31" cy="20" r="2.5" />
+    </>}
+  </svg>;
+}
+
 export function CourseDesignDock({ catalogInput, ...props }: Omit<DesignDockProps, "catalog"> & { catalogInput: DesignCatalogInput }) {
   return <DesignDock {...props} catalog={buildDesignCatalog(catalogInput)} />;
 }
 
 export function DesignDock(props: DesignDockProps) {
   const t = useContext(I18nContext)?.t ?? translateCurrent;
-  const selectedCategory = DESIGN_CATEGORIES.find((category) =>
+  const markerActive = props.holeTools?.step === "tee" || props.holeTools?.step === "flag";
+  const selectedCategory = markerActive ? "terrain" : DESIGN_CATEGORIES.find((category) =>
     props.catalog[category].some((item) => item.id === props.selectedItemId)
   ) ?? "terrain";
   const [category, setCategory] = useState<DesignCategory>(selectedCategory);
-  const [collapsed, setCollapsed] = useState(true);
+  const [collapsed, setCollapsed] = useState(!props.startExpanded);
+  const [moreSurfaces, setMoreSurfaces] = useState(false);
+  const studio = Boolean(props.holeTools);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [compactHost, setCompactHost] = useState<HTMLElement | null>(null);
   const categoryFocusRef = useRef<string | null>(null);
@@ -358,7 +388,8 @@ export function DesignDock(props: DesignDockProps) {
     Partial<Record<DesignCategory, string>>
   >(() => ({ [selectedCategory]: props.selectedItemId }));
   const longPressRef = useRef<number | null>(null);
-  const items = props.catalog[category];
+  const items = props.catalog[category].filter((item) => !studio || category !== "terrain"
+    || moreSurfaces || ["fairway", "rough", "sand", "water", "path"].includes(item.terrain ?? ""));
   const focusedItemId = items.some(
       (item) => item.id === focusedItemIds[category],
     )
@@ -381,13 +412,18 @@ export function DesignDock(props: DesignDockProps) {
 
   useEffect(() => {
     if (selectedCategory !== category) setCategory(selectedCategory);
+    if (markerActive) {
+      setDetailsOpen(false);
+      setMoreSurfaces(false);
+      setInspectedId(null);
+    }
     setFocusedItemIds((current) =>
       current[selectedCategory] === props.selectedItemId
         ? current
         : { ...current, [selectedCategory]: props.selectedItemId });
     // Category intentionally follows selections made outside the dock.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.selectedItemId, selectedCategory]);
+  }, [props.selectedItemId, selectedCategory, markerActive]);
 
   const clearLongPress = () => {
     if (longPressRef.current != null) window.clearTimeout(longPressRef.current);
@@ -522,6 +558,7 @@ export function DesignDock(props: DesignDockProps) {
       className="cc-design-dock"
       aria-label={t("designDock.aria")}
       data-testid="design-dock"
+      data-studio={studio}
       data-category={category}
       data-placement-shelf={placementShelf}
       data-details-open={detailsOpen}
@@ -534,10 +571,16 @@ export function DesignDock(props: DesignDockProps) {
       <div className="cc-design-dock__shell">
         <div className="cc-design-toolbar" aria-label={t("designDock.toolbarAria")}>
           <strong>{t("workspace.design")}</strong>
+          {!collapsed && studio && <span className="cc-design-selection" data-testid="design-selection" aria-live="polite">
+            <b>{props.holeTools?.step === "tee" ? t("designDock.marker.tee")
+              : props.holeTools?.step === "flag" ? t("designDock.marker.flag") : selected.shortLabel}</b>
+            {props.holeTools?.step !== "tee" && props.holeTools?.step !== "flag"
+              && <> · {selected.category === "terrain" ? t("designDock.pricePerTile", { price: formatCurrency(selected.buildPrice) }) : formatCurrency(selected.buildPrice)}</>}
+          </span>}
           {!collapsed && placementShelf && <>
-            <span className="cc-design-selection" data-testid="design-placement-selection" aria-live="polite">
+            {!studio && <span className="cc-design-selection" data-testid="design-placement-selection" aria-live="polite">
               <b>{selected.shortLabel}</b> · {formatCurrency(selected.buildPrice)}
-            </span>
+            </span>}
             {categories}
             {props.onManageGround && <button type="button" aria-pressed={!!props.managingGround}
               data-testid="manage-ground" onClick={props.onManageGround}>
@@ -549,9 +592,9 @@ export function DesignDock(props: DesignDockProps) {
               {t(detailsOpen ? "common.close" : "inspector.openDetails")}
             </button>
           </>}
-          {!collapsed && !placementShelf && (
+          {!collapsed && !placementShelf && !markerActive && (
             <>
-              <div className="cc-design-toolbar__tools" role="group" aria-label={t("designDock.toolsAria")}>
+              {(!studio || detailsOpen) && <div className="cc-design-toolbar__tools" role="group" aria-label={t("designDock.toolsAria")}>
                 {(["curve", "spline", "area", "edit"] as const).map((tool) => (
                   <button
                     key={tool}
@@ -570,7 +613,7 @@ export function DesignDock(props: DesignDockProps) {
                           : t("terrainEdit.edit")}
                   </button>
                 ))}
-              </div>
+              </div>}
               {(props.selectedItemId === "terrain:path" || props.pathEditWidth != null) ? <PathWidthControl
                 width={props.terrainTool === "edit" ? props.pathWidthDraft ?? props.pathEditWidth ?? props.terrainBrushWidth : props.terrainBrushWidth}
                 disabled={props.terrainTool === "area" || (props.terrainTool === "edit" && props.pathEditWidth == null)}
@@ -594,6 +637,10 @@ export function DesignDock(props: DesignDockProps) {
               </label>}
             </>
           )}
+          {!collapsed && studio && !placementShelf && !markerActive && <button type="button"
+            className="cc-design-toolbar__details" data-testid="design-details"
+            aria-expanded={detailsOpen} aria-controls="design-placement-inspector"
+            onClick={() => setDetailsOpen((value) => !value)}>{t("designDock.details")}</button>}
           {(!collapsed || props.showHistory) && (
               <div className="cc-design-toolbar__history" role="group" aria-label={t("designDock.historyAria")} data-tutorial-target="terrain-history">
                 <button type="button" aria-label={t("terrainEdit.undo")} onClick={props.onUndo}><span aria-hidden="true">↶</span></button>
@@ -616,6 +663,12 @@ export function DesignDock(props: DesignDockProps) {
         <div id="design-dock-content" className="cc-design-dock__body" hidden={collapsed}>
           {(!collapsed || props.tutorialActive) && <>
           {!placementShelf && categories}
+          {studio && category === "terrain" && <div className="cc-design-surface-options">
+            <button type="button" data-testid="design-more-surfaces" aria-expanded={moreSurfaces}
+              onClick={() => setMoreSurfaces((value) => !value)}>
+              {t(moreSurfaces ? "designDock.fewerSurfaces" : "designDock.moreSurfaces")}
+            </button>
+          </div>}
           {DESIGN_CATEGORIES.map((panelCategory) => (
             <div
               key={panelCategory}
@@ -626,6 +679,19 @@ export function DesignDock(props: DesignDockProps) {
               hidden={panelCategory !== category}
             >
               {panelCategory === category && (
+                <div className="cc-design-palette-row">
+                {studio && category === "terrain" && props.holeTools && <div className="cc-design-markers" data-tutorial-target="hole-wizard" role="group" aria-label={t("designDock.toolsAria")}>
+                  <button type="button" className="cc-design-card cc-design-marker" data-testid="design-place-tee"
+                    aria-pressed={props.holeTools.step === "tee"} onClick={props.holeTools.onTee}>
+                    <MarkerSwatch flag={false} />
+                    <span className="cc-design-card__label">{t(props.holeTools.hasTee ? "designDock.marker.moveTee" : "designDock.marker.tee")}</span>
+                  </button>
+                  <button type="button" className="cc-design-card cc-design-marker" data-testid="design-place-flag"
+                    aria-pressed={props.holeTools.step === "flag"} disabled={!props.holeTools.hasTee} onClick={props.holeTools.onFlag}>
+                    <MarkerSwatch flag />
+                    <span className="cc-design-card__label">{t(props.holeTools.hasFlag ? "designDock.marker.moveFlag" : "designDock.marker.flag")}</span>
+                  </button>
+                </div>}
                 <div
                   className="cc-design-palette"
                   role="listbox"
@@ -635,7 +701,7 @@ export function DesignDock(props: DesignDockProps) {
                   data-testid={`design-palette-${category}`}
                 >
                   {items.map((item, index) => {
-              const active = item.id === props.selectedItemId;
+              const active = item.id === props.selectedItemId && (!studio || !["tee", "flag"].includes(props.holeTools?.step ?? ""));
               const affordable = item.buildPrice <= props.cash;
               const requiredReputation = lockRequirement(item);
               return (
@@ -690,14 +756,22 @@ export function DesignDock(props: DesignDockProps) {
               );
                   })}
                 </div>
+                </div>
               )}
             </div>
           ))}
 
+          {studio && (!markerActive || moreSurfaces) && <div className="cc-design-notice" aria-live="polite">
+            {(moreSurfaces || selected.terrain === "tee" || selected.terrain === "green")
+              && <span data-testid="design-turf-only-warning">{t("designDock.turfOnly")}</span>}
+            {inspected.terrain === "water" && <span>{t("designDock.waterWarning")}</span>}
+            {lockRequirement(inspected) != null && <span>{t("designDock.locked", { reputation: lockRequirement(inspected)! })}</span>}
+            {inspected.buildPrice > props.cash && <span data-testid="design-affordability">{t("designDock.unaffordable")}</span>}
+          </div>}
           <aside
             className="cc-design-inspector"
             id="design-placement-inspector"
-            hidden={placementShelf && !detailsOpen}
+            hidden={markerActive || ((studio || placementShelf) && !detailsOpen)}
             aria-label={t("designDock.inspectorAria")}
             data-testid="design-inspector"
             data-risk={inspected.seasonalRisk.level}
@@ -802,7 +876,7 @@ export function DesignDock(props: DesignDockProps) {
       </div>
     </section>
   );
-  return compactHost && placementShelf && !collapsed
+  return compactHost && (studio || placementShelf) && !collapsed
     ? createPortal(dock, compactHost)
     : dock;
 }

@@ -1,3 +1,25 @@
+import type { MessageKey } from "../../i18n/catalog";
+import { translateCurrent } from "../../i18n/core";
+
+const DESIGN_HELP: Array<[RegExp, MessageKey]> = [
+  [/^new hole$/i, "help.design.newHole"],
+  [/^(?:show )?grid$/i, "help.design.grid"],
+  [/^(?:hole )?details$/i, "help.design.details"],
+  [/^(?:tee|green) turf$/i, "help.design.turf"],
+  [/^(?:place|move) flag$|^flag$/i, "help.design.flag"],
+  [/^open free practice$/i, "help.design.freePractice"],
+  [/^close free practice$/i, "help.design.closePractice"],
+];
+const DESIGN_LABELS: Array<[readonly MessageKey[], MessageKey]> = [
+  [["designStudio.newHole", "localHole.direct"], "help.design.newHole"],
+  [["designStudio.grid", "inspector.showGrid"], "help.design.grid"],
+  [["designStudio.details", "designStudio.holeDetails"], "help.design.details"],
+  [["designDock.terrain.tee", "designDock.terrain.green"], "help.design.turf"],
+  [["designDock.marker.flag", "designStudio.placeFlag", "designStudio.moveFlag"], "help.design.flag"],
+  [["localHole.open"], "help.design.freePractice"],
+  [["localHole.close"], "help.design.closePractice"],
+];
+
 const HELP: Array<[RegExp, string]> = [
   [/^help$/i, "Open Golfopedia for searchable explanations of terrain, golfers, management systems, and controls."],
   [/skip tutorial/i, "End the guided lesson and leave every course change available for normal play."],
@@ -21,14 +43,11 @@ const HELP: Array<[RegExp, string]> = [
   [/^done$/i, "Save these preferences and close the options panel."],
   [/configure keybindings/i, "Review or remap keyboard shortcuts for camera, simulation, and interface actions."],
   [/reset .*options/i, "Restore only this option category to its documented defaults after confirmation."],
-  [/^cozy$/i, "Use the streamlined management view with the most important course information."],
-  [/architect/i, "Use the detailed design view with shot plans, course metrics, and diagnostic overlays."],
   [/flyover/i, "Play a cinematic tee-to-green camera tour of the active hole."],
   [/animation/i, "Toggle nonessential interface and course animation."],
   [/sound/i, "Toggle game music, ambience, and sound effects."],
   [/show.*obstacle|^obstacles$/i, "Show course obstacles or switch to the tree, bush, and rock placement tool."],
   [/^paint$/i, "Switch to the terrain brush; choose a surface below, then paint directly on the course."],
-  [/hole wizard/i, "Place or move a tee and green, preview the route, and confirm a playable hole."],
   [/^sculpt$/i, "Shape elevation with raise, lower, smooth, and level brushes."],
   [/^shops$/i, "Place and configure concessions that earn money from visiting golfers."],
   [/raise/i, "Raise every affected tile by one elevation step; earthwork costs apply per tile and step."],
@@ -39,7 +58,7 @@ const HELP: Array<[RegExp, string]> = [
   [/place green|move green|^green$/i, "Set the putting surface and destination of the active hole."],
   [/confirm/i, "Save the current tee and green placement to the active hole."],
   [/redo/i, "Discard the current hole draft and place its markers again."],
-  [/next hole/i, "Advance the hole wizard to the next course slot."],
+  [/next hole/i, "Select the next hole on this course."],
   [/^tree$/i, "Place a tree obstacle that affects scenery, recovery, and walking routes."],
   [/^bush$/i, "Place a bush obstacle for scenery and lighter shot interference."],
   [/^rock$/i, "Place a rock obstacle that blocks travel and complicates recovery shots."],
@@ -75,6 +94,10 @@ const HELP: Array<[RegExp, string]> = [
 
 export function tooltipForControl(label: string, kind: "button" | "input" | "select" = "button"): string {
   const normalized = label.replace(/\s+/g, " ").trim();
+  const translatedDesignMatch = DESIGN_LABELS.find(([keys]) => keys.some((key) => translateCurrent(key) === normalized));
+  if (translatedDesignMatch) return translateCurrent(translatedDesignMatch[1]);
+  const designMatch = DESIGN_HELP.find(([pattern]) => pattern.test(normalized));
+  if (designMatch) return translateCurrent(designMatch[1]);
   const match = HELP.find(([pattern]) => pattern.test(normalized));
   if (match) return match[1];
   if (kind === "select") return `Choose the ${normalized || "available"} option.`;

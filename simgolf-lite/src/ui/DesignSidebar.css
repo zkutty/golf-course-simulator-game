@@ -1,0 +1,151 @@
+.cc-design-sidebar {
+  color: #263d30;
+  --studio-border: rgba(45, 77, 53, .18);
+}
+.cc-design-sidebar > div:first-child > div:first-child {
+  flex-wrap: wrap;
+}
+.cc-design-sidebar > div:first-child > div:first-child > div:last-child {
+  flex-wrap: wrap;
+  gap: 5px !important;
+}
+.cc-design-sidebar button,
+.cc-design-sidebar select {
+  color: #294a36;
+  font: inherit;
+  font-size: 12px;
+}
+.cc-design-sidebar button:focus-visible,
+.cc-design-sidebar select:focus-visible {
+  outline: 2px solid #a77428;
+  outline-offset: 3px;
+}
+.cc-studio-balance {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 12px;
+  padding: 12px 0 10px;
+}
+.cc-studio-balance > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cc-studio-balance > div:last-child {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  letter-spacing: .03em;
+}
+.cc-studio-balance span,
+.cc-studio-facts {
+  color: #647261;
+  font-size: 11px;
+}
+.cc-studio-balance strong {
+  font-size: 18px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.cc-studio-details-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  border: 1px solid var(--studio-border);
+  border-radius: 9px;
+  background: rgba(255, 255, 250, .65);
+  padding: 8px 10px;
+  font-weight: 700 !important;
+  cursor: pointer;
+}
+.cc-studio-details { padding-top: 10px; }
+.cc-studio-overlays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px 12px;
+  font-size: 12px;
+}
+.cc-studio-overlays label { display: flex; align-items: center; gap: 5px; }
+.cc-studio-overlays input { accent-color: #315840; margin: 0; }
+.cc-studio-overlays button {
+  border: 1px solid var(--studio-border);
+  border-radius: 7px;
+  background: #fffdf5;
+  padding: 3px 9px;
+}
+.cc-studio-facts { display: grid; gap: 4px; padding-top: 10px; }
+.cc-studio-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-top: 10px;
+}
+.cc-studio-tabs button {
+  padding: 7px 4px;
+  border: 1px solid var(--studio-border);
+  border-radius: 7px;
+  background: rgba(255, 255, 250, .7);
+  cursor: pointer;
+}
+.cc-studio-tabs button[aria-pressed="true"] {
+  color: #fffdf2;
+  border-color: #315840;
+  background: #315840;
+}
+.cc-studio-hole {
+  padding: 13px;
+  margin-bottom: 16px;
+  border: 1px solid var(--studio-border);
+  border-radius: 12px;
+  background: rgba(255, 255, 250, .78);
+  box-shadow: 0 3px 12px rgba(49, 74, 43, .04);
+}
+.cc-studio-hole-heading { display: grid; gap: 9px; }
+.cc-studio-hole-heading strong { font-size: 15px; line-height: 1.4; font-family: var(--font-heading); }
+.cc-studio-hole select {
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--studio-border);
+  border-radius: 7px;
+  background: #fffdf6;
+}
+.cc-studio-marker-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.cc-studio-hole button {
+  padding: 7px 9px;
+  border: 1px solid var(--studio-border);
+  border-radius: 8px;
+  background: #fffdf6;
+  cursor: pointer;
+}
+.cc-studio-hole button[aria-pressed="true"] {
+  background: #e5eddf;
+  border-color: #6e8a64;
+  box-shadow: inset 0 0 0 1px #6e8a64;
+}
+.cc-studio-hole button:disabled { opacity: .45; cursor: default; }
+.cc-studio-hole .cc-studio-cancel { border-color: transparent; background: transparent; }
+.cc-studio-practice:empty { display: none; }
+.cc-studio-practice { margin-top: 10px; font-size: 12px; }
+.cc-studio-practice button { background: #315840; border-color: #315840; color: #fffdf2; }
+.cc-design-sidebar .cc-sidebar-scroll-region { scrollbar-color: #a7b49b transparent; scrollbar-width: thin; }
+
+/* Leave the fairway accessible above the tray. The overview button still
+   exposes the full operating figures while the palette is open. */
+@media (min-width: 981px) {
+  .cc-course-pane:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-controls {
+    width: max-content;
+    gap: 6px !important;
+    padding: 5px 9px !important;
+  }
+  .cc-course-pane:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-totals {
+    display: none !important;
+  }
+}
+
+/* At short laptop heights a bottom tray sits directly over the first tee. */
+@media (min-width: 981px) and (max-height: 790px) {
+  .cc-course-pane .cc-design-dock[data-studio="true"][data-category="terrain"][data-collapsed="false"] {
+    top: 72px;
+    bottom: auto;
+  }
+}
