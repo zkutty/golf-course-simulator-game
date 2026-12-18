@@ -34,6 +34,11 @@ export function cupTurnBlend(remaining: number): number {
 export function cupReturnTime(distance: number): number {
   return Math.max(.17, distance * .11);
 }
+// A local step back stays walking until address, so it does not linger
+// beside the preceding putter. Longer returns retain their gentler stop.
+export function cupReturnBlend(t: number, distance: number): number {
+  return t * (2 - t - (distance <= 2 ? 1 : 2) * (1 - t) ** 6);
+}
 type WaitingSpot = Point & { afterArrival?: boolean; lead?: number; bookedJoin?: Point };
 const slots = new WeakMap<Segment, { course: Course; point?: WaitingSpot }>();
 
@@ -75,7 +80,7 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
       : Math.min(dur, cupReturnTime(distance));
     const t = (r.end - time) / step;
     if (t < 0 || t > 1) return false;
-    const amount = r.point.afterArrival ? smooth(t) : t * (2 - t - 2 * (1 - t) ** 6);
+    const amount = r.point.afterArrival ? smooth(t) : cupReturnBlend(t, distance);
     return !clear(body, { x: from.x + (r.point.x - from.x) * amount, y: from.y + (r.point.y - from.y) * amount });
   };
   waits.sort((a, b) => a.start - b.start || a.g.id - b.g.id);
@@ -167,7 +172,7 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
             })) cost += 1;
             for (let sample = 1; sample <= 16; sample++) {
               const t = sample / 16;
-              const amount = t * (2 - t - 2 * (1 - t) ** 6);
+              const amount = cupReturnBlend(t, distance);
               const body = { x: segment.from.x + (candidate.x - segment.from.x) * amount,
                 y: segment.from.y + (candidate.y - segment.from.y) * amount };
               const time = end - returnStep * t;

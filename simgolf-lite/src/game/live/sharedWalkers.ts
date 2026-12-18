@@ -3,7 +3,7 @@ import type { Course } from "../models/types";
 import type { Golfer, GolferRenderData } from "./types";
 import { companyGround, companyPath } from "./companyGround";
 import { companyWalkRun, sampleCompanyWalker, sharesCompanyWalk, companyWalkDeparture, needsCompanyQueue } from "./pathCompany";
-import { cupTurnBlend, cupReturnTime, cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
+import { cupTurnBlend, cupReturnTime, cupReturnBlend, cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 
 /** Keep a party's booked order across the whole walk, including real turns.
  * Positions here are presentation only; shots and the itinerary keep their clock. */
@@ -235,13 +235,13 @@ export function spacePuttingPartners(
     if (separation(putt.from, g.pos) > .01
       || !companyPath(course, g.pos, point, true)) continue;
     // Shorter returns need less lead time. Leave the slot gently while the
-    // last ball rolls and settle at the retained address with zero speed.
+    // last ball rolls, keeping a local return moving until its address.
     const remaining = wait.dur - g.segElapsed;
     const distance = separation(point, g.pos);
     const step = arrived ? Math.min(wait.dur - spill, cupReturnTime(distance))
       : Math.min(point.afterArrival ? Math.max(.24, distance * .14) : .24, wait.dur / 2);
     const t = Math.max(0, Math.min(1, arrived ? 1 : g.segElapsed / step, remaining / step));
-    const amount = arrived ? t * (2 - t - 2 * (1 - t) ** 6) : t * t * (3 - 2 * t), dir = remaining < step ? -1 : 1;
+    const amount = arrived ? cupReturnBlend(t, distance) : t * t * (3 - 2 * t), dir = remaining < step ? -1 : 1;
     r.x += (point.x - g.pos.x) * amount;
     r.y += (point.y - g.pos.y) * amount;
     r.steppingAside = t > 0 && t < 1;

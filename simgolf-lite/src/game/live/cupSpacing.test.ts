@@ -6,7 +6,7 @@ import { createRetainedShotMotion } from "../rules/shotMotion";
 import { ISO_ROTATIONS, worldToIso } from "../render/iso";
 import { companyPath } from "./companyGround";
 import { spacePuttingPartners } from "./sharedWalkers";
-import { cupApproach, cupApproachBlend, cupTurnBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
+import { cupApproach, cupApproachBlend, cupReturnBlend, cupReturnTime, cupTurnBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 import { createLiveState, liveRenderData } from "./simulation";
 import type { Golfer, Segment } from "./types";
 
@@ -63,6 +63,32 @@ describe("cup companions", () => {
       expect(Math.max(0, 26 - Math.abs(p.x - q.x)) * Math.max(0, 39 - Math.abs(p.y - q.y)) / (26 * 39)).toBeLessThan(.35);
     }
     expect(JSON.stringify(f.state)).toBe(before);
+  });
+
+  it("keeps a local return clear while the preceding partner finishes putting", () => {
+    // Layout 506, seed 27019, tick 333: golfer 1 returns during golfer 4's roll.
+    const address = { x: 24.534567, y: 24.648646 };
+    const slot = { x: 23.48946266524818, y: 26.350244694853373 };
+    const putter = { x: 24.223589, y: 24.152702 };
+    const span = distance(address, slot), remaining = 4.428406507475929 - 4.412733983258629;
+    const amount = cupReturnBlend(remaining / cupReturnTime(span), span);
+    const body = { x: address.x + (slot.x - address.x) * amount,
+      y: address.y + (slot.y - address.y) * amount };
+    for (const rotation of ISO_ROTATIONS) {
+      const p = worldToIso(body.x, body.y, 0, rotation), q = worldToIso(putter.x, putter.y, 0, rotation);
+      expect(Math.max(0, 26 - Math.abs(p.x - q.x)) * Math.max(0, 39 - Math.abs(p.y - q.y)) / (26 * 39)).toBeLessThan(.35);
+    }
+    expect(cupReturnBlend(0, span)).toBe(0);
+    expect(cupReturnBlend(1, span)).toBe(1);
+    let previous = slot;
+    for (let tick = 1; tick <= 100; tick++) {
+      const amount = cupReturnBlend(1 - tick / 100, span);
+      const body = { x: address.x + (slot.x - address.x) * amount,
+        y: address.y + (slot.y - address.y) * amount };
+      expect(distance(previous, body)).toBeLessThan(.04);
+      expect(distance(body, address)).toBeLessThanOrEqual(distance(previous, address));
+      previous = body;
+    }
   });
 
   it("keeps the rounded handoff clear of the next putter at address", () => {
