@@ -438,6 +438,38 @@ function retainedGolfer(progress: number, terrain = "fairway", active = true, gr
 }
 
 describe("retained live ball rendering", () => {
+  it("seats only a stopped ball in the current cut and clears the pooled ink on takeoff", () => {
+    const scene = fixture();
+    const tiles = DEFAULT_COURSE.tiles.slice();
+    tiles[5 * DEFAULT_COURSE.width + 11] = "fairway";
+    tiles[6 * DEFAULT_COURSE.width + 12] = "rough";
+    tiles[6 * DEFAULT_COURSE.width + 13] = "deep_rough";
+    scene.system.create!(snapshot(1, { effectiveTiles: tiles }));
+    const rest = retainedGolfer(1);
+    rest.ballLandingX = 11;
+    rest.ballLandingY = 5;
+    tick(scene, [rest]);
+    const ball = scene.objects.children[1] as FakeGraphics;
+    const shadow = scene.terrainDecals.children[0];
+    const roughY = ball.circle.mock.lastCall![1];
+    expect(roughY).toBeGreaterThan(-2);
+    expect(ball.position).toMatchObject(tileCenterIso(12, 6, 2, 0));
+    expect(ball.poly).toHaveBeenCalledTimes(2);
+    expect(shadow.alpha).toBeLessThan(1);
+    tick(scene, [golfer(7, { ballX: 12, ballY: 6 })]);
+    expect(ball.clear).toHaveBeenCalledOnce();
+    tick(scene, [golfer(7, { ballX: 13, ballY: 6 })]);
+    expect(ball.circle.mock.lastCall![1]).toBeGreaterThan(roughY);
+    ball.poly.mockClear();
+    tick(scene, [retainedGolfer(.35, "rough")]);
+    expect(ball.circle).toHaveBeenLastCalledWith(0, -2, 2.2);
+    tick(scene, [retainedGolfer(.98, "rough")]);
+    tick(scene, [golfer(7, { ballX: 11, ballY: 5 })]);
+    expect(ball.poly).not.toHaveBeenCalled();
+    expect(shadow.alpha).toBe(1);
+    scene.system.destroy!();
+  });
+
   it("keeps green contact free of a second white target around the ball shadow", () => {
     const scene = fixture();
     scene.system.create!(snapshot());

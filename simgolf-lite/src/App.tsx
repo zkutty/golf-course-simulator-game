@@ -72,7 +72,7 @@ import { acceptsPublicStarts } from "./game/sim/isCoursePlayable";
 import { LocalHoleControls, LocalScore } from "./ui/LocalHoleControls";
 import type { ObstacleType } from "./game/models/types";
 import { scoreCourseHoles, scoreSelectedCourseHole } from "./game/sim/holes";
-import { qualifyingCourseRating, computeCourseRatingAndSlope, computeRatingForSetup, computeRatingsByTee } from "./game/sim/courseRating";
+import { qualifyingCourseRating, computeCourseRatingAndSlope, computeRatingsByTee } from "./game/sim/courseRating";
 import { releasePrivateRatingScoringOwner } from "./game/sim/privateRatingScoring";
 import { canTakeBridgeLoan, canTakeExpansionLoan } from "./game/sim/loanEligibility";
 import { legacyAwardForRun, loadLegacy, saveLegacy } from "./utils/legacy";
@@ -128,6 +128,7 @@ import {
 } from "./game/editor/editorHistory";
 import { DEBUG_PERF, logReducerDispatch } from "./utils/performance";
 import { useLiveSimulation } from "./hooks/useLiveSimulation";
+import { useGolferInspectorSetup } from "./ui/golferInspectorSetup";
 import { createObjectiveState, type GoalDefinition, type RunOutcome } from "./game/models/objectives";
 import { createM20TerrainReferenceCourse, createM21BiomeReferenceCourse, createM22VisualReferenceCourse, createM23CourseSetupReferenceCourse, createM26MultiCourseReferenceCourse, createM27ReleaseReferenceCourse, createParklandVisualReferenceCourse, createPlayerProReferenceCourse, createReferenceCourse, createRenderPerfCourse, createTournamentStandardsCourse } from "./game/testing/referenceCourse";
 import { createMacroLandformFixture } from "./game/testing/macroLandformFixture";
@@ -445,7 +446,8 @@ const SettingsModal = lazy(() => import("./ui/SettingsModal").then(({ SettingsMo
 const CampaignPanel = lazy(() => import("./ui/CampaignPanel").then(({ CampaignPanel }) => ({ default: CampaignPanel })));
 const RetentionHub = lazy(() => import("./ui/retention/RetentionHub").then(({ RetentionHub }) => ({ default: RetentionHub })));
 const GolfopediaModal = lazy(() => import("./ui/help/GolfopediaModal").then(({ GolfopediaModal }) => ({ default: GolfopediaModal })));
-const GolferInspector = lazy(() => import("./ui/GolferInspector").then(({ GolferInspector }) => ({ default: GolferInspector })));
+const loadGolferInspector = () => import("./ui/GolferInspector");
+const GolferInspector = lazy(() => loadGolferInspector().then(({ GolferInspector }) => ({ default: GolferInspector })));
 const PlayerProPanel = lazy(() => import("./ui/PlayerProPanel").then(({ PlayerProPanel }) => ({ default: PlayerProPanel })));
 const PlayerShotHud = lazy(() => import("./ui/PlayerProPanel").then(({ PlayerShotHud }) => ({ default: PlayerShotHud })));
 const ChallengeGroupHud = lazy(() => import("./ui/PlayerProPanel").then(({ ChallengeGroupHud }) => ({ default: ChallengeGroupHud })));
@@ -3414,7 +3416,6 @@ export default function App() {
     // Derive these from the captured course only if someone reads the text.
     let textRatings: ReturnType<typeof deriveTextRatings> | undefined;
     const getTextRatings = () => (textRatings ??= deriveTextRatings());
-    const shotEvidenceInputsById = live.captureShotEvidenceInputs();
     function deriveTextCare() {
       const textSurfaceCareSummary = surfaceCareConditionSummary(course);
       const textGreenKeeping = greenKeepingOverview(course, world);
@@ -3455,7 +3456,13 @@ export default function App() {
         plannedStrokes: route.plannedStrokes,
       } : null;
     }
-    const renderTextData = ({ textSurfaceCareSummary, textGreenKeeping, textSurfaceCareEvidence, textSurfaceCarePresentation }: ReturnType<typeof deriveTextCare>) => ({
+    // The debug reader and rendered positions must observe the same live cursor.
+    // Copying a whole field of 18-hole itineraries at each HUD update can
+    // block several frames even when nobody requests a text report.
+    const renderTextData = (
+      { textSurfaceCareSummary, textGreenKeeping, textSurfaceCareEvidence, textSurfaceCarePresentation }: ReturnType<typeof deriveTextCare>,
+      shotEvidenceInputsById = live.captureShotEvidenceInputs(),
+    ) => ({
       coordinateSystem: "tile coordinates; origin top-left, +x right, +y down",
       screen,
       screenBase: flow.base,
@@ -6295,11 +6302,27 @@ export default function App() {
     && live.status.firstPublicTee && !live.status.selected && !activeTutorial && !watchGroup
     && !flow.paused && !flow.modal && !photoMode && !playerRoundLocksEditing && !live.advancing
     && !pendingWeekReport && !showLiveOverview && !live.localPlay?.playing;
+  useEffect(() => {
+    // Warm the optional panel only when the public Watch invitation is visible.
+    // A transient preload failure can be retried by the normal lazy import.
+    if (offerFirstWatch) void loadGolferInspector().catch(() => {});
+  }, [offerFirstWatch]);
+  const inspectorSetupDifficulty = useGolferInspectorSetup(
+    course, live.status.selected, offerFirstWatch ? firstGolfer ?? null : null, liveGolfersRef,
+  );
   const watchFirstGroup = () => {
     beforeWatchSpeed.current = live.speed;
     if (live.speed === "paused") setLiveSpeed("1x");
-    setFirstWatch("waiting");
-    if (firstGolfer == null) live.startDayAdvance("next-event");
+    if (firstGolfer != null) {
+      // Batch selection, camera and speed in the click. Only a future
+      // arrival needs the waiting effect and another render.
+      selectLiveGolfer(firstGolfer);
+      setFollowSelected(true);
+      setFirstWatch("watching");
+    } else {
+      setFirstWatch("waiting");
+      live.startDayAdvance("next-event");
+    }
   };
   useEffect(() => {
     if (watchGroup === null) return;
@@ -7419,7 +7442,7 @@ export default function App() {
               style={{ position: "absolute", left: 14, top: 58, zIndex: 45, padding: "9px 12px", borderRadius: 10, background: "rgba(24, 33, 26, 0.92)", color: "#f5f5f0", boxShadow: "0 6px 22px rgba(0,0,0,0.35)", fontFamily: "Nunito, system-ui, sans-serif", fontSize: 12, fontWeight: 700 }}
             >{t("loading.golferInspector")}</div>}><GolferInspector
               selected={live.status.selected}
-              setupDifficulty={computeRatingForSetup(course, live.status.selected.teeSet, live.status.selected.pinRotation).pinDifficultyDelta}
+              setupDifficulty={inspectorSetupDifficulty}
               following={followSelected}
               firstGroup={firstWatch === "watching" && followSelected}
               onToggleFollow={() => followSelected ? exitWatch() : setFollowSelected(true)}

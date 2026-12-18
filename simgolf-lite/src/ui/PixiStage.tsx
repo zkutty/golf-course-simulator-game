@@ -113,7 +113,7 @@ import {
 import { createWasteAreaFieldCache } from "../game/render/wasteAreaField";
 import { createBankRamp, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
 import { bunkerContactRings, bunkerDepthAtWorld } from "../game/render/bunkerContact";
-import { BANK_RAMP_SIZE, bankExposure, parklandBunkerRamp, sunlitBunkerFloor } from "../game/render/parklandBankFinish";
+import { BANK_RAMP_SIZE, bankExposure, parklandBunkerRamp, pondFloor, sunlitBunkerFloor } from "../game/render/parklandBankFinish";
 import { buildHazardBankFacePlan, hazardChunkUnderlay, hazardDepthProfile, isInteriorBankFacingViewer } from "../game/render/hazardDepth";
 import { buildLandscapeBoundaryRuns } from "../game/render/landscapeEdges";
 import { buildSignedContourRibbons, shouldProjectContourRibbon } from "../game/render/contourRibbons";
@@ -3255,7 +3255,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const authored = quality !== "low" && !finePathCore && props.colorVision === "standard" && !props.terrainPatterns
         ? getLandscapeMaterialField(course.theme, terrain, quality)
         : null;
-      if (authored && !authored.destroyed && !sunlitSand) return terrainScene.borrowTexture(authored);
+      const naturalPond = course.theme === "parkland" && (terrain === "water" || terrain === "wetland");
+      if (authored && !authored.destroyed && !sunlitSand && !naturalPond) return terrainScene.borrowTexture(authored);
       const key = [
         getBiomeDefinition(course.theme).key,
         terrain,
@@ -3264,13 +3265,18 @@ export function PixiStage(requestedProps: PixiStageProps) {
         props.terrainPatterns ? "pattern" : "plain",
         finePathCore ? "fine-compacted-core" : "standard",
         baseColor.toString(16),
-        sunlitSand ? authored?.uid : "",
+        sunlitSand || naturalPond ? authored?.uid : "",
       ].join(":");
       let texture = terrainScene.landscapeMaterialTextures.get(key);
       if (!texture || texture.destroyed) {
-        const sand = sunlitSand && authored && !authored.destroyed
-          ? sunlitBunkerFloor(authored.source.resource as CanvasImageSource, authored.width, authored.height) : null;
-        texture = sand ? new PIXI.Texture({ source: new PIXI.CanvasSource({ resource: sand, addressMode: "repeat", scaleMode: "linear" }) })
+        let floor: HTMLCanvasElement | null = null;
+        if (authored && !authored.destroyed) {
+          const image = authored.source.resource as CanvasImageSource;
+          floor = sunlitSand
+            ? sunlitBunkerFloor(image, authored.width, authored.height)
+            : pondFloor(image, authored.width, authored.height, terrain === "wetland");
+        }
+        texture = floor ? new PIXI.Texture({ source: new PIXI.CanvasSource({ resource: floor, addressMode: "repeat", scaleMode: "linear" }) })
           : finePathCore ? createCompactedPathCoreTexture(baseColor, quality)
             : createLandscapeMaterialTexture(terrain, baseColor, quality, props.terrainPatterns);
         terrainScene.ownGeneratedTexture(texture);
@@ -3337,7 +3343,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     };
 
     const waste = buildWasteAreaField(
-      composableActive ? presentationTiles : [], course.width, quality, themedColors.waste_area, props.terrainPatterns,
+      composableActive ? presentationTiles : [], course.width, quality, themedColors.waste_area, props.terrainPatterns, props.colorVision === "standard",
     );
 
     // Links and Desert Low retain the economical chunk renderer for ordinary

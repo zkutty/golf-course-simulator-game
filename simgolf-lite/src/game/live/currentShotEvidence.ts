@@ -15,7 +15,7 @@ export type CurrentShotEvidence =
 
 type CursorCarrier = Pick<Golfer, "segments" | "segIndex" | "segElapsed" | "scoredHoles" | "holeIds" | "shotOutcomes" | "holeReactions">;
 /**
- * Capture detached inputs when the game text hook is registered. Preserve JSON
+ * Capture detached inputs when the game text report is read. Preserve JSON
  * normalization and all golfer IDs, then resolve evidence when text is read.
  */
 export function captureCurrentShotEvidenceInputs(golfers: readonly Golfer[]): ReadonlyMap<number, CursorCarrier> {

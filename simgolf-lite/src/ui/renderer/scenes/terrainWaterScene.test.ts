@@ -49,6 +49,31 @@ describe("TerrainWaterSceneSystem", () => {
     scene.destroy();
   });
 
+  it("updates cover only at tier changes, viewport crossings or chunk replacement", () => {
+    const scene = createTerrainWaterSceneSystem(layers());
+    const cover = new PIXI.Container();
+    const writes = vi.spyOn(cover, "visible", "set");
+    const chunk = { container: new PIXI.Container(), minX: -10, minY: -10, maxX: 10, maxY: 10,
+      waterSprites: [], foamSprites: [], groundCoverSprites: [{ display: cover, tier: 1 as const }] };
+    scene.chunks = [chunk];
+    const view = { rotation: 0, pivotX: 0, pivotY: 0, scale: 1, screenWidth: 100, screenHeight: 100,
+      graphicsQuality: "high" as const, resolutionScale: 1 };
+    scene.cull(view);
+    scene.cull({ ...view, pivotX: 3 });
+    expect(writes).toHaveBeenCalledOnce();
+    scene.cull({ ...view, pivotX: 500 });
+    expect(cover.visible).toBe(false);
+    scene.cull(view);
+    expect(cover.visible).toBe(true);
+    scene.cull({ ...view, graphicsQuality: "low" });
+    expect(cover.visible).toBe(false);
+    const replacement = new PIXI.Container();
+    chunk.groundCoverSprites = [{ display: replacement, tier: 1 }];
+    scene.cull({ ...view, graphicsQuality: "low" });
+    expect(replacement.visible).toBe(false);
+    scene.destroy();
+  });
+
   it("culls chunks and ground cover without rebuilding scene resources", () => {
     const scene = createTerrainWaterSceneSystem(layers());
     const visible = new PIXI.Container();
