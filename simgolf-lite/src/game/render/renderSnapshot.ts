@@ -234,7 +234,9 @@ export interface ArchitectureOverlayRevisionInput {
 
 export interface PropertyAssetsRevisionInput {
   readonly firstFairway?: boolean;
-  readonly course: Pick<Course, "property" | "theme" | "buildings">;
+  readonly graphicsQuality?: RenderSnapshot["graphicsQuality"];
+  readonly course: Pick<Course, "property" | "theme" | "buildings">
+    & Partial<Pick<Course, "tiles" | "obstacles" | "decorations">>;
   readonly hasResortServicePressure: boolean;
   readonly rotation: IsoRotation;
   readonly surfaceHeightAt: RenderSnapshot["surfaceHeightAt"];
@@ -423,7 +425,12 @@ export function surfaceEditorRevisionDependencies(
 export function propertyAssetsRevisionDependencies(
   input: PropertyAssetsRevisionInput,
 ): readonly unknown[] {
+  const arrival = input.course.theme === "parkland" && (input.firstFairway || input.course.property?.arrivalVersion === 1);
   return [
+    arrival && input.course.tiles,
+    arrival && input.course.decorations,
+    arrival && input.course.obstacles,
+    arrival && input.graphicsQuality,
     input.course.property?.assets,
     input.course.property?.units,
     input.course.property?.arrivalVersion,

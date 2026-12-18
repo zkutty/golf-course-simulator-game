@@ -6,8 +6,8 @@
   "releasedBase": "946838ef070b4cb300bf55328a3b81fd68a5080e",
   "verdict": "machine-pass/HOLD_FOR_HUMAN_VALIDATION",
   "sourceBindings": {
-    "e2e/zk813-profile-certification.e2e.ts": "76aa7fbd615bb4cf30e66276193d2df0cc806f91123a030c5da34822397f9f2a",
-    "src/game/testing/zk813ProfileCertification.test.ts": "b88be33c39224d21056c054039cb48209b78133e0eacbb96259c03caa36aab23",
+    "e2e/zk813-profile-certification.e2e.ts": "a5477db856ee2cbf2512d0fc030d90697fb8cb0c76ca1c8ca7b082ec2e7b3051",
+    "src/game/testing/zk813ProfileCertification.test.ts": "c1ed0b4453b15c8464fb998c1ab4f3d44f76b25ba21e559690026b63c5dbd211",
     "src/game/testing/zk813ProfileCertification.ts": "d4d395da2e6f44abe6db4dac5f846f527a96dd8c0e13b95ad68a04fd0868deb7"
   },
   "evidence": [
@@ -18,7 +18,7 @@
       "sources": [
         {
           "path": "e2e/zk813-profile-certification.e2e.ts",
-          "sha256": "76aa7fbd615bb4cf30e66276193d2df0cc806f91123a030c5da34822397f9f2a"
+          "sha256": "a5477db856ee2cbf2512d0fc030d90697fb8cb0c76ca1c8ca7b082ec2e7b3051"
         }
       ],
       "observed": {
@@ -38,7 +38,7 @@
         },
         {
           "path": "src/game/testing/zk813ProfileCertification.test.ts",
-          "sha256": "b88be33c39224d21056c054039cb48209b78133e0eacbb96259c03caa36aab23"
+          "sha256": "c1ed0b4453b15c8464fb998c1ab4f3d44f76b25ba21e559690026b63c5dbd211"
         }
       ],
       "observed": {
@@ -71,8 +71,8 @@
         "exactGraduationRows": 9,
         "campaignReceipts": 6,
         "deterministicReplay": true,
-        "determinismHash": "0f18ca6b",
-        "observationDigest": "e977afebe640132cea8ec1c70ec49fc21f84f61ee2a08699803f9b7221df6e6b"
+        "determinismHash": "9446ebaf",
+        "observationDigest": "5b164df2d7d7754541a37ba2d4a35031b5145db21232f098c96b32d363a474a7"
       },
       "scope": "Observed semantic assertions cover exact legacy axes and policies, exact monotonic graduation edges, exact campaign receipts, canonical save-carrier hashes, and multi-week replay."
     },
@@ -83,7 +83,7 @@
       "sources": [
         {
           "path": "e2e/zk813-profile-certification.e2e.ts",
-          "sha256": "76aa7fbd615bb4cf30e66276193d2df0cc806f91123a030c5da34822397f9f2a"
+          "sha256": "a5477db856ee2cbf2512d0fc030d90697fb8cb0c76ca1c8ca7b082ec2e7b3051"
         }
       ],
       "observed": {
@@ -136,7 +136,7 @@
         },
         {
           "path": "src/game/testing/zk813ProfileCertification.test.ts",
-          "sha256": "b88be33c39224d21056c054039cb48209b78133e0eacbb96259c03caa36aab23"
+          "sha256": "c1ed0b4453b15c8464fb998c1ab4f3d44f76b25ba21e559690026b63c5dbd211"
         }
       ],
       "observed": {
@@ -183,5 +183,5 @@
     "Campaign fixture assignments and receipt persistence are structural evidence; they are not fabricated proof of real phase mastery, finale completion, or a 12–18 hour player journey.",
     "Browser automation and native-shaped in-memory canonical-hash equality do not replace packaged-desktop or real filesystem validation."
   ],
-  "reportDigest": "8f94633ba2b65cb3f9e9dcfef3722ed9c6c1655cb5e140cd796abc75b2028ca9"
+  "reportDigest": "d3ff6cf6abc3a8d53aaa5f0330b287b0819ee240dbdc72606b8e5380a6bf252b"
 }

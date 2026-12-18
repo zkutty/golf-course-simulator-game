@@ -410,6 +410,10 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const lastTsRef = useRef<number | null>(null);
   const pendingCashRef = useRef(0);
   const clockRemainderRef = useRef(0);
+  const readParkingClock = useCallback(() => {
+    const day = liveRef.current;
+    return day ? { day, minute: day.dayMinute + clockRemainderRef.current } : null;
+  }, []);
   const trainingTimeRef = useRef<TrainingTimeRemainder | undefined>(undefined);
   const weekLedgerRef = useRef(createWeekLedger(world.week));
   const lastStatusAtRef = useRef(0);
@@ -1174,6 +1178,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     setSpeed,
     golfersRef,
     readLivePopulation,
+    readParkingClock,
     reviewedStarterId,
     liveActive,
     selectGolfer,

@@ -3,12 +3,16 @@ import { getBiomeDefinition } from "../../../game/models/biomes";
 import { worldToIso } from "../../../game/render/iso";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import { drawPropertyGround } from "./propertyGround";
-import { drawFirstFairwayArrival } from "./firstFairwayArrival";
+import { drawParkingGround } from "./parkingGround";
+import { createParkingTraffic } from "./parkingTraffic";
+import { parkingLayout } from "./parkingLayout";
+import { drawFirstFairwayArrival, drawClubhouseWalk } from "./firstFairwayArrival";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 
 export interface PropertyAssetsSceneSystem extends RenderSceneSystem {
   readonly id: "propertyAssets";
   contentCount(): number;
+  tickParking: ReturnType<typeof createParkingTraffic>["tick"];
 }
 
 export interface PropertyAssetsSceneDependencies {
@@ -22,6 +26,7 @@ export function createPropertyAssetsSceneSystem(
 ): PropertyAssetsSceneSystem {
   const createGraphics = dependencies.createGraphics ?? (() => new PIXI.Graphics());
   let graphics: PIXI.Graphics[] = [];
+  const traffic = createParkingTraffic(objects);
 
   const clear = () => {
     for (const graphic of graphics) {
@@ -33,6 +38,7 @@ export function createPropertyAssetsSceneSystem(
 
   const render = (snapshot: RenderSnapshot) => {
     clear();
+    let hasParking = false;
     const { course, rotation, surfaceHeightAt } = snapshot;
     const themeColors = {
       parkland: { access: 0x6f7775, practice: 0x78a95f, clubhouse: 0xb88c53, resort: 0x668da8, community: 0xc18c72, safety: 0x477a4d },
@@ -57,7 +63,13 @@ export function createPropertyAssetsSceneSystem(
       if ((snapshot.firstFairway || course.property?.arrivalVersion === 1) && course.theme === "parkland" && asset.enabled && asset.surface === "gravel"
         && !asset.constructionDaysRemaining && ((asset.kind === "parking" && asset.id === "property-parking-starter")
           || (asset.kind === "road" && asset.id === "property-road-starter"))) {
-        drawFirstFairwayArrival(graphic, snapshot, asset, elevation);
+        if (asset.kind === "parking") {
+          const layout = parkingLayout(course, asset);
+          hasParking = true;
+          traffic.setLot(snapshot, layout, elevation);
+          drawParkingGround(graphic, snapshot, asset, elevation, layout);
+          drawClubhouseWalk(graphic, snapshot, asset, elevation);
+        } else drawFirstFairwayArrival(graphic, snapshot, asset, elevation);
         // The long driveway is ground, even when the camera is reversed.
         // It must never cover a tree, a player item or a walking golfer.
         graphic.zIndex = -(course.width + course.height + 1);
@@ -291,13 +303,15 @@ export function createPropertyAssetsSceneSystem(
       objects.addChild(graphic);
       graphics.push(graphic);
     }
+    if (!hasParking) traffic.clear();
   };
 
   return {
     id: "propertyAssets",
     create: render,
     update: render,
-    destroy: clear,
+    tickParking: traffic.tick,
+    destroy: () => { traffic.clear(); clear(); },
     contentCount: () => graphics.length,
   };
 }

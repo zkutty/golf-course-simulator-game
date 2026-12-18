@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type * as PIXI from "pixi.js";
-import { DEFAULT_STATE } from "../../../game/gameState";
+import { DEFAULT_STATE, type GameState } from "../../../game/gameState";
 import type { PropertyAsset, ResidentialUnit } from "../../../game/property/types";
 import { worldToIso } from "../../../game/render/iso";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import { SceneSystemHost } from "../SceneSystemHost";
 import { createPropertyAssetsSceneSystem } from "./propertyAssetsScene";
+import { arrivalSections } from "./arrivalPaving";
+import { drawFirstFairwayArrival, drawClubhouseWalk } from "./firstFairwayArrival";
 
 interface FakeDisplay {
   parent: FakeContainer | null;
@@ -209,9 +211,15 @@ describe("property asset scene ownership", () => {
       expect(objects.children).toHaveLength(1);
       const graphic = objects.children[0] as FakeGraphics;
       expect(graphic.zIndex).toBeLessThan(-course.width - course.height);
-      expect(graphic.operations).toContainEqual(["moveTo", ...Object.values(worldToIso(5.5, 1.5, 0, rotation))]);
-      expect(hasOperation(graphic, "stroke", { width: 14, color: 0xe0c595 })).toBe(true);
-      expect(graphic.operations.filter(([op]) => op === "poly")).toHaveLength(4 + 5 * (parking.tier + 2));
+      // The walk ends exactly on the kerb, and the last interior paver marks its aisle.
+      expect(graphic.operations).toContainEqual(["poly", [
+        ...Object.values(worldToIso(5.11, 1, 0, rotation)),
+        ...Object.values(worldToIso(5.11, .5, 0, rotation)),
+        ...Object.values(worldToIso(5.89, .5, 0, rotation)),
+        ...Object.values(worldToIso(5.89, 1, 0, rotation)),
+      ]]);
+      expect(hasOperation(graphic, "fill", { color: 0xdcc39e })).toBe(true);
+      expect(hasOperation(graphic, "fill", { color: 0xca9364 })).toBe(true);
     }
     scene.update?.({ ...baseline, firstFairway: false, course: { ...course, property: { ...course.property!, arrivalVersion: 1 } } });
     expect((objects.children[0] as FakeGraphics).zIndex).toBeLessThan(-course.width - course.height);
@@ -339,12 +347,12 @@ describe("arrival character", () => {
     const frame = snapshot(1,[parking],()=>0);
     const before = JSON.stringify(parking);
     const services = ["clubhouse","pro_shop","snack_bar","cart_rental"] as const;
-    for (const [size, finish] of [[1,0xe0c595],[3,0xc98865],[4,0xffe2a6]] as const) {
+    for (const [size, finish] of [[1,0xdcc39e],[3,0xc98865],[4,0xffe2a6]] as const) {
       const buildings = services.slice(0,size).map((type,x)=>({ type,x,y:12 }));
       scene.update?.({...frame, firstFairway:true, course:{...frame.course, buildings, theme:"parkland"}});
       const g = objects.children[0] as FakeGraphics;
-      expect(hasOperation(g,"stroke",{width:14,color:finish})).toBe(true);
-      expect(g.operations).toContainEqual(["moveTo",...Object.values(worldToIso(5.5,1.5,0,0))]);
+      expect(hasOperation(g,"fill",{color:finish})).toBe(true);
+      expect(g.operations).toContainEqual(["moveTo",...Object.values(worldToIso(5.164,1,0,0))]);
       expect(g.operations.some(([op,color])=>op === "fill" && color === 0x226866)).toBe(size===4);
     }
     expect(JSON.stringify(parking)).toBe(before);
@@ -371,8 +379,10 @@ describe("arrival character", () => {
     const arrival = draw(1);
     const club = draw(3);
     const resort = draw(4);
-    expect(draw(3, 145, "high")).toEqual(club);
-    expect(draw(4, 145, "high")).toEqual(resort);
+    // Aggregate detail varies with quality, service silhouettes do not.
+    const markers = (ops: Operation[]) => ops.filter(([op]) => op === "circle");
+    expect(markers(draw(3, 145, "high"))).toEqual(markers(club));
+    expect(markers(draw(4, 145, "high"))).toEqual(markers(resort));
     expect(draw(1, 145)).toEqual(arrival);
     const roof = worldToIso(5.5, 1.805, 1, rotation);
     expect(resort).toContainEqual(["circle", expect.closeTo(roof.x, 7), expect.closeTo(roof.y - 61, 7), 3.4]);
@@ -392,4 +402,91 @@ describe("arrival character", () => {
     expect(draw(4).some(([kind]) => kind === "circle")).toBe(false);
     scene.destroy?.();
   });
+});
+
+describe("parkland access ground", () => {
+  it("bends through saved centres, keeps square ends, and never flips a turn", () => {
+    const points = arrivalSections([{ x: 0, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 2 }]);
+    expect(points[0]).toEqual({ x: 0, y: 0, dx: 0, dy: 1, distance: 0 });
+    expect(points.at(-1)).toMatchObject({ x: 1, y: 2, dx: 0, dy: 1 });
+    for (const [i,p] of points.entries()) {
+      expect(Math.hypot(p.dx,p.dy)).toBeCloseTo(1, 9);
+      if (i) expect(p.distance).toBeGreaterThan(points[i-1].distance);
+    }
+  });
+
+  it.each([0, 90, 180, 270] as const)("stops the graded drive at the parking edge at %i° and yields to edited fairways", rotation => {
+    const road = asset("property-road-starter", "road", "access", 2, {
+      y: 9, width: 8, height: 2, surface: "gravel",
+      route: { id: "drive", points: Array.from({length:6}, (_,i) => ({x:6, y:10-i})) },
+    });
+    const lot = asset("property-parking-starter", "parking", "access", 3, {
+      width:6, height:5, surface:"gravel",
+    });
+    const frame = snapshot(1, [road, lot], (_x, y) => y/3);
+    const site = { ...frame.course, obstacles: [], decorations: [], buildings: [], tiles: frame.course.tiles.map((): GameState["course"]["tiles"][number] =>"rough") };
+    const draw = () => {
+      const g = graphics();
+      drawFirstFairwayArrival(g as unknown as PIXI.Graphics, {...frame, course: site, rotation}, road, 0);
+      return g;
+    };
+    const rendered = draw();
+    const entry = [worldToIso(6.5 - .54,6,3.5/3,rotation),worldToIso(6.5 + .54,6,3.5/3,rotation)];
+    const edges = rendered.operations.filter(op=>op[0] === "poly").map(op=>op[1] as number[]);
+    expect(edges.some(pts=>entry.every(p=>pts.some((x,i)=>x===p.x && pts[i+1]===p.y)))).toBe(true);
+    expect(hasOperation(rendered,"fill",{color:0xffdb86})).toBe(true);
+    expect(hasOperation(rendered,"fill",{color:0x1b4033})).toBe(true);
+    expect(rendered.operations.some(([op,style])=>op==="stroke" && (style as {cap?:string}).cap==="round")).toBe(false);
+    site.tiles.fill("fairway");
+    const edited = draw();
+    expect(hasOperation(edited,"fill",{color:0xffdb86})).toBe(false);
+    expect(hasOperation(edited,"fill",{color:0x1b4033})).toBe(false);
+    expect(hasOperation(edited,"fill",{color:0xc1aa85})).toBe(true);
+  });
+
+  it("connects the clubhouse landing to its saved walk while leaving an adjacent green bare", () => {
+    const lot = asset("property-parking-starter", "parking", "access", 3, {
+      y: 8, width: 6, height: 5, surface:"gravel",
+      pedestrianRoute: { id: "walk", points: [{x:5,y:8},{x:5,y:7},{x:5,y:6}] },
+    });
+    const frame = snapshot(1, [lot], () => 0);
+    const course = { ...frame.course, obstacles: [], decorations: [], tiles: frame.course.tiles.map((): GameState["course"]["tiles"][number] => "rough"),
+      buildings: [{id:"club",type:"clubhouse" as const,x:4,y:3}] };
+    const draw = () => {
+      const g = graphics();
+      drawClubhouseWalk(g as unknown as PIXI.Graphics, { ...frame, course }, lot, 0);
+      return g.operations.filter(([kind]) => kind === "poly").length;
+    };
+    const full = draw();
+    expect(full).toBeGreaterThan(60);
+    course.tiles[3 + 3*course.width] = "green";
+    expect(draw()).toBe(full-4);
+  });
+});
+
+it("keeps service markers outside a through-aisle and omits them if a site edit blocks the walk edges", () => {
+  const road = asset("property-road-starter", "road", "access", 2, {
+    y:16, width:8, height:2, surface:"gravel",
+    route:{id:"drive",points:[{x:5,y:16},{x:5,y:15},{x:5,y:14},{x:5,y:13},{x:5,y:12}]},
+  });
+  const lot = asset("property-parking-starter", "parking", "access", 3, {
+    y:8,width:6,height:5,surface:"gravel",
+    pedestrianRoute:{id:"walk",points:[{x:5,y:8},{x:5,y:7},{x:5,y:6}]},
+  });
+  const frame = snapshot(1, [road,lot], ()=>0);
+  const course = { ...frame.course, obstacles:[],decorations:[],tiles:frame.course.tiles.map((): GameState["course"]["tiles"][number]=>"rough"),
+    buildings: [{id:"club",type:"clubhouse" as const,x:4,y:3},{id:"shop",type:"pro_shop" as const,x:12,y:12},{id:"snack",type:"snack_bar" as const,x:12,y:16}]};
+  const draw = () => {
+    const g = graphics();
+    drawClubhouseWalk(g as unknown as PIXI.Graphics, {...frame,course}, lot, 0);
+    return g.operations.filter(([kind,,,r])=>kind==="circle" && r===6);
+  };
+  const lamps = draw();
+  expect(lamps).toHaveLength(2);
+  for (const x of [4.85,6.15]) {
+    const p = worldToIso(x,7.27,0,0);
+    expect(lamps).toContainEqual(["circle",expect.closeTo(p.x,7),expect.closeTo(p.y-35,7),6]);
+  }
+  course.tiles[6+7*course.width]="green";
+  expect(draw()).toEqual([]);
 });

@@ -26,7 +26,9 @@ describe("ZK-813 current modern physical stream", () => {
     // that rule alone reproduces d10b6ff9 / 08528479. The campaign,
     // calibration rows and player receipts are unchanged.
     expect(first.longSession.uninterruptedHash).toBe("facc2bf5");
-    expect(first.determinismHash).toBe("521d8b2d");
+    // ZK-1708 changes the nine generated access layouts and their
+    // planting exclusions. The eight-day replay above remains unchanged.
+    expect(first.determinismHash).toBe("b0149bc1");
     expect(replay).toEqual(first);
   });
 

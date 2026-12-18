@@ -1,12 +1,16 @@
 import type { Graphics } from "pixi.js";
+import { buildingEntrance, buildingSpec, buildingSupportElevation } from "../../../game/models/buildings";
 import type { Point } from "../../../game/models/types";
 import type { PropertyAsset } from "../../../game/property/types";
 import { clubCharacter } from "../../../game/presentation/clubCharacter";
 import { worldToIso } from "../../../game/render/iso";
 import type { RenderSnapshot } from "../RenderSnapshot";
+import { arrivalClearance, drawArrivalGate } from "./arrivalGate";
+import { arrivalSections, center, drawArrivalPaving, face, groundPoint, line, shift } from "./arrivalPaving";
+import { parkingLayout } from "./parkingLayout";
 
 /** Draw the vertical trim last so the walk never cuts the supports in half.
- * All geometry sits on the two sides of the real threshold, within the lot. */
+ * All geometry sits on the two sides of the real threshold, clear of the aisle. */
 function drawEntrance(
   graphic: Graphics,
   project: (u: number, v: number, rise?: number) => Point,
@@ -88,121 +92,174 @@ function drawEntrance(
   graphic.stroke({ width: 1.3, color: 0x624021 });
 }
 
-/** Refinish the two starter access assets on their existing ground plane. */
+function inLot(p: Point, lot: PropertyAsset) {
+  return p.x >= lot.x && p.y >= lot.y && p.x < lot.x + lot.width && p.y < lot.y + lot.height;
+}
+
+/** The rectangular road site is an ownership and siting envelope. The
+ * visible gravel follows the real driveway, from its gate to the kerb. */
 export function drawFirstFairwayArrival(
-  graphic: Graphics,
+  g: Graphics,
   snapshot: RenderSnapshot,
-  asset: PropertyAsset,
+  road: PropertyAsset,
   elevation: number,
 ): void {
-  const { x, y, width, height } = asset;
-  const project = (u: number, v: number, rise = 0) => {
-    const p = worldToIso(x + u, y + v, elevation, snapshot.rotation);
-    return { x: p.x, y: p.y - rise };
-  };
-  const box = (u: number, v: number, w: number, h: number, rise: number, color: number, alpha = 1) => {
-    const points = [project(u, v, rise), project(u + w, v, rise),
-      project(u + w, v + h, rise), project(u, v + h, rise)];
-    graphic.poly(points.flatMap((p) => [p.x, p.y]));
-    graphic.fill({ color, alpha });
-  };
-
-  const character = asset.kind === "parking" ? clubCharacter(snapshot.course) : "walkup";
-  const court = character === "resort" ? 0xc4ab83 : character === "club" ? 0x998e7e : 0xaa9a7e;
-  // A stone kerb catches the light above a thin, darker exposed foundation.
-  box(0, 0, width, height, -3, 0x494a39);
-  box(0, 0, width, height, 0, 0xd5bf93);
-  box(0.08, 0.08, width - 0.16, height - 0.16, 0, 0x776c58);
-  box(0.13, 0.13, width - 0.26, height - 0.26, 0, court);
-
-  // Small groups of loose aggregate. Stable across camera rotation and edits.
-  for (let i = 0; i < 72; i++) {
-    const grain = Math.imul(i * i + 31 * i + 1, 0x45d9f3b) >>> 0;
-    const p = project(0.2 + (width - 0.4) * (grain & 255) / 255, 0.2 + (height - 0.4) * ((grain >>> 16) & 255) / 255);
-    graphic.rect(p.x, p.y, 1 + i % 3, 1);
+  const { course } = snapshot;
+  const lot = course.property?.assets.find(item => item.id === "property-parking-starter" && item.kind === "parking");
+  const route = road.route?.points;
+  if (!route || route.length < 2) {
+    // Retain a visible, selectable gate on a disconnected older site.
+    const x = road.x + road.width / 2, y = road.y + road.height / 2;
+    const start = { x, y: y + .5, dx: 0, dy: -1, distance: 0 };
+    drawArrivalPaving(g, snapshot, arrivalSections([start,{x,y:y-.5}]), "gravel", 0xc1aa85, elevation);
+    drawArrivalGate(g, snapshot, road, start);
+    return;
   }
-  graphic.fill({ color: 0x675337, alpha: 0.36 });
+  const first = center(route[0]);
+  const mouth = { x: first.x + (route[0].x - route[1].x) / 2, y: first.y + (route[0].y - route[1].y) / 2 };
+  const drive = lot && parkingLayout(course, lot).drive;
+  const path = [mouth];
+  for (const p of route) {
+    if (drive && lot && inLot(p, lot)) break;
+    path.push(center(p));
+  }
+  if (drive) path.push(drive);
+  const points = arrivalSections(path);
+  const height = lot && drive ? snapshot.surfaceHeightAt(lot.x + lot.width/2, lot.y + lot.height/2) : undefined;
+  drawArrivalPaving(g, snapshot, points, "gravel", 0xc1aa85, height);
+  if (points.length > 1) drawArrivalGate(g, snapshot, road, points[0]);
+}
 
-  let entrance: { center: number; depth: number } | undefined;
-  if (asset.kind === "parking") {
-    // Leave the drive aisle clear. Keep the existing tier's car count, with
-    // a dark sill, painted body, glass and a smaller roof in the same plane.
-    const step = (width - 0.64) / 8;
-    for (const row of [0.34, height - 1.46]) {
-      for (let i = 0; i <= 8; i++) {
-        const a = project(0.32 + step * i, row);
-        const b = project(0.32 + step * i, row + 1.12);
-        graphic.moveTo(a.x, a.y);
-        graphic.lineTo(b.x, b.y);
-      }
+/** The clubhouse is a billboard. Its visible steps change sides when the
+ * view turns. A terrace around the plinth serves all four views while the
+ * walk stays attached to the same logical entrance. Yield to occupied
+ * neighbours individually rather than covering a nearby green or building. */
+function terrace(g: Graphics, snapshot: RenderSnapshot, lot: PropertyAsset, end: Point) {
+  const { course } = snapshot;
+  const club = course.buildings.find(b => b.type === "clubhouse");
+  if (!club) return;
+  const door = buildingEntrance(course, club);
+  if (end.x !== door.x || end.y !== door.y) return;
+  const { w, d } = buildingSpec(club);
+  const support = buildingSupportElevation(course, club);
+  const clear = arrivalClearance(course, lot);
+  for (let u = -1; u <= w; u++) for (let v = -1; v <= d; v++) {
+    if (u >= 0 && u < w && v >= 0 && v < d) continue;
+    const x = club.x + u, y = club.y + v;
+    if (!clear({x,y}) || inLot({x,y}, lot)) continue;
+    const x0 = x + (u === -1 ? .25 : 0), x1 = x + (u === w ? .75 : 1);
+    const y0 = y + (v === -1 ? .25 : 0), y1 = y + (v === d ? .75 : 1);
+    const project = (a: number,b: number) => {
+      const p = {x: x0 + a*(x1-x0), y: y0 + b*(y1-y0)};
+      const dist = Math.max(0, club.x-p.x, p.x-club.x-w, club.y-p.y, p.y-club.y-d);
+      const outer = snapshot.surfaceHeightAt(p.x,p.y);
+      return groundPoint(snapshot, p, support + (outer - support) * Math.min(1, dist/.5));
+    };
+    for (const i of [0,.5]) for (const j of [0,.5]) {
+      face(g, [project(i,j),project(i+.5,j),project(i+.5,j+.5),project(i,j+.5)], i===j ? 0xd3b892 : 0xdcc39e);
     }
-    graphic.stroke({ width: 1.5, color: 0xffe8b6, alpha: 0.76 });
-    const colors = [0xe1ce99, 0x7a9aa3, 0xa74b3a, 0x416554, 0xc3984c];
-    const walk = asset.pedestrianRoute?.points[0];
-    const drive = snapshot.course.property?.assets.find((item) => item.id === "property-road-starter")?.route?.points.at(-1);
-    // Align the forecourt with the real pedestrian entrance. The block
-    // paving and thresholds are flat so no new barriers cross the drive.
-    if (walk && character !== "walkup") {
-      const entry = walk.x - x + .5;
-      const near = walk.y - y < height / 2;
-      const depth = near ? .16 : height - 1.45;
-      if (entry > .88 && entry < width - .88 && height >= 3) {
-        box(entry - .82, depth, 1.64, 1.29, 0, 0x67583f);
-        box(entry - .77, depth + .04, 1.54, 1.21, 0, character === "club" ? 0xb57358 : 0xf6dca4);
-        for (let i = 0; i < 4; i++) {
-          box(entry - .71, depth + .08 + i * .29, 1.42, .23, 0, character === "club" ? 0xd78e67 : 0xe2bd88);
-        }
-        // Only span an actual straight exit. A redirected path may turn
-        // through a support, or start in the drive aisle instead.
-        const next = asset.pedestrianRoute?.points[1];
-        if (walk.y === (near ? y : y + height - 1) && next?.x === walk.x
-          && next.y === walk.y + (near ? -1 : 1)) {
-          entrance = { center: entry, depth: depth + .645 };
-        }
-      }
-    }
-    let parked = 0;
-    for (const stall of [1, 13, 6, 8, 3, 15, 2, 11, 4, 9, 7, 10, 0, 12, 5, 14]) {
-      if (parked >= Math.min(7, asset.tier + 2)) break;
-      const u = 0.32 + step * (stall % 8 + 0.5);
-      const v = stall < 8 ? 0.92 : height - 0.92;
-      if ([walk, drive].some((p) => p && Math.hypot(x + u - p.x - 0.5, y + v - p.y - 0.5) < 1.04)) continue;
-      if (entrance && Math.abs(u - entrance.center) < 1.04 && Math.abs(v - entrance.depth) < 1.12) continue;
-      const color = colors[parked++ % colors.length];
-      box(u - 0.2, v - 0.4, 0.4, 0.8, -2, 0x473d30, 0.55);
-      box(u - 0.17, v - 0.38, 0.34, 0.76, 0, 0x393b37);
-      box(u - 0.17, v - 0.38, 0.34, 0.76, 3, color);
-      box(u - 0.15, v - 0.24, 0.3, 0.48, 5, 0x354d51);
-      box(u - 0.14, v - 0.14, 0.28, 0.28, 7, color);
+    for (const t of [0,.5,1]) {
+      line(g,project(t,0),project(t,1),.7,0x8e7559,.57);
+      line(g,project(0,t),project(1,t),.7,0x8e7559,.57);
     }
   }
+}
 
-  const walk = asset.kind === "parking";
-  const route = walk ? asset.pedestrianRoute : asset.route;
-  const points = route?.points.map(({ x, y }) => worldToIso(x + 0.5, y + 0.5,
-    snapshot.surfaceHeightAt(x + 0.5, y + 0.5), snapshot.rotation)) ?? [];
-  if (points.length < 2) return;
-  const line = (width: number, color: number, drop = 0) => {
-    points.forEach((p, index) => index === 0 ? graphic.moveTo(p.x, p.y + drop) : graphic.lineTo(p.x, p.y + drop));
-    graphic.stroke({ width, color, cap: "round", join: "round" });
-  };
-  line(walk ? 19 : 25, 0x52523b, 2);
-  line(walk ? 18 : 24, 0x867352);
-  const finish = character === "club" ? 0xc98865 : character === "resort" ? 0xffe2a6 : 0xe0c595;
-  line(walk ? 14 : 20, walk ? finish : 0xb2a283);
+/** Start at the exact break in the parking kerb. Only the lot renderer
+ * owns paint, car positions and the extension from there to its aisle. */
+export function drawClubhouseWalk(
+  g: Graphics,
+  snapshot: RenderSnapshot,
+  lot: PropertyAsset,
+  elevation: number,
+) {
+  const route = lot.pedestrianRoute?.points;
+  if (!route?.length) return;
+  const { walk, drive, bays } = parkingLayout(snapshot.course, lot);
+  const character = clubCharacter(snapshot.course);
+  const finish = character === "club" ? 0xc98865 : character === "resort" ? 0xffe2a6 : 0xdcc39e;
+  terrace(g, snapshot, lot, route[route.length - 1]);
   if (!walk) return;
-
-  // Paver joints stay perpendicular to each segment of the real walk.
-  const joint = (a: Point, b: Point, t: number) => {
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const r = 7 / Math.max(1, Math.hypot(dx, dy));
-    graphic.moveTo(a.x + dx * t - dy * r, a.y + dy * t + dx * r);
-    graphic.lineTo(a.x + dx * t + dy * r, a.y + dy * t - dx * r);
-  };
-  for (let i = 1; i < points.length; i++) {
-    for (const t of [0.125, 0.375, 0.625, 0.875]) joint(points[i - 1], points[i], t);
+  const path: Point[] = [walk];
+  for (const p of route) if (!inLot(p, lot)) path.push(center(p));
+  drawArrivalPaving(g, snapshot, arrivalSections(path), "walk", finish, elevation);
+  plantBorders(g, snapshot, lot, path);
+  if (character === "walkup") return;
+  // Keep service upgrades in the reserved space. Skip the decoration at
+  // crowded corners or beside a crossing vehicle lane.
+  const { x, y, width, height } = lot;
+  const u = walk.x - x - walk.dx * .805, v = walk.y - y - walk.dy * .805;
+  if (drive && (drive.dx * walk.dx + drive.dy * walk.dy !== 0)) {
+    // At the end of the driving aisle, put both lamp posts *outside*
+    // the lot. A short or turning walk cannot safely take this canopy.
+    if (path.length < 3 || path[2].x !== walk.x + walk.dx * 1.5 || path[2].y !== walk.y + walk.dy * 1.5) return;
+    const out = { ...walk, distance: 0 };
+    const clear = arrivalClearance(snapshot.course, lot);
+    for (const d of [.05, .73, 1.42]) for (const s of [-.85, -.45, .45, .85]) {
+      const p = shift(out,d,s);
+      if (!clear(p) || path.slice(3).some(q => Math.hypot(q.x-p.x, q.y-p.y) < .85)) return;
+    }
+    drawEntrance(g, (a,b,z=0) => {
+      const p = groundPoint(snapshot, shift(out, b+.73, -a));
+      return { x:p.x, y:p.y-z };
+    }, 0, 0, character === "resort");
+    return;
   }
-  graphic.stroke({ width: 1.3, color: 0x806749, alpha: 0.6 });
-  if (entrance) drawEntrance(graphic, project, entrance.center, entrance.depth, character === "resort");
+  if (u < .84 || u > width - .84 || v < .69 || v > height - .69) return;
+  if (drive && Math.hypot(drive.x - x - u, drive.y - y - v) < 1.95) return;
+  if (bays.some(p => Math.abs(p.x-x-u) < 1.08 && Math.abs(p.y-y-v) < 1.13)) return;
+  const project = (a: number,b: number,z = 0) => {
+    const p = worldToIso(x+a,y+b,elevation,snapshot.rotation);
+    return { x:p.x, y:p.y-z };
+  };
+  if (!walk.dx) drawEntrance(g, project, u, v, character === "resort");
+  else drawEntrance(g, (a,b,z) => project(u+b,v-a,z), 0, 0, character === "resort");
+}
+
+/** Low border planting belongs to the access artwork. It never changes a
+ * lie or adds an obstacle. Leave edited ground and both approaches open. */
+function plantBorders(g: Graphics, snapshot: RenderSnapshot, lot: PropertyAsset, path: Point[]) {
+  if (snapshot.graphicsQuality === "low") return;
+  const clear = arrivalClearance(snapshot.course, lot);
+  const shrubs: Point[] = [];
+  function plant(x: number, y: number) {
+    if (path.some(p => Math.hypot(p.x-x,p.y-y) < .88)) return;
+    if (x > lot.x-.25 && y > lot.y-.25 && x < lot.x+lot.width+.25 && y < lot.y+lot.height+.25) return;
+    if (![-.23,.23].every(dx => [-.23,.23].every(dy => clear({x:x+dx,y:y+dy})))) return;
+    shrubs.push(groundPoint(snapshot,{x,y}));
+  }
+  const club = snapshot.course.buildings.find(b => b.type === "clubhouse");
+  if (club) {
+    const { w, d } = buildingSpec(club);
+    for (let i = -.75; i < w+1; i += .5) for (const j of [-1.06,d+1.06]) plant(club.x+i,club.y+j);
+    for (let j = -.5; j <= d+.5; j += .5) for (const i of [-1.06,w+1.06]) plant(club.x+i,club.y+j);
+  }
+  const walk = path[0];
+  for (let i = .25; i < lot.height; i += .5) for (const x of [lot.x-.38, lot.x+lot.width+.38]) {
+    if (Math.abs(x-walk.x) < 1.2) plant(x,lot.y+i);
+  }
+  for (let i = .25; i < lot.width; i += .5) for (const y of [lot.y-.38, lot.y+lot.height+.38]) {
+    if (Math.abs(y-walk.y) < 1.2 && Math.abs(lot.x+i-walk.x) < 2.4) plant(lot.x+i,y);
+  }
+  // Batch flecks by colour so the border stays cheap on a terrain edit.
+  const colors = [0x213923,0x344d23,0x496729,0x728c36,0x95ab4c,0xffe2a6,0xe8a543];
+  const flecks = colors.map(() => [] as Point[]);
+  for (const [i,p] of shrubs.entries()) {
+    const r = 6.6 + (i*31 % 7)*.37;
+    g.rect(p.x-r,p.y-r*.32,2*r,r*.66);
+    g.rect(p.x-r*.73,p.y-r*.84,r*1.46,r*.77);
+    for (let j = 0; j < 68; j++) {
+      const h = Math.imul(i*79+j*j+17*j,0x45d9f3b) >>> 0;
+      const a = (h & 255) * Math.PI/128, d = Math.sqrt((h >>> 8 & 255)/255);
+      const u = Math.cos(a)*d, v = Math.sin(a)*d;
+      const tone = i % 3 && j % 13 === 0 ? 5+j%2 : Math.max(0,Math.min(4,Math.round(1.55-v*2-u+(h>>>24)/220)));
+      flecks[tone].push({x:p.x+r*u,y:p.y+r*(v*.65-.55)});
+    }
+  }
+  if (!shrubs.length) return;
+  g.fill({color:0x243c1a,alpha:.72});
+  flecks.forEach((dots,i) => {
+    for (const p of dots) g.rect(p.x,p.y,i<5 ? 2.3 : 1.5,1.64);
+    if (dots.length) g.fill({color:colors[i]});
+  });
 }

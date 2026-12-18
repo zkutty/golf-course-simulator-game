@@ -7016,6 +7016,7 @@ export default function App() {
                 showObstacles={showObstacles}
                 golfersRef={live.golfersRef}
                 readLivePopulation={live.readLivePopulation}
+                readParkingClock={live.readParkingClock}
                 liveActive={live.liveActive}
                 onPickGolfer={live.selectGolfer}
                 selectedGolferId={live.selectedId}

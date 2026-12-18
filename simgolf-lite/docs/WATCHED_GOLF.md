@@ -85,3 +85,7 @@ The startup asset budget remains unchanged. PNG recompression preserves every de
 Use the integrated branch `codex/fairway-rhythm-1217` from base `5ebb4509`. It includes the playback, club and operations branches by cherry-pick. Applying the individual branches again would duplicate changes.
 
 At runtime revision `cf9a87e9`, the complete test run passed 427 files and 4,387 tests, with one skip. The production build passed, including 1,272,571 bytes of initial compressed transfer against a 1,310,720-byte cap. Localization checks passed. ESLint on the changed code reported three existing React effect dependency warnings in App.tsx and no errors. No hosted or device-farm checks were run.
+
+### Clubhouse access follow-up
+
+The revised starter entrance changes the fresh-course hashes in all nine profile rows. Four also move starter plantings to keep them off the new access route. Comparing the same seeds with only those two access assets and ten generated plantings removed gives identical state hashes for all nine. The modern aggregate is now `b0149bc1` and the historical aggregate is `9446ebaf`. The modern eight-day replay still yields `facc2bf5` with and without a reload. Campaign receipts and profile policies are unchanged. See the [arrival and Watch measurements](GROUNDS_REVIEW.md#clubhouse-access-and-parking-at-1).

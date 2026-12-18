@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { createNewGame } from "../gen/newGame";
 import type { GameSetup } from "../models/setup";
-import { isOwnedTile } from "../estate/estate";
+import { encodeTerrainBaseline, isOwnedTile } from "../estate/estate";
 import { applyPropertyCommand, normalizePropertyCourse, propertyAccessCapacity } from "./property";
-import { installStarterArrival, validateStarterArrival } from "./starterArrival";
+import { installStarterArrival, planStarterArrival, validateStarterArrival, type StarterArrivalPlan } from "./starterArrival";
 
 function setup(seed: number, theme: GameSetup["theme"]): GameSetup {
   return { mode: "sandbox", courseName: "Arrival Fixture", seed, theme, difficulty: "normal" };
+}
+
+function accessCells(plan: StarterArrivalPlan) {
+  const footprint = (rect: StarterArrivalPlan["parking"]) => Array.from({ length: rect.width * rect.height }, (_, i) => ({
+    x: rect.x + i % rect.width, y: rect.y + Math.floor(i / rect.width),
+  }));
+  return [...footprint(plan.parking), ...footprint(plan.roadFootprint), ...plan.driveway, ...plan.pedestrianRoute];
 }
 
 describe("ZK-775 starter arrival plan", () => {
@@ -29,6 +36,13 @@ describe("ZK-775 starter arrival plan", () => {
         expect(first.course.obstacles.some((obstacle) => obstacle.x === point.x && obstacle.y === point.y)).toBe(false);
       }
       expect(plan.driveway.length).toBeGreaterThan(1);
+      const entry = plan.driveway.at(-1)!;
+      const x = entry.x - plan.parking.x, y = entry.y - plan.parking.y;
+      expect((x === 0 || x === 5) ? y === 2 : (x === 2 || x === 3)).toBe(true);
+      const walk = new Set(plan.pedestrianRoute.map(p => p.y * first.course.width + p.x));
+      expect(plan.driveway.some(p => walk.has(p.y * first.course.width + p.x))).toBe(false);
+      expect(accessCells(plan).every(p =>
+        ["rough", "deep_rough"].includes(first.course.tiles[p.y * first.course.width + p.x]))).toBe(true);
       expect(plan.pedestrianRoute.at(-1)).toEqual(plan.clubhouseEntrance);
       expect(propertyAccessCapacity(first.course)).toBeGreaterThanOrEqual(40);
     }
@@ -143,5 +157,61 @@ describe("Starter entrance recovery", () => {
     expect(result.ok).toBe(true);
     expect(result.course.decorations).toBe(damaged.decorations);
     expect(validateStarterArrival(result.course).plan!.driveway).not.toContainEqual(point);
+  });
+});
+
+describe("Starter access on a developed course", () => {
+  it("keeps a saved forecourt open but routes new work around a hole painted across it", () => {
+    const { course } = createNewGame(setup(42, "parkland"));
+    const original = validateStarterArrival(course).plan!;
+    const assets = JSON.stringify(course.property);
+    const id = (p: { x: number; y: number }) => p.y * course.width + p.x;
+    // A busy test layout added holes on top of an existing drive and lot.
+    const cells = accessCells(original);
+    for (const [i, point] of cells.entries()) {
+      if (id(point) === id(original.clubhouseEntrance)) continue;
+      course.tiles[id(point)] = (["sand", "fairway", "green", "tee", "path", "waste_area"] as const)[i % 6];
+    }
+    expect(validateStarterArrival(course).plan).toEqual(original);
+    const revised = planStarterArrival(course)!;
+    expect(revised).not.toBeNull();
+    expect(accessCells(revised).every(p => ["rough", "deep_rough"].includes(course.tiles[id(p)]))).toBe(true);
+    expect(planStarterArrival(course)).toEqual(revised);
+    expect(JSON.stringify(course.property)).toBe(assets);
+    expect(validateStarterArrival(installStarterArrival(course)).plan).toEqual(revised);
+  });
+
+  it("keeps a clear walk square to the steps and respects another facility’s off-site route", () => {
+    const { course } = createNewGame(setup(424242, "parkland"));
+    const plan = planStarterArrival(course)!;
+    const point = plan.driveway[Math.floor(plan.driveway.length / 2)];
+    const practice = { ...course.property!.assets[0], kind: "driving_range" as const, id: "range", x: 4, y: 4,
+      route: { id: "range-route", points: [point] } };
+    course.property!.assets.push(practice);
+    const next = planStarterArrival(course)!;
+    expect(accessCells(next)).not.toContainEqual(point);
+    expect(next.pedestrianRoute.at(-2)).toEqual({ x: next.clubhouseEntrance.x, y: next.clubhouseEntrance.y + 1 });
+    for (const p of next.pedestrianRoute.slice(1)) {
+      expect(p.x < next.parking.x || p.x >= next.parking.x + next.parking.width
+        || p.y < next.parking.y || p.y >= next.parking.y + next.parking.height).toBe(true);
+    }
+  });
+
+  it("avoids alternating single-cell turns on the rolling Parkland approach", () => {
+    const { course } = createNewGame(setup(66, "parkland"));
+    const { driveway } = validateStarterArrival(course).plan!;
+    const axes = driveway.slice(1).map((p, i) => p.x === driveway[i].x ? "y" : "x");
+    expect(axes.slice(1).filter((axis, i) => axis !== axes[i]).length).toBeLessThanOrEqual(4);
+    expect(axes[0]).toBe(axes[1]);
+    expect(axes.at(-1)).toBe(axes.at(-2));
+  });
+
+  it("distinguishes natural desert ground from painted bunkers when there is no rough detour", () => {
+    const { course } = createNewGame(setup(7, "desert"));
+    course.tiles.fill("sand");
+    course.estate!.naturalBaseline.terrainRle = encodeTerrainBaseline(course.tiles);
+    expect(planStarterArrival(course)).not.toBeNull();
+    course.estate!.naturalBaseline.terrainRle = encodeTerrainBaseline(course.tiles.map(() => "rough" as const));
+    expect(planStarterArrival(course)).toBeNull();
   });
 });

@@ -63,3 +63,24 @@ git diff --check
 ```
 
 The focused tests live in `game/editor`, `game/models/buildingRemoval.test.ts`, `game/property`, `game/render` and `ui/renderer/scenes/propGround.test.ts` under `src`. The local recording bundle is separate from the game. Promote this commit after the fairway tree commit.
+
+## Clubhouse access and parking at 1×
+
+The comparison uses the same Stone Meadows 18-hole save, camera and entrance coordinates on `c241ad01` and the revised branch. The previous static parking pad made the drive hard to follow. The Parkland gravel starter lot now has a clear aisle, wheel stops, an opening in the kerb and a paved walk to the clubhouse steps. A gate, lamps and sign identify the entrance. Low planting yields to edited turf, buildings and obstacles. Other themes and upgraded surfaces keep their existing art.
+
+New layouts prefer a central approach on unoccupied ground. Across 256 generated starts the drive connected in every case, with no drive crossing the walk. In 248 cases the walk met the steps squarely. One Desert start had natural waste ground at the required doorstep. On the 18-hole study layout a fresh survey put the gate at (107,35) and parking at (105,61). All 27 drive cells and 11 walk cells were rough. Loading an existing save preserves its positions, including any old conflict with a subsequently painted hole. The new survey applies when creating a course or planning a reconnection.
+
+A small fleet illustrates a subset of tee bookings. Each represented party has one bay. Cars brake, steer in, and wait until the group finishes before reversing, stopping to change gear and leaving. Through traffic waits for departures to clear. The live clock controls both cars and golfers. Reduced motion shows parked vehicles. The art and timetable have no effect on fees, access capacity, group starts, scoring or pace rules.
+
+### Browser observations
+
+Chromium, High graphics, 1360 × 840, 1×. Frame intervals are from the Pixi ticker in separate runs with video recording off. The reviewed layout uses a straight approach from the east. A fixture supplied a completed-group timestamp to exercise a departure in the short recording. The automatic layout used the unmodified busy tee sheet. Each sample began with 28 golfers.
+
+| Scene | Seconds | Golfers at end | Mean FPS | 95th percentile frame | Longest frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Automatically placed entrance | 12.5 | 36 | 59.9 | 24.5 ms | 44.8 ms |
+| Arrival and departure on reviewed layout | 19.7 | 40 | 60.0 | 21.6 ms | 41.8 ms |
+| Watch first group, first second | 1 | 28 | 59.9 | 25.2 ms | 31.4 ms |
+| Watch first group, subsequent play | 28 | 32 | 60.0 | 22.5 ms | 38.9 ms |
+
+No sampled interval exceeded 50 ms. The original integration moved the car 0.676 tiles in one frame at the driveway joint. Accounting for the distance from the rear axle to the vehicle centre reduced the maximum to 0.035 tiles in the final unrecorded run. Pickup tests sample the turn at 120 Hz in both directions and all four orientations, with adjacent stalls occupied. The follow-camera check observed all ten swing poses, 757 distinct airborne positions in 757 samples and one four-player admission. These measurements describe this local scene and machine.

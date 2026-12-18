@@ -25,11 +25,11 @@ dirty-worktree field, so identical inputs produce identical bytes and digest.
 | Browser | 5 cases cover the 9-axis matrix, 6 campaign assignments, Classic takeover save/reload, keyboard tutorial launch, pointer first-hole authoring, pseudo-localized content, and 390 × 640 overlay containment. | This bounded workflow is not proof of a fully keyboard-accessible design, nor is automated Chromium a human accessibility, authenticity, device, or packaged-desktop review. |
 | Native-save | The native-shaped in-memory carrier hashes identically to current and browser carriers. | No physical desktop file picker, filesystem, packaged application, operating system, or device was exercised by this evidence. |
 
-The headless determinism hash is `0f18ca6b`. Certification code remains under
+The headless determinism hash is `9446ebaf`. Certification code remains under
 `src/game/testing/` and is not imported by the production runtime.
 The generated report SHA-256 digest is
-`8f94633ba2b65cb3f9e9dcfef3722ed9c6c1655cb5e140cd796abc75b2028ca9`.
-<!-- m65-report-digest:8f94633ba2b65cb3f9e9dcfef3722ed9c6c1655cb5e140cd796abc75b2028ca9 -->
+`d3ff6cf6abc3a8d53aaa5f0330b287b0819ee240dbdc72606b8e5380a6bf252b`.
+<!-- m65-report-digest:d3ff6cf6abc3a8d53aaa5f0330b287b0819ee240dbdc72606b8e5380a6bf252b -->
 
 ## Deferred human gates
 
