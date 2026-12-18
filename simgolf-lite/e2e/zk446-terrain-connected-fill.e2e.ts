@@ -61,8 +61,11 @@ test("ZK-446 Area brush commits one connected filled mask and round-trips it exa
   const before = await page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState());
   const beforeTerrainVersion = await page.evaluate(() => window.__coursecraftTest!.state().terrainVersion);
   const designDock = page.getByTestId("design-dock");
-  await designDock.getByRole("button", { name: "Expand design dock" }).click();
+  if (await designDock.getAttribute("data-collapsed") === "true") {
+    await designDock.getByRole("button", { name: "Expand design dock" }).click();
+  }
   await expect(designDock).toHaveAttribute("data-collapsed", "false");
+  await designDock.getByTestId("design-details").click();
   await designDock.getByTestId("design-tool-area").click();
   await expect(designDock.getByTestId("design-tool-area")).toHaveAttribute("aria-pressed", "true");
   await designDock.getByRole("tab", { name: "Terrain" }).click();
@@ -126,6 +129,10 @@ test("ZK-446 Area brush commits one connected filled mask and round-trips it exa
   const redone = await page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState());
   expect(featureSnapshot(redone)).toEqual(feature);
 
+  // Leave paint mode so the caddie can resume after the committed stroke.
+  await designDock.getByRole("tab", { name: "Nature" }).click();
+  await designDock.getByTestId("design-card-plant-parkland-oak").click();
+
   const announcement = page.locator('.sr-only[role="status"]');
   await expect(announcement).toHaveCount(1);
   const advisorLiveRegion = page.getByTestId("advisor-card").locator('[aria-live="polite"]');
@@ -179,6 +186,8 @@ test("ZK-446 Area brush commits one connected filled mask and round-trips it exa
     window.dispatchEvent(new CustomEvent("coursecraft-profile-change"));
   });
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.reducedMotion)).toBe("true");
+  const details = page.getByRole("button", { name: "Details", exact: true });
+  if (await details.getAttribute("aria-expanded") === "false") await details.click();
   await page.getByRole("button", { name: "Flyover", exact: true }).click();
   await expect(announcement).toHaveText("Flyover is disabled while reduced motion is on.");
   await page.keyboard.press("Escape");

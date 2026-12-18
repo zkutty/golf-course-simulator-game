@@ -7,222 +7,222 @@
     "initialCritical": 8
   },
   "public": {
-    "coreMiB": 0.69,
+    "coreMiB": 1.026,
     "bundles": {
       "parkland": {
         "high": {
-          "bytes": 3352150,
-          "mib": 3.197,
+          "bytes": 3670585,
+          "mib": 3.501,
           "frames": 237,
           "fields": 10,
           "pathMaterials": 2,
           "overlays": {},
-          "cumulativeResidencyBytes": 3352150,
-          "cumulativeResidencyMiB": 3.197
+          "cumulativeResidencyBytes": 3670585,
+          "cumulativeResidencyMiB": 3.501
         },
         "medium": {
-          "bytes": 2764940,
-          "mib": 2.637,
+          "bytes": 3083375,
+          "mib": 2.941,
           "frames": 226,
           "fields": 10,
           "pathMaterials": 2,
           "overlays": {},
-          "cumulativeResidencyBytes": 2764940,
-          "cumulativeResidencyMiB": 2.637
+          "cumulativeResidencyBytes": 3083375,
+          "cumulativeResidencyMiB": 2.941
         },
         "low": {
-          "bytes": 1956342,
-          "mib": 1.866,
+          "bytes": 2288163,
+          "mib": 2.182,
           "frames": 203,
           "fields": 0,
           "pathMaterials": 0,
           "overlays": {},
-          "cumulativeResidencyBytes": 1956342,
-          "cumulativeResidencyMiB": 1.866
+          "cumulativeResidencyBytes": 2288163,
+          "cumulativeResidencyMiB": 2.182
         }
       },
       "links": {
         "high": {
-          "bytes": 3400164,
-          "mib": 3.243,
+          "bytes": 3731156,
+          "mib": 3.558,
           "frames": 235,
           "fields": 10,
           "pathMaterials": 2,
           "overlays": {},
-          "cumulativeResidencyBytes": 3400164,
-          "cumulativeResidencyMiB": 3.243
+          "cumulativeResidencyBytes": 3731156,
+          "cumulativeResidencyMiB": 3.558
         },
         "medium": {
-          "bytes": 2808307,
-          "mib": 2.678,
+          "bytes": 3139299,
+          "mib": 2.994,
           "frames": 225,
           "fields": 10,
           "pathMaterials": 2,
           "overlays": {},
-          "cumulativeResidencyBytes": 2808307,
-          "cumulativeResidencyMiB": 2.678
+          "cumulativeResidencyBytes": 3139299,
+          "cumulativeResidencyMiB": 2.994
         },
         "low": {
-          "bytes": 2069464,
-          "mib": 1.974,
+          "bytes": 2403375,
+          "mib": 2.292,
           "frames": 203,
           "fields": 0,
           "pathMaterials": 0,
           "overlays": {},
-          "cumulativeResidencyBytes": 2069464,
-          "cumulativeResidencyMiB": 1.974
+          "cumulativeResidencyBytes": 2403375,
+          "cumulativeResidencyMiB": 2.292
         }
       },
       "desert": {
         "high": {
-          "bytes": 3409277,
-          "mib": 3.251,
+          "bytes": 3738944,
+          "mib": 3.566,
           "frames": 235,
           "fields": 10,
           "pathMaterials": 2,
           "overlays": {},
-          "cumulativeResidencyBytes": 3409277,
-          "cumulativeResidencyMiB": 3.251
+          "cumulativeResidencyBytes": 3738944,
+          "cumulativeResidencyMiB": 3.566
         },
         "medium": {
-          "bytes": 2810441,
-          "mib": 2.68,
+          "bytes": 3140108,
+          "mib": 2.995,
           "frames": 225,
           "fields": 10,
           "pathMaterials": 2,
           "overlays": {},
-          "cumulativeResidencyBytes": 2810441,
-          "cumulativeResidencyMiB": 2.68
+          "cumulativeResidencyBytes": 3140108,
+          "cumulativeResidencyMiB": 2.995
         },
         "low": {
-          "bytes": 2062506,
-          "mib": 1.967,
+          "bytes": 2395101,
+          "mib": 2.284,
           "frames": 203,
           "fields": 0,
           "pathMaterials": 0,
           "overlays": {},
-          "cumulativeResidencyBytes": 2062506,
-          "cumulativeResidencyMiB": 1.967
+          "cumulativeResidencyBytes": 2395101,
+          "cumulativeResidencyMiB": 2.284
         }
       }
     }
   },
   "dist": {
-    "coreMiB": 0.69,
+    "coreMiB": 1.026,
     "bundles": {
       "parkland": {
         "high": {
-          "bytes": 3352150,
-          "mib": 3.197,
+          "bytes": 3670585,
+          "mib": 3.501,
           "frames": 237,
           "fields": 10,
           "pathMaterials": 2,
           "overlays": {},
-          "cumulativeResidencyBytes": 3352150,
-          "cumulativeResidencyMiB": 3.197
+          "cumulativeResidencyBytes": 3670585,
+          "cumulativeResidencyMiB": 3.501
         },
         "medium": {
-          "bytes": 2764940,
-          "mib": 2.637,
+          "bytes": 3083375,
+          "mib": 2.941,
           "frames": 226,
           "fields": 10,
           "pathMaterials": 2,
           "overlays": {},
-          "cumulativeResidencyBytes": 2764940,
-          "cumulativeResidencyMiB": 2.637
+          "cumulativeResidencyBytes": 3083375,
+          "cumulativeResidencyMiB": 2.941
         },
         "low": {
-          "bytes": 1956342,
-          "mib": 1.866,
+          "bytes": 2288163,
+          "mib": 2.182,
           "frames": 203,
           "fields": 0,
           "pathMaterials": 0,
           "overlays": {},
-          "cumulativeResidencyBytes": 1956342,
-          "cumulativeResidencyMiB": 1.866
+          "cumulativeResidencyBytes": 2288163,
+          "cumulativeResidencyMiB": 2.182
         }
       },
       "links": {
         "high": {
-          "bytes": 3400164,
-          "mib": 3.243,
+          "bytes": 3731156,
+          "mib": 3.558,
           "frames": 235,
           "fields": 10,
           "pathMaterials": 2,
           "overlays": {},
-          "cumulativeResidencyBytes": 3400164,
-          "cumulativeResidencyMiB": 3.243
+          "cumulativeResidencyBytes": 3731156,
+          "cumulativeResidencyMiB": 3.558
         },
         "medium": {
-          "bytes": 2808307,
-          "mib": 2.678,
+          "bytes": 3139299,
+          "mib": 2.994,
           "frames": 225,
           "fields": 10,
           "pathMaterials": 2,
           "overlays": {},
-          "cumulativeResidencyBytes": 2808307,
-          "cumulativeResidencyMiB": 2.678
+          "cumulativeResidencyBytes": 3139299,
+          "cumulativeResidencyMiB": 2.994
         },
         "low": {
-          "bytes": 2069464,
-          "mib": 1.974,
+          "bytes": 2403375,
+          "mib": 2.292,
           "frames": 203,
           "fields": 0,
           "pathMaterials": 0,
           "overlays": {},
-          "cumulativeResidencyBytes": 2069464,
-          "cumulativeResidencyMiB": 1.974
+          "cumulativeResidencyBytes": 2403375,
+          "cumulativeResidencyMiB": 2.292
         }
       },
       "desert": {
         "high": {
-          "bytes": 3409277,
-          "mib": 3.251,
+          "bytes": 3738944,
+          "mib": 3.566,
           "frames": 235,
           "fields": 10,
           "pathMaterials": 2,
           "overlays": {},
-          "cumulativeResidencyBytes": 3409277,
-          "cumulativeResidencyMiB": 3.251
+          "cumulativeResidencyBytes": 3738944,
+          "cumulativeResidencyMiB": 3.566
         },
         "medium": {
-          "bytes": 2810441,
-          "mib": 2.68,
+          "bytes": 3140108,
+          "mib": 2.995,
           "frames": 225,
           "fields": 10,
           "pathMaterials": 2,
           "overlays": {},
-          "cumulativeResidencyBytes": 2810441,
-          "cumulativeResidencyMiB": 2.68
+          "cumulativeResidencyBytes": 3140108,
+          "cumulativeResidencyMiB": 2.995
         },
         "low": {
-          "bytes": 2062506,
-          "mib": 1.967,
+          "bytes": 2395101,
+          "mib": 2.284,
           "frames": 203,
           "fields": 0,
           "pathMaterials": 0,
           "overlays": {},
-          "cumulativeResidencyBytes": 2062506,
-          "cumulativeResidencyMiB": 1.967
+          "cumulativeResidencyBytes": 2395101,
+          "cumulativeResidencyMiB": 2.284
         }
       }
     }
   },
   "initialCritical": {
-    "bytes": 3666887,
-    "mib": 3.497,
+    "bytes": 3613882,
+    "mib": 3.446,
     "files": [
-      "assets/building-sites-B97MrCeF.js",
-      "assets/index-1_Npmv8T.js",
-      "assets/index-CTFEYrgK.css",
-      "assets/pixi-DVdddYTY.js",
-      "assets/property-assets-DW9w1IwJ.js",
+      "assets/building-sites-FeU6qsPY.js",
+      "assets/index-CBOjQxP5.css",
+      "assets/index-CGre302P.js",
+      "assets/messages-Btn60yKz.js",
+      "assets/pixi-BdurWAPk.js",
       "assets/react-CGmq1y7D.js",
-      "assets/vendor-CAfNi7eK.js",
-      "atlases/biomes/buildings-decor-parkland-high.4aa03218a96a.png",
-      "atlases/biomes/buildings-decor-parkland-high.755f5ce0a07c.json",
-      "atlases/biomes/core-golfers.b2d25a57f740.png",
-      "atlases/biomes/core-golfers.d9ce70a9ebcf.json",
+      "assets/vendor-BTRXVOTV.js",
+      "atlases/biomes/buildings-decor-parkland-high.6a54c2726515.png",
+      "atlases/biomes/buildings-decor-parkland-high.e06486cc338b.json",
+      "atlases/biomes/core-golfers.650faaf78f18.png",
+      "atlases/biomes/core-golfers.d1e715c55b1d.json",
       "atlases/biomes/field-parkland-high-deep_rough.258643c67ef7.png",
       "atlases/biomes/field-parkland-high-fairway.bb07a2ce6a56.png",
       "atlases/biomes/field-parkland-high-green.0e28f0bfc4bc.png",
@@ -234,8 +234,8 @@
       "atlases/biomes/field-parkland-high-water.7483ab151df9.png",
       "atlases/biomes/field-parkland-high-wetland.ce07377e3e06.png",
       "atlases/biomes/manifest.json",
-      "atlases/biomes/natural-props-parkland-high.5f53ac5c0850.png",
-      "atlases/biomes/natural-props-parkland-high.63c1c05b9bab.json",
+      "atlases/biomes/natural-props-parkland-high.790edd1d348b.png",
+      "atlases/biomes/natural-props-parkland-high.f63011462134.json",
       "atlases/biomes/path-material-parkland-high-edge.ca9783547183.png",
       "atlases/biomes/path-material-parkland-high-shoulder.1613671c4e4b.png",
       "atlases/biomes/terrain-details-parkland-high.2ba3cc79bf86.json",
@@ -244,6 +244,7 @@
       "atlases/biomes/terrain-parkland-high.8a236ca8d745.json",
       "icons/coursecraft-192.svg",
       "index.html",
+      "launch-recovery.js",
       "manifest.webmanifest",
       "sw.js"
     ]

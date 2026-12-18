@@ -14,8 +14,11 @@ test("M35 curved terrain authoring persists connected material intent", async ({
   }).toBe("game");
 
   const designDock = page.getByTestId("design-dock");
-  await designDock.getByRole("button", { name: "Expand design dock" }).click();
+  if (await designDock.getAttribute("data-collapsed") === "true") {
+    await designDock.getByRole("button", { name: "Expand design dock" }).click();
+  }
   await expect(designDock).toHaveAttribute("data-collapsed", "false");
+  await designDock.getByTestId("design-details").click();
   await designDock.getByTestId("design-tool-curve").click();
   await expect(designDock.getByTestId("design-tool-curve")).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Brush width").fill("5");

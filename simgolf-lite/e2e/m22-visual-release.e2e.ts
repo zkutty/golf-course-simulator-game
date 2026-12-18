@@ -33,7 +33,9 @@ test("M22 structures, furniture, crossings, rotations, and editor controls", asy
   expect(themeCaptures[1].equals(themeCaptures[2])).toBe(false);
 
   const designDock = page.getByTestId("design-dock");
-  await designDock.getByRole("button", { name: "Expand design dock" }).click();
+  if (await designDock.getAttribute("data-collapsed") === "true") {
+    await designDock.getByRole("button", { name: "Expand design dock" }).click();
+  }
   await expect(designDock).toHaveAttribute("data-collapsed", "false");
   await designDock.getByRole("tab", { name: "Nature" }).click();
   await expect(designDock.getByTestId("design-palette-nature")).toBeVisible();

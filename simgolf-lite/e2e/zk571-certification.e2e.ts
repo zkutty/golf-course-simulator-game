@@ -77,7 +77,9 @@ test("ZK-571 publishes a versioned machine-only screenshot/state matrix", async 
     const dock = page.getByTestId("design-dock");
     await expect(dock).toBeVisible();
     await expect(dock).toHaveAttribute("aria-label", /.+/);
-    await dock.getByRole("button", { name: "Expand design dock" }).click();
+    if (await dock.getAttribute("data-collapsed") === "true") {
+      await dock.getByRole("button", { name: "Expand design dock" }).click();
+    }
     await expect(dock).toHaveAttribute("data-collapsed", "false");
     expect(await dock.locator('[role="tab"]').count()).toBe(3);
     expect(await dock.locator('[role="tabpanel"]').count()).toBe(3);

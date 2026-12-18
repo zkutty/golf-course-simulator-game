@@ -20,8 +20,11 @@ test("ZK-460 painted areas retain authored material texture at overview and deta
 
   const initial = await page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}"));
   const designDock = page.getByTestId("design-dock");
-  await designDock.getByRole("button", { name: "Expand design dock" }).click();
+  if (await designDock.getAttribute("data-collapsed") === "true") {
+    await designDock.getByRole("button", { name: "Expand design dock" }).click();
+  }
   await expect(designDock).toHaveAttribute("data-collapsed", "false");
+  await designDock.getByTestId("design-details").click();
   await designDock.getByTestId("design-tool-area").click();
   await designDock.getByRole("tab", { name: "Terrain" }).click();
   await page.getByTestId("design-card-terrain-fairway").click();

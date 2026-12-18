@@ -26,8 +26,12 @@ test("single-cell bunker and natural detail render as organic landscape", async 
     window.__coursecraftTest!.m35Metrics().connectedRebuild.count
   ))).toBe(0);
 
-  await page.getByRole("button", { name: "Expand design dock" }).click();
-  await expect(page.getByTestId("design-dock")).toHaveAttribute("data-collapsed", "false");
+  const designDock = page.getByTestId("design-dock");
+  if (await designDock.getAttribute("data-collapsed") === "true") {
+    await designDock.getByRole("button", { name: "Expand design dock" }).click();
+  }
+  await expect(designDock).toHaveAttribute("data-collapsed", "false");
+  await designDock.getByTestId("design-details").click();
   await page.getByTestId("design-tool-curve").click();
   const width = page.getByLabel("Brush width");
   await width.focus();

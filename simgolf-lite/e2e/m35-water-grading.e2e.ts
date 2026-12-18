@@ -15,8 +15,12 @@ test("painting water automatically commits a flat excavated basin", async ({ pag
   }).toBe("game");
   await page.evaluate(() => window.__coursecraftTest?.setPaintCash(1_000_000));
 
-  await page.getByRole("button", { name: "Expand design dock" }).click();
-  await expect(page.getByTestId("design-dock")).toHaveAttribute("data-collapsed", "false");
+  const designDock = page.getByTestId("design-dock");
+  if (await designDock.getAttribute("data-collapsed") === "true") {
+    await designDock.getByRole("button", { name: "Expand design dock" }).click();
+  }
+  await expect(designDock).toHaveAttribute("data-collapsed", "false");
+  await designDock.getByTestId("design-details").click();
   await page.getByTestId("design-tool-spline").click();
   await page.getByLabel("Brush width").fill("9");
   await page.getByTestId("design-card-terrain-water").click();
@@ -112,7 +116,7 @@ test("painting water automatically commits a flat excavated basin", async ({ pag
   expect((await page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState())).obstacles)
     .toEqual(after.obstacles);
 
-  await page.getByTestId("design-dock").locator(".cc-design-toolbar strong").click();
+  await designDock.getByTestId("design-selection").click();
   await expect.poll(() => page.evaluate(() => document.activeElement?.matches(
     "input, textarea, select, button, a[href], [role='button'], [contenteditable='true']",
   ) ?? false)).toBe(false);

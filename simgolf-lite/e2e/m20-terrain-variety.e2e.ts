@@ -14,10 +14,13 @@ test("M20 surfaces, editor catalog, themes, rotations, and zoom detail", async (
     const canvas = page.locator(".cc-pixi-stage canvas");
     await expect(canvas).toBeVisible();
     const designDock = page.getByTestId("design-dock");
-    await designDock.getByRole("button", { name: "Expand design dock" }).click();
+    if (await designDock.getAttribute("data-collapsed") === "true") {
+      await designDock.getByRole("button", { name: "Expand design dock" }).click();
+    }
     await expect(designDock).toHaveAttribute("data-collapsed", "false");
     await designDock.getByRole("tab", { name: "Terrain" }).click();
     if (theme === "parkland") {
+      await designDock.getByTestId("design-more-surfaces").click();
       const terrainPalette = page.getByTestId("design-palette-terrain");
       await expect(terrainPalette.getByRole("option")).toHaveCount(10);
       await page.getByTestId("design-card-terrain-waste_area").click();
