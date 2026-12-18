@@ -246,6 +246,8 @@ test("accessible palettes, patterns, text scaling, and reduced motion apply live
     await test.info().attach(`terrain-${mode}`, { body: await page.screenshot(), contentType: "image/png" });
   }
 
+  const details = page.getByRole("button", { name: "Details", exact: true });
+  if (await details.getAttribute("aria-expanded") === "false") await details.click();
   await page.getByRole("button", { name: "Flyover" }).click();
   await expect(page.getByText("Flyover is disabled while reduced motion is on.")).toBeVisible();
 });

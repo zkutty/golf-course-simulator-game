@@ -51,6 +51,8 @@ async function _projectTile(page: Page, canvas: Locator, point: Point) {
 }
 
 async function beginFlyover(page: Page) {
+  const details = page.getByRole("button", { name: "Details", exact: true });
+  if (await details.getAttribute("aria-expanded") === "false") await details.click();
   const button = page.getByRole("button", { name: "Flyover", exact: true }).first();
   await expect(button).toBeVisible();
   await button.click();
