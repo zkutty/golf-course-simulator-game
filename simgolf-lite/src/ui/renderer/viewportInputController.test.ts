@@ -150,7 +150,7 @@ function keyEvent(key: string, code: string): Event {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("ViewportInputController", () => {
+describe("Practice camera framing", () => {
   it.each(([0, 90, 180, 270] as const).flatMap(rotation => [[344, 275], [912, 760]].map(
     ([width, height]) => ({ rotation, width, height }),
   )))('frames a practice tee, golfer and flag in the measured clear area at $rotation in $width×$height', ({ rotation, width, height }) => {
@@ -201,7 +201,9 @@ describe("ViewportInputController", () => {
     advance(500);
     expect(measure).not.toHaveBeenCalled();
   });
+});
 
+describe("ViewportInputController", () => {
   const puttFocus = { id: "putt-1", points: [
     { x: 18.5, y: 11.5, elevation: 0 }, { x: 20.5, y: 12.5, elevation: 0 },
   ] };
