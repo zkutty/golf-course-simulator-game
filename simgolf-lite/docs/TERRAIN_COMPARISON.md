@@ -43,10 +43,29 @@ The middle column distinguishes direct observations from palette samples and des
 
 The terrain list follows `src/game/models/types.ts` and `src/game/render/terrainPresentationPolicy.ts`. The main rendering references are `parklandMeadowTurf.ts`, `parklandComposable.ts`, `parklandFairwayTurf.ts`, `parklandGreenCollar.ts`, `parklandBankFinish.ts`, `terrainDetails.ts` and `pathMaterialCrossSection.ts` in `src/game/render`.
 
-## Rough preview and follow-up
+## Initial rough preview
 
-The local review package includes `Turf-study.png`, `Terrain-survey.png` and `Rough-concept.png`. In the preview a browser-only layer adds grouped dark roots and slanted olive tips to rough and deep rough. One repeating 512 × 512 texture covers 12 tiles per axis. It follows the projected terrain and uses mipmaps as the camera backs away. The game still uses the original turf.
+The local review package includes `Turf-study.png`, `Terrain-survey.png` and `Rough-concept.png`. In the preview a browser-only layer adds grouped dark roots and slanted olive tips to rough and deep rough. One repeating 512 × 512 texture covers 12 tiles per axis. It follows the projected terrain and uses mipmaps as the camera backs away. This was a browser experiment on the original build.
 
 At matched camera settings the same open patch rose from 0.57 to 3.44 in adjacent-pixel contrast at 1.45× zoom and from 0.73 to 2.71 at 1× zoom. Average brightness changed by less than one level. The center samples of fairway, green, water, sand and path were pixel-identical. During a separate 12-second Follow run with this layer enabled, 28 golfers at 1× simulation speed averaged 60.0 FPS after entry. The largest gap including entry was 26.2 ms. This is one local camera route on high quality, with the overlay already built.
 
-Start with the preview's level of grain. Feather it at the visible shoulders of curved paths and around greens, where the current cell mask exposes straight edges. Before release check the cost of rebuilding the extra mesh during edits, motion at lower detail settings, and all four rotations. The comparison does not establish a performance budget for other devices.
+## Parkland implementation and checks
+
+[ZK-1716](https://linear.app/zkutty/issue/ZK-1716) covers Standard High and Medium. The existing meadow worker builds four deterministic 256 × 256 ink textures. The atlas loader combines them with the original eight-tile cues, so they reuse the existing projected meshes and path underlay. Mipmaps soften the strokes at overview zoom. The larger 64-tile meadow patches remain visible underneath. There are no per-blade objects and no new grass mesh.
+
+- Rough uses paired roots and tips. Deep rough has longer, more closely grouped stems, with a lighter blend across the cut. Fairways and tees use a lower-contrast, shorter nap.
+- A feathered apron follows the outside of a joined green, respecting neighboring hazards and paths. The putting center and the walking surface of a curved path were unchanged in the fixed central samples.
+- Pale, separated rake passes cross the bunker floor. Sparse gravel varies in clusters across waste areas. Static color washes sit under existing water glints, and groups of small leaves leave open channels in the marsh.
+- The changes are visual. The game still uses its existing lie, price, movement, scoring, collision and save systems. Links and Desert retain their existing materials.
+
+### Matched results
+
+In the same 162 × 64 open-rough crop the mean adjacent brightness difference on High moved from 0.57 to 3.44 at 1.45× zoom and 0.73 to 2.62 at 1× zoom. Average brightness shifted by less than one level in both samples. Medium moved from 0.51 to 2.15 at 1.45×. All six Low crops matched. With motion disabled all twelve deuteranopia crops and all twelve patterned crops matched the previous renderer exactly.
+
+The browser survey checked all ten materials at the original bearing and repeated rough, green, path and bunker checks at the other three bearings. All 36 surveyed projections picked the intended tile. The editor browser test also checked painted bends, price, rotation and undo. A separate oak placement test returned identical 264 × 220 crops on rough and fairway after removal, panning away and back, and reloading High via Medium.
+
+In the 29-second Stone Meadows test from [Watch at 1×](WATCH_18_PERFORMANCE.md), a field of 28 grew to 32. The new turf averaged 60.0 FPS after entry. The maximum gap during entry was 30.7 ms and the maximum afterward was 38.3 ms. After refining gravel, a second run averaged 59.8 FPS after entry with a 28.3 ms maximum entry gap and 42.8 ms maximum afterward. Both runs showed all ten poses in the first swing and 757 distinct visible airborne position samples for the selected golfer. Timings used the Pixi ticker with recording disabled. The separate movie pairs the same shot, with the old turf on the left.
+
+Edits still cause individual long frames. On the smaller [live editing fixture](LIVE_EDIT_PERFORMANCE.md), a watched 7-iron showed 99.4 and 88.6 ms maximum gaps during oak placement and removal. The 34-object burst measured 166.9 and 147.9 ms. The earlier recorded maxima were 98.5 and 96.0 ms for the oak, and 189.6 and 153.7 ms for the burst. These single repeats show a similar order of cost. They do not establish an improvement to editing performance. The test restored the original object counts and every rendered airborne sample remained visible and distinct.
+
+The evidence package includes `Parkland-grass.png`, `Parkland-hazards.png`, `Parkland-in-motion.mp4`, matched images, raw traces and the test harness. Results cover this local Chromium configuration. Check mobile GPU cost and texture repetition during longer pans before extending the treatment to other biomes.
