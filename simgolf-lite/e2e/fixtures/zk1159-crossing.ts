@@ -1,5 +1,6 @@
 import * as PIXI from "pixi.js";
-import type { IsoRotation } from "../../src/game/render/iso";
+import type { LandTheme, Point } from "../../src/game/models/types";
+import { worldToIso, type IsoRotation } from "../../src/game/render/iso";
 
 // The accepted 380223d6 decks use vectors instead of a single billboard.
 // Pin their exact projected vertices, colors, line widths, shadow and depth.
@@ -22,6 +23,33 @@ type Layer = "deck" | "shadow";
 type Command = [Layer, "poly", number[]] | [Layer, "moveTo" | "lineTo", number, number]
   | [Layer, "fill" | "stroke", { color: number; width?: number; alpha?: number }];
 
+interface CrossingGround {
+  tiles: readonly Point[];
+  theme: LandTheme;
+  quality: "high" | "medium" | "low";
+}
+
+function verifyBanks(kind: keyof typeof expected, rotation: IsoRotation, ground: CrossingGround, commands: Command[]) {
+  const { tiles, theme, quality } = ground;
+  const color = theme === "desert" ? 0xcaab79 : theme === "links" ? 0xaba68c : 0xb69f7e;
+  const faces = commands.flatMap((command, index) => command[1] === "fill" ? [commands.slice(index - 4, index + 1)] : []);
+  const commandsPerBank = quality === "low" ? 23 : kind === "bridge" ? 35 : 59;
+  if (faces.length !== 2 || commands.length !== 2 * commandsPerBank || commands.some(([layer]) => layer !== "shadow")) {
+    throw new Error(`${kind}: expected two bank faces and ${2 * commandsPerBank} shadow commands at ${rotation}°/${quality}, got ${faces.length} and ${commands.length}`);
+  }
+  for (const [side, [bank, inward]] of [[tiles[0], tiles[1]], [tiles.at(-1)!, tiles.at(-2)!]].entries()) {
+    const dx = bank.x - inward.x;
+    const dy = bank.y - inward.y;
+    const points = [[-.15, -.42], [.45, -.29], [.45, .29], [-.15, .42]];
+    const face: Command[] = points.map(([advance, lateral], index) => {
+      const p = worldToIso(bank.x + .5 + advance * dx - lateral * dy, bank.y + .5 + advance * dy + lateral * dx, 0, rotation);
+      return ["shadow", index === 0 ? "moveTo" : "lineTo", p.x, p.y];
+    });
+    face.push(["shadow", "fill", { color, alpha: .95 }]);
+    if (JSON.stringify(faces[side]) !== JSON.stringify(face)) throw new Error(`${kind}: misplaced bank ${side + 1} at ${rotation}°`);
+  }
+}
+
 export function crossingCapture() {
   const instructions: Command[] = [];
   let deck: PIXI.Graphics;
@@ -42,16 +70,22 @@ export function crossingCapture() {
     return graphics;
   }
 
-  async function verify(kind: keyof typeof expected, rotation: IsoRotation, objects: PIXI.Container, decals: PIXI.Container) {
+  async function verify(kind: keyof typeof expected, rotation: IsoRotation, objects: PIXI.Container, decals: PIXI.Container, ground: CrossingGround) {
     if (deck !== objects.children[0] || shadow !== decals.children[0] || deck.x || deck.y || shadow.x || shadow.y) {
       throw new Error(kind + ": incorrect crossing or shadow owner/position");
     }
+    // The dry approaches are painted first. The deck's cast-shadow polygon
+    // starts the original command sequence pinned by the digest below.
+    const castShadow = instructions.findIndex(([layer, action]) => layer === "shadow" && action === "poly");
+    if (castShadow < 0) throw new Error(`${kind}: missing cast-shadow polygon`);
+    const approachCommands = instructions.splice(0, castShadow);
+    verifyBanks(kind, rotation, ground, approachCommands);
     const commands = instructions.splice(0);
     const bytes = new TextEncoder().encode(JSON.stringify([deck.zIndex, commands]));
     const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
       byte => byte.toString(16).padStart(2, "0")).join("");
     if (digest !== expected[kind][rotation / 90]) throw new Error(kind + ": changed crossing geometry " + digest);
-    return { deck, shadow, commands, digest };
+    return { deck, shadow, commands, digest, approachCommands: approachCommands.length };
   }
   return { createGraphics, verify };
 }

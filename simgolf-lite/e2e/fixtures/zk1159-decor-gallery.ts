@@ -1,8 +1,9 @@
 import * as PIXI from "pixi.js";
 import { DEFAULT_STATE } from "../../src/game/gameState";
-import { DECORATION_KINDS } from "../../src/game/models/decorations";
-import type { Course, LandTheme } from "../../src/game/models/types";
+import { DECORATION_KINDS, decorationTiles } from "../../src/game/models/decorations";
+import type { Course, Decoration, DecorationKind, LandTheme } from "../../src/game/models/types";
 import { seasonalVisualState } from "../../src/game/presentation/seasonalVisualState";
+import { TILE_W, worldToIso } from "../../src/game/render/iso";
 import { createStructuresPropsSceneSystem } from "../../src/ui/renderer/scenes/structuresPropsScene";
 import type { RenderSnapshot } from "../../src/ui/renderer/RenderSnapshot";
 import { crossingCapture, crossingMask } from "./zk1159-crossing";
@@ -22,6 +23,21 @@ const cells = DECORATION_KINDS.map((kind, index) => {
   return { kind, cell, objects, decals, crossing, system: createStructuresPropsSceneSystem(objects, decals, undefined, crossing) };
 });
 const images = new Map<string, HTMLCanvasElement>();
+
+// Approved billboard anchors and shadow centers in logical pixels below the
+// projected tile center. Named planting scales can vary with the season.
+const billboardContacts = {
+  fence: { sprite: 9, shadow: 2, width: .73 },
+  bench: { sprite: 16, shadow: 11, width: .62 },
+  tee_sign: { sprite: 9, shadow: 2, width: .56 },
+  lamp: { sprite: 5, shadow: 2, width: .48 },
+  bin: { sprite: 5, shadow: 2, width: .20 },
+  parked_cart: { sprite: 16, shadow: 2, width: 1.05 },
+  flower_bed: { sprite: 16, shadow: 2, width: null },
+  planter: { sprite: 12, shadow: 2, width: null },
+  ornamental_feature: { sprite: 16, shadow: 2, width: null },
+} satisfies Record<Exclude<DecorationKind, "bridge" | "boardwalk">, { sprite: number; shadow: number; width: number | null }>;
+
 async function sourceMask(frame: string) {
   if (!images.has(frame)) {
     const image = new Image();image.src = `/src/assets/sprites/${frame}.png`;await image.decode();
@@ -71,7 +87,19 @@ async function run(theme: LandTheme, quality: "high" | "medium" | "low", seasonI
   const records = [];
   for (const {kind, cell, objects, decals, crossing, system} of cells) {
     const previous = [...objects.children, ...decals.children];
-    const course: Course = { ...courseBase, decorations: [{kind, x: 8, y: 8, rotation: (rotation / 90) as 0 | 1 | 2 | 3, span: 3, origin: "player"}] };
+    const decoration: Decoration = {kind, x: 8, y: 8, rotation: (rotation / 90) as 0 | 1 | 2 | 3, span: 3, origin: "player"};
+    const span = crossing ? decorationTiles(decoration) : [];
+    const tiles = crossing ? [...courseBase.tiles] : courseBase.tiles;
+    if (crossing) {
+      for (const tile of span.slice(1, -1)) tiles[tile.y * courseBase.width + tile.x] = kind === "bridge" ? "water" : "wetland";
+      for (const [bank, inward] of [[span[0], span[1]], [span.at(-1)!, span.at(-2)!]]) {
+        tiles[bank.y * courseBase.width + bank.x] = "rough";
+        const outsideX = 2 * bank.x - inward.x;
+        const outsideY = 2 * bank.y - inward.y;
+        tiles[outsideY * courseBase.width + outsideX] = "rough";
+      }
+    }
+    const course: Course = { ...courseBase, tiles, decorations: [decoration] };
     const snapshot: RenderSnapshot = {
       course, obstacles: [], effectiveTiles: course.tiles, holes: [], draftTee: null, draftGreen: null, rotation, graphicsQuality: quality,
       seasonalVisualState: seasonal, colorVision: "standard", reducedMotion: true, animationsEnabled: false, showObstacles: true,
@@ -81,7 +109,7 @@ async function run(theme: LandTheme, quality: "high" | "medium" | "low", seasonI
     system.update!(snapshot);
     if(objects.children.length !== 1 || decals.children.length !== 1 || !previous.every(p => p.destroyed && p.parent === null)) throw new Error(`${kind}: native scene ownership failure`);
     if (kind === "bridge" || kind === "boardwalk") {
-      const { deck, shadow, commands, digest } = await crossing!.verify(kind, rotation, objects, decals);
+      const { deck, shadow, commands, digest, approachCommands } = await crossing!.verify(kind, rotation, objects, decals, { tiles: span, theme, quality });
       const bounds = deck.getLocalBounds();
       const cx = bounds.x + bounds.width / 2, cy = bounds.y + bounds.height / 2;
       objects.position.set(-cx, -cy); decals.position.copyFrom(objects.position);
@@ -110,12 +138,25 @@ async function run(theme: LandTheme, quality: "high" | "medium" | "low", seasonI
         crossingMask(context, commands, bounds, zoom, resolution);
         pixels = checkAlpha(kind, raster, mask, context.getImageData(0, 0, mask.width, mask.height).data);
       }
-      records.push({ kind, anchor: { x: cx, y: cy }, shadow: { x: shadow.x, y: shadow.y }, digest, atlasPixels, ...pixels });
+      records.push({ kind, anchor: { x: cx, y: cy }, shadow: { x: shadow.x, y: shadow.y }, digest, approachCommands, atlasPixels, ...pixels });
       continue;
     }
     const sprite = objects.children[0] as PIXI.Sprite;
     const shadow = decals.children[0];
-    if(sprite.anchor.x !== 0.5 || sprite.anchor.y !== 1 || shadow.x !== sprite.x + 3 || shadow.y !== sprite.y - 14) throw new Error(`${kind}: native ground anchor or shadow failure`);
+    const center = worldToIso(8.5, 8.5, 0, rotation);
+    const contact = billboardContacts[kind];
+    if (sprite.anchor.x !== .5 || sprite.anchor.y !== 1 || sprite.x !== center.x || sprite.y !== center.y + contact.sprite
+      || shadow.x !== center.x + 3 || shadow.y !== center.y + contact.shadow) {
+      throw new Error(`${kind}: native ground anchor or shadow failure at ${rotation}°`);
+    }
+    const contactBounds = shadow.getLocalBounds();
+    if (!(contactBounds.minX < 0 && contactBounds.maxX > 0 && contactBounds.minY < 0 && contactBounds.maxY > 0)) {
+      throw new Error(`${kind}: shadow has no ink at its ground contact`);
+    }
+    if (contact.width != null && (Math.abs(sprite.width - contact.width * TILE_W) > 1e-6
+      || Math.abs(sprite.height / sprite.width - sprite.texture.height / sprite.texture.width) > 1e-6)) {
+      throw new Error(`${kind}: native billboard scale or aspect ratio changed`);
+    }
     // Gallery parent translation does not alter authoritative object coordinates.
     objects.position.set(-sprite.x, -sprite.y);decals.position.copyFrom(objects.position);
     cell.scale.set(zoom);
