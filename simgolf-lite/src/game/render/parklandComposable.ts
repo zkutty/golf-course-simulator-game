@@ -1,3 +1,4 @@
+import { bladeGeometry, buildBladeAtlas, BLADE_WIDTH, BLADE_HEIGHT } from "./parklandBlades";
 import { buildGrassInks, GRASS_CUTS, GRASS_SIZE } from "./parklandGrass";
 import { groundProjector } from "./parklandGroundGeometry";
 import { fairwayUnderSand } from "./parklandBankFinish";
@@ -760,7 +761,7 @@ function fairwayFinishTexture(role: "mowing" | "collar" | "meadow" | "green-coll
 
 let meadowFinishTexture: PIXI.Texture | null = null;
 let meadowPreparation: Promise<void> | null = null;
-type MeadowPixels = { pixels: Uint8Array; inks: ReturnType<typeof buildGrassInks> };
+type MeadowPixels = { pixels: Uint8Array; blades: Uint8Array; inks: ReturnType<typeof buildGrassInks> };
 let grassInks: MeadowPixels["inks"] | undefined;
 const texturedCuts = new WeakMap<PIXI.Texture, PIXI.Texture>();
 
@@ -822,6 +823,7 @@ export function prepareParklandMeadowTexture(): Promise<void> {
     worker.onmessage = ({ data }) => {
       release();
       if (data?.pixels instanceof Uint8Array && data.pixels.length === PARKLAND_MEADOW_TEXTURE_SIZE ** 2 * 4
+        && data.blades instanceof Uint8Array && data.blades.length === BLADE_WIDTH * BLADE_HEIGHT * 4
         && GRASS_CUTS.every(cut => data.inks?.[cut] instanceof Uint8ClampedArray
           && data.inks[cut].length === GRASS_SIZE ** 2 * 4)) resolve(data);
       else reject(new Error("Parkland meadow worker returned invalid pixels"));
@@ -834,13 +836,32 @@ export function prepareParklandMeadowTexture(): Promise<void> {
     worker.onerror = fail;
     worker.onmessageerror = fail;
     worker.postMessage({ kind: "meadow" });
-  }).catch(() => ({ pixels: buildParklandMeadowPixels(), inks: buildGrassInks() })).then(({ pixels, inks }) => {
+  }).catch(() => ({
+    pixels: buildParklandMeadowPixels(), inks: buildGrassInks(), blades: buildBladeAtlas(0),
+  })).then(({ pixels, inks, blades }) => {
     grassInks = inks;
+    bladeTexture(0, blades);
     if (!meadowFinishTexture || meadowFinishTexture.destroyed) {
       meadowFinishTexture = createMeadowFinishTexture(pixels);
     }
   }).finally(() => { meadowPreparation = null; });
   return meadowPreparation;
+}
+
+const bladeTextures = new Map<IsoRotation, PIXI.Texture>();
+
+function bladeTexture(rotation: IsoRotation, prepared?: Uint8Array) {
+  const cached = bladeTextures.get(rotation);
+  if (cached && !cached.destroyed) return cached;
+  const source = new PIXI.BufferImageSource({
+    resource: prepared ?? buildBladeAtlas(rotation), width: BLADE_WIDTH, height: BLADE_HEIGHT,
+    format: "rgba8unorm", alphaMode: "premultiplied-alpha", autoGenerateMipmaps: true,
+  });
+  source.style.scaleMode = "linear";
+  source.style.mipmapFilter = "linear";
+  const texture = new PIXI.Texture({ source });
+  bladeTextures.set(rotation, texture);
+  return texture;
 }
 
 function appendParklandMeadowFinish(
@@ -1170,6 +1191,16 @@ export function appendParklandComposablePresentation(
     finish.eventMode = "none";
     finish.label = "parkland-green-finish:collar";
     presentationLayer.addChild(finish);
+  }
+  if (standardColorVision && semanticFields && sources.quality !== "low") {
+    const blades = bladeGeometry(authoritativeTiles, course.width,
+      (x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation));
+    if (blades.indices.length) {
+      const grass = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(blades), texture: bladeTexture(rotation) });
+      grass.eventMode = "none";
+      grass.label = "parkland-standing-grass";
+      presentationLayer.addChild(grass);
+    }
   }
   if (orderedCues?.length === PARKLAND_COMPOSABLE_SEMANTICS.length) {
     const meshes: ParklandOrderedMesh[] = [];

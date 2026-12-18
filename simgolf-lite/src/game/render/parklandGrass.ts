@@ -35,35 +35,8 @@ export function grassInk(cut: GrassCut): Uint8ClampedArray {
       }
     }
   }
-  // Taller fans break up the fine undergrowth. In the isometric projection
-  // equal steps along both texture axes rise vertically, opposite steps spread
-  // the tips sideways. Wrap each stroke through mark just like the base ink.
-  if (!short) {
-    for (let i = 0; i < (deep ? 870 : 610); i++) {
-      const x = rand() * n, y = rand() * n;
-      const wind = .85 * Math.sin((x + 2 * y) * 2 * Math.PI / n) + (rand() - .5) * 2;
-      const stride = rand() < .32 ? -1 : 1;
-      const height = (deep ? 5.5 : 4) + rand() * (deep ? 4.2 : 3.2);
-      const stems = 2 + Math.floor(rand() * 3);
-      for (let j = 0; j < stems; j++) {
-        const spread = (j + rand() * .64) / stems - .5;
-        const root = rand() * 2.5;
-        const length = height * (.5 + .5 * rand() - .22 * Math.abs(spread));
-        const strength = .38 + .82 * rand();
-        const samples = Math.ceil(length * 1.6);
-        for (let k = 0; k <= samples; k++) {
-          const t = k / samples;
-          const side = spread * (2.5 + t * length * .52) + wind * t * t;
-          const rise = root + length * t;
-          const px = x + side - rise, py = y - stride * (side + rise);
-          mark(px - .8, py + stride * .8, -strength * (.82 - .52 * t));
-          mark(px, py, strength * (t < .22 ? -.85 : .42 + .9 * t));
-        }
-      }
-    }
-  }
   const pixels = new Uint8ClampedArray(n * n * 4);
-  const opacity = cut === "tee" ? .32 : short ? .24 : deep ? .90 : .82;
+  const opacity = cut === "tee" ? .32 : short ? .24 : deep ? .65 : .56;
   for (let i = 0; i < tones.length; i++) {
     const ink = tones[i] + (rand() - .5) * .48;
     const light = ink > 0;
@@ -71,7 +44,7 @@ export function grassInk(cut: GrassCut): Uint8ClampedArray {
     pixels[i * 4] = light ? (deep ? 178 : 185) : 22;
     pixels[i * 4 + 1] = light ? (deep ? 194 : 204) : 59;
     pixels[i * 4 + 2] = light ? 105 : 36;
-    pixels[i * 4 + 3] = opacity * Math.min(short ? 134 : 161, Math.abs(ink) * (light ? 110 : 118));
+    pixels[i * 4 + 3] = opacity * Math.min(134, Math.abs(ink) * (light ? 110 : 118));
   }
   return pixels;
 }
