@@ -1004,7 +1004,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
   // Builder destinations cover the cup during playback. Restore the plan for the next decision.
   const playingStroke = props.playerRound?.phase === "flight";
   const showShotPlan = props.showShotPlan && !playingStroke && !tracking;
-  const paceBottlenecks = playingStroke ? undefined : props.paceBottlenecks;
+  // Pace warnings draw a large ring around the active pin. A guest can
+  // still be putting while the Pro round waits for the player's next shot.
+  const followingPlay = tracking || (props.followSelected && props.selectedGolferId != null)
+    || (props.openingMarker && !props.openingMarker.complete);
+  const paceBottlenecks = playingStroke || followingPlay ? undefined : props.paceBottlenecks;
   const courseSceneComposition = courseSceneCompositionEntry?.[0] === course
     && courseSceneCompositionEntry[1] === worldSeed
     ? courseSceneCompositionEntry[2]
