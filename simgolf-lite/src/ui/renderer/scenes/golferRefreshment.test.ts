@@ -1,8 +1,22 @@
+import { vendorPose } from "./refreshmentHandoff";
 import { worldToIso } from "../../../game/render/iso";
 import { describe, expect, it } from "vitest";
 import { CUP_TRANSFER_PROGRESS, golferRefreshmentPose, handoffReach, handoffStep, practiceServiceProgress, serviceFrames } from "./golferRefreshment";
 
 describe("public golfer refreshment choreography", () => {
+  it("plants both feet with an empty hand while offering, then resumes the same stride", () => {
+    const walker = { dx: 1, dy: -1, moving: true };
+    expect(vendorPose(walker, 0, false, .39)).toMatchObject({ anim: "patrol", col: 3 });
+    const stopped = { ...walker, moving: false };
+    const idle = vendorPose(stopped, 0, false, .39);
+    expect(idle).toEqual({ anim: "serve", col: 8, row: 0, mirror: true });
+    expect(vendorPose(stopped, 0, false, .95)).toEqual(idle);
+    expect(vendorPose(walker, 0, true, .12)).toEqual(idle);
+    expect(vendorPose(stopped, 180, false, .39).mirror).toBe(false);
+    expect(vendorPose({ ...stopped, handoffProgress: .29 }, 0, false, .39).col).toBe(3);
+    expect(vendorPose({ ...stopped, handoffProgress: .30 }, 0, false, .39).col).toBe(4);
+  });
+
   it("transfers ownership on the same frame for both actors, including reduced motion", () => {
     expect(serviceFrames(.29999, false)).toEqual({ serve: 3, drink: 3 });
     expect(serviceFrames(.30, false)).toEqual({ serve: 4, drink: 4 });

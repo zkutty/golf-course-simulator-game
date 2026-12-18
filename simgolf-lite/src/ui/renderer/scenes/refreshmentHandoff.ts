@@ -84,6 +84,19 @@ export interface VendorPose {
   contact?: { x: number; y: number };
 }
 
+/** Keep the cooler on the far side of an offer. A stopped attendant
+ * settles into the empty-handed stance at the end of the service clip. */
+export function vendorPose(f: Pick<VendorPose, "dx" | "dy" | "moving" | "handoffProgress">,
+  rotation: IsoRotation, reduced: boolean, phase: number): GolferPose {
+  if (f.handoffProgress != null || f.moving === false || reduced) {
+    const col = f.handoffProgress == null ? GOLFER_ANIM_COLS.serve - 1
+      : serviceFrames(f.handoffProgress, reduced).serve;
+    return { anim: "serve", col, row: 0, mirror: worldToIso(f.dx, f.dy, 0, rotation).x > 0 };
+  }
+  const stride = Math.floor(phase * GOLFER_ANIM_COLS.patrol) % GOLFER_ANIM_COLS.patrol;
+  return { anim: "patrol", col: stride, ...octantRow(facingOctant(f.dx, f.dy, rotation)) };
+}
+
 /** The patrol and the golfers use the same authored faces, feet, sleeves
  * and gait. An insulated shoulder bag distinguishes staff at playing scale. */
 function staffSprites(id: string, shadow: Graphics, scale: number) {
@@ -103,19 +116,13 @@ function staffSprites(id: string, shadow: Graphics, scale: number) {
   let phase = 0, lastMs = 0;
   let lastPoint: { x: number; y: number } | null = null;
   function draw(f: VendorPose, rotation: IsoRotation, reduced: boolean, nowMs: number) {
-    const facing = facingOctant(f.dx, f.dy, rotation);
-    const dir = octantRow(facing);
     const moving = !reduced && f.moving !== false && f.handoffProgress == null;
     const point = { x: f.distance, y: 0 };
     const next = advanceGroundedWalkPhase(phase, lastPoint, point, moving ? "walk" : null, 1 / 1.05, nowMs - lastMs);
     if (!lastPoint || !moving || next !== phase) lastMs = nowMs;
     lastPoint = point;
     phase = next;
-    const stride = moving ? Math.floor(phase * GOLFER_ANIM_COLS.patrol) % GOLFER_ANIM_COLS.patrol : 2;
-    const pose: GolferPose = f.handoffProgress == null
-      ? { anim: "patrol", col: stride, ...dir }
-      : { anim: "serve", col: serviceFrames(f.handoffProgress, reduced).serve, row: 0,
-        mirror: worldToIso(f.dx, f.dy, 0, rotation).x > 0 };
+    const pose = vendorPose(f, rotation, reduced, phase);
     const frame = golferFrameName(variant, pose, false);
     if (frame !== previous) {
       const a = getGolferFrame(frame), b = getGolferFrame(golferFrameName(variant, pose, true));
