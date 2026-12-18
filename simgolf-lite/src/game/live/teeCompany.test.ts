@@ -18,8 +18,8 @@ function course(): Course {
     holes: [{ id: "one", tee, green: { x: 34, y: 12 }, parMode: "MANUAL", parManual: 4 }],
     obstacles: [], buildings: [], yardsPerTile: 10, baseGreenFee: 40, condition: .8 };
 }
-function golfer(id: number, origin = tee, groupId = "a"): Golfer {
-  const end = { x: origin.x + 18, y: origin.y };
+function golfer(id: number, origin = tee, groupId = "a", heading = { x: 1, y: 0 }): Golfer {
+  const end = { x: origin.x + heading.x * 18, y: origin.y + heading.y * 18 };
   const at = (point: Point) => ({ point, heightYards: 0 });
   const motion = createRetainedShotMotion({
     identity: { shotId: `tee-${id}`, holeId: "one", shotNumber: 1, seed: id, club: "Driver", style: "standard", modelVersion: "club_styles_v1" },
@@ -38,9 +38,10 @@ function golfer(id: number, origin = tee, groupId = "a"): Golfer {
     holePar: [4], holeStrokes: [4], scoredHoles: 0, currentHole: 0, currentHoleId: "one", strokes: 0, scoreToPar: 0,
     mood: .7, thought: null, thoughtUntil: 0, finished: false, spent: 0, wallet: 0, purchasedSegmentIndexes: [] };
 }
-function fixture(origins: Point[] = [tee, tee, tee, tee], holeIndex = 0) {
+function fixture(origins: Point[] = [tee, tee, tee, tee], holeIndex = 0, heading = { x: 1, y: 0 }) {
   const ground = course();
-  const players = origins.map((p, i) => golfer(i + 1, p));
+  if (heading.x !== 1 || heading.y !== 0) ground.holes[0].green = { x: tee.x + heading.x * 18, y: tee.y + heading.y * 18 };
+  const players = origins.map((p, i) => golfer(i + 1, p, "a", heading));
   for (const g of players) for (const segment of g.segments) segment.holeIndex = holeIndex;
   stageGroupTurns(players);
   const initial = structuredClone(players);
@@ -55,6 +56,31 @@ function fixture(origins: Point[] = [tee, tee, tee, tee], holeIndex = 0) {
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
 describe("render-only tee company", () => {
+  it("uses the open side of a banked tee when the back and far edge are blocked", () => {
+    const ground = course();
+    const origin = { x: 27, y: 12 };
+    ground.holes[0].tee = origin;
+    ground.holes[0].green = { x: 12, y: 17 };
+    for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1], [1, -2], [1, 2]]) {
+      ground.tiles[(origin.y + dy) * ground.width + origin.x + dx] = "deep_rough";
+    }
+    const state = createLiveState(ground, DEFAULT_WORLD, 0);
+    state.golfers = [.24, .25, .24, .46].map((slope, index) => {
+      const player = golfer(index + 1, origin, "a", { x: -1, y: slope });
+      player.segments[0].from = player.pos = { x: origin.x - 5, y: origin.y + 5 };
+      player.segments[3].to = { x: origin.x - 13, y: origin.y };
+      return player;
+    });
+    stageGroupTurns(state.golfers);
+    for (const g of state.golfers) advanceGolfer(g, 1.5, .8);
+    const rows = liveRenderData(state, [], ground);
+    expect(rows.filter(r => r.teeCompany?.role === "waiting")).toHaveLength(3);
+    for (const r of rows.slice(1)) {
+      expect(companyPath(ground, origin, r)).toBe(true);
+      expect(distance(origin, r)).toBeGreaterThan(.8);
+    }
+  });
+
   it("holds three distinct companions off the actual tee and on safe ground", () => {
     const f = fixture();
     const rows = f.sample(1.5);
@@ -95,6 +121,30 @@ describe("render-only tee company", () => {
     }
   });
 
+  it("rejoins the outgoing lanes over several strides after the last drive", () => {
+    const f = fixture();
+    let previous = f.sample(7.001);
+    for (let tick = 701; tick < 760; tick++) {
+      const rows = f.sample(tick / 100 + .001);
+      for (const row of rows) {
+        const before = previous.find(r => r.id === row.id);
+        if (before?.segKind === "walk" && row.segKind === "walk") expect(distance(before, row), JSON.stringify({ tick, before, row })).toBeLessThan(.17);
+      }
+      previous = rows;
+    }
+  });
+
+  it("lets the first hitter leave the backward clear slot without rushing past the group", () => {
+    const f = fixture();
+    let previous = f.sample(7.001)[0];
+    for (let tick = 701; tick <= 800; tick++) {
+      const row = f.sample(tick / 100 + .001)[0];
+      expect(distance(previous, row), `departure tick ${tick}`).toBeLessThan(.125);
+      expect(row.teeCompany?.moving ?? true).toBe(true);
+      previous = row;
+    }
+  });
+
   it("keeps waiting and cleared silhouettes readable at all four camera rotations", () => {
     const f = fixture();
     const height = GOLFER_FRAME_H * GOLFER_DISPLAY_W / GOLFER_FRAME_W;
@@ -109,6 +159,38 @@ describe("render-only tee company", () => {
         }
       }
     }
+  });
+
+  it("keeps diagonal departures readable without a jump or a timing change", () => {
+    const f = fixture(undefined, 0, { x: .8, y: .6 });
+    const height = GOLFER_FRAME_H * GOLFER_DISPLAY_W / GOLFER_FRAME_W;
+    for (let minute = 1.01; minute < 6.99; minute += .025) {
+      const standing = f.sample(minute).filter(r => r.segKind !== "walk");
+      for (let i = 0; i < standing.length; i++) for (let j = i + 1; j < standing.length; j++) {
+        expect(distance(standing[i], standing[j]), `handoff ${minute}/${i}/${j}`).toBeGreaterThan(.55);
+      }
+    }
+    let stacked = 0, pairs = 0, previous = f.sample(7.001);
+    for (let tick = 701; tick <= 760; tick++) {
+      const rows = f.sample(tick / 100 + .001);
+      for (let i = 0; i < rows.length; i++) {
+        expect(distance(previous[i], rows[i]), `departure ${tick}/${i}`).toBeLessThan(.17);
+        expect(companyPath(f.ground, f.state.golfers[i].pos, rows[i])).toBe(true);
+      }
+      for (const rotation of ISO_ROTATIONS) {
+        const projected = rows.map(r => worldToIso(r.x, r.y, 0, rotation));
+        for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
+          const overlap = Math.max(0, GOLFER_DISPLAY_W - Math.abs(projected[i].x - projected[j].x))
+            * Math.max(0, height - Math.abs(projected[i].y - projected[j].y));
+          stacked += +(overlap > GOLFER_DISPLAY_W * height * .35); pairs++;
+        }
+      }
+      previous = rows;
+    }
+    expect(stacked / pairs).toBeLessThan(.025);
+    const authority = JSON.stringify(f.state);
+    liveRenderData(f.state, [], f.ground);
+    expect(JSON.stringify(f.state)).toBe(authority);
   });
 
   it("keeps split tees and their live balls at their booked origins", () => {

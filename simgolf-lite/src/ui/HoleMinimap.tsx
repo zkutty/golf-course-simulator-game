@@ -1,3 +1,4 @@
+import "./HoleMinimap.css";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Course, Hole, Point } from "../game/models/types";
 import type { GolferRenderData } from "../game/live/types";

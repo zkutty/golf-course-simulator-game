@@ -1,3 +1,4 @@
+import { smooth, pathClearOfPoint, distance as separation } from "./companyGeometry";
 import type { Course, Point } from "../models/types";
 import type { GolferRenderData, LiveState, Segment } from "./types";
 import { companyGround, companyPath } from "./companyGround";
@@ -21,27 +22,41 @@ interface TeeCompanyWindow {
 const teeCompanyWindows = new WeakMap<Segment[], TeeCompanyWindow[]>();
 interface TeeCompanySlots { waiting: Point; clearing: Point; onDeck: Point; onDeckPlanned: boolean; enabled: boolean }
 const teeCompanySlots = new WeakMap<Segment[], { course: Course; slots: Map<number, TeeCompanySlots> }>();
-const smooth = (value: number) => { const t = Math.max(0, Math.min(1, value)); return t * t * (3 - 2 * t); };
 function pointOnWalk(segment: Segment, t: number): Point {
   return { x: segment.from.x + (segment.to.x - segment.from.x) * t, y: segment.from.y + (segment.to.y - segment.from.y) * t };
 }
 // A walker joining the next tee needs room to turn into a waiting spot.
-// Sample the same extended arc when validating obstacles and when drawing.
-const joinLength = (segment: Segment, arrival: boolean) => arrival && segment.holeIndex > 0 ? 4.25 : 1.5;
-function walkBlend(segment: Segment, t: number, arrival: boolean): number {
-  const fraction = Math.min(1, joinLength(segment, arrival) / Math.max(.001, Math.hypot(segment.to.x - segment.from.x, segment.to.y - segment.from.y)));
-  return arrival ? smooth((t - 1 + fraction) / fraction) : 1 - smooth(t / fraction);
+// Release the backward stagger over several strides, while joining the
+// lateral walking lanes sooner. Extending both makes companions cross lanes.
+// Validate the same arc that is drawn.
+const joinLength = (segment: Segment, arrival: boolean, lateral = false) => arrival ? segment.holeIndex > 0 ? 4.25 : 1.5 : lateral ? 1.6 : 3.6;
+function walkBlend(segment: Segment, t: number, arrival: boolean, lateral = false): number {
+  const fraction = Math.min(1, joinLength(segment, arrival, lateral) / Math.max(.001, separation(segment.to, segment.from)));
+  const q = Math.max(0, Math.min(1, arrival ? (t - 1 + fraction) / fraction : t / fraction));
+  // Ease over the first/last 15%, keeping the longer middle at an even
+  // pace. A full smoothstep rushed a long tee offset in mid-stride.
+  const edge = .15, middle = 1 - edge;
+  const join = q < edge ? q * q / (2 * edge * middle)
+    : q > middle ? 1 - (1 - q) ** 2 / (2 * edge * middle) : (q - edge / 2) / middle;
+  return arrival ? join : 1 - join;
 }
-function blendedWalkPoint(segment: Segment, slot: Point, t: number, arrival: boolean): Point {
-  const p = pointOnWalk(segment, t), origin = arrival ? segment.to : segment.from;
+function blendedWalkPoint(segment: Segment, slot: Point, t: number, arrival: boolean, p = pointOnWalk(segment, t)): Point {
+  const origin = arrival ? segment.to : segment.from;
   const blend = walkBlend(segment, t, arrival);
-  return { x: p.x + (slot.x - origin.x) * blend, y: p.y + (slot.y - origin.y) * blend };
+  const offset = { x: slot.x - origin.x, y: slot.y - origin.y };
+  if (arrival) return { x: p.x + offset.x * blend, y: p.y + offset.y * blend };
+  const dx = segment.to.x - segment.from.x, dy = segment.to.y - segment.from.y;
+  const length = Math.hypot(dx, dy) || 1, forward = { x: dx / length, y: dy / length };
+  const along = offset.x * forward.x + offset.y * forward.y;
+  const side = walkBlend(segment, t, false, true);
+  return { x: p.x + forward.x * along * blend + (offset.x - forward.x * along) * side,
+    y: p.y + forward.y * along * blend + (offset.y - forward.y * along) * side };
 }
 /** Test the whole curved join, not just the tee-to-slot line. A safe slot can
  * still create a diagonal shortcut across water as its walking offset fades. */
 function safeWalkJoin(course: Course, segment: Segment | undefined, slot: Point, arrival: boolean): boolean {
   if (!segment || segment.kind !== "walk") return true;
-  const length = Math.hypot(segment.to.x - segment.from.x, segment.to.y - segment.from.y);
+  const length = separation(segment.to, segment.from);
   const span = Math.min(1, joinLength(segment, arrival) / Math.max(.001, length));
   const steps = Math.max(1, Math.ceil((Math.min(length, joinLength(segment, arrival)) + Math.hypot(slot.x - (arrival ? segment.to.x : segment.from.x), slot.y - (arrival ? segment.to.y : segment.from.y))) * 10));
   let previous = blendedWalkPoint(segment, slot, arrival ? 1 - span : 0, arrival);
@@ -54,16 +69,11 @@ function safeWalkJoin(course: Course, segment: Segment | undefined, slot: Point,
   }
   return true;
 }
-function pathClearOfPoint(from: Point, to: Point, point: Point, clearance: number): boolean {
-  const dx = to.x - from.x, dy = to.y - from.y, lengthSquared = dx * dx + dy * dy;
-  const t = lengthSquared > 0 ? Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.y - from.y) * dy) / lengthSquared)) : 0;
-  return Math.hypot(from.x + dx * t - point.x, from.y + dy * t - point.y) >= clearance;
-}
 function companyWindows(segments: Segment[]): TeeCompanyWindow[] {
   const cached = teeCompanyWindows.get(segments);
   if (cached) return cached;
   const windows: TeeCompanyWindow[] = [];
-  const same = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 1e-5;
+  const same = (a: Point, b: Point) => separation(a, b) < 1e-5;
   let flightStart = 0;
   for (let i = 1; i < segments.length; i++) {
     flightStart += segments[i - 1].dur;
@@ -109,6 +119,20 @@ export function applyTeeCompany(state: LiveState, out: GolferRenderData[], cours
     .filter(w => activeHoles.has(JSON.stringify([g.courseId, w.holeId])))
     .map(w => w.origin));
   const reservations: Point[] = [];
+  // Score the whole release in both isometric projections. Standing slots
+  // alone miss the moment diagonal walkers merge into their fairway lanes.
+  const departures: { window: TeeCompanyWindow; segment: Segment; clearing: Point }[] = [];
+  const departureOverlap = (segment: Segment, slot: Point, peer: typeof departures[number]) => {
+    let score = 0;
+    for (let stride = 0; stride <= 3.6; stride += .3) {
+      const a = blendedWalkPoint(segment, slot, Math.min(1, stride / Math.max(.001, separation(segment.from, segment.to))), false);
+      const b = blendedWalkPoint(peer.segment, peer.clearing, Math.min(1, stride / Math.max(.001, separation(peer.segment.from, peer.segment.to))), false);
+      const x = Math.abs(a.x - b.x + a.y - b.y), y = Math.abs(a.x - b.x - a.y + b.y);
+      score += Math.max(0, 26 - x * 32) * Math.max(0, 39 - y * 16)
+        + Math.max(0, 26 - y * 32) * Math.max(0, 39 - x * 16);
+    }
+    return score;
+  };
   const layouts = records.map(record => {
     const { golfer, window } = record;
     let cache = teeCompanySlots.get(golfer.segments);
@@ -120,7 +144,10 @@ export function applyTeeCompany(state: LiveState, out: GolferRenderData[], cours
     if (cached) {
       if (cached.enabled) {
         if (window.waiting >= 0) reservations.push(cached.waiting);
-        if (window.clearing >= 0) reservations.push(cached.clearing);
+        if (window.clearing >= 0) {
+          reservations.push(cached.clearing);
+          if (window.departure >= 0) departures.push({ window, segment: golfer.segments[window.departure], clearing: cached.clearing });
+        }
       }
       return { ...record, ...cached };
     }
@@ -141,22 +168,42 @@ export function applyTeeCompany(state: LiveState, out: GolferRenderData[], cours
       const [preferredBack, preferredSide] = (sign > 0 ? waitingFan : clearingFan)[rank % 4];
       // A forward tee can sit directly across the preferred line. Try a
       // shorter side step before sending the player farther back.
-      for (const [back, across] of [[preferredBack, preferredSide], [.18, 1.12],
-        [.4, 2.14], [1.15, .48], [preferredBack + .7, preferredSide], [preferredBack + 1.4, preferredSide]]) {
+      const hole = course.holes[golfer.segments[window.flight].holeIndex];
+      const hx = hole?.green ? hole.green.x - window.origin.x : 0, hy = hole?.green ? hole.green.y - window.origin.y : 0;
+      // Earlier hitters have a full following turn to settle. Preserve the
+      // familiar clear fan for the final handoff before the group departs.
+      const diagonal = rank < cohort.length - 2 && sign < 0 && window.departure >= 0 && Math.abs(hx * hy) / Math.max(.001, hx * hx + hy * hy) > .2;
+      const peers = departures.filter(p => p.window.holeId === window.holeId);
+      let best: Point | null = null, bestScore = Infinity;
+      // Compact and slightly forward side steps fit a narrow diagonal tee
+      // without forcing every cleared player into the same backward fan.
+      const options = diagonal ? [[.5, .9], [.9, 1.6], [1.6, .9], [1.6, 1.6],
+        [2.2, .6], [.6, 2.2], [2.2, 1.2], [1.2, 2.2], [.3, 1.8], [.3, 1.1],
+        [1.2, .4], [2.4, .3], [.4, 2.4], [-.3, 1.2], [-.3, 1.8]] : [];
+      for (const [back, across] of [[preferredBack, preferredSide], ...options, [.18, 1.12],
+        [.4, 2.14], [1.15, .48], [preferredBack + .7, preferredSide], [preferredBack + 1.4, preferredSide],
+        // On a banked tee the back edge can be entirely blocked. Try
+        // the open side, keeping at least a tile clear of the shot line.
+        [-.35, 1.2], [-.55, 2.1], [-.9, 1.5], [-1.25, 2.15], [-1.25, 1.1]]) {
         for (const direction of [sign, -sign]) {
           const candidate = { x: window.origin.x - f.x * back + side.x * direction * across,
             y: window.origin.y - f.y * back + side.y * direction * across };
-          if (origins.some(origin => Math.hypot(origin.x - candidate.x, origin.y - candidate.y) < .8)
-            || reservations.some(p => Math.hypot(p.x - candidate.x, p.y - candidate.y) < .82)
-            || origins.some(origin => Math.hypot(origin.x - window.origin.x, origin.y - window.origin.y) > 1e-5
+          if (origins.some(origin => separation(origin, candidate) < .8)
+            || reservations.some(p => separation(p, candidate) < .82)
+            || origins.some(origin => separation(origin, window.origin) > 1e-5
               && !pathClearOfPoint(window.origin, candidate, origin, .8))
             || !companyPath(course, window.origin, candidate)
             || !safeWalkJoin(course, golfer.segments[sign > 0 ? window.arrival : window.departure], candidate, sign > 0)) continue;
-          reservations.push(candidate);
-          return candidate;
+          if (!diagonal) { reservations.push(candidate); return candidate; }
+          const score = peers.reduce((sum, peer) => sum + departureOverlap(golfer.segments[window.departure], candidate, peer), 0);
+          if (score < bestScore) { best = candidate; bestScore = score; }
         }
       }
-      return null;
+      if (best) {
+        reservations.push(best);
+        departures.push({ window, segment: golfer.segments[window.departure], clearing: best });
+      }
+      return best;
     };
     const waiting = window.waiting >= 0 ? slot(1) : window.origin;
     const clearing = window.clearing >= 0 ? slot(-1) : window.origin;
@@ -183,7 +230,7 @@ export function applyTeeCompany(state: LiveState, out: GolferRenderData[], cours
       return [other.waiting, other.clearing];
     });
     const safe = (from: Point, to: Point) => companyPath(course, from, to)
-      && origins.every(origin => Math.hypot(origin.x - window.origin.x, origin.y - window.origin.y) < 1e-5 || pathClearOfPoint(from, to, origin, .8))
+      && origins.every(origin => separation(origin, window.origin) < 1e-5 || pathClearOfPoint(from, to, origin, .8))
       && occupied.every(p => pathClearOfPoint(from, to, p, .65));
     for (const [back, lateral] of [[.15, 1.1], [.4, 1.1], [.15, .85], [.6, .9]]) {
       const nearby = { x: window.origin.x - window.forward.x * back + side.x * direction * lateral,
@@ -212,7 +259,7 @@ export function applyTeeCompany(state: LiveState, out: GolferRenderData[], cours
       to = { x: walker.x + waiting.x - window.origin.x, y: walker.y + waiting.y - window.origin.y };
       progress = walkBlend(segment, t, true); role = "approaching";
     } else if (golfer.segIndex === window.waiting) {
-      const approach = Math.min(segment.dur * .45, Math.max(.2, Math.hypot(onDeck.x - waiting.x, onDeck.y - waiting.y) * LIVE.pace.walkPerTile));
+      const approach = Math.min(segment.dur * .45, Math.max(.2, separation(onDeck, waiting) * LIVE.pace.walkPerTile));
       from = waiting; to = onDeck;
       progress = smooth((golfer.segElapsed - segment.dur + approach) / approach);
       role = progress > 0 ? "approaching" : "waiting";
@@ -228,13 +275,15 @@ export function applyTeeCompany(state: LiveState, out: GolferRenderData[], cours
       addressT = Math.max(0, (golfer.segElapsed - handoff) / (segment.dur - handoff));
     } else if (golfer.segIndex === window.clearing) {
       from = window.origin; to = clearing;
-      const duration = Math.max(.11, Math.hypot(clearing.x - window.origin.x, clearing.y - window.origin.y) * LIVE.pace.walkPerTile);
+      const duration = Math.max(.11, separation(clearing, window.origin) * LIVE.pace.walkPerTile);
       progress = smooth(golfer.segElapsed / Math.min(duration, segment.dur)); role = "clearing";
     } else if (golfer.segIndex === window.departure && window.clearing >= 0) {
       if (walkBlend(segment, t, false) === 0) continue;
-      from = { x: golfer.pos.x + clearing.x - window.origin.x, y: golfer.pos.y + clearing.y - window.origin.y };
-      to = { x: render.x, y: render.y };
-      progress = 1 - walkBlend(segment, t, false); role = "clearing";
+      const point = blendedWalkPoint(segment, clearing, t, false, golfer.pos);
+      const lane = 1 - walkBlend(segment, t, false, true);
+      from = point;
+      to = { x: point.x + (render.x - golfer.pos.x) * lane, y: point.y + (render.y - golfer.pos.y) * lane };
+      progress = 1; role = "clearing";
     }
     if (!from || !to) continue;
     render.x = from.x + (to.x - from.x) * progress;
@@ -245,8 +294,9 @@ export function applyTeeCompany(state: LiveState, out: GolferRenderData[], cours
       const point = blendedWalkPoint(segment, golfer.segIndex === window.arrival ? waiting : clearing, t, golfer.segIndex === window.arrival);
       render.x = point.x; render.y = point.y;
     }
-    const moving = role !== "addressing" && Math.hypot(to.x - from.x, to.y - from.y) > 1e-5
-      && (golfer.segIndex === window.arrival || golfer.segIndex === window.departure || progress > 0 && progress < 1);
+    const moving = role !== "addressing" && (segment.kind === "walk"
+      ? separation(segment.to, segment.from) > 1e-5
+      : separation(to, from) > 1e-5 && progress > 0 && progress < 1);
     render.teeCompany = { role, moving, addressT };
     if (moving) {
       // Actual walks keep their forward travel as the lateral lane blends.

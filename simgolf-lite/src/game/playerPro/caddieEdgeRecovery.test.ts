@@ -58,4 +58,27 @@ describe("bounded unseeded caddie edge recovery", () => {
     expect(current.ball.y).toBeGreaterThanOrEqual(0);
     expect(current.penalties - round.penalties).toBeLessThanOrEqual(1);
   });
+
+  it("searches a local lofted escape when a bank blocks every long centerline", () => {
+    const fixture = edgeLie();
+    const skills: PlayerProSkills = { power: 65, driving: 65, irons: 65, shortGame: 65, putting: 65, recovery: 65 };
+    // Retained Pro-Am compaction-proof lie: no tree is close enough to
+    // trigger a radial escape, yet a full Chip aimed at the pin stalls here.
+    const round: PlayerPlayableRound = { ...fixture.round, id: "zk734-compaction-proof",
+      currentHoleIndex: 7, ball: { x: 101.5, y: 29.5 }, lie: "rough", rngSeed: 3535425858, rngCursor: 174,
+      course: { ...fixture.round.course, distanceProfile: freezeProfileCalibration(skills) } };
+    const before = structuredClone(round);
+    const selection = caddieRecommendation(round, skills);
+    const pending = commitPlayerShot(round, skills, selection);
+    expect(pending.phase).toBe("flight");
+    expect(pending.pendingShot!.sharedOutcome!.collision.kind).toBe("none");
+    expect(pending.pendingShot!.penaltyStrokes).toBe(0);
+    expect(Math.hypot(pending.pendingShot!.rest.x - round.ball.x, pending.pendingShot!.rest.y - round.ball.y)).toBeGreaterThan(1);
+    expect(pending.pendingShot!.rest).toEqual(pending.pendingShot!.sharedOutcome!.physicalRest);
+    expect(round).toEqual(before);
+    for (const [rngSeed, rngCursor] of [[1, 0], [42, 100]]) {
+      expect(caddieRecommendation({ ...round, shots: [], rngSeed, rngCursor }, skills)).toEqual(selection);
+    }
+  });
+
 });

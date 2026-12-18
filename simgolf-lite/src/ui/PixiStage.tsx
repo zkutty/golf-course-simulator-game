@@ -190,7 +190,7 @@ import {
   createSurfaceCareSceneSystem,
   type SurfaceCareWorkerSprite,
 } from "./renderer/scenes/surfaceCareScene";
-import type { StableSceneDecalLayers } from "./renderer/scenes/structuresPropsScene";
+import type { StructuresPropsSceneSystem, StableSceneDecalLayers } from "./renderer/scenes/structuresPropsScene";
 import type { NaturalPropsSceneSystem } from "./renderer/scenes/naturalPropsScene";
 import type { HabitatFieldSceneSystem } from "./renderer/scenes/habitatFieldScene";
 import type { PlayerProCollectionSceneSystem } from "./renderer/scenes/playerProCollectionScene";
@@ -865,6 +865,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const sceneSystemHostRef = useRef<Pick<SceneSystemHost, "sync" | "dispose"> | null>(null);
   const atmosphereSceneRef = useRef<AtmosphereSceneSystem | null>(null);
   const naturalPropsSceneRef = useRef<NaturalPropsSceneSystem | null>(null);
+  const structuresPropsSceneRef = useRef<StructuresPropsSceneSystem | null>(null);
   const habitatFieldSceneRef = useRef<HabitatFieldSceneSystem | null>(null);
   const playerProCollectionSceneRef = useRef<PlayerProCollectionSceneSystem | null>(null);
   const holeMarkersSceneRef = useRef<HoleMarkersSceneSystem | null>(null);
@@ -2277,6 +2278,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       sceneSystemHostRef.current = null;
       atmosphereSceneRef.current = null;
       naturalPropsSceneRef.current = null;
+      structuresPropsSceneRef.current = null;
       habitatFieldSceneRef.current = null;
       playerProCollectionSceneRef.current = null;
       holeMarkersSceneRef.current = null;
@@ -4145,6 +4147,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
       setRendererError(true);
       return;
     }
+    const structuresProps = deferredWorldScenes.createStructuresPropsSceneSystem(
+      layers.objects, layers.sceneDecals.structuresProps,
+      (count) => { structureSpriteCountRef.current = count; },
+    );
+    structuresPropsSceneRef.current = structuresProps;
     const systems = new SceneSystemHost([
       terrainWater,
       atmosphere,
@@ -4153,11 +4160,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         (workers) => { surfaceCareWorkersRef.current = workers; },
       ),
       createSurfaceEditorSceneSystem(layers.surfaceEditor),
-      deferredWorldScenes.createStructuresPropsSceneSystem(
-        layers.objects,
-        layers.sceneDecals.structuresProps,
-        (count) => { structureSpriteCountRef.current = count; },
-      ),
+      structuresProps,
       playerProCollection,
       holeMarkers,
       mobilityEntities,
@@ -4189,6 +4192,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       if (sceneSystemHostRef.current === host) sceneSystemHostRef.current = null;
       if (atmosphereSceneRef.current === atmosphere) atmosphereSceneRef.current = null;
       if (naturalPropsSceneRef.current === naturalProps) naturalPropsSceneRef.current = null;
+      if (structuresPropsSceneRef.current === structuresProps) structuresPropsSceneRef.current = null;
       if (habitatFieldSceneRef.current === habitatField) habitatFieldSceneRef.current = null;
       if (playerProCollectionSceneRef.current === playerProCollection) playerProCollectionSceneRef.current = null;
       if (holeMarkersSceneRef.current === holeMarkers) holeMarkersSceneRef.current = null;
@@ -4363,7 +4367,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         : null;
       const visibleGolfers = liveActive && tickerShowGolfers !== false
         ? tickerReadLivePopulation?.().golfers ?? list : [];
-      naturalPropsSceneRef.current?.tick({
+      const coversGolfer = naturalPropsSceneRef.current?.tick({
         nowMs,
         animationsEnabled: tickerAnimationsEnabled,
         treeSway: tickerTreeSway,
@@ -4371,6 +4375,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         golfers: visibleGolfers,
         coversEdit: strokeMask ?? hoverMask,
       });
+      structuresPropsSceneRef.current?.tick(coversGolfer ?? null);
 
       perfMark("water+sway");
 

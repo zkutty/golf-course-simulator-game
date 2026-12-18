@@ -599,6 +599,19 @@ describe("short chips to a single-cell green", () => {
     return { course, hole, capabilities: golfer, snapshot, personality, shotNumber: 2 };
   }
 
+  it.each(["rough", "deep_rough"] as const)("keeps close corner returns playable across independent %s strikes", (lie) => {
+    const args = setup(); const pin = args.hole.green!;
+    args.course.tiles.fill(lie); args.course.tiles[pin.y * args.course.width + pin.x] = "green";
+    const snapshot = liveCourseSnapshot({ course: args.course, teeSet: "member", pinRotation: "A",
+      capabilities: args.capabilities, modernShotModel: true });
+    const from = { x: pin.x - .2, y: pin.y - .2 };
+    const intent = followUpIntent({ ...args, snapshot, from, lie });
+    const outcomes = Array.from({ length: 32 }, (_, seed) => resolveLiveShot({ snapshot,
+      capabilities: args.capabilities, holeId: args.hole.id!, shotNumber: 2, from, lie, intent, seed: 7301 + seed }));
+    expect(outcomes.every(outcome => outcome.penaltyStrokes === 0)).toBe(true);
+    expect(outcomes.filter(outcome => outcome.holed || outcome.lieAfter === "green").length).toBeGreaterThanOrEqual(24);
+  });
+
   it.each([[-1.7, 0], [1.5, .2], [0, -1.5], [.1, 1.6]])("leaves room to roll from offset %f,%f", (dx, dy) => {
     const args = setup();
     const pin = args.hole.green!;
@@ -618,6 +631,25 @@ describe("short chips to a single-cell green", () => {
     expect(args.snapshot.holes[0].pin).toEqual(pin);
   });
 
+  it.each(["horizontal", "vertical"] as const)("finds a landing inside a narrow %s green from its rough edge", (axis) => {
+    const args = setup();
+    const pin = args.hole.green!;
+    const neighbor = axis === "horizontal" ? { x: pin.x - 1, y: pin.y } : { x: pin.x, y: pin.y - 1 };
+    args.course.tiles[neighbor.y * args.course.width + neighbor.x] = "green";
+    const snapshot = liveCourseSnapshot({ course: args.course, teeSet: "member", pinRotation: "A",
+      capabilities: args.capabilities, modernShotModel: true });
+    const from = axis === "horizontal" ? { x: pin.x + .2, y: pin.y - 1.4 }
+      : { x: pin.x - 1.4, y: pin.y + .2 };
+    const intent = followUpIntent({ ...args, snapshot, from, lie: "rough" });
+    expect(intent.id).toContain("-chip");
+    expect(intent.target).not.toEqual(pin);
+    const outcome = resolveLiveShot({ snapshot, capabilities: args.capabilities, holeId: args.hole.id!,
+      shotNumber: 2, from, lie: "rough", intent, seed: intent.previewSeed! });
+    expect(outcome.lieAfter).toBe("green");
+    expect(outcome.rest).toEqual(intent.previewRest);
+    expect(outcome.penaltyStrokes).toBe(0);
+  });
+
   it("retains the established route for a legacy shot, a larger green or a blocked recovery", () => {
     const args = setup();
     const from = { x: 45, y: 12 };
@@ -628,5 +660,119 @@ describe("short chips to a single-cell green", () => {
     for (let y = 12; y <= 14; y++) for (let x = 47; x <= 49; x++) larger.tiles[y * larger.width + x] = "green";
     const snapshot = liveCourseSnapshot({ course: larger, teeSet: "member", pinRotation: "A", capabilities: args.capabilities, modernShotModel: true });
     expect(followUpIntent({ ...args, course: larger, snapshot, from, lie: "rough" }).target).toEqual(args.hole.green);
+  });
+});
+
+describe("recovering from a blocked uphill launch", () => {
+  it.each(["tee", "fairway"] as const)("takes a playable second shot after the bank stops a %s swing", lie => {
+    const course = recoveryCourse(lie === "tee" ? [{ type: "tree", x: 7, y: 12 }] : []);
+    course.yardsPerTile = 3;
+    const from = { x: 6, y: 12 };
+    const hole = course.holes[0];
+    hole.tee = from;
+    course.tiles[12 * course.width + 6] = lie;
+    course.tiles[11 * course.width + 6] = lie;
+    for (let y = 0; y < course.height; y++) {
+      course.elevations.fill(1, y * course.width + 7, y * course.width + 10);
+    }
+    const golfer = capabilities();
+    const snapshot = liveCourseSnapshot({ course, teeSet: "member", pinRotation: "A", capabilities: golfer, modernShotModel: true });
+    const args = { snapshot, capabilities: golfer, holeId: hole.id!, from, lie, shotNumber: 1 };
+    const first = resolveLiveShot({ ...args, seed: 731345, intent: {
+      id: "bank", kind: "safe", from, target: hole.green!, club: "5 Iron", power: .8, technique: "normal",
+      flightProfile: "low", expectedStrokes: 1, variance: 0, hazardRisk: 0, nextShotQuality: 0, facts: [],
+    } });
+    expect(first.sharedOutcome?.collision.kind).toBe("terrain");
+    expect(first.rest.x - from.x).toBeLessThan(.1);
+    const next = { ...args, from: first.rest, lie: first.lieAfter };
+    const intent = followUpIntent({ ...next, course, hole, personality, recentOutcomes: [first] });
+    expect(intent.club).toBe(lie === "tee" ? "Pitching Wedge" : "Sand Wedge");
+    if (lie === "fairway") {
+      // Rolling most of a tile before hitting the bank still needs loft.
+      const rolled = { ...first, from: { ...first.rest, x: first.rest.x - .85 } };
+      const retry = followUpIntent({ ...next, course, hole, personality, recentOutcomes: [rolled] });
+      expect(retry.technique).toBe("flop");
+      expect(retry.previewRest).toEqual(intent.previewRest);
+    }
+    const out = resolveLiveShot({ ...next, shotNumber: 2, intent, seed: intent.previewSeed! });
+    expect(out.sharedOutcome?.collision.kind).toBe("none");
+    expect(out.penaltyStrokes).toBe(0);
+    expect(out.rest).toEqual(intent.previewRest);
+    expect(Math.hypot(out.rest.x - first.rest.x, out.rest.y - first.rest.y)).toBeGreaterThan(1);
+  });
+
+  it.each(["rough", "deep_rough"] as const)("escapes a bank beside a tree from %s across independent strikes", lie => {
+    const course = recoveryCourse([{ type: "tree", x: 7, y: 12 }]);
+    course.yardsPerTile = 3;
+    const from = { x: 6, y: 12 };
+    const hole = course.holes[0];
+    hole.tee = from;
+    course.tiles.fill(lie);
+    course.tiles[hole.green!.y * course.width + hole.green!.x] = "green";
+    for (let y = 0; y < course.height; y++) {
+      course.elevations.fill(1, y * course.width + 7, y * course.width + 10);
+    }
+    const golfer = capabilities();
+    const snapshot = liveCourseSnapshot({ course, teeSet: "member", pinRotation: "A", capabilities: golfer, modernShotModel: true });
+    const args = { snapshot, capabilities: golfer, holeId: hole.id!, from, lie, shotNumber: 1 };
+    const first = resolveLiveShot({ ...args, seed: 731345, intent: {
+      id: "rough-bank", kind: "safe", from, target: hole.green!, club: "Sand Wedge", power: .8,
+      technique: "punch", flightProfile: "low", expectedStrokes: 1, variance: 0, hazardRisk: 0, nextShotQuality: 0, facts: [],
+    } });
+    expect(first.sharedOutcome?.collision.kind).toBe("terrain");
+    const next = { ...args, from: first.rest, lie: first.lieAfter, shotNumber: 2 };
+    const intent = followUpIntent({ ...next, course, hole, personality, recentOutcomes: [first] });
+    expect(intent.id).toContain("-escape-");
+    const samples = Array.from({ length: 16 }, (_, seed) => resolveLiveShot({ ...next, intent, seed: 9020 + seed }));
+    expect(samples.every(outcome => outcome.penaltyStrokes === 0
+      && outcome.sharedOutcome?.collision.kind === "none"
+      && Math.hypot(outcome.rest.x - first.rest.x, outcome.rest.y - first.rest.y) > .4)).toBe(true);
+  });
+
+});
+
+it("changes the launch line when relief returns a tree strike to the tee", () => {
+  const course = recoveryCourse([{ type: "tree", x: 9, y: 12 }]);
+  course.yardsPerTile = 3;
+  const from = { x: 6, y: 12 };
+  const hole = course.holes[0];
+  hole.tee = from;
+  course.tiles[12 * course.width + 6] = "tee";
+  const golfer = capabilities();
+  const snapshot = liveCourseSnapshot({ course, teeSet: "member", pinRotation: "A", capabilities: golfer, modernShotModel: true });
+  const args = { snapshot, capabilities: golfer, holeId: hole.id!, from, lie: "tee", shotNumber: 1 };
+  const hit = resolveLiveShot({ ...args, seed: 731345, intent: {
+    id: "drive", kind: "safe", from, target: hole.green!, club: "5 Iron", power: .8, technique: "normal",
+    flightProfile: "low", expectedStrokes: 1, variance: 0, hazardRisk: 0, nextShotQuality: 0, facts: [],
+  } });
+  expect(hit.sharedOutcome?.collision.kind).toBe("obstacle");
+  // Keep the measured contact but supply the post-relief lie to the planner.
+  const intent = followUpIntent({ ...args, course, hole, personality, obstacleRecoveryContext: true,
+    recentOutcomes: [{ from, rest: from, sharedOutcome: hit.sharedOutcome }] });
+  expect(intent.id).toContain("-escape-");
+  const next = resolveLiveShot({ ...args, shotNumber: 2, intent, seed: intent.previewSeed! });
+  expect(next.sharedOutcome?.collision.kind).toBe("none");
+  expect(next.penaltyStrokes).toBe(0);
+  expect(next.rest.x).toBeLessThan(from.x);
+});
+
+describe("exposed greenside bunker recovery", () => {
+  it.each([{ x: -.15, y: .53 }, { x: .33, y: -.23 }])("lands a short sand recovery inside the exposed corner from %j", offset => {
+    const course = recoveryCourse([]);
+    course.yardsPerTile = 3;
+    course.tiles.fill("sand");
+    const hole = course.holes[0], pin = hole.green!;
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]]) course.tiles[(pin.y + dy) * course.width + pin.x + dx] = "green";
+    const golfer = capabilities();
+    const snapshot = liveCourseSnapshot({ course, teeSet: "member", pinRotation: "A", capabilities: golfer, modernShotModel: true });
+    const from = { x: pin.x + offset.x, y: pin.y + offset.y };
+    const intent = followUpIntent({ course, hole, snapshot, capabilities: golfer, personality, from, lie: "sand", shotNumber: 6,
+      recentOutcomes: [{ from: { x: pin.x + .3, y: pin.y - .2 }, rest: from }, { from, rest: from }] });
+    expect(intent.id).toContain("-chip");
+    const args = { snapshot, capabilities: golfer, holeId: hole.id!, from, lie: "sand", shotNumber: 6, intent };
+    const samples = Array.from({ length: 32 }, (_, index) => resolveLiveShot({ ...args, seed: 9000 + index }));
+    expect(samples.every(sample => sample.penaltyStrokes === 0)).toBe(true);
+    expect(samples.filter(sample => sample.holed || sample.lieAfter === "green").length).toBeGreaterThanOrEqual(28);
+    expect(resolveLiveShot({ ...args, seed: intent.previewSeed! }).rest).toEqual(intent.previewRest);
   });
 });

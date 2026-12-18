@@ -119,6 +119,16 @@ describe("continuous walking company", () => {
     const before = open.sample(19 - .00001), after = open.sample(19 + .00001);
     expect(distance(before[0], after[0])).toBeLessThan(.0001);
   });
+  it("folds the whole shared queue continuously where its authoritative route brushes a tree", () => {
+    const f = fixture("open");
+    f.course.obstacles = [{ type: "tree", x: 14, y: 12.4 }];
+    let previous = f.sample(5);
+    for (let at = 5.025; at < 13; at += .025) {
+      const rows = f.sample(at);
+      for (const [i, row] of rows.entries()) expect(distance(previous[i], row)).toBeLessThan(.08);
+      previous = rows;
+    }
+  });
   it("restores deterministically and preserves the real shot endpoint and riding bodies", () => {
     const f = fixture("open");
     const a = f.sample(8), restored = structuredClone(f.golfers);

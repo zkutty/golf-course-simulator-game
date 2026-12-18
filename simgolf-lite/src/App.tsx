@@ -70,7 +70,8 @@ import { FlagActionLayer } from "./ui/FlagActionLayer";
 import { createFlagPosition } from "./ui/flagPosition";
 import { selectFlagAction } from "./ui/flagActionModel";
 import { acceptsPublicStarts } from "./game/sim/isCoursePlayable";
-import { LocalHoleControls, LocalScore } from "./ui/LocalHoleControls";
+const LocalHoleControls = lazy(() => import("./ui/LocalHoleControls").then(({ LocalHoleControls }) => ({ default: LocalHoleControls })));
+const LocalScore = lazy(() => import("./ui/LocalHoleControls").then(({ LocalScore }) => ({ default: LocalScore })));
 import type { ObstacleType } from "./game/models/types";
 import { scoreCourseHoles, scoreSelectedCourseHole } from "./game/sim/holes";
 import { qualifyingCourseRating, computeCourseRatingAndSlope, computeRatingsByTee } from "./game/sim/courseRating";
@@ -220,8 +221,6 @@ import { hashCanonicalValue } from "./utils/canonical";
 import { loadAppProfile, saveAppProfile, updateAppProfile, updateProfileTab, type AppProfile } from "./game/onboarding/profile";
 import { advisorMessages, allowsMessage, type AdvisorMessage } from "./game/advisor/advisor";
 import { INITIAL_SCREEN_FLOW, reduceScreenFlow } from "./app/screenFlow";
-// Pause must be available immediately, even when playback timers are suspended.
-import { PauseOverlay } from "./ui/appShell/PauseOverlay";
 import { LoadingCard } from "./ui/appShell/LoadingCard";
 import { LIVE, type SpeedName } from "./game/live/liveConfig";
 import { dailyPinFallbacks, getParSetting, getPinPosition, getTeeBox, TEE_SETS, validateHoleCourseSetup, withNormalizedHoleSetup } from "./game/models/courseSetup";
@@ -414,7 +413,7 @@ const WorkspaceNav = lazy(() => import("./ui/WorkspaceNav").then(({ WorkspaceNav
 import { DeferredSurface, DeferredSurfaceLoading } from "./app/DeferredSurface";
 import { DeferredHudSurface } from "./app/DeferredHudSurface";
 import { applyManualOperationsCommand } from "./game/operations/commands";
-import { ContentLibraryPanel } from "./ui/ContentLibraryPanel";
+const ContentLibraryPanel = lazy(() => import("./ui/ContentLibraryPanel").then(({ ContentLibraryPanel }) => ({ default: ContentLibraryPanel })));
 import { loadCourseSceneModules } from "./ui/courseSceneModules";
 import { IS_DEMO, saveAvailableInEdition } from "./config/edition";
 import {
@@ -440,6 +439,8 @@ const VisionPage = lazy(async () => {
   const module = await import("./ui/VisionPage");
   return { default: module.VisionPage };
 });
+const BridgeLoanPrompt = lazy(() => import("./ui/BridgeLoanPrompt"));
+const PauseOverlay = lazy(() => import("./ui/appShell/PauseOverlay").then(({ PauseOverlay }) => ({ default: PauseOverlay })));
 const StartMenu = lazy(() => import("./ui/StartMenu").then(({ StartMenu }) => ({ default: StartMenu })));
 const NewGameWizard = lazy(() => import("./ui/NewGameWizard").then(({ NewGameWizard }) => ({ default: NewGameWizard })));
 const SaveLoadModal = lazy(() => import("./ui/SaveLoadModal").then(({ SaveLoadModal }) => ({ default: SaveLoadModal })));
@@ -6523,10 +6524,12 @@ export default function App() {
     }
   };
   const showBuildAction = !!activeTutorial || holeEditMode === "hole";
-  const localControls = showLocalControls && admission ? <LocalHoleControls index={activeHoleIndex} admission={admission}
+  const localControls = showLocalControls && admission ? <Suspense fallback={<span role="status">{t("deferredSurface.loading", { surface: t("localHole.practice") })}</span>}>
+      <LocalHoleControls index={activeHoleIndex} admission={admission}
     session={live.localPlay} onClose={live.closeLocalHole}
     onOpen={startFreePractice}
     onBuild={showBuildAction ? finishPlacement : undefined} />
+    </Suspense>
     : showBuildAction ? <button onClick={finishPlacement}>{t("localHole.build")}</button> : undefined;
 
   // Never infer public opening from the number of painted greens. Use the
@@ -6686,6 +6689,14 @@ export default function App() {
     return <LoadingCard label={flow.loadingLabel ?? "Loading CourseCraft…"} context={contextualUiTheme} />;
   }
 
+  const updateToast = pwa.updateAvailable && (
+    <PwaUpdateToast onReload={() => {
+      void gameSession.save(autosave, {
+        history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress,
+      }).finally(pwa.applyUpdate);
+    }} />
+  );
+
   if (screen === "menu" && showVision) {
     return (
       <Suspense fallback={<LoadingCard label={t("loading.vision")} context={contextualUiTheme} />}>
@@ -6722,7 +6733,7 @@ export default function App() {
         onProfileChange={handleProfileChange}
       /></DeferredSurface>}
       {showRetention && <DeferredSurface label={t("deferredSurface.achievements")}><RetentionHub records={records} profile={appProfile} context={achievementContext(records)} onClose={() => setShowRetention(false)} /></DeferredSurface>}
-      {pwa.updateAvailable && <PwaUpdateToast onReload={() => { void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress }).finally(pwa.applyUpdate); }} />}
+      {updateToast}
       </>
     );
   }
@@ -6752,7 +6763,7 @@ export default function App() {
       {showRetention && <DeferredSurface label={t("deferredSurface.achievements")}><RetentionHub records={records} profile={appProfile} context={achievementContext(records)} onClose={() => setShowRetention(false)} /></DeferredSurface>}
       {primaryNotice === "achievement" && <Suspense fallback={null}><AchievementToasts queue={normalAchievements} biomeContext={contextualUiTheme} onDismiss={() => setAchievementQueue((queue) => queue.filter((award) => award.id !== visibleAchievementId))} /></Suspense>}
       {photoMode && <DeferredSurface label={t("photo.capture")}><PhotoModeOverlay showGolfers={photoGolfers} showMarkers={photoMarkers} onToggleGolfers={() => setPhotoGolfers((value) => !value)} onToggleMarkers={() => setPhotoMarkers((value) => !value)} onCapture={() => void capturePhoto()} onCard={() => void captureCard()} onShare={() => void shareCard()} onExit={exitPhotoMode} /></DeferredSurface>}
-      {pwa.updateAvailable && <PwaUpdateToast onReload={() => { void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress }).finally(pwa.applyUpdate); }} />}
+      {updateToast}
       {flow.modal === "save-load" && pwa.storagePersistent === false && <div role="status" className="cc-storage-warning">{t("pwa.storageWarning")}</div>}
       {flow.modal === "golfopedia" && (
         <DeferredSurface label={t("deferredSurface.golfopedia")}><GolfopediaModal
@@ -6764,7 +6775,7 @@ export default function App() {
         /></DeferredSurface>
       )}
       {activeTutorial && (
-        <Suspense fallback={<div role="status" aria-live="polite" aria-label={t("deferredSurface.loading", { surface: t(tutorialStep(activeTutorial).titleKey) })} style={{ position: "fixed", inset: 0, zIndex: 99990, pointerEvents: "auto", display: "grid", placeItems: "center", background: "rgba(18, 25, 18, .62)" }}><div style={{ padding: "12px 16px", borderRadius: 10, background: "#fff", color: "#27362b", fontWeight: 700 }}>{t("deferredSurface.loading", { surface: t(tutorialStep(activeTutorial).titleKey) })}</div></div>}>
+        <Suspense fallback={<div role="status" aria-live="polite" aria-label={t("deferredSurface.loading", { surface: t(tutorialStep(activeTutorial).titleKey) })} className="cc-tutorial-loading"><div className="cc-tutorial-loading-card">{t("deferredSurface.loading", { surface: t(tutorialStep(activeTutorial).titleKey) })}</div></div>}>
         <TutorialOverlay
           step={tutorialStep(activeTutorial)}
           progress={activeTutorial}
@@ -6944,11 +6955,10 @@ export default function App() {
           </DeferredSurface>
         )}
         {showBridgePrompt && (
-        <BridgeLoanPrompt
-          onAccept={takeBridgeLoan}
-          onDecline={() => setShowBridgePrompt(false)}
-        />
-      )}
+          <DeferredSurface label={t("auto.app.distress.take.a.bridge.loan")}>
+            <BridgeLoanPrompt onAccept={takeBridgeLoan} onDecline={() => setShowBridgePrompt(false)} />
+          </DeferredSurface>
+        )}
         <div
           className={practiceView ? "cc-course-frame cc-practice-view" : "cc-course-frame"}
           {...biomeContextAttributes(contextualUiTheme, "course-frame")}
@@ -7205,12 +7215,12 @@ export default function App() {
               </button>
             )}
             {showContentLibrary && !activeTutorial && (
-              <ContentLibraryPanel
+              <DeferredSurface label={t("content.title")}><ContentLibraryPanel
                 course={course}
                 world={world}
                 onTestPlay={startContentTestPlay}
                 onClose={() => setShowContentLibrary(false)}
-              />
+              /></DeferredSurface>
             )}
             <Suspense fallback={null}>
             {showPlayerPro && !activeTutorial && <PlayerProPanel
@@ -7247,7 +7257,7 @@ export default function App() {
             />}
             {playerPro.activeChallengeGroupRound && !showPlayerPro && !activeTutorial && playerShotAim && <ChallengeGroupHud career={playerPro} world={world} day={live.status.dayIndex} aim={playerShotAim} onAim={setPlayerShotAim} onWorld={(source, nextWorld) => { const current = gameSession.getState(); if (current.world === source && nextWorld !== source) void commitChallengeWorld(current, nextWorld); }} />}
             </Suspense>
-            {playerRoundLocksEditing && activePlayerRound?.phase !== "flight" && <div role="status" style={{ position: "absolute", left: "50%", top: 54, transform: "translateX(-50%)", zIndex: 112, padding: "6px 10px", borderRadius: 8, background: "rgba(54,69,48,.92)", color: "white", fontSize: 12 }}>{t("playerPro.round.editLocked")}</div>}
+            {playerRoundLocksEditing && activePlayerRound?.phase !== "flight" && <div role="status" className="cc-round-edit-lock">{t("playerPro.round.editLocked")}</div>}
             {showProgression && !activeTutorial && <Suspense fallback={null}><ProgressionPanel reputation={world.reputation} onClose={() => setShowProgression(false)} /></Suspense>}
             {showTournaments && !activeTutorial && <Suspense fallback={null}><TournamentPanel course={activeOperatingCourse} world={world} currentDay={live.status.dayIndex} liveTournament={live.status.tournament} operationsFocus={operationsFocus?.system === "tournaments" ? operationsFocus as { system: "tournaments"; nonce: number } : undefined} onSchedule={bookTournament} onClose={() => { setShowTournaments(false); setOperationsFocus(undefined); }} /></Suspense>}
             {showLandOffice && !activeTutorial && <DeferredSurface label={t("land.title")}><LandOfficePanel course={course} world={world} selectedParcelId={selectedParcelId} onSelect={(parcelId) => setSelectedParcelId(parcelId)} onCenter={(center) => setMinimapJump((current) => ({ center, nonce: (current?.nonce ?? 0) + 1 }))} onPurchase={purchaseParcel} onClose={() => setShowLandOffice(false)} /></DeferredSurface>}
@@ -7450,7 +7460,7 @@ export default function App() {
               data-testid="golfer-inspector-loading"
               role="status"
               aria-live="polite"
-              style={{ position: "absolute", left: 14, top: 58, zIndex: 45, padding: "9px 12px", borderRadius: 10, background: "rgba(24, 33, 26, 0.92)", color: "#f5f5f0", boxShadow: "0 6px 22px rgba(0,0,0,0.35)", fontFamily: "Nunito, system-ui, sans-serif", fontSize: 12, fontWeight: 700 }}
+              className="cc-inspector-loading"
             >{t("loading.golferInspector")}</div>}><GolferInspector
               selected={live.status.selected}
               setupDifficulty={inspectorSetupDifficulty}
@@ -7470,18 +7480,20 @@ export default function App() {
             {live.localPlay && (live.canOpenLocalHole || live.localPlay.playing) && !activeTutorial && !photoMode && !showLiveOverview && !showLandOffice
               && !live.status.selected && !showLivingClub && !pendingWeekReport && !activePlayerRound
               && editorMode !== "HOLE_WIZARD" && holeEditMode !== "hole" && workspace === "design" &&
-              <LocalScore session={live.localPlay} onClose={live.closeLocalHole}
-                publicProgress={publicProgress}
-                onNext={routeStatus && !routeStatus.open && course.holes.some(h => !h.tee || !h.green)
-                  ? nextHoleWizard : undefined}
-                onReview={() => enterHoleEditMode(live.localPlay!.holeIndex, "member")}
-                onInvite={tutorialProgress?.completion === "skipped" && !tutorialProgress.receipts.preview.rewardReceipt
-                  && localHoleEligibility(course, live.localPlay.holeIndex).canOpen ? () => {
-                    setActiveHoleIndex(live.localPlay!.holeIndex);
-                    const next = { ...tutorialProgress, active: true, completion: "none" as const, stage: "invite-group" as const };
-                    setTutorialProgress(next);
-                    saveTutorialProgress(next);
-                  } : undefined} />}
+              <Suspense fallback={null}>
+                <LocalScore session={live.localPlay} onClose={live.closeLocalHole}
+                  publicProgress={publicProgress}
+                  onNext={routeStatus && !routeStatus.open && course.holes.some(h => !h.tee || !h.green)
+                    ? nextHoleWizard : undefined}
+                  onReview={() => enterHoleEditMode(live.localPlay!.holeIndex, "member")}
+                  onInvite={tutorialProgress?.completion === "skipped" && !tutorialProgress.receipts.preview.rewardReceipt
+                    && localHoleEligibility(course, live.localPlay.holeIndex).canOpen ? () => {
+                      setActiveHoleIndex(live.localPlay!.holeIndex);
+                      const next = { ...tutorialProgress, active: true, completion: "none" as const, stage: "invite-group" as const };
+                      setTutorialProgress(next);
+                      saveTutorialProgress(next);
+                    } : undefined} />
+              </Suspense>}
         </div>
 
         <div className="cc-sidebar-frame">
@@ -7811,7 +7823,7 @@ export default function App() {
             });
           }} /></DeferredSurface>}
         {flow.paused && (
-          <PauseOverlay
+          <DeferredSurface label={t("pause.title")}><PauseOverlay
             career={world.mode === "career"}
             dirty={dirty}
             onResume={resumeFromPause}
@@ -7820,7 +7832,7 @@ export default function App() {
             onOptions={() => flowDispatch({ type: "OPEN_MODAL", modal: "options" })}
             onRestart={restartCurrentScenario}
             onQuit={quitToTitle}
-          />
+          /></DeferredSurface>
         )}
         {flow.modal === "options" && <DeferredSurface label={t("deferredSurface.settings")}><SettingsModal
           open={flow.modal === "options"}
@@ -7835,57 +7847,5 @@ export default function App() {
 
 function PwaUpdateToast(props: { onReload: () => void }) {
   const { t } = useI18n();
-  return <aside role="status" style={{ position: "fixed", right: 18, bottom: 72, zIndex: 100060, background: "#263b2d", color: "white", border: "2px solid #c99a32", borderRadius: 12, padding: 14, boxShadow: "0 10px 30px rgba(0,0,0,.3)" }}><div style={{ marginBottom: 8 }}>{t("pwa.update")}</div><button onClick={props.onReload}>{t("pwa.reload")}</button></aside>;
+  return <aside role="status" className="cc-update-toast"><div style={{ marginBottom: 8 }}>{t("pwa.update")}</div><button onClick={props.onReload}>{t("pwa.reload")}</button></aside>;
 }
-
-function BridgeLoanPrompt(props: { onAccept: () => void; onDecline: () => void }) {
-  return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,0.35)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 99998,
-        padding: 16,
-      }}
-    >
-      <div style={{ width: "min(520px, 100%)", background: "#fff", borderRadius: 14, padding: 16 }}>
-        <div style={{ fontSize: 14, fontWeight: 900, marginBottom: 6 }}><T id="auto.app.distress.take.a.bridge.loan" /></div>
-        <div style={{ fontSize: 12, color: "#6b7280", marginBottom: 12 }}>
-          <T id="auto.app.25.000.18.apr.26.weeks.amortized.weekly.payments.missi" /></div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            onClick={props.onAccept}
-            style={{
-              flex: 1,
-              padding: 12,
-              borderRadius: 12,
-              border: "1px solid #000",
-              background: "#000",
-              color: "#fff",
-              fontWeight: 800,
-            }}
-          >
-            <T id="auto.app.take.loan" /></button>
-          <button
-            onClick={props.onDecline}
-            style={{
-              flex: 1,
-              padding: 12,
-              borderRadius: 12,
-              border: "1px solid #ddd",
-              background: "#fff",
-              fontWeight: 800,
-            }}
-          >
-            <T id="auto.app.decline" /></button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// HoverTooltip removed - now rendered on canvas for performance

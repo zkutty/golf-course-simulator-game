@@ -14,6 +14,7 @@ export interface CanopyOccluder {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  readonly solid?: boolean;
   readonly anchorX: number;
   readonly anchorY: number;
   readonly depth: number;
@@ -54,9 +55,9 @@ export function indexGolferOcclusion(
     // Taper the upper crown instead of fading its transparent rectangular
     // corners. Walking bodies and feet are much narrower than the atlas frame.
     const crownX = left + prop.width / 2;
-    const crownY = top + prop.height * .46;
-    const radiusX = prop.width * .42;
-    const radiusY = prop.height * .4;
+    const crownY = top + prop.height * (prop.solid ? .5 : .46);
+    const radiusX = prop.width * (prop.solid ? .5 : .42);
+    const radiusY = prop.height * (prop.solid ? .5 : .4);
     const crownTop = crownY - radiusY;
     const crownBottom = crownY + radiusY;
     const bottom = top + prop.height;
@@ -89,7 +90,10 @@ export function indexGolferOcclusion(
           const club = target.stroke && clubDx * clubDx + clubDy * clubDy < 1;
           const trunk = Math.abs(target.x - crownX) < BODY_HALF_WIDTH + prop.width * .06
             && bodyBottom > crownBottom && bodyTop < bottom;
-          if (crown || feet || club || trunk) return true;
+          if (prop.solid
+            ? bodyBottom > top && bodyTop < bottom
+              && Math.abs(target.x - crownX) < radiusX + (target.stroke ? CLUB_HALF_WIDTH : BODY_HALF_WIDTH)
+            : crown || feet || club || trunk) return true;
         }
       }
     }

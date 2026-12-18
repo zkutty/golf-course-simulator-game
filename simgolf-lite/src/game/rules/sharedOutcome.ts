@@ -1,3 +1,4 @@
+import { ballTerrainAt } from "../geometry/bunkerContact";
 import { isPlayableShotLie } from "./shotEffects";
 import type { ClubImpactV1 } from "./shotStyles";
 import type { Point } from "../models/types";
@@ -26,7 +27,7 @@ import {
   type ObstacleCollisionInput,
 } from "./obstacleCollision";
 import {
-  pathDrop, resolveRelief,
+  freeDrop, resolveRelief,
   type ReliefCandidateSeed,
 } from "./relief";
 
@@ -156,11 +157,57 @@ export interface SharedRulesResolution {
   usedFrozenSnapshot: boolean;
 }
 
+// A disconnected patch is only a wrong green if it contains another pin.
+// A shared putting surface remains playable from either end.
+function wrongGreen(tiles: readonly string[], width: number, rest: Point, pin: Point, holes: readonly { pin: Point }[]): boolean {
+  const cell = (p: Point) => Math.floor(p.y) * width + Math.floor(p.x);
+  const target = cell(pin);
+  if (holes.length < 2 || tiles[target] !== "green" || cell(rest) === target) return false;
+  const cells = new Set([cell(rest)]);
+  for (const i of cells) {
+    if (i === target) return false;
+    const x = i % width;
+    for (const j of [i - width, i + width, x ? i - 1 : i, x + 1 < width ? i + 1 : i]) {
+      if (tiles[j] === "green") cells.add(j);
+    }
+  }
+  return holes.some(h => cells.has(cell(h.pin)));
+}
+
+// Candidate shots share the same immutable round map. Keep derived data
+// out of the save and let it expire with the round. A shallow freeze is
+// insufficient because a changed classification can change the ruling.
+type ShotRules = { snapshot: ControlledRoundSnapshotV2; geometry: PenaltyRulesSnapshot };
+const roundMaps = new WeakMap<object, ShotRules>();
+
+function rulesForShot(value: unknown): ShotRules | null {
+  if (!value || typeof value !== "object") return null;
+  const cached = roundMaps.get(value);
+  if (cached) return cached;
+  const decoded = decodeControlledRoundSnapshotV2(value);
+  if (!decoded.ok) return null;
+  const { snapshot, inBounds, penaltyComponents, components } = decoded.value;
+  const geometry = { width: snapshot.width, height: snapshot.height, inBounds, penaltyComponents, components };
+  const rules = { snapshot, geometry };
+  const holes = (value as ControlledRoundSnapshotV2).holeClassifications;
+  if (Object.isFrozen(value) && Object.isFrozen(holes)
+    && holes.every(h => Object.isFrozen(h) && Object.isFrozen(h.red) && Object.isFrozen(h.yellow))) {
+    Object.freeze(inBounds);
+    Object.freeze(penaltyComponents);
+    for (const component of components) Object.freeze(component);
+    Object.freeze(components);
+    Object.freeze(geometry);
+    roundMaps.set(value, rules);
+  }
+  return rules;
+}
+
 /** Resolve the frozen map and relief contract without throwing on old saves. */
 export function resolveSharedRules(args: {
   rulesSnapshot?: unknown;
   /** Frozen effective surfaces, using the same cell convention as the next shot. */
   tiles?: readonly string[];
+  holes?: readonly { pin: Point }[];
   yardsPerTile?: number;
   holeId: string;
   hole: Point;
@@ -185,17 +232,11 @@ export function resolveSharedRules(args: {
     };
   };
 
-  const decoded = decodeControlledRoundSnapshotV2(args.rulesSnapshot);
-  if (!decoded.ok) return fallback();
-  const classification = holeClassification(decoded.value.snapshot, args.holeId);
+  const map = rulesForShot(args.rulesSnapshot);
+  if (!map) return fallback();
+  const classification = holeClassification(map.snapshot, args.holeId);
   if (!classification) return fallback();
-  const rulesSnapshot: PenaltyRulesSnapshot = {
-    width: decoded.value.snapshot.width,
-    height: decoded.value.snapshot.height,
-    inBounds: decoded.value.inBounds,
-    penaltyComponents: decoded.value.penaltyComponents,
-    components: decoded.value.components,
-  };
+  const rulesSnapshot = map.geometry;
   const derived = deriveShotRuling({
     snapshot: rulesSnapshot,
     holeClassification: classification,
@@ -209,8 +250,19 @@ export function resolveSharedRules(args: {
     ? generateReliefCandidateSeeds({ ...args, ruling })
     : [];
   const tileAt = (p: Point) => args.tiles?.[Math.floor(p.y) * rulesSnapshot.width + Math.floor(p.x)];
-  const relief = ruling.status === "in_play" && args.tiles && tileAt(args.physicalRest) === "path"
-    ? pathDrop(rulesSnapshot, args.tiles, args.physicalRest, args.hole, args.yardsPerTile ?? 1)
+  const surface = tileAt(args.physicalRest);
+  // A ball beyond the curved lip can sit on the adjoining green while its
+  // rules cell still says sand. Use the same surface as the next shot, and
+  // only project the cell for the connectivity check. Relief starts at rest.
+  const greenLip = surface === "sand" && args.tiles && args.holes
+    && args.holes.length > 1 && ballTerrainAt({ tiles: args.tiles, width: rulesSnapshot.width,
+      height: rulesSnapshot.height }, args.physicalRest) === "green";
+  const otherGreen = (surface === "green" || greenLip) && args.tiles && args.holes && wrongGreen(args.tiles, rulesSnapshot.width,
+    greenLip ? { x: args.physicalRest.x + .5, y: args.physicalRest.y + .5 } : args.physicalRest,
+    args.hole, args.holes);
+  const relief = ruling.status === "in_play" && args.tiles && (surface === "path" || otherGreen)
+    ? freeDrop(otherGreen ? "wrong_green_drop" : "path_drop", rulesSnapshot, args.tiles,
+      args.physicalRest, args.hole, args.yardsPerTile ?? 1)
     : resolveRelief({
       canPlay: point => !args.tiles || isPlayableShotLie(tileAt(point) ?? ""),
       snapshot: rulesSnapshot,

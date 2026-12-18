@@ -55,10 +55,10 @@ const themed = (
 
 export const DECORATION_SPECS: Record<DecorationKind, DecorationSpec> = {
   fence: { kind: "fence", name: "Fence", category: "furniture", buildCost: 90, salvageRate: .5, blocksWalking: true, visuals: themed("fence", .73, { radiusX: 15, radiusY: 4, alpha: .19 }) },
-  bench: { kind: "bench", name: "Bench", category: "furniture", buildCost: 140, salvageRate: .5, blocksWalking: false, visuals: themed("bench", .95) },
+  bench: { kind: "bench", name: "Bench", category: "furniture", buildCost: 140, salvageRate: .5, blocksWalking: false, visuals: themed("bench", .62, { radiusX: 12, radiusY: 5, alpha: .18 }) },
   tee_sign: { kind: "tee_sign", name: "Tee Sign", category: "furniture", buildCost: 110, salvageRate: .5, blocksWalking: false, visuals: themed("tee_sign", .56, { radiusX: 13, radiusY: 4, alpha: .19 }) },
-  lamp: { kind: "lamp", name: "Lamp", category: "furniture", buildCost: 220, salvageRate: .45, blocksWalking: false, visuals: themed("lamp", .42, { radiusX: 8, radiusY: 3, alpha: .19 }) },
-  bin: { kind: "bin", name: "Bin", category: "furniture", buildCost: 75, salvageRate: .5, blocksWalking: false, visuals: themed("bin", .29, { radiusX: 8, radiusY: 3, alpha: .19 }) },
+  lamp: { kind: "lamp", name: "Lamp", category: "furniture", buildCost: 220, salvageRate: .45, blocksWalking: false, visuals: themed("lamp", .48, { radiusX: 6, radiusY: 3, alpha: .18 }) },
+  bin: { kind: "bin", name: "Bin", category: "furniture", buildCost: 75, salvageRate: .5, blocksWalking: false, visuals: themed("bin", .20, { radiusX: 8, radiusY: 3, alpha: .19 }) },
   parked_cart: { kind: "parked_cart", name: "Parked Cart", category: "furniture", buildCost: 450, salvageRate: .55, blocksWalking: true, visuals: themed("parked_cart", 1.05) },
   flower_bed: { kind: "flower_bed", name: "Flower Bed", category: "planting", buildCost: 120, salvageRate: .35, blocksWalking: false, visuals: themed("flower_bed", .95, { radiusX: 15, radiusY: 5, alpha: .12 }) },
   planter: { kind: "planter", name: "Planter", category: "planting", buildCost: 160, salvageRate: .4, blocksWalking: false, visuals: themed("planter", .70, { radiusX: 15, radiusY: 6, alpha: .19 }) },

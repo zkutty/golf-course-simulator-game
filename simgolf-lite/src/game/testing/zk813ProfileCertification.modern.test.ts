@@ -22,11 +22,11 @@ describe("ZK-813 current modern physical stream", () => {
     expect(first.rows).toHaveLength(9);
     expect(first.campaign).toMatchObject({ chapterCount: 6, phaseEvidenceCount: 18, serializedReceipts: 6 });
     expect(first.longSession.uninterruptedHash).toBe(first.longSession.resumedHash);
-    // Six-foot concessions change the eight-day public stream. Disabling
-    // that rule alone reproduces d10b6ff9 / 08528479. The campaign,
-    // calibration rows and player receipts are unchanged.
-    expect(first.longSession.uninterruptedHash).toBe("facc2bf5");
-    expect(first.determinismHash).toBe("521d8b2d");
+    // The combined public replay includes six-foot concessions, woodland
+    // recoveries and small-green approaches. Only the eight-day stream
+    // and its aggregate change relative to both parent reports.
+    expect(first.longSession.uninterruptedHash).toBe("60203351");
+    expect(first.determinismHash).toBe("419480d5");
     expect(replay).toEqual(first);
   });
 

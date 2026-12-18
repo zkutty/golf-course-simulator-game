@@ -1,3 +1,4 @@
+import { indexGolferOcclusion } from "../../../game/render/golferOcclusion";
 import { describe, expect, it, vi } from "vitest";
 import type * as PIXI from "pixi.js";
 import { seasonalVisualState } from "../../../game/presentation/seasonalVisualState";
@@ -5,7 +6,7 @@ import type { BedArt } from "../../../game/render/flowerBedArt";
 import { DEFAULT_STATE } from "../../../game/gameState";
 import type { Course, Decoration, LandTheme, Terrain } from "../../../game/models/types";
 import { plantDefinition } from "../../../game/models/plantRegistry";
-import { TILE_W, worldToIso } from "../../../game/render/iso";
+import { ISO_ROTATIONS, isoToWorld, TILE_W, worldToIso } from "../../../game/render/iso";
 import { DECORATION_KINDS, decorationTiles } from "../../../game/models/decorations";
 import {
   seasonalDecorationPlantForm,
@@ -202,6 +203,14 @@ describe("structures and authored props scene ownership", () => {
       expect(scene.objects.children).toHaveLength(2);
       expect(scene.decals.children).toHaveLength(2);
       expect(scene.sprites.at(-1)).toMatchObject({ texture: native, eventMode: "none" });
+      // A golfer can cover just one of two beds sharing the same texture.
+      const [first, second] = scene.sprites.slice(-2);
+      const original = first.alpha;
+      scene.system.tick(prop => prop.x === first.position.x && prop.y === first.position.y);
+      expect(first.alpha).toBe(.14);
+      expect(second.alpha).toBe(original);
+      scene.system.tick(null);
+      expect(first.alpha).toBe(original);
     }
     expect(createBedTexture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ plant: "parkland-perennial-bed" }));
     expect(scene.atlasCalls).toHaveLength(0);
@@ -265,6 +274,18 @@ describe("structures and authored props scene ownership", () => {
     expect(scene.decals.children).toHaveLength(4);
   });
 
+  it("grounds compact lamps without enlarging their shadow or changing the rotation anchor", () => {
+    for (const rotation of ISO_ROTATIONS) {
+      const scene = fixture();
+      const authored = course("parkland", [{ kind: "lamp", x: 7, y: 8, rotation: 0, origin: "player" }]);
+      scene.system.create!(snapshot(1, { course: authored, rotation }));
+      expect(scene.sprites[0].width).toBeCloseTo(TILE_W * .48);
+      expect(scene.graphics[0].ellipse).toHaveBeenCalledWith(0, 0, 6, 3);
+      expect(scene.sprites[0].anchor.y).toBe(1);
+      scene.system.destroy!();
+    }
+  });
+
   it("preserves decoration atlas, anchor, footprint, rotation, depth, scale, and shadow presentation", () => {
     const scene = fixture();
     scene.system.create!(snapshot());
@@ -279,7 +300,8 @@ describe("structures and authored props scene ownership", () => {
 
     const [bench, flower] = scene.sprites;
     expect([bench.anchor.x, bench.anchor.y]).toEqual([0.5, 1]);
-    expect(bench.width).toBeCloseTo(TILE_W * 0.95);
+    expect(bench.width).toBeCloseTo(TILE_W * .62);
+    expect(scene.graphics[0].ellipse).toHaveBeenCalledWith(0, 0, 12, 5);
     expect(bench.height).toBeCloseTo(bench.width * 0.75);
     expect(bench.zIndex % 1).toBeCloseTo(0.05);
     expect(bench.eventMode).toBe("none");
@@ -493,6 +515,37 @@ describe("bridge and boardwalk camera span orientation", () => {
         expect(scene.sprites[0].scale.y).toBe(1);
       } finally { scene.system.destroy!(); }
       expect(scene.texture.destroy).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("live people behind authored structures", () => {
+  it("reveals foreground buildings and lamps using projected bounds and restores them without rebuilding", () => {
+    for (const rotation of ISO_ROTATIONS) for (const building of [false, true]) {
+      const objects = new FakeContainer();
+      const scene = createStructuresPropsSceneSystem(
+        objects as unknown as PIXI.Container, new FakeContainer() as unknown as PIXI.Container, undefined,
+        { getAtlasTexture: () => ({ width: 20, height: 80 } as PIXI.Texture), createSprite: fakeSprite, createGraphics: fakeGraphics },
+      );
+      const authored = course("parkland", building ? [] : [{ kind: "lamp", x: 8, y: 9, rotation: 0, origin: "player" }]);
+      if (building) authored.buildings = [{ id: "club", type: "clubhouse", x: 8, y: 9 }];
+      scene.create!(snapshot(1, { rotation, course: authored }));
+      const lamp = objects.children[0] as PIXI.Sprite;
+      const baseAlpha = lamp.alpha;
+      if (building) {
+        const above = isoToWorld(lamp.position.x, lamp.position.y - lamp.height * .83, rotation);
+        scene.tick(indexGolferOcclusion([{ x: above.x - .5, y: above.y - .5 }], rotation, () => 0));
+        expect(lamp.alpha).toBe(baseAlpha);
+      }
+      const point = isoToWorld(lamp.position.x, lamp.position.y - lamp.height * .6, rotation);
+      const cover = indexGolferOcclusion([{ x: point.x - .5, y: point.y - .5 }], rotation, () => 0);
+      scene.tick(cover);
+      expect(lamp.alpha).toBe(.14);
+      const rebuilds = scene.rebuildCount();
+      scene.tick(null);
+      expect(lamp.alpha).toBe(baseAlpha);
+      expect(scene.rebuildCount()).toBe(rebuilds);
+      scene.destroy!();
     }
   });
 });
