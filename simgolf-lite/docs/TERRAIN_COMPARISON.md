@@ -69,3 +69,13 @@ In the 29-second Stone Meadows test from [Watch at 1×](WATCH_18_PERFORMANCE.md)
 Edits still cause individual long frames. On the smaller [live editing fixture](LIVE_EDIT_PERFORMANCE.md), a watched 7-iron showed 99.4 and 88.6 ms maximum gaps during oak placement and removal. The 34-object burst measured 166.9 and 147.9 ms. The earlier recorded maxima were 98.5 and 96.0 ms for the oak, and 189.6 and 153.7 ms for the burst. These single repeats show a similar order of cost. They do not establish an improvement to editing performance. The test restored the original object counts and every rendered airborne sample remained visible and distinct.
 
 The evidence package includes `Parkland-grass.png`, `Parkland-hazards.png`, `Parkland-in-motion.mp4`, matched images, raw traces and the test harness. Results cover this local Chromium configuration. Check mobile GPU cost and texture repetition during longer pans before extending the treatment to other biomes.
+
+### Taller rough and resting balls
+
+Compared with `378d7fcd`, Parkland now mixes taller groups of blades into the existing High and Medium grass texture. Varying their roots and lean broke up the rows visible in the first trial. The same open-rough crop measured 4.26 at 1.45× zoom and 3.17 at normal zoom, with mean brightness changes of −0.32 and −0.42 levels. All six Low terrain samples stayed identical.
+
+The live and player-controlled views now lower the white crown slightly and draw a few foreground blades over its lower edge at rest. Deep rough covers more of the ball. Compare `Ball-in-rough.png` for controlled placements at identical coordinates. The effect uses the final lie, so a ball rolling out of rough onto a fairway ends fully exposed. The drawing leaves the ball’s world position, shot outcome and camera target unchanged.
+
+In `Rough-at-1x.mp4`, Avery’s three-wood enters from the right on hole 4 at Stone Meadows. In the underlying 1× trace, rollout started at 4.65 s, grass appeared at rest at 6.43 s and cleared at the next launch at 9.86 s. The following fairway finish stayed clear. The clip is cropped and starts partway through the first shot.
+
+A separate 29-second Chromium run with recording off grew from 28 to 32 golfers on 18 holes. The first second averaged 59.9 FPS with a 34.6 ms maximum gap. Subsequent play averaged 60.0 FPS with a 37.9 ms maximum gap. The selected golfer showed all ten swing poses and 757 distinct airborne samples. These figures describe this local run only.

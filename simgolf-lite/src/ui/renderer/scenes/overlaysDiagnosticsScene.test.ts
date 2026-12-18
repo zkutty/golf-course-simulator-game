@@ -464,6 +464,22 @@ describe("overlay and diagnostics scene ownership", () => {
     scene.system.destroy!();
   });
 
+  it("uses frozen grass at physical rest for the Pro ball, leaving relief clear", () => {
+    const scene = fixture();
+    const { round, shot } = playerShot();
+    const tiles = Array(256).fill("fairway");
+    tiles[6 * 16 + 12] = "deep_rough";
+    round.course = { width: 16, height: 16, elevations: Array(256).fill(2), tiles, holes: [] } as unknown as PlayerPlayableRound["course"];
+    scene.system.create!({ ...snapshot(), playerRound: { ...round, phase: "awaiting_shot", pendingShot: null,
+      shots: [shot], ball: { x: 2, y: 2 } } });
+    const graphics = scene.graphics.at(-1)!;
+    const rest = worldToIso(12.5, 6.5, 2, 0);
+    expect(graphics.circle.mock.lastCall![0]).toBe(rest.x);
+    expect(graphics.circle.mock.lastCall![1]).toBeGreaterThan(rest.y - 2);
+    expect(graphics.poly).toHaveBeenCalledTimes(2);
+    scene.system.destroy!();
+  });
+
   it("keeps settled physical rest and the legal relief marker separate", () => {
     const scene = fixture();
     const { round, shot } = playerShot();

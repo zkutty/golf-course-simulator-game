@@ -1,3 +1,4 @@
+import { ballCover, drawBall } from "./ballCover";
 import { drawReliefSpot } from "./reliefSpot";
 import type { GreenTreeHighlight } from "../../greenTreeReviewModel";
 import { playerPuttReaction } from "../../../game/playerPro/playerPuttReaction";
@@ -30,7 +31,7 @@ import type {
 } from "../../../game/models/types";
 import type { SeasonalVisualState } from "../../../game/presentation/seasonalVisualState";
 import { classifyBunkerVisualType } from "../../../game/render/bunkerShapes";
-import { bunkerContactRings, bunkerDepthAtWorld } from "../../../game/render/bunkerContact";
+import { ballTerrainAt, bunkerContactRings, bunkerDepthAtWorld } from "../../../game/render/bunkerContact";
 import { ELEVATION_STEP_PX, TILE_H, TILE_W, worldToIso, type IsoRotation } from "../../../game/render/iso";
 import { ELEVATION_STEP_YARDS, sampleAuthoritativeFlightGeometry } from "../../../game/rules/obstacleCollision";
 import { isValidRetainedShotMotionV1, sampleRetainedShotMotion } from "../../../game/rules/shotMotion";
@@ -286,9 +287,8 @@ export function createOverlaysDiagnosticsSceneSystem(
       if (otherBall && (moving || otherBall.x !== ballPoint.x || otherBall.y !== ballPoint.y)) {
         const height = frozenHeightAt?.(otherBall) ?? snapshot.surfaceHeightAt(otherBall.x + .5, otherBall.y + .5);
         const point = worldToIso(otherBall.x + .5, otherBall.y + .5, height, snapshot.rotation);
-        graphics.circle(point.x, point.y - 2, 3);
-        graphics.fill({ color: 0xffffff, alpha: .95 });
-        graphics.stroke({ width: 2.5, color: partner.status === "playing" ? 0x467449 : 0x236b9a, alpha: 1 });
+        const cover = round.course ? ballCover(ballTerrainAt(round.course, otherBall)) : null;
+        drawBall(graphics, point.x, point.y, cover, partner.status === "playing" ? "waiting-player" : "waiting-partner");
       }
     }
 
@@ -359,11 +359,10 @@ export function createOverlaysDiagnosticsSceneSystem(
     // Draw one grounded ball over its trace, without an endpoint dot or
     // selection ring. A holed shot leaves the lip clear for the next player.
     if (!moving && !trace?.holed && retained?.events.at(-1)?.kind !== "hole_out") {
+      const cover = round.course ? ballCover(ballTerrainAt(round.course, ballPoint)) : null;
       graphics.ellipse(ball.x + .6, ball.y, 3.4, 1.5);
-      graphics.fill({ color: 0x101b13, alpha: .45 });
-      graphics.circle(ball.x, ball.y - 2, 3);
-      graphics.fill(0xffffff);
-      graphics.stroke({ width: 1, color: 0x253c2b, alpha: .9 });
+      graphics.fill({ color: 0x101b13, alpha: cover ? .19 : .45 });
+      drawBall(graphics, ball.x, ball.y, cover, "player");
     }
     next.addChild(graphics);
     layers.fx.addChild(next);

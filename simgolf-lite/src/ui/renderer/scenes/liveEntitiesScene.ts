@@ -1,3 +1,4 @@
+import { ballCover, drawBall, type BallCover } from "./ballCover";
 import { drawReliefSpot } from "./reliefSpot";
 import { arrivalNote } from "../../courseEncounterNotes";
 import { ballTerrainAt } from "../../../game/render/bunkerContact";
@@ -72,6 +73,7 @@ function retainedImpactTerrain(motion: LiveBallMotionV1, kind: ShotMotionEventKi
 interface GolferEntry {
   holder: PIXI.Container;
   ball: PIXI.Graphics;
+  ballCover: BallCover;
   ballShadow: PIXI.Graphics;
   lastBall: { x: number; y: number } | null;
   prevBallIso: { x: number; y: number } | null;
@@ -457,6 +459,7 @@ export function createLiveEntitiesSceneSystem(
     if (!followSelected || reducedMotion || !golfers.some((golfer) => golfer.id === selectedGolferId && !golfer.leavingCourse)) {
       followLanding = null;
     }
+    const lieCourse = { width: course.width, height: course.height, tiles: effectiveTiles, obstacles: course.obstacles };
     const seen = new Set<number>();
     let speaker: GolferRenderData | undefined;
     const golferById = new Map<number, GolferRenderData>();
@@ -475,9 +478,7 @@ export function createLiveEntitiesSceneSystem(
       if (!entry) {
         const holder = createContainer();
         const ball = createGraphics();
-        ball.circle(0, -2, 2.2);
-        ball.fill(0xffffff);
-        ball.stroke({ width: 0.8, color: 0x555555, alignment: 0 });
+        drawBall(ball, 0, 0, null);
         ball.visible = false;
         const ballShadow = createGraphics();
         ballShadow.ellipse(0, 0, 3.2, 1.5);
@@ -489,6 +490,7 @@ export function createLiveEntitiesSceneSystem(
           holder,
           ball,
           ballShadow,
+          ballCover: null,
           lastBall: null,
           prevBallIso: null,
           ballLanded: false,
@@ -761,7 +763,7 @@ export function createLiveEntitiesSceneSystem(
         const restY = Math.floor(impact.y + 0.5);
         const nearest = restX >= 0 && restY >= 0 && restX < course.width && restY < course.height
           ? effectiveTiles[restY * course.width + restX] : null;
-        const contact = ballTerrainAt({ width: course.width, height: course.height, tiles: effectiveTiles }, impact);
+        const contact = ballTerrainAt(lieCourse, impact);
         const restTerrain = nearest === "sand" || contact === "sand" ? contact as Terrain : nearest;
         const behavior = landingBehavior(restTerrain);
         const shot = golfer.shot ?? "swing";
@@ -810,7 +812,7 @@ export function createLiveEntitiesSceneSystem(
         if (retainedMotion?.active) {
           const phase = retainedMotion.pose.phase;
           if ((phase === "first_contact" || phase === "rollout" || phase === "rest")
-            && ballTerrainAt({ width: course.width, height: course.height, tiles: effectiveTiles }, { x, y }) === "sand") {
+            && ballTerrainAt(lieCourse, { x, y }) === "sand") {
             ballPosition.y = ground.y;
           }
           if (retainedMotion.pose.reboundYards) ballPosition.y = ground.y - reboundHeightPx(retainedMotion.pose.reboundYards);
@@ -818,13 +820,25 @@ export function createLiveEntitiesSceneSystem(
           shadowScale = Math.max(.2, 1 - Math.max(0, heightPx) / 160);
         }
         ballFocus = { x, y, elevation: elevation + heightPx / ELEVATION_STEP_PX };
+        // Resolve the actual resting point, which may be well beyond first contact.
+        // Never attach a moving tuft to a bounce or to a ball rolling across a cut.
+        const settled = retainedMotion?.active ? retainedMotion.pose.phase === "rest"
+          : golfer.segKind !== "flight" || golfer.segT >= 1;
+        const cover = settled && !hidden
+          ? ballCover(x === impact.x && y === impact.y ? contact : ballTerrainAt(lieCourse, { x, y }))
+          : null;
+        if (entry.ballCover !== cover) {
+          entry.ball.clear();
+          drawBall(entry.ball, 0, 0, cover);
+          entry.ballCover = cover;
+        }
         entry.ball.position.set(ballPosition.x, ballPosition.y);
         const depth = Math.round(entityDepth(x, y, elevation, rotation) * 10) / 10;
         if (entry.ball.zIndex !== depth) entry.ball.zIndex = depth;
         entry.ball.visible = !hidden;
         entry.ballShadow.position.set(ground.x, ground.y);
         entry.ballShadow.scale.set(0.55 + 0.45 * shadowScale);
-        entry.ballShadow.alpha = 0.45 + 0.55 * shadowScale;
+        entry.ballShadow.alpha = cover ? .42 : 0.45 + 0.55 * shadowScale;
         entry.ballShadow.visible = !hidden && heightPx >= 0 && shadowScale > 0;
         if (animationsEnabled && heightPx > 2 && entry.prevBallIso && effectGraphics) {
           effectGraphics.moveTo(entry.prevBallIso.x, entry.prevBallIso.y);
