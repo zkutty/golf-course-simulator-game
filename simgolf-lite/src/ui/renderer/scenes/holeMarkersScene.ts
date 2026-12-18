@@ -136,7 +136,7 @@ export function createHoleMarkersSceneSystem(
     graphic.poly([0, -46, 18 * width, -40.5 + waveOne, 0, -33]);
     graphic.fill(flagColor);
     graphic.stroke({ width: 1.5, color: 0x173f31, alpha: 0.9 });
-    graphic.poly([12 * width, -42 + waveOne * 0.8, 18 * width, -40.5 + waveOne, 22 * width, -39 + waveTwo, 12 * width, -37.5]);
+    graphic.poly([12 * width, -42 + waveOne * 0.8, 18 * width, -40.5 + waveOne, 23 * width, -39 + waveTwo, 12 * width, -37.5]);
     graphic.fill({ color: flagColor, alpha: 0.85 });
     graphic.stroke({ width: 1.2, color: 0x173f31, alpha: 0.8 });
   };

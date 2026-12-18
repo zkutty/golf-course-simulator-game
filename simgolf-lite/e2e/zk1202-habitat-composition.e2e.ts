@@ -425,6 +425,11 @@ test("ZK-1237 normal gameplay frame keeps the complete M23 route hierarchy in th
   for (const viewport of normalFrameViewports) {
     await page.setViewportSize(viewport);
     await loadFixture(page, "m23Fixture=1", "M23 Course Standards Club");
+    // Compact Parkland starts closed so a flag placement cannot recenter the camera.
+    // Expand it first to test the same open-editor to closed-gameplay transition.
+    if (viewport.width === 800) {
+      await page.getByRole("button", { name: "Open course minimap", exact: true }).click();
+    }
     await expect(page.getByRole("button", { name: "Collapse course minimap" })).toBeVisible();
     await page.evaluate(() => window.__coursecraftTest!.setGraphicsQualityFixture("medium"));
     await waitForStableRenderer(page, "medium");

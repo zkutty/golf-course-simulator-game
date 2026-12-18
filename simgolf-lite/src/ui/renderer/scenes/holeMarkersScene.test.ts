@@ -343,7 +343,7 @@ describe("hole marker scene ownership", () => {
     expect(flag.ellipse).not.toHaveBeenCalled();
     expect(flag.circle).not.toHaveBeenCalled();
     expect(flag.lineTo).toHaveBeenCalledWith(0, -46);
-    expect(flag.poly).toHaveBeenCalledWith(expect.arrayContaining([18, expect.any(Number), 22]));
+    expect(flag.poly).toHaveBeenCalledWith(expect.arrayContaining([18, expect.any(Number), 23]));
     scene.tick(2_000);
     expect(flag.clear).toHaveBeenCalledTimes(2);
 

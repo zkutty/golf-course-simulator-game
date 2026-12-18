@@ -7433,6 +7433,7 @@ export default function App() {
             )}
             {/* HoverTooltip now rendered on canvas to avoid React re-renders */}
             {!activeTutorial && <Suspense fallback={null}><HoleMinimap
+              key={workspace === "operate" ? "operate" : "editor"}
               course={minimapCourse}
               following={followSelected && live.selectedId != null}
               // Do not expand the minimap under the finger that just placed
