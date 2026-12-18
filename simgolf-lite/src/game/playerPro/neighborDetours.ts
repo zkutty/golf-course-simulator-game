@@ -1,3 +1,4 @@
+import { walkingFraction, WALK_MS_PER_TILE } from "../presentation/walking";
 import { buildingEntranceCandidates } from "../models/buildings";
 import type { Building, Point } from "../models/types";
 import { cartPassDue } from "../live/golferNeeds";
@@ -119,7 +120,11 @@ function validSavedExcursion(group: NeighborGroup, groups: NeighborGroup[]) {
     || groups.some(g => g !== group && g.excursion?.vendorId === saved.vendorId))) return false;
   let available = 0;
   return saved.walks.every((w, index) => {
-    const duration = patrolLength(w.path) * (520 + 25 * w.seat);
+    // Honor trips already in progress in older saves, including their exact
+    // appointment and return time. New trips always use the normal stride.
+    const length = patrolLength(w.path);
+    const legacy = length * (520 + 25 * w.seat);
+    const duration = Math.abs(w.arrive - w.start - legacy) < 1e-7 ? legacy : length * (WALK_MS_PER_TILE + 25 * w.seat);
     const start = 180 + index * 660;
     const arrive = start + duration;
     const servedAt = Math.max(available, arrive + HANDOFF / 2);
@@ -297,7 +302,7 @@ export function beginExcursion(group: NeighborGroup, groups: NeighborGroup[], mi
     }
 
     const start = 180 + walks.length * 660;
-    const duration = patrolLength(path) * (520 + 25 * seat);
+    const duration = patrolLength(path) * (WALK_MS_PER_TILE + 25 * seat);
     const arrive = start + duration;
     const servedAt = Math.max(available, arrive + HANDOFF / 2);
     if (item !== "snack") {
@@ -363,7 +368,8 @@ export function practiceDetours(group: NeighborGroup): PracticeDetour[] {
   return group.excursion.walks.flatMap(w => {
     if (elapsed >= w.done) return [];
     const length = patrolLength(w.path);
-    const fraction = Math.max(0, Math.min(1, (elapsed - w.start) / (w.arrive - w.start), (w.done - elapsed) / (w.done - w.back)));
+    const t = Math.max(0, Math.min(1, (elapsed - w.start) / (w.arrive - w.start), (w.done - elapsed) / (w.done - w.back)));
+    const fraction = w.arrive - w.start < length * 600 ? t : walkingFraction(t, length);
     const returning = elapsed >= w.back;
     const movement = elapsed >= w.start && (elapsed < w.arrive || returning);
     const position = samplePatrol(w.path, Math.min(length - 1e-8, length * fraction))!;

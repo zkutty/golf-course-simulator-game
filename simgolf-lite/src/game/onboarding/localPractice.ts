@@ -1,7 +1,8 @@
 import type { Course, World } from "../models/types";
 import { resolveCourseSetup, samePoint } from "../models/courseSetup";
 import { canonicalInvitedPreviewEvidenceId, normalizeInvitedPreviewEvidence, planSelectedPair } from "./invitedPreview";
-import { advanceOpeningPlaybackPhase, openingPlaybackFrame, openingShots } from "./openingDemo";
+import { advanceOpeningPlaybackPhase, projectOpeningTurn, openingShots } from "./openingDemo";
+import { routedOpeningShots } from "./openingWalkTiming";
 import { localHoleEligibility } from "./localHole";
 
 type Pair = NonNullable<ReturnType<typeof planSelectedPair>>;
@@ -22,13 +23,13 @@ export interface LocalPractice {
   reason?: string;
 }
 
-export function localPracticeView(session?: LocalPractice) {
+export function localPracticeView(session?: LocalPractice, course?: Course) {
   if (!session) return null;
   const { holeIndex, open, visits, lastScores, reason, pair, cursor, phase } = session;
   return {
     status: { holeIndex, open, visits, lastScores, reason, playing: !!pair,
       playingNames: pair?.evidence.group.map(golfer => golfer.name) },
-    marker: pair ? openingPlaybackFrame(pair.evidence, cursor, phase) : null,
+    marker: pair ? projectOpeningTurn(pair.evidence, routedOpeningShots(pair.evidence, course), cursor, phase) : null,
   };
 }
 
@@ -88,7 +89,7 @@ export function reconcileLocalPractice(session: LocalPractice, course: Course, w
 
 export function advanceLocalPractice(session: LocalPractice, course: Course, world: World, elapsedMs: number, speed: number) {
   if (!session.pair || elapsedMs <= 0 || speed <= 0) return;
-  const shots = openingShots(session.pair.evidence);
+  const shots = routedOpeningShots(session.pair.evidence, course);
   session.phase = advanceOpeningPlaybackPhase(shots, session.cursor, session.phase, elapsedMs, speed);
   if (session.phase < 1) return;
   session.phase = 0;

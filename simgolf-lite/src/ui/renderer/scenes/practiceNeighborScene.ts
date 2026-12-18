@@ -9,7 +9,7 @@ import { lifePhase } from "../../../game/playerPro/neighborLife";
 import { practiceDetours, practiceVendors } from "../../../game/playerPro/neighborDetours";
 import { crossingSurface } from "../../../game/render/crossingSurface";
 import { practiceDetails, type PracticeGallery } from "../../playerPro/practiceGallery";
-import { advanceNeighbors, startNeighbors, type NeighborGroup } from "../../../game/playerPro/practiceNeighbors";
+import { advanceNeighbors, nextTeeMarker, startNeighbors, type NeighborGroup } from "../../../game/playerPro/practiceNeighbors";
 import { tileCenterIso } from "../../../game/render/iso";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import { createVendorLabels } from "./vendorLabels";
@@ -142,13 +142,8 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
         ink.alpha = alpha;
         // The next tee's two address stations are also the exact destination
         // of the walk. A distinct route key keeps this separate from shot one.
-        const moving = transfer && marker.pair ? {
-          ...marker, index: -1, progress: 1, transferProgress: .2 + .8 * transfer.progress,
-          transferDurationMs: transfer.durationMs / .8,
-          walkTo: undefined, walkAim: undefined, resultReaction: undefined,
-          pair: { pin: marker.pair.pin, startPin: transfer.from, end: marker.pair.start,
-            start: transfer.stations ?? marker.pair.start.map(player => ({ golferId: player.golferId, lie: transfer.from, finished: true })) },
-        } : marker;
+        const moving = nextTeeMarker(marker, transfer);
+        if (display.life?.speech && !display.life.speech.vendor) moving.speakingId = display.life.speech.id;
         const actors = display.players.draw(ink, {
           course: group.course, effectiveTiles: group.course.tiles, openingMarker: moving,
           surfaceHeightAt: deck, rotation: snapshot.rotation, reducedMotion: snapshot.reducedMotion,

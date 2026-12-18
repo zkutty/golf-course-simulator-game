@@ -203,7 +203,8 @@ import {
   type TutorialProgress,
 } from "./game/onboarding/tutorial";
 import { currentOpeningFingerprint, validHoleCount } from "./game/onboarding/invitedPreview";
-import { advanceOpeningPlaybackPhase, newOpeningDemo, openingPlaybackFrame, openingShots, openingTargetTiles } from "./game/onboarding/openingDemo";
+import { routedOpeningShots } from "./game/onboarding/openingWalkTiming";
+import { advanceOpeningPlaybackPhase, newOpeningDemo, projectOpeningTurn, openingShots, openingTargetTiles } from "./game/onboarding/openingDemo";
 import { hashCanonicalValue } from "./utils/canonical";
 import { loadAppProfile, saveAppProfile, updateAppProfile, updateProfileTab, type AppProfile } from "./game/onboarding/profile";
 import { advisorMessages, allowsMessage, type AdvisorMessage } from "./game/advisor/advisor";
@@ -901,8 +902,9 @@ export default function App() {
   // Manual reduced-motion steps describe the finished shot. Keep the ball,
   // camera target and next-lie marker on the same static evidence.
   const openingPhase = appProfile.accessibility.reducedMotion ? 1 : openingPlaybackUi.phase;
-  const openingMarker = useMemo(() => openingPlaybackFrame(openingEvidence, activeTutorial?.opening?.cursor ?? 0, openingPhase),
-    [activeTutorial?.opening?.cursor, openingEvidence, openingPhase]);
+  const openingTurns = useMemo(() => routedOpeningShots(openingEvidence, course), [openingEvidence, course]);
+  const openingMarker = useMemo(() => projectOpeningTurn(openingEvidence, openingTurns, activeTutorial?.opening?.cursor ?? 0, openingPhase),
+    [activeTutorial?.opening?.cursor, openingEvidence, openingTurns, openingPhase]);
   const openingWatch = useMemo(() => {
     if (!openingEvidence) return null;
     const hole = course.holes[openingEvidence.holeIndex];
@@ -927,7 +929,7 @@ export default function App() {
       openingFrameTime.current = null;
       return;
     }
-    const shots = openingShots(openingEvidence);
+    const shots = openingTurns;
     const total = shots.length;
     if (activeTutorial.opening.cursor >= total) {
       setOpeningPlaybackUi((current) => ({ ...current, running: false, phase: 1 }));
@@ -973,7 +975,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", resetFrameTime);
       window.cancelAnimationFrame(timer);
     };
-  }, [activeTutorial?.opening, activeTutorial?.stage, appProfile.accessibility.reducedMotion, openingEvidence, openingPlaybackUi.running, openingPlaybackUi.speed, openingPlaybackUi.phase]);
+  }, [activeTutorial?.opening, activeTutorial?.stage, appProfile.accessibility.reducedMotion, openingEvidence, openingTurns, openingPlaybackUi.running, openingPlaybackUi.speed, openingPlaybackUi.phase]);
   // The same persisted row-major ids drive the gold outlines and the terrain
   // transaction. A gesture may pass over other tiles, but private-preview
   // widening can only alter this bounded, evidence-backed set.

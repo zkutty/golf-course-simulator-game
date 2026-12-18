@@ -6,7 +6,8 @@ import { walkPathAuthority } from "../live/walkPath";
 import { openingGolferPose, openingPairRoutes } from "../render/openingGolfers";
 import { ISO_ROTATIONS, tileCenterIso } from "../render/iso";
 import type { InvitedPreviewEvidence, InvitedPreviewGolferEvidence, InvitedPreviewShotEvidence } from "./invitedPreview";
-import { advanceOpeningPlaybackPhase, diagnoseOpening, openingPlaybackFrame, openingShots, openingStrokeTiming } from "./openingDemo";
+import { routedOpeningShots } from "./openingWalkTiming";
+import { projectOpeningTurn, advanceOpeningPlaybackPhase, diagnoseOpening, openingPlaybackFrame, openingShots, openingStrokeTiming } from "./openingDemo";
 
 const tee = { x: 4, y: 6 }, pin = { x: 18, y: 6 };
 const course = { ...DEFAULT_COURSE, width: 24, height: 15, tiles: Array(24 * 15).fill("fairway"), buildings: [], decorations: [] };
@@ -49,6 +50,32 @@ const visit: InvitedPreviewEvidence = {
 };
 
 describe("independent invited pair", () => {
+  it("paces the longer drive by the routed feet without stretching the swing or rushing the shorter walk", () => {
+    const shots = routedOpeningShots(visit, course);
+    const timing = openingStrokeTiming(shots, 1);
+    const baseline = openingStrokeTiming(openingShots(visit), 1);
+    expect(timing.strokeMs).toBe(baseline.strokeMs);
+    expect(timing.totalMs - timing.strokeMs).toBeGreaterThan(5800);
+    const frame = projectOpeningTurn(visit, shots, 1, timing.strokeMs / timing.totalMs)!;
+    expect(frame.transferProgress).toBeCloseTo(.2);
+    const routes = openingPairRoutes(frame, course, ground);
+    for (const [id, route] of routes) {
+      const ms = frame.transferDurationMs! * (route.end - route.start);
+      expect(ms / route.route!.length).toBeCloseTo(1080, -1);
+      const role = id === frame.golferId ? "striker" : "partner";
+      const sample = (t: number, rotation: typeof ISO_ROTATIONS[number]) => openingGolferPose(
+        { ...frame, transferProgress: route.start + t * (route.end - route.start) },
+        { ...ground, rotation }, role, false, 4, null, route);
+      for (const rotation of ISO_ROTATIONS) {
+        const a = sample(.5, rotation).foot, b = sample(.5 + 100 / ms, rotation).foot;
+        expect(a).toEqual(sample(.5, 0).foot);
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThanOrEqual(.104);
+      }
+    }
+    const fast = routedOpeningShots(visit, course, 1.22);
+    expect(fast[1].pairWalkMs! / 1.22).toBeCloseTo(shots[1].pairWalkMs!);
+  });
+
   it("recovers visible elapsed time without changing normal cadence or leaping into the next turn", () => {
     const shots = openingShots(visit);
     const { strokeMs, totalMs } = openingStrokeTiming(shots, 0);
@@ -289,6 +316,10 @@ describe("independent invited pair", () => {
         routes.get(role === "striker" ? end.golferId : end.partner!.golferId));
     expect(pose(.22, "striker").arms[1].hand).not.toEqual(pose(0, "striker").arms[1].hand);
     expect(pose(.345, "partner").head).not.toEqual(pose(0, "partner").head);
+    for (const role of ["striker", "partner"] as const) {
+      expect(pose(.5, role).bag!.base.y).toBeGreaterThan(pose(0, role).bag!.base.y + 2);
+      expect(pose(1, role).bag).toEqual(pose(0, role).bag);
+    }
     expect(pose(.62, "partner").foot).toEqual(pose(0, "partner").foot);
     expect(pose(.4, "partner", true)).toEqual(pose(0, "partner", true));
     expect(pose(1, "striker")).toEqual(pose(0, "striker"));

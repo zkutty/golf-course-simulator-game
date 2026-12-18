@@ -456,7 +456,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     if (enabled && live?.localPractice?.pair) {
       if (live.arrivals.length || live.roundsStarted) closeLocalPractice(live.localPractice, "Public play is opening.");
       else if (changed && !skipNextReconcileRef.current) reconcileLocalPractice(live.localPractice, course, worldRef.current);
-      setPractice(localPracticeView(live.localPractice));
+      setPractice(localPracticeView(live.localPractice, courseRef.current));
     }
     if (!changed) return;
     geomRef.current = { tiles: course.tiles, holes: course.holes, obstacles: course.obstacles, buildings: course.buildings, activePinRotation: course.activePinRotation ?? "A" };
@@ -686,7 +686,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       const session = live.localPractice;
       if (session.open && (live.arrivals.length || live.roundsStarted)) closeLocalPractice(session, "Public play is opening.");
       advanceLocalPractice(session, courseRef.current, worldRef.current, realMs, LIVE.speed[speedRef.current] / LIVE.speed["1x"]);
-      setPractice(localPracticeView(session));
+      setPractice(localPracticeView(session, courseRef.current));
     }
     if (live.localPractice?.pair && !live.roundsStarted && live.arrivals.length) return;
     // A fresh course has no operating day to consume yet. Keep the opening
@@ -793,7 +793,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     statusDirtyRef.current = true;
     liveRef.current = restored.state;
     publishRenderPopulation(restored.state, buildRenderData(restored.state));
-    setPractice(localPracticeView(restored.state.localPractice));
+    setPractice(localPracticeView(restored.state.localPractice, courseRef.current));
     pendingCashRef.current = restored.pendingCash;
     clockRemainderRef.current = restored.clockRemainderMinutes;
     trainingTimeRef.current = restored.trainingTime;
@@ -880,7 +880,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     const session = startLocalPractice(courseRef.current, worldRef.current, holeIndex, live.localPractice);
     if (!session) return false;
     live.localPractice = session;
-    setPractice(localPracticeView(session));
+    setPractice(localPracticeView(session, courseRef.current));
     if (speedRef.current === "paused") setSpeed("1x");
     return true;
   }, [enabled, canReceiveArrivals, getOrCreateLiveState, setSpeed]);
@@ -889,7 +889,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     const session = liveRef.current?.localPractice;
     if (!session) return;
     closeLocalPractice(session);
-    setPractice(localPracticeView(session));
+    setPractice(localPracticeView(session, courseRef.current));
   }, []);
 
   const spendTrainingTime = useCallback((steps: number, resumeSpeed: SpeedName, settlementId: string) => {

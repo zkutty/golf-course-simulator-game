@@ -195,7 +195,7 @@ it("walks an actual retained 71-yard approach into the first putt within the bou
   const trace = make(71), saved = JSON.stringify(trace), timeline = playerStrokeTimeline(trace, course);
   expect(timeline.routes[1]!.distance).toBeCloseTo(7.1);
   expect(timeline.routes[1]!.points).toEqual([trace.sharedOutcome!.motion!.from.point, trace.greenPutting!.strokes![0]!.from.point]);
-  expect(timeline.elapsedAt(timeline.spans[1]!.strokeStart) - timeline.spans[1]!.elapsedStart).toBeCloseTo(4400);
+  expect(timeline.elapsedAt(timeline.spans[1]!.strokeStart) - timeline.spans[1]!.elapsedStart).toBeCloseTo(7.1 * 1080 + 220 + 180);
   expect(timeline.spans.map(({ start, contact, end }) => ({ start, contact, end })))
     .toEqual(playerStrokeTimeline(trace).spans.map(({ start, contact, end }) => ({ start, contact, end })));
   expect(JSON.stringify(trace)).toBe(saved);

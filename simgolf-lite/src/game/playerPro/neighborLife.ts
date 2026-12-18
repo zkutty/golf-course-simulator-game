@@ -181,5 +181,10 @@ export function lifePhase(group: NeighborGroup, frame: OpeningPlaybackFrame) {
     return elapsed < 2350 ? "first" : elapsed < 4700 ? "second" : "quiet";
   }
   if (frame.progress !== 1) return "playing";
-  return (frame.transferProgress ?? 0) < .52 ? "call" : "reply";
+  // On a long walk the conversation finishes in the first few strides.
+  // Keep the original split on short handoffs around the cup.
+  const t = frame.transferProgress ?? 0;
+  const walking = (t - .2) * (frame.transferDurationMs ?? 0);
+  if (walking > 3800) return "quiet";
+  return t < .52 && walking < 1550 ? "call" : "reply";
 }

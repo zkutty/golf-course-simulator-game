@@ -1,3 +1,4 @@
+import { walkingFraction, walkingMs } from "../presentation/walking";
 import type { PlayerPlayableRound, PlayerShotTrace } from "../models/playerProTypes";
 import type { Point } from "../models/types";
 import { isValidRetainedShotMotionV1 } from "../rules/shotMotion";
@@ -20,9 +21,7 @@ function playable(shot: PlayerShotTrace, round: PlayerPlayableRound) {
 
 function step(leg: Leg, ms: number) {
   const t = Math.min(1, Math.max(0, (ms - leg.delay) / leg.duration));
-  // Short acceleration and braking ramps keep most strides at cruising speed.
-  const p = t < .1 ? 5 * t * t : t > .9 ? .9 - 5 * (1 - t) ** 2 : t - .05;
-  return { ...playerWalkSample(leg.route, p / .9)!, walking: t > 0 && t < 1 };
+  return { ...playerWalkSample(leg.route, walkingFraction(t, leg.route.distance))!, walking: t > 0 && t < 1 };
 }
 
 export function fairwayPose(plan: FairwayWalk, ms: number) {
@@ -94,11 +93,11 @@ function planWalk(round: PlayerPlayableRound, shot: PlayerShotTrace, other: Play
   const shared = distance(from, other.from) < .01 && !round.practicePartner!.shots.length;
   const stance = shared ? practiceTeeStance(round) : other.from;
   const starts = stance ? [stance] : [];
-  const duration = (path: PlayerWalkRoute) => Math.round(Math.max(950, path.distance * course.yardsPerTile * 20));
+  const duration = (path: PlayerWalkRoute) => Math.max(950, walkingMs(path.distance));
   for (const start of starts) {
     const path = routeTo(start, target, to, other);
     if (!path) continue;
-    for (const [first, second] of [[0, 360], [0, 720], [0, 1050], [480, 0]]) {
+    for (const [first, second] of [[0, 360], [0, 720], [0, 1050], [480, 0], [0, 1450], [1450, 0]]) {
       const striker = { route, delay: first, duration: duration(route) };
       const companion = { route: path, delay: second, duration: duration(path) };
       const durationMs = Math.max(first + striker.duration, second + companion.duration) + 260;

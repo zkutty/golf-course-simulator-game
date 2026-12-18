@@ -87,7 +87,7 @@ describe("paired fairway travel", () => {
     let driver = createPlayerShotPlaybackDriver(shot, undefined, course, round);
     const events: string[] = [];
     let resumed = false, finishes = 0;
-    for (let i = 0; i < 350; i++) {
+    for (let i = 0; i < Math.ceil(timeline.totalMs / 40) + 10; i++) {
       const step = driver.advance(40);
       events.push(...step.events.map(e => e.kind));
       if (step.complete) finishes++;

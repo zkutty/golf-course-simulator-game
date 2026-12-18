@@ -109,11 +109,11 @@ describe("selected local practice", () => {
     const turns = openingShots(first);
     expect(turns[0].golferId).not.toBe(turns[1].golferId);
     expect(turns[1].pair!.end[0].lie).not.toEqual(turns[1].pair!.start[0].lie);
-    for (let i = 0; i < 64; i++) advanceLocalPractice(session, course, world, 100, 1);
+    for (let i = 0; i < 160 && session.cursor === 0; i++) advanceLocalPractice(session, course, world, 100, 1);
     expect(session.cursor).toBeGreaterThan(0);
     const snapshot = snapshotLiveSimulation({ state, speed: "paused", pendingCash: 0, selectedGolferId: null });
     const resumed = restoreLiveSimulation(snapshot)!.state.localPractice!;
-    expect(localPracticeView(resumed)).toEqual(localPracticeView(session));
+    expect(localPracticeView(resumed, course)).toEqual(localPracticeView(session, course));
     const stopped = structuredClone(resumed);
     advanceLocalPractice(resumed, course, world, 100, 0);
     expect(resumed).toEqual(stopped);
