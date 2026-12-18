@@ -205,10 +205,9 @@
   justify-content: center;
 }
 
-/* The playable pane can be narrow even when the browser viewport is wide
-   enough to miss mobile media queries (for example, beside the game sidebar).
-   Preserve every live command and stat in one scrollable bottom strip. */
-@container (max-width: 600px) {
+/* Keep live commands and stats in one scrollable strip on compact course
+   panes so wrapped rows cannot take the inspectors' vertical space. */
+@container (max-width: 768px) {
   .cc-live-controls {
     box-sizing: border-box;
     width: calc(100% - 24px);
@@ -223,10 +222,13 @@
     scrollbar-width: thin;
   }
 
-  .cc-live-controls > * {
+  .cc-live-controls > *,
+  .cc-live-totals > * {
     flex: none;
   }
+}
 
+@container (max-width: 600px) {
   .cc-workspace-nav {
     width: calc(100% - 20px);
   }
