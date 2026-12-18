@@ -31,18 +31,19 @@ async function placeFirstHole(page: Page, phone: boolean) {
 }
 
 async function project(page: Page, row: number, column = 105) {
-  const { points: [point] } = await courseTargets(page, [[column, row]]);
+  const [point] = await courseTargets(page, [[column, row]]);
   return point;
 }
 
 async function courseTargets(page: Page, tiles: ReadonlyArray<readonly [number, number]>,
-  { clearOverlays = false, findNewHole = false } = {}) {
-  return page.evaluate(async ({ tiles, clearOverlays, findNewHole }) => {
+  { clearOverlays = false } = {}) {
+  return page.evaluate(async ({ tiles, clearOverlays }) => {
     if (clearOverlays) {
       let dismissed = false;
       // A toast can expire before a locator becomes actionable. Check and
       // dismiss the optional overlays in the same browser turn.
-      for (const selector of ['[data-testid="achievement-toast"]',
+      // The practice invitation can cover the seventh fairway's endpoint.
+      for (const selector of ['[data-testid="achievement-toast"]', '[data-testid="flag-dismiss"]',
         '[data-testid="tutorial-milestone-toast"] button[aria-label="Dismiss milestone"]',
         'button[aria-label="Collapse course minimap"]', 'button[aria-label="Collapse design dock"]']) {
         const control = document.querySelector<HTMLElement>(selector);
@@ -51,28 +52,22 @@ async function courseTargets(page: Page, tiles: ReadonlyArray<readonly [number, 
           dismissed = true;
         }
       }
-      if (dismissed && (tiles.length || findNewHole)) {
+      if (dismissed && tiles.length) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
     }
-    const next = findNewHole ? [...document.querySelectorAll<HTMLButtonElement>(".cc-studio-hole button")]
-      .find((button) => button.textContent?.trim() === "New hole" && !button.disabled) : undefined;
-    const bounds = next?.getBoundingClientRect();
-    const center = bounds && { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-    const newHole = center && { ...center, clear: next!.contains(document.elementFromPoint(center.x, center.y)) };
-    if (!tiles.length) return { points: [], newHole };
+    if (!tiles.length) return [];
     const canvas = document.querySelector(".cc-pixi-stage canvas")!;
     const renderer = window.__coursecraftPixiTest!;
     const view = renderer.viewport()!;
     const r = canvas.getBoundingClientRect();
-    const points = tiles.map(([column, row]) => {
+    return tiles.map(([column, row]) => {
       const tile = renderer.tileToScreen(column, row)!;
       const x = r.left + tile.x * r.width / view.width;
       const y = r.top + tile.y * r.height / view.height;
       return { x, y, clear: document.elementFromPoint(x, y) === canvas };
     });
-    return { points, newHole };
-  }, { tiles, clearOverlays, findNewHole });
+  }, { tiles, clearOverlays });
 }
 
 const read = (page: Page) => page.evaluate(() => {
@@ -211,17 +206,19 @@ test("ZK-1718 · finish the ninth fairway to celebrate and watch the first paid 
     [130,66,108], [108,60,86], [86,54,108], [108,46,86]];
   const valid = () => page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState().holes.filter(h => h.valid).length);
   for (const [index, [from, y, to]] of lanes.entries()) {
-    const { newHole } = await courseTargets(page, [], { clearOverlays: true, findNewHole: index > 0 });
-    if (index) {
-      expect(newHole?.clear).toBe(true);
-      await page.mouse.click(newHole!.x, newHole!.y);
-    }
-    await expect(page.getByTestId("design-hole-status")).toContainText("Place tee");
-    for (const x of [from, to]) {
-      const point = await project(page, y, x);
-      expect(point.clear).toBe(true);
-      await page.mouse.click(point.x, point.y);
-    }
+    await courseTargets(page, [], { clearOverlays: true });
+    // The sidebar moves when the first-hole milestone appears or is dismissed.
+    // Let the real button settle and recheck its hit target at click time.
+    if (index) await button("New hole").click();
+    const [tee] = await Promise.all([
+      project(page, y, from),
+      expect(page.getByTestId("design-hole-status")).toContainText("Place tee"),
+    ]);
+    expect(tee.clear).toBe(true);
+    await page.mouse.click(tee.x, tee.y);
+    const flag = await project(page, y, to);
+    expect(flag.clear).toBe(true);
+    await page.mouse.click(flag.x, flag.y);
     const markerSaved = expect(button("New hole")).toBeVisible();
     if (index === lanes.length - 1) {
       await markerSaved;
@@ -230,7 +227,7 @@ test("ZK-1718 · finish the ninth fairway to celebrate and watch the first paid 
       expect((await read(page)).starts).toBe(0);
     }
     const margin = Math.sign(to - from) * 2;
-    const [{ points: [a, b] }] = await Promise.all([
+    const [[a, b]] = await Promise.all([
       courseTargets(page, [[from + margin, y], [to - margin, y]], { clearOverlays: true }),
       markerSaved,
     ]);
