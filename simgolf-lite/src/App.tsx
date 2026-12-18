@@ -3825,6 +3825,7 @@ export default function App() {
           segment: golfer.segKind,
           gait: golfer.gait,
           standingBag: golfer.clubProgress == null ? golfer.standingBag : undefined,
+          bagPickup: golfer.bagPickup,
           followReaction: golfer.followReaction,
           preShotPose: golfer.preShotPose,
           socialPose: golfer.socialPose,

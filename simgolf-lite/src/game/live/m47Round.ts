@@ -104,6 +104,7 @@ export function buildStrategicGolferRound(args: {
   drainageLevel?: number;
   modernShotModel?: boolean;
   individualPlayback?: boolean;
+  preservePreviewStrategy?: boolean;
   /** A single locally admitted hole. Keep struck balls when the builder
    * changes the lies available to subsequent swings. */
   practice?: { par: number; committed: readonly LiveShotOutcome[] };
@@ -177,6 +178,7 @@ export function buildStrategicGolferRound(args: {
             snapshot,
             obstacleRecoveryContext: outcomes[shotNumber - 1]?.sharedOutcome?.collision.kind === "obstacle",
             recentOutcomes: outcomes.slice(-2),
+            preservePreviewStrategy: args.preservePreviewStrategy,
           });
       const seed = (args.rng() * 0xffffffff) >>> 0;
       const outcome = practice?.committed[shotNumber] ?? resolveLiveShot({

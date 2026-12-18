@@ -942,6 +942,8 @@ export const en = {
   "golfer.needs.prior": "Earlier visit · {note}",
   "live.remark.enjoyRound": "Enjoy your round!",
   "live.remark.meetOnFirst": "See you on the first!",
+  "live.remark.spareBall": "Got a spare ball?",
+  "live.remark.spareSleeve": "For you? A whole sleeve.",
   "live.remark.getTees": "Just a quick stop!",
   "live.remark.warmUp": "Did you warm up?",
   "live.remark.firstSwing": "That's what the first hole's for.",

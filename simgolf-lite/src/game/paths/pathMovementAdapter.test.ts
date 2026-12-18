@@ -7,7 +7,7 @@ import { TimedItineraryBuilder } from "../m51/timedItinerary";
 import { LIVE } from "../live/liveConfig";
 import { authoredPathFixture, continuousPathFixture, type ContinuousPathFixture } from "../testing/continuousPathFixtures";
 import { buildContinuousPathPlan, classifyContinuousPathPoint } from "./continuousPathPlan";
-import { adaptPathMovementRoute, createPathWalkingRouter, pathMovementPlanKey, validatePathMovementPolyline, validatePathMovementSupport, type PathMovementSupportPiece } from "./pathMovementAdapter";
+import { adaptPathMovementRoute, createLiveWalkingRouter, createPathWalkingRouter, pathMovementPlanKey, validatePathMovementPolyline, validatePathMovementSupport, type PathMovementSupportPiece } from "./pathMovementAdapter";
 
 function course(input: ContinuousPathFixture): Course {
   return { ...DEFAULT_COURSE, ...input, elevations: new Array(input.width * input.height).fill(0), holes: [], obstacles: [], buildings: [], decorations: [] };
@@ -97,6 +97,16 @@ describe("continuous-path movement presentation", () => {
     const first = route(from, to) as Point[];
     expect(first).toEqual(findWalkPath(active, from, to)); first[0].x = -50;
     expect(route(from, to)).toEqual(findWalkPath(active, from, to)); expect(cache.size).toBe(1);
+  });
+
+  it("walks to each live ball within a cell even when another guest visited it before a reload", () => {
+    const active = course(continuousPathFixture("empty"));
+    const warm = createLiveWalkingRouter(active, new Map());
+    const cold = createLiveWalkingRouter(active, new Map());
+    const start = { x: 3, y: 3 }, next = { x: 3.2, y: 3.2 };
+    warm(start, { x: 3.1, y: 3.1 });
+    expect(warm(start, next)).toEqual([next]);
+    expect(warm(start, next)).toEqual(cold(start, next));
   });
 
   it("keeps rounded fractional collisions, null hits, and original clones authoritative without PATH", () => {

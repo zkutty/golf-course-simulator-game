@@ -102,7 +102,12 @@ it("keeps the bag down through a sigh and lets the more patient golfer move on f
   const long = followInterval(ground(), 1, hit, rest(.1))!;
   expect(quick.duration).toBeLessThan(long.duration);
   expect(long.sample(670).golfers[0].standingBag).toEqual(bag);
-  expect(quick.sample(670).golfers[0].standingBag).toBeUndefined();
+  expect(long.sample(670).golfers[0].followReaction?.kind).toBe("miss");
+  const first = quick.sample(670).golfers[0];
+  expect(first.followReaction).toBeUndefined();
+  expect(first.x).toBeLessThan(2);
+  expect(first.standingBag).toEqual(bag);
+  expect(quick.sample(quick.duration).golfers[0].standingBag).toBeUndefined();
 });
 
 it("reserves a composed cap tip for a routine finish", () => {
@@ -113,5 +118,29 @@ it("reserves a composed cap tip for a routine finish", () => {
   for (const [patience, lastHoleDelta, kind] of [[.9, 0, "ack"], [.9, -1, "cheer"], [.2, 0, "cheer"], [.2, 2, "ack"]] as const) {
     const rest = frame(golfer(2.1, { patience, lastHoleDelta, scoredHoles: 1 }));
     expect(followInterval(ground(), 1, hit, rest)!.sample(250).golfers[0].followReaction?.kind).toBe(kind);
+  }
+});
+
+it("walks to a dry fringe bag before lifting it, then resumes the untouched route", () => {
+  const base = { x: 3.2, y: 4 };
+  const before = frame(golfer(2, { segKind: "pause", standingBag: base }));
+  const after = frame(golfer(2.24, { dirX: 1, dirY: 0 }));
+  const saved = structuredClone([before, after]);
+  const step = followInterval(ground(), 1, before, after)!;
+  const approach = step.sample(230).golfers[0];
+  expect(approach.shortWalk).toBe(true);
+  expect(approach.standingBag).toEqual(base);
+  const lift = step.sample(1150).golfers[0];
+  expect(lift.bagPickup?.base).toEqual(base);
+  expect(lift.standingBag).toBeUndefined();
+  expect(lift.x).toBeCloseTo(2.84);
+  expect(step.sample(1900).golfers[0].bagPickup).toBeUndefined();
+  expect(step.sample(step.duration).golfers[0].x).toBeCloseTo(2.24);
+  expect([before, after]).toEqual(saved);
+  for (const blocked of [ground("water"), ground("sand")]) {
+    expect(followInterval(blocked, 1, before, after)!.duration).toBeLessThan(500);
+  }
+  for (const patch of [{ shortWalk: true }, { mobilityUnitMode: "pushcart" }, { detour: "service" }] as const) {
+    expect(followInterval(ground(), 1, before, frame(golfer(2.24, patch)))!.duration).toBeLessThan(500);
   }
 });

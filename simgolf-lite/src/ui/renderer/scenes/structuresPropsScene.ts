@@ -1,3 +1,5 @@
+import { groundedGolferFrame } from "../../../game/render/golferGrounding";
+import type { Point } from "../../../game/models/types";
 import { drawCrossing } from "./timberCrossing";
 import * as PIXI from "pixi.js";
 import { getBiomeDefinition } from "../../../game/models/biomes";
@@ -42,6 +44,7 @@ export interface StructuresPropsSceneDependencies {
 
 export interface StructuresPropsSceneSystem extends RenderSceneSystem {
   readonly id: "structuresProps";
+  revealGolfers(golfers: readonly Point[], nowMs: number): void;
   contentCount(): number;
   rebuildCount(): number;
 }
@@ -79,6 +82,29 @@ export function createStructuresPropsSceneSystem(
   const createGraphics = dependencies.createGraphics ?? (() => new PIXI.Graphics());
   let entries: StructuresPropsEntry[] = [];
   let rebuilds = 0;
+  const buildings: PIXI.Sprite[] = [];
+  let projection: Pick<RenderSnapshot, "rotation" | "surfaceHeightAt" | "reducedMotion"> | undefined;
+  let lastFrame: number | undefined;
+
+  function revealGolfers(golfers: readonly Point[], nowMs: number) {
+    if (!projection || !buildings.length || (!golfers.length && lastFrame == null)) return;
+    const { rotation, surfaceHeightAt, reducedMotion } = projection;
+    const feet = golfers.map(g => groundedGolferFrame(g.x, g.y, rotation, surfaceHeightAt));
+    const dt = lastFrame == null ? Infinity : Math.max(0, nowMs - lastFrame);
+    lastFrame = feet.length ? nowMs : undefined;
+    for (const sprite of buildings) {
+      const blocked = feet.some(({ screen, depth }) => {
+        if (depth >= sprite.zIndex) return false;
+        // Test torso height against the wall and the tapered upper roof.
+        const h = (sprite.position.y - screen.y + 16) / sprite.height;
+        const half = sprite.width * Math.min(.46, (1 - h) * .86);
+        return h > .06 && h < .94 && Math.abs(screen.x - sprite.position.x) < half + 5;
+      });
+      const target = blocked ? .26 : 1;
+      const blend = reducedMotion || !feet.length ? 1 : 1 - Math.exp(-dt / (blocked ? 75 : 155));
+      sprite.alpha = Math.abs(sprite.alpha - target) < .002 ? target : sprite.alpha + (target - sprite.alpha) * blend;
+    }
+  }
 
   const clear = () => {
     for (const entry of entries) {
@@ -90,6 +116,9 @@ export function createStructuresPropsSceneSystem(
       entry.foundation?.destroy();
     }
     entries = [];
+    buildings.length = 0;
+    projection = undefined;
+    lastFrame = undefined;
     onContentCount(0);
   };
 
@@ -97,6 +126,7 @@ export function createStructuresPropsSceneSystem(
     rebuilds++;
     clear();
     try {
+      projection = { rotation: snapshot.rotation, surfaceHeightAt: snapshot.surfaceHeightAt, reducedMotion: snapshot.reducedMotion };
       const course = snapshot.course;
       const theme = getBiomeDefinition(course.theme).key;
       const firstFairway = snapshot.firstFairway && theme === "parkland";
@@ -112,6 +142,7 @@ export function createStructuresPropsSceneSystem(
         const shadow = createGraphics();
         const foundation = createGraphics();
         entries.push({ sprite, shadow, foundation });
+        buildings.push(sprite);
         sprite.label = `structure-prop:building:${building.id}`;
         sprite.anchor.set(0.5, 1);
         sprite.position.set(presentation.anchor.x, presentation.anchor.y);
@@ -249,6 +280,7 @@ export function createStructuresPropsSceneSystem(
 
   return {
     id: "structuresProps",
+    revealGolfers,
     create: render,
     update: render,
     destroy: clear,

@@ -1279,3 +1279,28 @@ it("grounds one pooled bag, hides it on pickup, and frees it with the golfer", (
   expect(bag.destroy).toHaveBeenCalledTimes(1);
   expect(scene.objects.children).not.toContain(bag);
 });
+
+it("frames a retained fairway carry and closes the view only as the walker leaves", () => {
+  const scene = fixture();
+  scene.system.create!(snapshot());
+  const value = retainedGolfer(.45);
+  value.ballMotion!.pose = { ...value.ballMotion!.pose, reliefPosition: null };
+  const followCamera = vi.fn();
+  const show = (golfer: GolferRenderData) => scene.system.tickEntities({ nowMs: 1000, animationsEnabled: true,
+    selectedGolferId: golfer.id, followSelected: true, cullBounds: unbounded,
+    worldPointToScreen: (x, y) => ({ x, y }), followCamera, golfers: [golfer],
+    startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() });
+  show(value);
+  expect(followCamera.mock.lastCall?.[2]).toMatchObject({ movingBall: true,
+    context: [{ x: 1, y: 5 }, { x: 12, y: 6 }] });
+  const walking = { ...value, ballMotion: null, shot: null, segKind: "walk" as const, followStep: true };
+  show(walking);
+  expect(followCamera.mock.lastCall?.[2].context[0].x).toBe(12);
+  show({ ...walking, x: 3 });
+  const focus = followCamera.mock.lastCall?.[2].context[0].x;
+  expect(focus).toBeGreaterThan(3);
+  expect(focus).toBeLessThan(12);
+  show({ ...walking, x: 5 });
+  expect(followCamera.mock.lastCall?.[2]).toEqual({ walking: true, elevation: 2 });
+  scene.system.destroy!();
+});

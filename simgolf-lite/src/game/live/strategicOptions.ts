@@ -1007,7 +1007,7 @@ export function generateStrategicHolePlan(args: {
 
 // A one-tile green is only one chip rollout wide. The cup sits at its
 // corner under the floor-based rules. Aim inside it and leave room to roll.
-function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: PlayerRoundCourseSnapshot, lie?: ShotLie, stalled = false): Point | null {
+function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: PlayerRoundCourseSnapshot, lie?: ShotLie, insetInterior = false): Point | null {
   if (!usesClubShotModel(snapshot.shotModel) || distance(from, pin) * course.yardsPerTile > 30) return null;
   const x = Math.floor(pin.x), y = Math.floor(pin.y);
   const green = (i: number, j: number) => i >= 0 && i < snapshot.width && j >= 0 && j < snapshot.height
@@ -1017,7 +1017,7 @@ function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: Pla
   // meets both sides of the cup. Keep normal approaches to interior pins.
   const exposed = (lie === "rough" || lie === "deep_rough") && distance(from, pin) * course.yardsPerTile <= 15
     && !green(x - 1, y) && !green(x, y - 1);
-  if (!stalled && !exposed && (green(x - 1, y) || green(x + 1, y) || green(x, y - 1) || green(x, y + 1))) return null;
+  if (!insetInterior && !exposed && (green(x - 1, y) || green(x + 1, y) || green(x, y - 1) || green(x, y + 1))) return null;
   const center = { x: x + .5, y: y + .5 };
   const line = unit(from, center);
   // Reserve about half the chip’s full rollout for a partial shot. The
@@ -1054,9 +1054,9 @@ function hasFlatChipCorridor(snapshot: PlayerRoundCourseSnapshot, from: Point, c
 /** Centerline landing search; no preview or committed outcome RNG is consulted. */
 function physicalShortGreenChip(args: {
   course: Course; pin: Point; from: Point; snapshot: PlayerRoundCourseSnapshot;
-  lie: ShotLie; capabilities: GolferCapabilities; stalled?: boolean;
+  lie: ShotLie; capabilities: GolferCapabilities; insetInterior?: boolean;
 }): ShortGreenChip | null {
-  const inset = shortGreenTarget(args.course, args.pin, args.from, args.snapshot, args.lie, args.stalled);
+  const inset = shortGreenTarget(args.course, args.pin, args.from, args.snapshot, args.lie, args.insetInterior);
   if (!inset) return null;
   // From just off the surface, the center of a single tile can be
   // farther away than the original lie. Keep room on both sides of the cup.
@@ -1208,6 +1208,7 @@ interface FollowUpArgs {
   shotNumber: number;
   snapshot?: PlayerRoundCourseSnapshot;
   obstacleRecoveryContext?: boolean;
+  preservePreviewStrategy?: boolean;
   recentOutcomes?: readonly (Pick<LiveShotOutcome, "from" | "rest" | "sharedOutcome"> & Partial<Pick<LiveShotOutcome, "aim" | "club" | "penaltyStrokes">>)[];
 }
 
@@ -1293,7 +1294,16 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
     && shot.aim && recent[0].aim && distance(shot.aim, recent[0].aim) < .05
     && distance(shot.from, target) * snapshot.yardsPerTile <= 30
     && distance(shot.from, shot.rest) * snapshot.yardsPerTile <= 12);
-  const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie, stalled });
+  // A clean approach that stops on the apron gives us a known lie.
+  // Run the landing and rollout search on the first chip, before a
+  // generic recovery can bounce back and forth along the fringe.
+  const approach = recent?.at(-1);
+  const apron = !args.preservePreviewStrategy && open && (args.lie === "rough" || args.lie === "fairway")
+    && approach?.club != null && approach.club !== "Putter"
+    && (approach.club !== "Chip" || distance(from, target) * snapshot.yardsPerTile > 8)
+    && approach.penaltyStrokes === 0 && last?.kind === "none" && distance(approach.rest, from) < .01;
+  const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie,
+    insetInterior: stalled || apron });
   if (!chip) return null;
   const club = { name: "Chip", power: chip.power };
   const profile = profileFor(args.capabilities, args.course, snapshot);

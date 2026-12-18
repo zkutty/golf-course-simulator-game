@@ -299,7 +299,7 @@ export function createLiveEntitiesSceneSystem(
 
   let authority: LiveEntityAuthority | null = null;
   const pool = new Map<number, GolferEntry>();
-  let followLanding: { id: number; holeId: string | undefined; x: number; y: number; company: boolean } | null = null;
+  let followLanding: { id: number; holeId: string | undefined; x: number; y: number; company: boolean; launch?: { x: number; y: number } } | null = null;
   const bubbles = new Map<number, PIXI.Container>();
   // A single display caption. Score/hazard icons have priority, and the
   // speaker always comes from a witnessed action or committed sale.
@@ -993,26 +993,32 @@ export function createLiveEntitiesSceneSystem(
         if (entry.sprite) entry.sprite.base.visible = entry.sprite.tintLayer.visible = false;
         if (entry.dot) entry.dot.body.visible = false;
       }
-      if (!offscreen && entry.sprite && golfer.greenAction && animationsEnabled && !reducedMotion && !gestureHost && !seated.has(golfer.id)) {
+      if (!offscreen && entry.sprite && (golfer.greenAction || golfer.bagPickup) && animationsEnabled && !reducedMotion && !gestureHost && !seated.has(golfer.id)) {
         if (!entry.green) {
           const ink = entry.holder.addChild(createGraphics());
           ink.label = "golfer-green-" + golfer.id;
           ink.eventMode = "none";
           entry.green = { ink, figure: practiceFigure() };
         }
-        const { target } = golfer.greenAction;
+        const target = golfer.greenAction?.target ?? golfer.bagPickup!.base;
         const at = groundedGolferFrame(target.x, target.y, rotation, deckHeightAt).screen;
-        entry.green.figure.drawGreen(entry.green.ink, golfer.greenAction,
-          { x: at.x - center.x, y: at.y - center.y }, entry.sprite.variant, entry.sprite.tint);
+        const contact = { x: at.x - center.x, y: at.y - center.y };
+        if (golfer.greenAction) {
+          entry.green.figure.drawGreen(entry.green.ink, golfer.greenAction, contact, entry.sprite.variant, entry.sprite.tint);
+        } else {
+          entry.green.figure.shoulderBag(entry.green.ink, contact, golfer.bagPickup!.progress, entry.sprite.variant, entry.sprite.tint);
+        }
         entry.green.ink.visible = true;
         entry.sprite.base.visible = entry.sprite.tintLayer.visible = false;
       }
       // Keep the finishing green in view during the compressed walk to the gate.
       if (followSelected && selectedGolferId === golfer.id && !golfer.leavingCourse) {
         if (followLanding?.id !== golfer.id || followLanding.holeId !== golfer.currentHoleId) followLanding = null;
-        // Once the walking shot begins, release the wide landing frame.
-        // Otherwise a solo walker can spend the entire fairway off screen.
-        if (golfer.followStep) followLanding = null;
+        // On a retained carry keep both ends in frame through the first
+        // stride, then close in as the player actually covers ground.
+        const launch = followLanding?.launch;
+        const travel = launch ? Math.hypot(golfer.x - launch.x, golfer.y - launch.y) : 0;
+        if ((golfer.followStep && !launch) || travel >= 4) followLanding = null;
         if (golfer.detour && golfer.detourKind === "cart" && !reducedMotion) {
           followLanding = null;
           const host = staff.find(v => v.id === golfer.vendorId && v.guestId === golfer.id);
@@ -1021,14 +1027,16 @@ export function createLiveEntitiesSceneSystem(
           if (ballFocus) context.push(ballFocus);
           followCamera(golfer.x, golfer.y, { elevation: deckHeightAt(golfer.x + .5, golfer.y + .5), context });
         } else if (!reducedMotion && golfer.segKind === "flight" && ballFocus) {
-          const company = golfer.waitingAfterDrive === true;
-          followLanding = { id: golfer.id, holeId: golfer.currentHoleId,
-            x: golfer.ballToX ?? ballFocus.x, y: golfer.ballToY ?? ballFocus.y, company: company || followLanding?.company === true };
-          const context = followLanding.company ? [
+          const x = golfer.ballToX ?? ballFocus.x, y = golfer.ballToY ?? ballFocus.y;
+          const wide = retainedMotion?.active && !retainedMotion.pose.reliefPosition && golfer.shot === "swing" && Math.hypot(x - golfer.x, y - golfer.y) >= 8;
+          followLanding = { id: golfer.id, holeId: golfer.currentHoleId, x, y,
+            company: golfer.waitingAfterDrive === true || followLanding?.company === true,
+            launch: wide ? { x: golfer.x, y: golfer.y } : undefined };
+          const context = wide || followLanding.company ? [
             { x: golfer.x, y: golfer.y, elevation: surfaceHeightAt(golfer.x + .5, golfer.y + .5) },
             { x: followLanding.x, y: followLanding.y, elevation: surfaceHeightAt(followLanding.x + .5, followLanding.y + .5) },
           ] : undefined;
-          const lead = !followLanding.company && golfer.shot !== "putt"
+          const lead = !context && golfer.shot !== "putt"
             && Math.hypot(followLanding.x - golfer.x, followLanding.y - golfer.y) > 6
             ? { destination: { x: followLanding.x, y: followLanding.y,
               elevation: surfaceHeightAt(followLanding.x + .5, followLanding.y + .5) },
@@ -1044,7 +1052,17 @@ export function createLiveEntitiesSceneSystem(
             followLanding.x = rest.x;
             followLanding.y = rest.y;
           }
-          if (Math.hypot(golfer.x - followLanding.x, golfer.y - followLanding.y) > 1.25) {
+          if (launch) {
+            const t = Math.min(1, Math.max(0, (travel - .65) / 3.35));
+            const weight = 1 - t * t * (3 - 2 * t);
+            const elevation = deckHeightAt(golfer.x + .5, golfer.y + .5);
+            const height = surfaceHeightAt(followLanding.x + .5, followLanding.y + .5);
+            followCamera(golfer.x, golfer.y, { elevation, context: [{
+              x: golfer.x + (followLanding.x - golfer.x) * weight,
+              y: golfer.y + (followLanding.y - golfer.y) * weight,
+              elevation: elevation + (height - elevation) * weight,
+            }] });
+          } else if (Math.hypot(golfer.x - followLanding.x, golfer.y - followLanding.y) > 1.25) {
             followCamera(followLanding.x, followLanding.y,
               { elevation: surfaceHeightAt(followLanding.x + .5, followLanding.y + .5),
                 ...(followLanding.company ? { context: [

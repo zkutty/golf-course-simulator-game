@@ -190,7 +190,7 @@ import {
   createSurfaceCareSceneSystem,
   type SurfaceCareWorkerSprite,
 } from "./renderer/scenes/surfaceCareScene";
-import type { StableSceneDecalLayers } from "./renderer/scenes/structuresPropsScene";
+import type { StableSceneDecalLayers, StructuresPropsSceneSystem } from "./renderer/scenes/structuresPropsScene";
 import type { NaturalPropsSceneSystem } from "./renderer/scenes/naturalPropsScene";
 import type { HabitatFieldSceneSystem } from "./renderer/scenes/habitatFieldScene";
 import type { PlayerProCollectionSceneSystem } from "./renderer/scenes/playerProCollectionScene";
@@ -873,6 +873,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const layersRef = useRef<Layers | null>(null);
   const sceneSystemHostRef = useRef<Pick<SceneSystemHost, "sync" | "dispose"> | null>(null);
   const atmosphereSceneRef = useRef<AtmosphereSceneSystem | null>(null);
+  const structuresRef = useRef<StructuresPropsSceneSystem | null>(null);
   const naturalPropsSceneRef = useRef<NaturalPropsSceneSystem | null>(null);
   const habitatFieldSceneRef = useRef<HabitatFieldSceneSystem | null>(null);
   const playerProCollectionSceneRef = useRef<PlayerProCollectionSceneSystem | null>(null);
@@ -2232,6 +2233,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       sceneSystemHostRef.current?.dispose();
       sceneSystemHostRef.current = null;
       atmosphereSceneRef.current = null;
+      structuresRef.current = null;
       naturalPropsSceneRef.current = null;
       habitatFieldSceneRef.current = null;
       playerProCollectionSceneRef.current = null;
@@ -4093,6 +4095,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
       setRendererError(true);
       return;
     }
+    const structures = deferredWorldScenes.createStructuresPropsSceneSystem(
+      layers.objects, layers.sceneDecals.structuresProps,
+      (count) => { structureSpriteCountRef.current = count; },
+    );
     const systems = new SceneSystemHost([
       terrainWater,
       atmosphere,
@@ -4101,11 +4107,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         (workers) => { surfaceCareWorkersRef.current = workers; },
       ),
       createSurfaceEditorSceneSystem(layers.surfaceEditor),
-      deferredWorldScenes.createStructuresPropsSceneSystem(
-        layers.objects,
-        layers.sceneDecals.structuresProps,
-        (count) => { structureSpriteCountRef.current = count; },
-      ),
+      structures,
       playerProCollection,
       holeMarkers,
       mobilityEntities,
@@ -4125,6 +4127,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       dispose: () => systems.dispose(),
     };
     atmosphereSceneRef.current = atmosphere;
+    structuresRef.current = structures;
     naturalPropsSceneRef.current = naturalProps;
     habitatFieldSceneRef.current = habitatField;
     playerProCollectionSceneRef.current = playerProCollection;
@@ -4136,6 +4139,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     return () => {
       if (sceneSystemHostRef.current === host) sceneSystemHostRef.current = null;
       if (atmosphereSceneRef.current === atmosphere) atmosphereSceneRef.current = null;
+      if (structuresRef.current === structures) structuresRef.current = null;
       if (naturalPropsSceneRef.current === naturalProps) naturalPropsSceneRef.current = null;
       if (habitatFieldSceneRef.current === habitatField) habitatFieldSceneRef.current = null;
       if (playerProCollectionSceneRef.current === playerProCollection) playerProCollectionSceneRef.current = null;
@@ -4331,6 +4335,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
         : null;
       const visibleGolfers = liveActive && tickerShowGolfers !== false
         ? tickerReadLivePopulation?.().golfers ?? list : [];
+      const subjects = tickerFollowSelected && selectedGolfer && visibleGolfers.length
+        ? visibleGolfers.filter(g => g.id === selectedGolfer.id || g.id === selectedGolfer.walkPartnerId
+          || g.walkPartnerId === selectedGolfer.id && !!g.courseRemark) : [];
+      structuresRef.current?.revealGolfers(subjects, nowMs);
       naturalPropsSceneRef.current?.tick({
         nowMs,
         animationsEnabled: tickerAnimationsEnabled,

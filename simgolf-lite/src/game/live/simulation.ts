@@ -22,7 +22,7 @@ import { buildGolferRound, entryPoint, planFromHole } from "./golfer";
 import { buildStrategicGolferRound } from "./m47Round";
 import { advanceGolfer } from "./golfer";
 import { planEstateDay } from "./spawn";
-import { createPathWalkingRouter as makeRouter } from "../paths/pathMovementAdapter";
+import { createLiveWalkingRouter as makeRouter } from "../paths/pathMovementAdapter";
 import { LIVE } from "./liveConfig";
 import type { Arrival, Golfer, GolferRenderData, LiveState, RoundReactions } from "./types";
 import { rollDiscretionaryWallet } from "./concessions";
@@ -1157,7 +1157,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
   }
   applyGreenHands(state.golfers, out, course);
   walkingCompany(state.golfers, out);
-  if (course) clubhouseCompany(state.golfers, out, entryPoint(course));
+  if (course) clubhouseCompany(state.golfers, out, entryPoint(course), course);
   for (const [i, row] of out.entries()) {
     row.standingBag = course && standingBag(course, state.golfers, state.golfers[i], row);
   }

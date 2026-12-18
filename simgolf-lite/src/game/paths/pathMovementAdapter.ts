@@ -579,6 +579,17 @@ interface WalkingPresentation {
 // clearing walkCache releases its presentation generations; returned clones do
 // not own these entries. No graph or timing authority is stored in this cache.
 const walkingPresentations = new WeakMap<Point[], WalkingPresentation>();
+// Within a single cell the route ends at the exact ball, unlike the
+// integer corners of a longer walk. Reusing another visitor's fractional
+// destination would change both aim and pace when a reload drops the cache.
+export function createLiveWalkingRouter(course: Course, cache: Map<string, Point[] | null>) {
+  const route = createPathWalkingRouter(course, cache);
+  return (from: Point, to: Point) =>
+    Math.round(from.x) === Math.round(to.x) && Math.round(from.y) === Math.round(to.y)
+      ? findWalkPath(course, from, to)
+      : route(from, to);
+}
+
 /** Bound once per live planning/reconcile snapshot; walkCache owns ORIGINAL routes. */
 export function createPathWalkingRouter(course: Course, cache: Map<string, Point[] | null>) {
   // Existing live reconciliation clears walkCache after terrain edits. Geometry

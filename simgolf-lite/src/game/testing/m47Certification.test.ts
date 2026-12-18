@@ -96,5 +96,9 @@ it("plays past the midpoint layups and physically finishes both opening visitors
     const holes = golfer.segments.filter(s => s.kind === "flight" && s.motion?.events.at(-1)?.kind === "hole_out")
       .map(s => s.holeIndex);
     expect(holes).toEqual(course.holes.map((_, i) => i));
+    for (const index of holes) {
+      const chips = golfer.segments.filter(s => s.kind === "flight" && s.holeIndex === index && s.motion?.identity.club === "Chip");
+      expect(chips.length, `golfer ${golfer.id}, hole ${index + 1}`).toBeLessThanOrEqual(2);
+    }
   }
 });

@@ -2,6 +2,7 @@ import { stepEffort } from "../presentation/walking";
 import type { Course, Point } from "../models/types";
 import { FIXED_GAME_STEP_MINUTES } from "./clock";
 import { LIVE } from "./liveConfig";
+import { companyPath } from "./companyGround";
 import { isCartTravel } from "./mixedCompany";
 import type { GolferRenderData } from "./types";
 import type { VendorFrame } from "./vendorPatrol";
@@ -41,6 +42,23 @@ function response(course: Course, a: GolferRenderData, b: GolferRenderData) {
   if (lie === "green" && course.tiles[Math.round(a.y) * course.width + Math.round(a.x)] !== "green") return "ack";
 }
 
+// The set-down point stays fixed. A bag left on the fringe needs a
+// short walk before the player can reach the strap. Never bridge a hazard
+// or divert a rental, a conversation or a simultaneous green handoff.
+function bagReturn(course: Course, a: GolferRenderData, b: GolferRenderData) {
+  const base = a.standingBag;
+  if (!base || b.standingBag || b.segKind !== "walk" || !walking(b) || b.shortWalk ||
+      b.shot || b.detour || b.vendorOffer || b.greenAction || b.socialPose || b.mobilityUnitMode === "pushcart") return;
+  const d = distance(a, base);
+  if (d > 3.2 || d < .08) return;
+  const reach = Math.max(0, 1 - .36 / d);
+  const foot = { x: a.x + (base.x - a.x) * reach, y: a.y + (base.y - a.y) * reach };
+  if (reach && (!companyPath(course, a, foot, true) || !companyPath(course, foot, a, true))) return;
+  const travel = publicStepMs(course, a, foot) / (b.gait?.speed ?? 1);
+  const lift = 830 + (b.gait?.fatigue ?? 0) * 220;
+  return { base, foot, travel, lift, duration: travel * 2 + lift };
+}
+
 /** Borrow the two consecutive fixed-step snapshots only until the next tick.
  * Contact, score, sales and route choices stay entirely in stepLive. */
 export function followInterval(course: Course, id: number, before: Population, after: Population) {
@@ -62,7 +80,9 @@ export function followInterval(course: Course, id: number, before: Population, a
     && a.mobilityUnitMode !== "riding_cart" && a.mobilityUnitMode !== "pushcart"
     && b.segKind === "pause" && b.shot === "swing" && b.readyClub && !b.teeCompany?.moving
     && !b.greenAction && !b.detour && !b.heldForGroup && !b.vendorOffer ? 940 : 0;
-  if (!hold && !move && !choose) return;
+  const pickup = bagReturn(course, a, b);
+  const wait = hold + (pickup?.duration ?? 0);
+  if (!wait && !move && !choose) return;
   const old = new Map(before.golfers.map(g => [g.id, g]));
   const golfers = after.golfers.slice();
   const movers = after.golfers.flatMap((g, i) => {
@@ -75,11 +95,11 @@ export function followInterval(course: Course, id: number, before: Population, a
   });
   const vendors = after.vendors.map(v => ({ ...v }));
   const hosts = new Map(before.vendors.map(v => [v.id, v]));
-  const duration = hold + move + choose;
+  const duration = wait + move + choose;
   return {
     id, duration, after, elapsed: 0,
     sample(ms: number) {
-      const t = ms < hold ? 0 : move ? Math.min(1, (ms - hold) / move) : 1;
+      const t = ms < wait ? 0 : move ? Math.min(1, (ms - wait) / move) : 1;
       for (const { prior, out, g } of movers) {
         out.x = prior.x + (g.x - prior.x) * t;
         out.y = prior.y + (g.y - prior.y) * t;
@@ -87,6 +107,23 @@ export function followInterval(course: Course, id: number, before: Population, a
         if (g.id === id && reaction) {
           out.standingBag = ms < hold ? prior.standingBag : g.standingBag;
           out.followReaction = ms < hold ? { kind: reaction, progress: ms / hold } : undefined;
+        }
+        if (g.id === id && pickup) {
+          const { base, foot, travel, lift } = pickup;
+          const elapsed = ms - hold;
+          const lifting = elapsed >= travel && elapsed < travel + lift;
+          out.bagPickup = lifting ? { base, progress: (elapsed - travel) / lift } : undefined;
+          out.standingBag = elapsed < travel ? base : undefined;
+          out.shortWalk = elapsed < travel || g.shortWalk;
+          out.dirX = g.dirX; out.dirY = g.dirY;
+          if (elapsed >= 0 && ms < wait) {
+            const along = lifting ? 1 : Math.min(elapsed, wait - ms) / travel;
+            out.x = prior.x + (foot.x - prior.x) * along;
+            out.y = prior.y + (foot.y - prior.y) * along;
+            const sign = elapsed < travel + lift ? 1 : -1;
+            out.dirX = sign * (base.x - prior.x) / distance(base, prior);
+            out.dirY = sign * (base.y - prior.y) / distance(base, prior);
+          }
         }
       }
       for (const [i, v] of vendors.entries()) {

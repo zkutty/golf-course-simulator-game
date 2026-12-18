@@ -462,3 +462,21 @@ describe("bridge and boardwalk camera span orientation", () => {
     }
   });
 });
+
+it.each([0, 90, 180, 270] as const)("reveals the followed guest behind the clubhouse at %i° without rebuilding", rotation => {
+  const authored = course("parkland", []);
+  authored.buildings = [{ id: "club", type: "clubhouse", x: 12, y: 5 }];
+  const scene = fixture();
+  scene.system.create!(snapshot(1, { course: authored, rotation, surfaceHeightAt: () => 0, reducedMotion: true }));
+  const house = scene.sprites[0];
+  const offsets = { 0: [-2, -2], 90: [2, -2], 180: [2, 2], 270: [-2, 2] };
+  const [dx, dy] = offsets[rotation];
+  scene.system.revealGolfers([{ x: 13 + dx, y: 6 + dy }], 100);
+  expect(house.alpha).toBeLessThan(.4);
+  scene.system.revealGolfers([{ x: 13 - dx, y: 6 - dy }], 180);
+  expect(house.alpha).toBe(1);
+  scene.system.revealGolfers([], 250);
+  expect(house.alpha).toBe(1);
+  expect(scene.system.rebuildCount()).toBe(1);
+  scene.system.destroy!();
+});

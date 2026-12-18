@@ -94,3 +94,24 @@ describe("clubhouse company", () => {
     expect(a.courseRemark).toBe("enjoyRound");
   });
 });
+
+it("gives two real customers space to talk at one counter and releases both before departure", () => {
+  const counter = { ...leg("pause"), dur: 5, concession: { buildingType: "pro_shop", buildingId: "counter" } } as Segment;
+  const pair = [player(2, [counter]), player(1, [counter])];
+  for (const member of pair) member.pos = { ...from };
+  function visit(elapsed: number, c = course()) {
+    for (const g of pair) g.segElapsed = elapsed;
+    const saved = structuredClone(pair);
+    const rows = [row(2, from, "pause"), row(1, from, "pause")];
+    clubhouseCompany(pair, rows, from, c);
+    expect(pair).toEqual(saved);
+    return rows;
+  }
+  expect(visit(.1)[0].steppingAside).toBe(true);
+  expect(visit(1)[1].courseRemark).toBe("spareBall");
+  expect(visit(2.6)[0]).toMatchObject({ x: 11, socialPose: "ack", courseRemark: "spareSleeve" });
+  expect(visit(4.99)[0].x).toBeCloseTo(10, 1);
+  const blocked = course();
+  blocked.tiles.fill("water");
+  expect(visit(1, blocked).every(r => !r.courseRemark && r.x === 10)).toBe(true);
+});

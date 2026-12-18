@@ -27,8 +27,7 @@ function boundaryHole(x: number): Course {
   return course;
 }
 
-function play(course: Course) {
-  const seed = 70607;
+function play(course: Course, seed = 70607) {
   const personality = { skill: .58, consistency: .58, patience: .55, spendPropensity: .5,
     prefs: { difficulty: -.8, scenery: 0, price: 0 } };
   return buildStrategicGolferRound({ course, entry: { x: 108, y: 72 }, rng: mulberry32(seed),
@@ -72,8 +71,10 @@ describe("ZK-1687 playable property", () => {
   });
 
   it("changes line after a real stroke-and-distance miss and retains the penalty", () => {
-    const course = boundaryHole(56);
-    const shots = play(course).shotOutcomes!;
+    // The old edge chip now stays in bounds. A longer iron miss still
+    // crosses the actual property line and requires stroke and distance.
+    const course = boundaryHole(55);
+    const shots = play(course, 70611).shotOutcomes!;
     const miss = shots.findIndex(s => s.ruling?.penaltyKind === "out_of_bounds");
     expect(miss).toBeGreaterThanOrEqual(0);
     expect(shots[miss].penaltyStrokes).toBe(1);
