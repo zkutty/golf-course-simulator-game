@@ -903,10 +903,13 @@ export function prepareParklandMeadowTexture(): Promise<void> {
   return meadowPreparation;
 }
 
-const bladeTextures = new Map<IsoRotation, PIXI.Texture>();
+// Keep the worker-prepared default. Rotations own 4.3 MB of pixels each.
+// Share them while in use, but let them go after the last renderer leaves.
+let defaultBlades: PIXI.Texture | undefined;
+const rotatedBlades = new Map<IsoRotation, WeakRef<PIXI.Texture>>();
 
 function bladeTexture(rotation: IsoRotation, prepared?: Uint8Array) {
-  const cached = bladeTextures.get(rotation);
+  const cached = rotation === 0 ? defaultBlades : rotatedBlades.get(rotation)?.deref();
   if (cached && !cached.destroyed) return cached;
   const source = new PIXI.BufferImageSource({
     resource: prepared ?? buildBladeAtlas(rotation), width: BLADE_WIDTH, height: BLADE_HEIGHT,
@@ -915,7 +918,8 @@ function bladeTexture(rotation: IsoRotation, prepared?: Uint8Array) {
   source.style.scaleMode = "linear";
   source.style.mipmapFilter = "linear";
   const texture = new PIXI.Texture({ source });
-  bladeTextures.set(rotation, texture);
+  if (rotation === 0) defaultBlades = texture;
+  else rotatedBlades.set(rotation, new WeakRef(texture));
   return texture;
 }
 

@@ -79,15 +79,16 @@ const readStaticViewport = (): IsoCameraSnapshot | null => null;
 
 /** North-up isometric course overview and reusable per-hole thumbnail. */
 export function HoleMinimap({ course, hole, holeIndex = 0, viewport, golfersRef, onCenter, thumbnail = false, closed = false, following = false }: HoleMinimapProps) {
+  const [collapsed, setCollapsed] = useState(closed);
+  const visible = !collapsed && !following;
   const view = useSyncExternalStore(
-    (!following && viewport?.subscribe) || subscribeToStaticViewport,
-    (!following && viewport?.getSnapshot) || readStaticViewport,
+    (visible && viewport?.subscribe) || subscribeToStaticViewport,
+    (visible && viewport?.getSnapshot) || readStaticViewport,
     readStaticViewport,
   );
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const baseRef = useRef<HTMLCanvasElement | null>(null);
   const transformRef = useRef<MinimapTransform | null>(null);
-  const [collapsed, setCollapsed] = useState(closed);
   const [renderState, setRenderState] = useState<"loading" | "ready" | "error">("loading");
 
   useEffect(() => {
@@ -95,6 +96,12 @@ export function HoleMinimap({ course, hole, holeIndex = 0, viewport, golfersRef,
   }, [closed]);
 
   useEffect(() => {
+    if (!visible) {
+      baseRef.current = null;
+      transformRef.current = null;
+      setRenderState("loading");
+      return;
+    }
     setRenderState("loading");
     try {
       const bounds = boundsFor(course, hole, holeIndex);
@@ -192,7 +199,7 @@ export function HoleMinimap({ course, hole, holeIndex = 0, viewport, golfersRef,
     } catch {
       setRenderState("error");
     }
-  }, [course, hole, holeIndex]);
+  }, [visible, course, hole, holeIndex]);
 
   useEffect(() => {
     if (collapsed || following) return;
