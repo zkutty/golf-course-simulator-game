@@ -19,6 +19,18 @@ function render(pin:PinRotation,rotation:IsoRotation,zoom:number,partial=false,s
  const expected=holes.map(h=>{const p=resolveCourseSetup(h,"member",pin).pin!;return tileCenterIso(p.x,p.y,0,rotation)});
  const flags=objects.children.filter(c=>c.label==="hole-pin-flag").map(c=>({x:c.x,y:c.y}));
  const bounds=objects.getLocalBounds();app.stage.scale.set(zoom);app.stage.position.set(600-(bounds.x+bounds.width/2)*zoom,450-(bounds.y+bounds.height/2)*zoom);app.render();
- return {pin,rotation,zoom,partial,showMarkers,rendered,repeat,flags,expected,flagCount:scene.flagCount(),markerCount:scene.markerCount(),rebuilds:scene.rebuildCount(),renderer:app.renderer.type};
+ // Inspect actual draw instructions so a tee, draft, or alternate pin cannot
+ // masquerade as the one physical cup per hole that survives photo mode.
+ const photoDecals = showMarkers ? [] : decals.children.filter(child => child.visible).map(child => {
+   if (!(child instanceof PIXI.Graphics)) throw new Error("Unexpected photo-mode decal");
+   return child.context.instructions.map(instruction => {
+     if (instruction.action === "texture") throw new Error("Unexpected photo-mode texture");
+     return {
+       action: instruction.action,
+       paths: instruction.data.path.instructions.map(({action, data}) => ({action, args: data.slice(0,4)})),
+     };
+   });
+ });
+ return {pin,rotation,zoom,partial,showMarkers,rendered,repeat,flags,expected,photoDecals,flagCount:scene.flagCount(),markerCount:scene.markerCount(),rebuilds:scene.rebuildCount(),renderer:app.renderer.type};
 }
 Object.assign(window,{zk1142Native:{render}});render("A",0,1);
