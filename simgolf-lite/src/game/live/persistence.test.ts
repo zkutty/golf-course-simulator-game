@@ -393,3 +393,28 @@ describe("retained live motion persistence", () => {
     expect(restoreLiveSimulation(altered)).toBeNull();
   });
 });
+
+it("restores a public pickup mid-bend and leaves a legacy itinerary untouched", () => {
+  const course = playableCourse();
+  for (let y = 9; y <= 15; y++) for (let x = 47; x <= 53; x++) course.tiles[y * course.width + x] = "green";
+  const state = createLiveState(course, DEFAULT_WORLD, 2);
+  for (let i = 0; i < 2000 && !state.golfers.some(g => g.segments.some(s => s.greenTask === "collect")); i++) {
+    stepLive(state, course, 1);
+  }
+  const g = state.golfers.find(g => g.segments.some(s => s.greenTask === "collect"))!;
+  expect(g).toBeDefined();
+  g.segIndex = g.segments.findIndex(s => s.greenTask === "collect");
+  const stop = g.segments[g.segIndex];
+  g.lastMotionSegmentIndex = g.segments.slice(0, g.segIndex).map(s => !!s.motion).lastIndexOf(true);
+  g.segElapsed = stop.dur / 2;
+  g.pos = { ...stop.from };
+  const snapshot = snapshotLiveSimulation({ state, pendingCash: 0, speed: "paused", selectedGolferId: null });
+  const restored = restoreLiveSimulation(snapshot);
+  const after = restored?.state.golfers.find(p => p.id === g.id);
+  expect(after?.segments[after.segIndex]).toEqual(stop);
+  expect(after?.segElapsed).toBeCloseTo(g.segElapsed);
+  const saved = snapshot.state.golfers.find(p => p.id === g.id)!;
+  saved.segments.splice(g.segIndex, 1);
+  saved.segElapsed = 0;
+  expect(restoreLiveSimulation(snapshot)?.state.golfers.find(p => p.id === g.id)?.segments).toEqual(saved.segments);
+});

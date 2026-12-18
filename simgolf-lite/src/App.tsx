@@ -10,6 +10,7 @@ import { perfProfiler } from "./utils/performanceProfiler";
 import { lastItem } from "./utils/array";
 import "./ui/cozyLayout.css";
 import "./App.css";
+import { practiceRegulars } from "./game/playerPro/neighborRoster";
 import { usePlayerShotPlayback } from "./ui/playerPro/usePlayerShotPlayback";
 import { createPlayerShotPreviewReceiver } from "./ui/playerPro/shotPreviewReceiver";
 import { isValidRetainedShotMotionV1 } from "./game/rules/shotMotion";
@@ -1291,6 +1292,10 @@ export default function App() {
     [playerPro, playerProSocialBuilder, world],
   );
   const activePlayerRound = playerPro.activeRound;
+  const practiceStaff = useMemo(() => activePlayerRound?.practicePartner ? normalizedStaff(world, course) : undefined,
+    [activePlayerRound?.practicePartner, world, course]);
+  const practicePeople = useMemo(() => practiceRegulars({ livingClub: world.livingClub, enterprise: world.enterprise }),
+    [world.livingClub, world.enterprise]);
   const playerRoundLocksEditing = (!!activePlayerRound && activePlayerRound.phase !== "round_complete" && activePlayerRound.phase !== "conceded") || Boolean(playerPro.activeChallengeGroupRound);
   useEffect(() => {
     if (screen !== "game" || playerRoundLocksEditing) return;
@@ -1945,6 +1950,8 @@ export default function App() {
       if (sound) void audio.playSfx(sound, { force: event.kind === "hole_out" });
     },
   });
+  const snapshotPlayback = playerPlayback.snapshot;
+  const savePlayback = useCallback((payload: SavePayload) => autosave(snapshotPlayback(payload)), [snapshotPlayback]);
 
   useEffect(() => {
     const round = activePlayerRound;
@@ -2558,12 +2565,12 @@ export default function App() {
     if (flow.base !== "in-game") return;
     const sequence = changeSequenceRef.current;
     await gameSession.save(
-      (payload) => saveToSlot("quick-save", "manual", t("save.quick"), payload),
+      (payload) => saveToSlot("quick-save", "manual", t("save.quick"), snapshotPlayback(payload)),
       { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress },
     );
     markClean(sequence);
     announceQuickSaveComplete();
-  }, [announceQuickSaveComplete, flow.base, gameSession, live, markClean, t, tutorialProgress]);
+  }, [announceQuickSaveComplete, flow.base, gameSession, live, markClean, snapshotPlayback, t, tutorialProgress]);
 
 
   const quitToTitle = useCallback(() => {
@@ -2618,8 +2625,17 @@ export default function App() {
         }
         return;
       }
-      if (editingOrControl || flow.modal || flow.paused || flow.base !== "in-game") return;
+      if (flow.modal || flow.paused || flow.base !== "in-game") return;
       const bindings = appProfile.accessibility.keybindings;
+      if (editingOrControl) {
+        // Follow keeps keyboard focus on its button during long walks. Leave
+        // every other control shortcut alone, including in text fields.
+        if (target?.closest(".cc-practice-people") && eventMatchesBinding(event, bindings.quicksave)) {
+          event.preventDefault();
+          void quickSave();
+        }
+        return;
+      }
       if (eventMatchesBinding(event, bindings.pause)) {
         event.preventDefault();
         toggleClock();
@@ -2666,11 +2682,11 @@ export default function App() {
     if (flow.base !== "in-game" || (cadence !== "5m" && cadence !== "15m")) return;
     const interval = window.setInterval(() => {
       const sequence = changeSequenceRef.current;
-      void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress })
+      void gameSession.save(savePlayback, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress })
         .then(() => markClean(sequence));
     }, cadence === "5m" ? 300_000 : 900_000);
     return () => window.clearInterval(interval);
-  }, [appProfile.gameplay.autosaveCadence, flow.base, gameSession, live, markClean, tutorialProgress]);
+  }, [appProfile.gameplay.autosaveCadence, flow.base, gameSession, live, markClean, savePlayback, tutorialProgress]);
 
   const canvasPaneRef = useRef<HTMLDivElement | null>(null);
   const [paneSize, setPaneSize] = useState({ width: 0, height: 0 });
@@ -6414,7 +6430,7 @@ export default function App() {
       canSave={saveModalCanSave}
       getPayload={() => {
         payloadSequenceRef.current = changeSequenceRef.current;
-        return { course, world, history, records, live: live.getSnapshot(), tutorial: tutorialProgress };
+        return snapshotPlayback({ course, world, history, records, live: live.getSnapshot(), tutorial: tutorialProgress });
       }}
       onSaved={() => markClean(payloadSequenceRef.current)}
       onLoaded={(payload) => {
@@ -6693,7 +6709,7 @@ export default function App() {
 
   const updateToast = pwa.updateAvailable && (
     <PwaUpdateToast onReload={() => {
-      void gameSession.save(autosave, {
+      void gameSession.save(savePlayback, {
         history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress,
       }).finally(pwa.applyUpdate);
     }} />
@@ -6988,6 +7004,7 @@ export default function App() {
                 onArchitectureHoleSelect={jumpToArchitectureHole}
                 paceBottlenecks={live.status.pace.bottlenecks}
                 animationsEnabled={effectiveAnimations && resolvedGraphicsQuality !== "low"}
+                keepPracticeSelection={effectiveAnimations && appProfile.graphics.quality === "auto"}
                 graphicsQuality={resolvedGraphicsQuality}
                 season={contextualUiTheme.season}
                 seasonalVisualState={seasonalPresentation}
@@ -7055,7 +7072,12 @@ export default function App() {
                 resortOperations={world.enterprise?.resort}
                 playerRound={activePlayerRound}
                 playerShotAim={playerShotAim}
+                practiceClock={playerPlayback.practiceClock}
+                practicePeople={practicePeople}
+                practiceStaff={practiceStaff}
+                practicePaused={flow.paused || Boolean(flow.modal) || showPlayerPro || screen !== "game"}
                 playerShotPlaybackRef={playerPlayback.frameRef}
+                playerShotFirstPaintRef={playerPlayback.firstPaintRef}
                 puttCloseUp={effectiveAnimations && appProfile.gameplay.puttCloseUp}
                 onPuttCloseUpCanceled={cancelPuttCloseUp}
                 playerShotPreview={playerShotPreview}
@@ -7465,6 +7487,8 @@ export default function App() {
               className="cc-inspector-loading"
             >{t("loading.golferInspector")}</div>}><GolferInspector
               selected={live.status.selected}
+              holes={course.holes}
+              regular={practicePeople.find(person => person.id === live.status.selected?.personId)}
               setupDifficulty={inspectorSetupDifficulty}
               following={followSelected}
               firstGroup={firstWatch === "watching" && followSelected}

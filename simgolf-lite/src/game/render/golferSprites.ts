@@ -25,9 +25,12 @@ export const GOLFER_DISPLAY_W = 26;
 
 export const GOLFER_VARIANTS = 3;
 
-export type GolferAnim = "walk" | "step" | "idle" | "swing" | "putt" | "cheer" | "mad" | "lean" | "read" | "sight" | "ack" | "miss";
+export type GolferAnim = "patrol" | "serve" | "drink" | "walk" | "step" | "idle" | "swing" | "putt" | "cheer" | "mad" | "lean" | "read" | "sight" | "ack" | "miss";
 
 export const GOLFER_ANIM_COLS: Record<GolferAnim, number> = {
+  patrol: 8,
+  serve: 9,
+  drink: 19,
   walk: 8,
   step: 6,
   idle: 2,
@@ -54,6 +57,7 @@ export const PUTT_HOLD_FRAME = 3;
 
 /** Walk stride cycles per tile of ground covered. */
 export const WALK_STRIDES_PER_TILE = 1.35;
+export const MAX_WALK_CYCLES_PER_SECOND = 1.8;
 export const IDLE_FPS = 1.6;
 /** How long a hole-out reaction plays, in real seconds. */
 export const REACTION_SEC = .6;

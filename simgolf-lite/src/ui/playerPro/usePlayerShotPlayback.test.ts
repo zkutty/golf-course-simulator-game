@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerShotTrace } from "../../game/models/playerProTypes";
-import { createPlayerShotPlaybackDriver } from "./usePlayerShotPlayback";
+import type { SavePayload } from "../../utils/save";
+import { createPlayerShotPlaybackDriver, snapshotPlayerPlayback } from "./usePlayerShotPlayback";
 import { playerShotDurationMs } from "../../game/playerPro/shotPlayback";
 
 const shot = {
@@ -171,4 +172,18 @@ it("holds an observed near miss and a make once each, including a save mid-react
   }
   expect(cues).toEqual(["contact", "near_miss", "contact", "hole_out", "holed"]);
   expect(finishes).toBe(1);
+});
+
+it("saves the exact displayed cursor between checkpoints without mutating or reviving an old shot", () => {
+  const round = { phase: "flight", pendingShot: shot, shotPresentation: { version: 1, shotId: shot.id, progress: .94 } };
+  const payload = { world: { playerPro: { activeRound: round } } } as unknown as SavePayload;
+  const frame = { ...createPlayerShotPlaybackDriver(shot).frame(), progress: .9632 };
+  const saved = snapshotPlayerPlayback(payload, shot, frame);
+  expect(saved.world.playerPro!.activeRound!.shotPresentation?.progress).toBe(.9632);
+  expect(round.shotPresentation.progress).toBe(.94);
+  expect(snapshotPlayerPlayback(saved, shot, frame)).toBe(saved);
+  expect(snapshotPlayerPlayback(payload, { ...shot }, frame)).toBe(payload);
+  for (const progress of [0, .91, 1, NaN]) {
+    expect(snapshotPlayerPlayback(payload, shot, { ...frame, progress })).toBe(payload);
+  }
 });

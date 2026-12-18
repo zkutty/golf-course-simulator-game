@@ -181,6 +181,9 @@ describe("Player shot styles and expected preview surface", () => {
     expect(card(.18)).toContain(status === "playing" ? "Morgan · 1" : "Morgan · 0");
     expect(card(.99)).not.toContain("won this hole");
     expect(round.shots).toHaveLength(0);
+    expect(card(.18)).toContain("Morgan · Tee · 0 putts · 0 penalties");
+    round.shots = [{ ...round.pendingShot!, penaltyStrokes: 1, lieAfter: "rough", greenPutting: undefined }];
+    expect(card(.18)).toContain("You · Rough · 0 putts · 1 penalty");
   });
 
   it("exposes Skip animation only when an actual flight callback exists", () => {

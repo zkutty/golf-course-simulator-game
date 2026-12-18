@@ -212,7 +212,9 @@ function ballArc(segment: Segment, t: number): Point {
 // Advance a single golfer by `dtMin` game-minutes, walking through its segment
 // itinerary. Updates position, ball, running score, and mood. Returns the
 // golfer (mutated in place for the caller's array).
-export function advanceGolfer(g: Golfer, dtMin: number, condition: number): void {
+export function advanceGolfer(g: Golfer, dtMin: number, condition: number,
+  onWalkArrival?: (golfer: Golfer) => boolean,
+  canAddress?: (golfer: Golfer, minutes: number) => boolean): void {
   if (g.finished) return;
   let remaining = dtMin;
   let guard = 0;
@@ -227,6 +229,26 @@ export function advanceGolfer(g: Golfer, dtMin: number, condition: number): void
       return;
     }
     const seg = g.segments[g.segIndex];
+    // A partner may have stopped for a drink. Finish the current hole and
+    // walk to the next tee independently, then honor the shared turn order.
+    if (g.serviceWait && g.scoredHoles >= g.serviceWait.hole && seg.kind === "pause"
+      && !seg.concession && g.segments[g.segIndex + 1]?.kind === "flight") {
+      const waited = Math.min(remaining, g.serviceWait.remaining);
+      g.serviceWait.remaining -= waited;
+      remaining -= waited;
+      if (g.serviceWait.remaining <= 1e-8) delete g.serviceWait;
+      if (remaining <= 0) {
+        g.pos = seg.from;
+        g.ball = null;
+        return;
+      }
+    }
+    if (seg.kind === "pause" && !seg.concession && g.segElapsed === 0
+      && g.segments[g.segIndex + 1]?.kind === "flight" && canAddress && !canAddress(g, remaining)) {
+      g.pos = { ...seg.from };
+      g.ball = null;
+      return;
+    }
     const left = seg.dur - g.segElapsed;
 
     if (remaining < left) {
@@ -243,6 +265,13 @@ export function advanceGolfer(g: Golfer, dtMin: number, condition: number): void
       const next = g.segments[g.segIndex];
       if (seg.holeIndex >= 0 && (!next || next.holeIndex !== seg.holeIndex)) {
         scoreNextHole(g, condition);
+      }
+      // A service opportunity is evaluated at the exact lie, before any of
+      // the next address pause is consumed, even if this tick spans many legs.
+      if (seg.kind === "walk" && next?.kind === "pause" && next.greenTask !== "collect" && onWalkArrival) {
+        g.pos = { ...next.from };
+        g.ball = null;
+        if (onWalkArrival(g)) return;
       }
       continue;
     }

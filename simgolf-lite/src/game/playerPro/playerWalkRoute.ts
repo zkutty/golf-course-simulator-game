@@ -14,13 +14,13 @@ const MAX_SEARCH_NODES = 512;
 const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
 
 /** Bounded deterministic ground routing; failure intentionally keeps the camera cut. */
-export function playerWalkRoute(course: PlayerRoundCourseSnapshot, from: Point, to: Point, maxYards: number): PlayerWalkRoute | undefined {
+export function playerWalkRoute(course: PlayerRoundCourseSnapshot, from: Point, to: Point, maxYards: number, range: "short" | "fairway" = "short"): PlayerWalkRoute | undefined {
   const direct = distance(from, to), scale = course.yardsPerTile;
   if (!Number.isFinite(direct) || direct < .025 || !Number.isFinite(scale) || scale <= 0
-    || direct * scale > maxYards || direct > 16 || !Number.isInteger(course.width) || !Number.isInteger(course.height)
+    || direct * scale > maxYards || direct > (range === "fairway" ? 34 : 16) || !Number.isInteger(course.width) || !Number.isInteger(course.height)
     || course.width <= 0 || course.height <= 0 || !course.elevations || !Array.isArray(course.obstacles)
     || course.obstacles.length > 16_384) return undefined;
-  const limit = Math.min(18, maxYards / scale, direct * 1.75 + 1);
+  const limit = Math.min(range === "fairway" ? 38 : 18, maxYards / scale, direct * 1.75 + 1);
   const minX = Math.max(0, Math.floor(Math.min(from.x, to.x)) - 3);
   const minY = Math.max(0, Math.floor(Math.min(from.y, to.y)) - 3);
   const maxX = Math.min(course.width - 1, Math.floor(Math.max(from.x, to.x)) + 3);
@@ -120,4 +120,21 @@ export function playerWalkRoute(course: PlayerRoundCourseSnapshot, from: Point, 
     }
   }
   return undefined;
+}
+
+/** Travel by arc length, so a turn never shortcuts an obstacle or resets the feet. */
+export function playerWalkSample(route: PlayerWalkRoute, progress: number) {
+  const distance = route.distance * Math.max(0, Math.min(1, progress));
+  let remaining = distance;
+  for (let i = 1; i < route.points.length; i++) {
+    const a = route.points[i - 1]!, b = route.points[i]!;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    if (remaining <= length || i === route.points.length - 1) {
+      const t = length ? Math.min(1, remaining / length) : 0;
+      return { point: progress >= 1 ? b : { x: a.x + dx * t, y: a.y + dy * t }, dx, dy, distance };
+    }
+    remaining -= length;
+  }
+  return null;
 }

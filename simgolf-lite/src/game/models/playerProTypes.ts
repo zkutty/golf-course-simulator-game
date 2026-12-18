@@ -163,7 +163,67 @@ export interface PlayerRoundOpponent {
   projectedStrokes: number;
 }
 
+export type NeighborStop = "snack" | "refreshment" | "beer" | "expensive" | "thirsty" | "hungry" | "limit";
+
+/** Scores are ordered by the two stable golfer IDs. A pickup is never scored as a hole-out. */
+export interface NeighborScore {
+  /** Written once per guest, at actual arrival. Missing on legacy rounds. */
+  stops?: [NeighborStop | null, NeighborStop | null];
+  holeId: string;
+  index: number;
+  par: number;
+  strokes: [number | null, number | null];
+}
+
+export interface NeighborDrinkReceipt {
+  holeId: string;
+  /** Zero-based stop on this pair's circuit, and settled turn at the break. */
+  leg: number;
+  turn: number;
+  shot: number;
+  seat: number;
+  minute: number;
+  item: "refreshment" | "beer";
+  vendorName?: string;
+}
+
+export interface NeighborServiceWalk {
+  seat: number;
+  item: "snack" | "refreshment" | "beer";
+  path: PlayerProPoint[];
+  face: PlayerProPoint;
+  start: number;
+  arrive: number;
+  servedAt: number;
+  back: number;
+  done: number;
+}
+
+/** The shot plan is rebuilt from the practice round and the pair's visit. */
+export interface NeighborCursor {
+  slot?: number;
+  golferIds?: [string, string];
+  legacy?: boolean;
+  card?: NeighborScore[];
+  transferProgress?: number;
+  /** Slot zero owns the shared staff clock. Distances follow the saved path. */
+  patrol?: { elapsed: number; walkers: { id: string; distance: number }[] };
+  /** Purchases are recorded once, at the physical handoff, independently of scores. */
+  drinks?: NeighborDrinkReceipt[];
+  /** A nearby staff member can ask during the existing walk-off pause. */
+  invitation?: { vendorId: string; seat: number; result: "cost" | "satisfied" | "limit" };
+  midBreakTurn?: number;
+  detour?: { elapsed: number; vendorId?: string; vendorName?: string; midHole?: true;
+    walks?: NeighborServiceWalk[]; duration?: number };
+  holeId: string;
+  visit: number;
+  turn: number;
+  phase: number;
+  waitMs: number;
+}
+
 export interface PlayerPlayableRound {
+  neighbors?: NeighborCursor[];
   version: 1;
   id: string;
   kind: PlayerRoundKind;

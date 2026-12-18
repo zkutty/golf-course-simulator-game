@@ -1,4 +1,4 @@
-import { GOLFER_ANIM_COLS } from "./golferSprites";
+import { GOLFER_ANIM_COLS, MAX_WALK_CYCLES_PER_SECOND } from "./golferSprites";
 import { entityDepth } from "./objectPlacement";
 import { tileCenterIso, type IsoRotation } from "./iso";
 import type { SegmentKind } from "../live/types";
@@ -66,7 +66,7 @@ export function advanceGroundedWalkPhase(
   // At 1×, compressed travel can cover a third of a tile per world tick.
   // Keep the walk readable without changing the golfer's ground position.
   // Cap the brisk walking cadence and never skip a pose after a hitch.
-  return phase + Math.min(distancePhase, Math.max(0, elapsedMs) * 1.8 / 1_000, 1 / GOLFER_ANIM_COLS.walk);
+  return phase + Math.min(distancePhase, Math.max(0, elapsedMs) * MAX_WALK_CYCLES_PER_SECOND / 1_000, 1 / GOLFER_ANIM_COLS.walk);
 }
 
 /**

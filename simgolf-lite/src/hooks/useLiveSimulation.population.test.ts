@@ -26,6 +26,15 @@ describe("ZK-1498 coherent render population publication", () => {
     expect(first[0].id).toBe(6);
   });
 
+  it("publishes the patrol independently of golfer arrivals and clears it with the day", () => {
+    const publisher = createLivePopulationPublisher();
+    const staff = [{ id: "robin", courseId: "main", x: 1, y: 3, dx: 0, dy: 1, distance: 3 }];
+    publisher.publish({}, [], staff);
+    expect(publisher.read()).toMatchObject({ golfers: [], vendors: staff });
+    publisher.publish(null, []);
+    expect(publisher.read().vendors).toEqual([]);
+  });
+
   it("publishes empty paused/zero-step creation, restoration and clearing without needing a normal tick", () => {
     const publisher = createLivePopulationPublisher();
     const initial = publisher.read().generation;

@@ -1,6 +1,9 @@
 import { committedShotStrokeCost } from "../rules/shotTruth";
 import { GREEN_FEE_MAX } from "../models/greenFee";
 import { restoreFocusedShot, snapshotFocusedShot, type FocusedShotSnapshotV1 } from "./focusedShot";
+import { validVendors } from "./vendorPatrol";
+import { validDetour, validVendorOffer } from "./refreshmentDetour";
+import { initialNeeds, validNeeds, validSnackStop } from "./golferNeeds";
 import { validSharedShot, validRefreshment, validReturningPersonality } from "./courseEncounters";
 import { validVisitReceipts } from "./visitReceipts";
 import { normalizeLocalPractice } from "../onboarding/localPractice";
@@ -108,6 +111,8 @@ function segment(value: unknown): value is Segment {
   if (!isRecord(value)) return false;
   return (
     (value.kind === "walk" || value.kind === "flight" || value.kind === "pause") &&
+    (value.greenTask === undefined || ((value.greenTask === "mark" || value.greenTask === "collect") &&
+      value.kind === "pause" && !value.concession && point(value.from) && point(value.to) && samePoint(value.from, value.to))) &&
     point(value.from) &&
     point(value.to) &&
     finite(value.dur) &&
@@ -226,6 +231,16 @@ function pinRotationsByHole(value: unknown, holeIds: unknown): boolean {
 function golfer(value: unknown): value is Golfer {
   if (!isRecord(value)) return false;
   if (!Number.isInteger(value.id) || typeof value.name !== "string" || typeof value.archetype !== "string") return false;
+  if (value.needs !== undefined && !validNeeds(value.needs)) return false;
+  if (value.needsUpdatedAt !== undefined && (!finite(value.needsUpdatedAt) || value.needsUpdatedAt < 0)) return false;
+  if (value.needRemark !== undefined && (!isRecord(value.needRemark)
+    || (value.needRemark.kind !== "hungry" && value.needRemark.kind !== "thirsty")
+    || !finite(value.needRemark.minute) || value.needRemark.minute < 0)) return false;
+  if (value.snack !== undefined && (!validSnackStop(value.snack) || value.snack.courseId !== value.courseId
+    || !Array.isArray(value.holeIds) || value.holeIds[value.snack.hole - 1] !== value.snack.holeId)) return false;
+  if (value.lastDrink !== undefined && (!validRefreshment(value.lastDrink) || value.lastDrink.result !== "served"
+    || value.lastDrink.guestId !== value.id || value.lastDrink.courseId !== value.courseId
+    || value.lastDrink.personId !== value.personId)) return false;
   if (value.refreshment !== undefined && (!validRefreshment(value.refreshment) || value.refreshment.guestId !== value.id
     || value.refreshment.courseId !== value.courseId || value.refreshment.personId !== value.personId)) return false;
   if (value.sharedShot !== undefined && (!validSharedShot(value.sharedShot) || value.sharedShot.courseId !== value.courseId)) return false;
@@ -384,6 +399,22 @@ export function snapshotLiveSimulation(args: {
   };
 }
 
+/** A paid memory must have its own guest's sale, even after the short list of
+ * recent service offers has rolled over. The transaction log spans the day. */
+function validServiceEvidence(g: Golfer, state: Omit<LiveState, "walkCache">) {
+  if (!validDetour(g, state) || !validVendorOffer(g, state)) return false;
+  if ((g.needsUpdatedAt ?? 0) > state.dayMinute || (g.needRemark?.minute ?? 0) > state.dayMinute) return false;
+  const sales = state.concessionTransactions;
+  for (const stop of [g.snack, g.lastDrink]) {
+    if (!stop) continue;
+    if (!Array.isArray(sales) || stop.minute > state.dayMinute || !sales.some(sale => sale
+      && sale.golferId === g.id && sale.personId === g.personId && sale.courseId === g.courseId
+      && sale.holeId === stop.holeId && sale.amount === stop.amount && sale.atMinute === stop.minute
+      && ("id" in stop ? sale.buildingType === "beverage_cart" && sale.id === stop.id : sale.buildingType === "snack_bar"))) return false;
+  }
+  return true;
+}
+
 export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | null {
   if (!isRecord(input) || (input.version !== 1 && input.version !== 2 && input.version !== 3 && input.version !== 4 && input.version !== 5 && input.version !== 6) || !isRecord(input.state)) return null;
   const state = input.state;
@@ -441,6 +472,8 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
   }
 
   const serializable = cloneSerializableState(state as unknown as Omit<LiveState, "walkCache">);
+  if (!validVendors(serializable)) return null;
+  if (!serializable.golfers.every(g => validServiceEvidence(g, serializable))) return null;
   if (serializable.localPractice) {
     const restored = normalizeLocalPractice(serializable.localPractice, shotOutcome);
     if (restored) serializable.localPractice = restored;
@@ -465,6 +498,11 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
     holePlans: Array.isArray(g.holePlans) ? g.holePlans.slice(-M47_MAX_PLANS) : [],
     shotOutcomes: Array.isArray(g.shotOutcomes) ? g.shotOutcomes.slice(-M47_MAX_OUTCOMES).map(normalizeShotOutcome) : [],
     holeReactions: Array.isArray(g.holeReactions) ? g.holeReactions.slice(-M47_MAX_REACTIONS) : [],
+    // An old save starts tracking needs now. Do not simulate past purchases
+    // again, or charge the golfer for time since a historic tee time.
+    needs: g.needs ?? initialNeeds(stateSeed ^ g.id),
+    needsUpdatedAt: g.needsUpdatedAt ?? serializable.dayMinute,
+    lastDrink: g.lastDrink ?? (g.refreshment?.result === "served" ? g.refreshment : undefined),
     wallet: g.wallet ?? 0,
     purchasedSegmentIndexes: g.purchasedSegmentIndexes ?? [],
     teeSet: g.teeSet ?? "member",

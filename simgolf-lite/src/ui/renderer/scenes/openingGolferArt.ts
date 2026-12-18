@@ -1,104 +1,16 @@
+import type { PracticeDetour } from "../../../game/playerPro/neighborDetours";
 import type { Graphics } from "pixi.js";
-import type { Point } from "../../../game/models/types";
+import { practiceFigure, type Contact } from "./practiceGolferInk";
 import { walkPathAuthority } from "../../../game/live/walkPath";
 import { isWalkableTerrain } from "../../../game/models/terrainRules";
-import { openingGolferPose, openingPairRoutes, openingWalkRoute, type OpeningWalk, type OpeningGolferPose, type OpeningGround } from "../../../game/render/openingGolfers";
+import { openingGolferPose, openingPairRoutes, openingWalkRoute, type OpeningWalk, type OpeningGround } from "../../../game/render/openingGolfers";
 import type { RenderSnapshot } from "../../../game/render/renderSnapshot";
 import { openingGolferKit } from "../../openingGolferKit";
 
-const edge = 0x172e30;
-
-function drawBody(g: Graphics, actor: OpeningGolferPose) {
-  const { feet, waist, chest, head, arms, look, club, grip, bag } = actor;
-  const alpha = actor.opacity;
-  const colors = openingGolferKit(actor.golferId);
-  const line = (a: Point, b: Point, width: number, color: number) => {
-    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width, color, alpha, cap: "round" });
-  };
-  const limb = (a: Point, b: Point, width: number, color: number, outline = edge) => {
-    line(a, b, width + .85, outline);
-    line(a, b, width, color);
-  };
-  const drawBag = () => {
-    if (!bag) return;
-    const { rim, base, strap } = bag;
-    for (const sign of [-1, 1]) {
-      const iron = { x: rim.x + sign * 1.6, y: rim.y - 4.8 + sign * .8 };
-      line(rim, iron, .88, 0xc2d5ce);
-      line(iron, { x: iron.x + sign * 1.32, y: iron.y - .6 }, 1.41, edge);
-    }
-    line(strap, rim, 1.48, 0x694c35);
-    limb(base, rim, 4.1, 0x273f56);
-    line({ x: base.x - .82, y: base.y }, { x: rim.x - .82, y: rim.y }, .8, 0x769bb1);
-    line({ x: rim.x - 1.8, y: rim.y + .52 }, { x: rim.x + 1.8, y: rim.y + .52 }, 1.3, 0xfad395);
-  };
-  if (bag && bag.rim.depth <= 0) drawBag();
-  const farLegFirst = feet[0].ankle.depth < feet[1].ankle.depth ? feet : [feet[1], feet[0]];
-  for (const { ankle, toe, knee, hip } of farLegFirst) {
-    limb(hip, knee, 3.1, colors.pants, colors.crease);
-    limb(knee, ankle, 2.35, colors.pants, colors.crease);
-    line({ x: ankle.x, y: ankle.y - .85 }, { x: toe.x, y: ankle.y - .57 }, 2.35, edge);
-    line({ x: ankle.x, y: ankle.y - 1.26 }, { x: toe.x, y: ankle.y - .98 }, .78, 0xf6f5e5);
-  }
-  const drawArm = ({ shoulder, elbow, hand }: typeof arms[number]) => {
-    limb(shoulder, elbow, 2.05, colors.skin);
-    limb(elbow, hand, 1.75, colors.skin);
-    const sleeve = { x: (shoulder.x + elbow.x) / 2, y: (shoulder.y + elbow.y) / 2 };
-    limb(shoulder, sleeve, 3.25, colors.shirt, colors.shade);
-    line(shoulder, sleeve, .85, colors.light);
-    if (actor.reaction && hand.y < shoulder.y + 2) {
-      g.circle(hand.x, hand.y, 1.65).fill({ color: colors.skin, alpha }).stroke({ color: edge, width: .65, alpha });
-    }
-  };
-  for (const arm of arms) if (arm.shoulder.depth < chest.depth) drawArm(arm);
-  // Broad shoulders, tucked-in polo, contrasting belt and folded collar.
-  const width = Math.max(3.3, Math.abs(arms[1].shoulder.x - arms[0].shoulder.x) / 2 + .65);
-  g.poly([waist.x - 3.1, waist.y, chest.x - width, chest.y + .6, chest.x, chest.y - 1.3,
-    chest.x + width, chest.y + .6, waist.x + 3.1, waist.y])
-    .fill({ color: colors.shirt, alpha }).stroke({ width: .85, alpha, color: colors.shade, join: "round" });
-  line({ x: chest.x - width + 1.1, y: chest.y + .9 }, { x: waist.x - 2, y: waist.y - 1 }, 1.5, colors.light);
-  line({ x: waist.x - 2.8, y: waist.y }, { x: waist.x + 2.8, y: waist.y }, 1.15, edge);
-  line({ x: chest.x - 1.6, y: chest.y - .45 }, { x: chest.x + 1.6, y: chest.y - .45 }, 1.35, 0xfcecd2);
-  for (const arm of arms) if (arm.shoulder.depth >= chest.depth) drawArm(arm);
-  if (bag && bag.rim.depth > 0) drawBag();
-  if (club) {
-    limb(grip, club, .78, 0xe8ede1);
-    line(club, { x: club.x + (club.x < grip.x ? -1.85 : 1.85), y: club.y - .55 }, 1.85, edge);
-    const glove = arms[1].hand;
-    const trail = arms[0].hand;
-    g.circle(trail.x, trail.y, 1.15).fill({ color: colors.skin, alpha });
-    g.circle(glove.x, glove.y, 1.32).fill({ color: 0xfffaea, alpha }).stroke({ width: .45, color: edge, alpha });
-  }
-  const px = look.x / 44;
-  const front = look.y > -5;
-  const hair = colors.pants === 0x425569 ? 0x412829 : 0x653623;
-  g.ellipse(head.x, head.y, 3.68, 3.94).fill({ color: hair, alpha }).stroke({ width: .82, alpha, color: edge });
-  if (front) {
-    const x = head.x + px * 1.2;
-    g.ellipse(x, head.y + .6, 3.23, 3.24).fill({ color: colors.skin, alpha });
-    g.ellipse(x - px * 3, head.y + .52, .86, 1.03).fill({ color: colors.skin, alpha });
-    for (const sign of [-1, 1]) {
-      if (Math.abs(px) > .72 && sign === Math.sign(px)) continue;
-      const eyeX = x + px * 1.68 + sign * (Math.abs(px) > .72 ? 0 : 1.28);
-      g.ellipse(eyeX, head.y + .55, .52, .79).fill({ color: edge, alpha });
-    }
-    const mouth = { x: x + px * 1.44, y: head.y + 2.2 };
-    line({ x: mouth.x - .6, y: mouth.y }, { x: mouth.x + .65, y: mouth.y - .24 }, .43, 0x753727);
-  }
-  g.ellipse(head.x, head.y - 2.46, 4, 2.7).fill({ color: colors.cap, alpha }).stroke({ width: .76, alpha, color: edge });
-  g.ellipse(head.x - 1, head.y - 3.6, 1.85, .87).fill({ color: 0xfff9e7, alpha });
-  if (front) {
-    const brim = { x: head.x + px * 5.35, y: head.y - 1.03 + look.y * .025 };
-    limb({ x: head.x - px, y: head.y - 1.08 }, brim, 1.12, colors.cap);
-    g.circle(head.x + px * 2.9, head.y - 2.15, .79).fill({ color: colors.shirt, alpha });
-  } else {
-    line({ x: head.x - 1.5, y: head.y }, { x: head.x + 1.5, y: head.y }, .89, colors.shade);
-  }
-}
-
 /** One two-person draw in the existing retained graphics, below the ball.
  * Course-only walkability indices are reused for the lifetime of the scene. */
-export function createOpeningGolfers() {
+export function createOpeningGolfers(alternate = false) {
+  const figures = new Map<string, ReturnType<typeof practiceFigure>>();
   let cache: {
     course: RenderSnapshot["course"];
     tiles: RenderSnapshot["effectiveTiles"];
@@ -107,9 +19,14 @@ export function createOpeningGolfers() {
     pair?: { key: string; routes: ReturnType<typeof openingPairRoutes> };
   } | undefined;
   return {
-    clear() { cache = undefined; },
+    clear() {
+      cache = undefined;
+      for (const figure of figures.values()) figure.destroy();
+      figures.clear();
+    },
     draw(g: Graphics, snapshot: Pick<RenderSnapshot,
-      "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion">, ballOffset: number) {
+      "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion">, ballOffset: number, kitIds?: readonly string[],
+      detours?: readonly PracticeDetour[], contacts?: ReadonlyMap<string, Contact>, selected?: string) {
       const { openingMarker: marker, course, rotation, surfaceHeightAt, reducedMotion } = snapshot;
       if (!marker) return;
       if (cache?.course !== course || cache.tiles !== snapshot.effectiveTiles) {
@@ -140,16 +57,37 @@ export function createOpeningGolfers() {
         }
         walk = cache.transfer.route;
       }
-      const group = [openingGolferPose(marker, ground, "striker", reducedMotion, ballOffset, walk, routes?.get(marker.golferId))];
+      const group = [openingGolferPose(marker, ground, "striker", reducedMotion, ballOffset, walk, routes?.get(marker.golferId),
+        detours?.find(d => d.id === marker.golferId))];
       if (marker.partner && marker.partner.golferId !== marker.golferId) {
-        group.push(openingGolferPose(marker, ground, "partner", reducedMotion, ballOffset, null, routes?.get(marker.partner.golferId)));
+        group.push(openingGolferPose(marker, ground, "partner", reducedMotion, ballOffset, null, routes?.get(marker.partner.golferId),
+          detours?.find(d => d.id === marker.partner!.golferId)));
+      }
+      for (const [id, figure] of figures) if (!group.some(a => a.golferId === id)) {
+        figure.destroy();
+        figures.delete(id);
       }
       group.sort((a, b) => a.center.y - b.center.y);
       for (const actor of group) {
         g.ellipse(actor.center.x + 1.4, actor.center.y + .7, 7.5, 2.8).fill({ color: 0x10291f, alpha: .25 * actor.opacity });
+        if (actor.golferId === selected && actor.opacity * g.alpha >= .25) {
+          g.ellipse(actor.center.x, actor.center.y + 1, 10, 5).stroke({ color: 0x18382d, width: 3 });
+          g.ellipse(actor.center.x, actor.center.y + 1, 10, 5).stroke({ color: 0xffe792, width: 1.5 });
+        }
         for (const { ankle } of actor.feet) g.ellipse(ankle.x, ankle.y, 2.4, .88).fill({ color: 0x10291f, alpha: .39 * actor.opacity });
       }
-      for (const actor of group) drawBody(g, actor);
+      for (const actor of group) {
+        const seat = kitIds?.indexOf(actor.golferId);
+        const stop = detours?.find(d => d.id === actor.golferId);
+        const progress = stop?.sip ?? 0;
+        const sip = reducedMotion ? 0 : Math.min(1, Math.sin(progress * Math.PI) * 1.4);
+        const figure = figures.get(actor.golferId) ?? practiceFigure();
+        figures.set(actor.golferId, figure);
+        const kit = openingGolferKit(seat != null && seat >= 0 ? String(seat) : actor.golferId, alternate);
+        figure.draw(g, actor, kit, sip, contacts?.get(actor.golferId),
+          stop?.sip != null && stop.item !== "snack");
+      }
+      return group;
     },
   };
 }

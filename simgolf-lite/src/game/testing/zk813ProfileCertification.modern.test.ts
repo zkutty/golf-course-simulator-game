@@ -24,10 +24,10 @@ describe("ZK-813 current modern physical stream", () => {
     expect(first.longSession.uninterruptedHash).toBe(first.longSession.resumedHash);
     expect(replay).toEqual(first);
     // The eight-day replay includes premium demand, tree lies, live
-    // recovery decisions and six-foot public concessions.
+    // recovery decisions, six-foot public concessions and service needs.
     expect(first).toMatchObject({
-      longSession: { uninterruptedHash: "60203351" },
-      determinismHash: "419480d5",
+      longSession: { uninterruptedHash: "9bf98ae9" },
+      determinismHash: "13409c9b",
     });
   });
 

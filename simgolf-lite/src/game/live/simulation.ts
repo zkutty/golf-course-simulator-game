@@ -1,4 +1,8 @@
-import { confirmJointStart, courseRemark, witnessDrive, offerRefreshment } from "./courseEncounters";
+import { initialNeeds, noticeNeeds, relieveNeeds, serviceBudget, updateNeeds, wantsSnack } from "./golferNeeds";
+import { tickVendors } from "./vendorPatrol";
+import { buildingEntranceCandidates } from "../models/buildings";
+import { cancelDetour, cancelVendorOffer, renderDetour, renderVendorOffer, snackPrice, startDetour, startMidHoleDetour, stepDetour, stepVendorOffer } from "./refreshmentDetour";
+import { confirmJointStart, courseRemark, witnessDrive } from "./courseEncounters";
 import { recordFacilityVisit, recordFirstFee } from "./visitReceipts";
 import { stageGroupTurns } from "./groupTurns";
 import type { Course, Point, World } from "../models/types";
@@ -46,6 +50,7 @@ import { acceptsPublicStarts } from "../sim/isCoursePlayable";
 import { shotEnvironmentFromWeather } from "../rules/shotEnvironment";
 import { applyBridgeYield } from "./bridgeYield";
 import { applyRentalCompany, mobilityPresentation } from "./mixedCompany";
+import { applyGreenHands } from "./greenHands";
 import { applyGreenExit } from "./greenExit";
 import { applyPaidArrival } from "./paidArrival";
 import { applyPartnerMoments } from "./partnerMoments";
@@ -361,6 +366,8 @@ export function spawnGolfer(state: ArrivalPlanningState, course: Course, arrival
     id,
     personId: arrival.personId,
     lastSharedShot: arrival.lastSharedShot,
+    needs: initialNeeds(state.seed ^ id),
+    needsUpdatedAt: state.dayMinute,
     name: arrival.tournament?.name ?? arrival.name ?? golferName(rng(), rng()),
     archetype: arch.name,
     teeSet,
@@ -493,6 +500,7 @@ export function stepLive(
     state.beverageCoverageByCourse = coverage.beverageCoverageByCourse;
     state.overtimeRateByCourse = coverage.overtimeRateByCourse;
   }
+  tickVendors(state, course, world);
   let cashDelta = 0;
   let finishedThisStep = 0;
   const completedRounds: CompletedRound[] = [];
@@ -599,6 +607,17 @@ export function stepLive(
       if (Number.isFinite(currentHole) && Number.isFinite(aheadHole) && aheadHole <= currentHole) blockedGroups.add(ordered[index].id);
     }
   }
+  // Only the individual shopper leaves their itinerary. Companions keep
+  // playing and accrue overlapping service time just once at the next tee.
+  for (const golfers of activeByGroup.values()) {
+    const shopper = golfers.find(g => (g.detour || g.vendorOffer) && !g.finished && g.scoredHoles < g.holePar.length);
+    if (!shopper || (shopper.groupId && blockedGroups.has(shopper.groupId))) continue;
+    for (const other of golfers) {
+      if (other.detour || other.vendorOffer || other.finished || other.scoredHoles >= other.holePar.length) continue;
+      other.serviceWait ??= { hole: (shopper.detour ?? shopper.vendorOffer)!.hole, remaining: 0 };
+      other.serviceWait.remaining += dtMin;
+    }
+  }
   for (const group of state.groups ?? []) {
     group.blocked = blockedGroups.has(group.id);
     const activeGolfers = activeByGroup.get(group.id) ?? [];
@@ -637,9 +656,33 @@ export function stepLive(
         (state.overtimeRateByCourse?.[courseId] ?? 0) * overtimeMinutes / 60;
     }
   }
+  // A mid-hole stop shifts precomputed ready-golf slots. Keep playing partners
+  // independent, but let an address already underway finish before another
+  // member starts. Never pause a swing or a ball already in flight.
+  const canAddressAfterService = (golfer: Golfer, minutes: number) => {
+    const partners = activeByGroup.get(golfer.groupId ?? "") ?? [];
+    const holeId = golfer.segments[golfer.segIndex]?.holeId;
+    if (!holeId || !partners.some(other => other.detour?.midHole && other.holeIds?.[other.detour.hole - 1] === holeId
+      || other.vendorOffer?.midHole && other.vendorOffer.holeId === holeId
+      || other.serviceWait && other.holeIds?.[other.serviceWait.hole - 1] === holeId)) return true;
+    const busy = partners.some(other => {
+      if (other === golfer || other.finished || other.detour || other.vendorOffer) return false;
+      const segment = other.segments[other.segIndex];
+      return segment?.holeId === holeId && (segment.kind === "flight"
+        || segment.kind === "pause" && other.segElapsed > 0 && other.segments[other.segIndex + 1]?.kind === "flight");
+    });
+    if (busy && golfer.serviceWait) {
+      // Time already spent waiting here also satisfies the partner's service
+      // delay; collecting it again at the next tee would count it twice.
+      golfer.serviceWait.remaining -= Math.min(minutes, golfer.serviceWait.remaining);
+      if (golfer.serviceWait.remaining <= 1e-8) delete golfer.serviceWait;
+    }
+    return !busy;
+  };
   const stillPlaying: Golfer[] = [];
   const finishedForMobility: Golfer[] = [];
   for (const g of state.golfers) {
+    if (!g.finished) updateNeeds(state, g);
     const previousSegment = g.segIndex;
     const previousScored = g.scoredHoles;
     const group = state.groups?.find((candidate) => candidate.id === g.groupId);
@@ -652,7 +695,15 @@ export function stepLive(
       g.thought = "Play ended at the daylight cutoff";
       g.thoughtUntil = state.dayMinute + 25;
     }
-    if (blocked) {
+    let beverageSale = 0;
+    if (g.vendorOffer && !g.finished) {
+      stepVendorOffer(state, g, dtMin);
+    } else if (g.detour && !g.finished) {
+      const cart = g.detour.kind === "cart";
+      const amount = stepDetour(state, course, g, operations.beverage, dtMin);
+      if (cart) beverageSale = amount;
+      else cashDelta += amount;
+    } else if (blocked) {
       g.waitMinutes = (g.waitMinutes ?? 0) + dtMin;
       g.hospitalityDelay = Math.max(0, (g.hospitalityDelay ?? 0) - dtMin);
       g.mood = Math.max(0, g.mood - dtMin * (0.00015 + (g.pacePreference ?? .5) * .00035));
@@ -694,7 +745,7 @@ export function stepLive(
         }
         if (behind > tolerance) paceDt *= 1.2;
       }
-      advanceGolfer(g, paceDt, course.condition);
+      advanceGolfer(g, paceDt, course.condition, golfer => startMidHoleDetour(state, course, golfer, operations.beverage), canAddressAfterService);
     }
     if (state.tournament) updateTournamentStanding(state.tournament, g);
     for (let i = previousSegment; i <= Math.min(g.segIndex, g.segments.length - 1); i++) {
@@ -702,50 +753,76 @@ export function stepLive(
         witnessDrive(state, course, g, g.segments[i]);
       }
       const concession = g.segments[i]?.concession;
-      if (!concession || g.purchasedSegmentIndexes.includes(i) || g.wallet < concession.amount) continue;
+      if (!concession || g.purchasedSegmentIndexes.includes(i) || !Number.isFinite(concession.amount)
+        || concession.amount <= 0 || !Number.isFinite(g.wallet)) continue;
+      const building = course.buildings.find(b => b.type === concession.buildingType
+        && b.x === concession.buildingX && b.y === concession.buildingY && (!concession.buildingId || b.id === concession.buildingId));
+      // A planned visit can outlive a demolished shop. Settle only at the
+      // actual service pause, with the wallet and needs the golfer has now.
+      if (!building) continue;
+      const segment = g.segments[i];
+      const amount = concession.buildingType === "snack_bar" ? snackPrice(building) : concession.amount;
+      if (!Number.isFinite(amount) || amount > g.wallet) continue;
+      const holeId = segment.holeId ?? g.holeIds?.[segment.holeIndex];
+      if (concession.buildingType === "snack_bar") {
+        if (segment.kind !== "pause" || state.dayMinute - (g.lastRefreshmentAt ?? -Infinity) < 28
+          || !buildingEntranceCandidates(course, building).some(p => p.x === segment.from.x && p.y === segment.from.y)) continue;
+        const needs = updateNeeds(state, g);
+        if (!wantsSnack(needs, g.personality.spendPropensity)
+          || amount > serviceBudget(needs, g.personality.spendPropensity, "snack")) continue;
+        g.needs = relieveNeeds(needs, "snack");
+        g.needRemark = undefined;
+        g.lastRefreshmentAt = state.dayMinute;
+        if (g.courseId && holeId && segment.holeIndex >= 0) g.snack = {
+          courseId: g.courseId, holeId, hole: segment.holeIndex + 1, amount, minute: state.dayMinute,
+        };
+      }
       g.purchasedSegmentIndexes.push(i);
-      if (concession.buildingType === "snack_bar") g.lastRefreshmentAt = state.dayMinute;
-      g.wallet -= concession.amount;
-      g.spent += concession.amount;
-      g.thought = `Bought ${concession.item.toLowerCase()} for $${concession.amount}`;
+      g.wallet -= amount;
+      g.spent += amount;
+      g.thought = `Bought ${concession.item.toLowerCase()} for $${amount}`;
       g.thoughtUntil = state.dayMinute + 18;
       const transaction = {
         id: `${state.seed}-${g.id}-${i}`,
+        personId: g.personId,
+        courseId: g.courseId,
+        holeId,
         golferId: g.id,
         golferName: g.name,
         buildingType: concession.buildingType,
         buildingX: concession.buildingX,
         buildingY: concession.buildingY,
         item: concession.item,
-        amount: concession.amount,
+        amount,
         atMinute: state.dayMinute,
       };
       state.concessionTransactions.push(transaction);
-      state.concessionCollected += concession.amount;
+      state.concessionCollected += amount;
       state.concessionByType[concession.buildingType] =
-        (state.concessionByType[concession.buildingType] ?? 0) + concession.amount;
-      cashDelta += concession.amount;
-      recordFacilityVisit(state, world?.week ?? 1, transaction, g, course.buildings.find(b =>
-        b.type === concession.buildingType && b.x === concession.buildingX && b.y === concession.buildingY
-        && (!concession.buildingId || b.id === concession.buildingId)));
+        (state.concessionByType[concession.buildingType] ?? 0) + amount;
+      cashDelta += amount;
+      recordFacilityVisit(state, world?.week ?? 1, transaction, g, building);
     }
     if (g.scoredHoles > previousScored) {
-      const amount = offerRefreshment(state, g, operations.beverage);
-      if (amount > 0) {
-        cashDelta += amount;
-        if (state.pace) state.pace.beverageRevenue += amount;
-        if (state.pace && g.courseId) ensureCoursePaceMetrics(state.pace, g.courseId).beverageRevenue += amount;
-        if ((g.alcoholUnits ?? 0) >= 3 && ((state.seed + g.id * 17 + g.scoredHoles * 13) % 11 === 0)) {
-          g.disorderIncidents = (g.disorderIncidents ?? 0) + 1;
-          g.mood = Math.max(0, g.mood - .1);
-          g.hospitalityDelay = (g.hospitalityDelay ?? 0) + 5;
-          g.thought = "The group became disruptive"; g.thoughtUntil = state.dayMinute + 25;
-          if (state.pace) state.pace.disorderIncidents++;
-          if (state.pace && g.courseId) ensureCoursePaceMetrics(state.pace, g.courseId).incidents++;
-        }
+      startDetour(state, course, g, operations.beverage);
+      if (!g.detour) noticeNeeds(g, state.dayMinute);
+    }
+    if (beverageSale > 0) {
+      cashDelta += beverageSale;
+      if (state.pace) state.pace.beverageRevenue += beverageSale;
+      if (state.pace && g.courseId) ensureCoursePaceMetrics(state.pace, g.courseId).beverageRevenue += beverageSale;
+      if ((g.alcoholUnits ?? 0) >= 3 && ((state.seed + g.id * 17 + g.scoredHoles * 13) % 11 === 0)) {
+        g.disorderIncidents = (g.disorderIncidents ?? 0) + 1;
+        g.mood = Math.max(0, g.mood - .1);
+        g.hospitalityDelay = (g.hospitalityDelay ?? 0) + 5;
+        g.thought = "The group became disruptive"; g.thoughtUntil = state.dayMinute + 25;
+        if (state.pace) state.pace.disorderIncidents++;
+        if (state.pace && g.courseId) ensureCoursePaceMetrics(state.pace, g.courseId).incidents++;
       }
     }
     if (g.finished) {
+      if (g.vendorOffer) cancelVendorOffer(state, g);
+      if (g.detour) cancelDetour(state, g);
       finishedForMobility.push(g);
       applyGolferMobilityReaction(state, g);
       const completed = g.completionStatus !== "daylight" &&
@@ -828,7 +905,9 @@ export function stepLive(
         personId: g.personId,
         guestPersonality: g.personality,
         sharedShot: g.sharedShot,
-        refreshment: g.refreshment,
+        refreshment: g.lastDrink ?? g.refreshment,
+        needs: g.needs,
+        snack: g.snack,
         golferId: g.id,
         golferName: g.name,
         archetype: g.archetype,
@@ -1033,7 +1112,8 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
       mood: g.mood,
       thought: g.thought,
       courseRemark: courseRemark(g, state.dayMinute),
-      handoffProgress: g.refreshment?.result === "served" ? (state.dayMinute - g.refreshment.minute) / 5 : undefined,
+      handoffProgress: undefined, detour: undefined, detourKind: undefined, vendorId: undefined,
+      vendorOffer: undefined, refreshment: g.refreshment,
       speaker: g.name,
       archetype: g.archetype,
       teeSet: g.teeSet ?? preferredTeeForArchetype(g.archetype),
@@ -1073,6 +1153,16 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
   applyGreenExit(state, out, course);
   applyBridgeYield(state, out, course);
   applyPartnerMoments(state, out, course);
+  // Poses and shared-walk offsets describe the normal itinerary only.
+  for (const [index, g] of state.golfers.entries()) {
+    if (g.vendorOffer) renderVendorOffer(g, out[index], state);
+    else if (g.detour) renderDetour(g, out[index], state);
+    else if (g.serviceWait && g.scoredHoles >= g.serviceWait.hole && out[index].segKind === "pause") {
+      out[index].shot = null;
+      out[index].heldForGroup = true;
+    }
+  }
+  applyGreenHands(state.golfers, out, course);
   return out;
 }
 
@@ -1127,6 +1217,9 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
   const groups = new Map<string, Golfer[]>();
   for (const g of state.golfers) {
     if (g.finished || !selected(g)) continue;
+    delete g.serviceWait;
+    if (g.vendorOffer) cancelVendorOffer(state, g);
+    if (g.detour) cancelDetour(state, g);
     // The hole to resume on is the next one not yet folded into the score.
     const routing = g.holeIds?.length ? courseForHoleIds(course, g.holeIds, g.courseId) : course;
     const startHole = nthValidHoleIndex(routing, g.scoredHoles);
@@ -1224,6 +1317,8 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
       const members = groups.get(g.groupId) ?? [];
       members.push(g);
       groups.set(g.groupId, members);
+    } else {
+      stageGroupTurns([g]);
     }
   }
   for (const members of groups.values()) stageGroupTurns(members);

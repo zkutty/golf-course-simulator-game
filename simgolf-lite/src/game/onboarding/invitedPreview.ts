@@ -4,6 +4,7 @@ import { getExperienceProfile } from "../balance/experience";
 import { ARCHETYPES, golferName } from "../live/archetypes";
 import { createGolferCapabilities, stableGolferSeed } from "../live/capabilities";
 import { buildStrategicGolferRound } from "../live/m47Round";
+import type { NeighborIdentity } from "../playerPro/neighborRoster";
 import type { GolferArchetypeName } from "../live/types";
 import { rollPersonality } from "../live/personality";
 import { localHoleEligibility } from "./localHole";
@@ -141,18 +142,22 @@ export function currentOpeningFingerprint(course: Course, evidence: InvitedPrevi
 
 function buildPreviewGolfer(
   course: Course,
-  world: World,
+  world: Pick<World, "runSeed">,
   holeId: string,
   archetype: GolferArchetypeName,
   salt: number,
   individualPlayback: boolean,
   practice?: { par: number; committed: readonly LiveShotOutcome[] },
+  player?: NeighborIdentity,
 ) {
   const seed = ((world.runSeed >>> 0) ^ Math.imul(salt, 0x45d9f3b)) >>> 0;
   const rng = mulberry32(seed);
   const definition = ARCHETYPES[archetype];
-  const personality = rollPersonality(definition.personality, rng);
-  const capabilities = createGolferCapabilities({
+  // Advance the same random stream even with a persisted golfer. This keeps
+  // pre-roster practice cursors on their original shot after a reload.
+  const rolled = rollPersonality(definition.personality, rng);
+  const personality = player?.personality ?? rolled;
+  const capabilities = player?.capabilities ?? createGolferCapabilities({
     personality,
     seed: stableGolferSeed(`${holeId}:${archetype}:${salt}`, seed),
   });
@@ -173,8 +178,8 @@ function buildPreviewGolfer(
   const outcomes = (round.shotOutcomes ?? []).filter((shot) => shot.holeId === holeId);
   const retainedOutcomes = outcomes.slice(0, PREVIEW_SHOT_LIMIT);
   const golfer: InvitedPreviewGolferEvidence = {
-    id: `preview-golfer:${salt}`,
-    name: golferName(rng(), rng()),
+    id: player?.id ?? `preview-golfer:${salt}`,
+    name: player?.name ?? golferName(rng(), rng()),
     archetype,
     par: round.holePar[0] ?? 4,
     strokes: round.holeStrokes[0] ?? reaction.actualScore,
@@ -201,8 +206,8 @@ export function createInvitedPreviewEvidence(course: Course, world: World, indiv
  * Practice retains the resolver outcomes so edited holes can re-plan only
  * unplayed strokes. A nonzero visit counter separates its RNG and identity. */
 export function planSelectedPair(
-  course: Course, world: World, holeIndex: number, individualPlayback: boolean,
-  practice?: { par: number; visits: number; committed?: readonly LiveShotOutcome[][] },
+  course: Course, world: Pick<World, "runSeed">, holeIndex: number, individualPlayback: boolean,
+  practice?: { par: number; visits: number; players?: readonly [NeighborIdentity, NeighborIdentity]; golferNamespace?: string; committed?: readonly LiveShotOutcome[][] },
 ) {
   const sourceHole = course.holes[holeIndex];
   if (holeIndex < 0 || !sourceHole?.tee || !sourceHole.green) return null;
@@ -214,8 +219,8 @@ export function planSelectedPair(
     holes: [{ ...sourceHole, id: holeId, tee: { ...sourceHole.tee }, green: { ...sourceHole.green } }],
   };
   const plans = (["casual", "lowHandicap"] as const).map((archetype, index) =>
-    buildPreviewGolfer(previewCourse, world, holeId, archetype, index + 1 + 2 * (practice?.visits ?? 0), individualPlayback,
-      practice ? { par: practice.par, committed: practice.committed?.[index] ?? [] } : undefined));
+    buildPreviewGolfer(previewCourse, world, holeId, practice?.players?.[index]?.archetype ?? archetype, index + 1 + 2 * (practice?.visits ?? 0), individualPlayback,
+      practice ? { par: practice.par, committed: practice.committed?.[index] ?? [] } : undefined, practice?.players?.[index]));
   const evidence: Omit<InvitedPreviewEvidence, "id"> = {
     version: INVITED_PREVIEW_VERSION,
     runSeed: world.runSeed >>> 0,
@@ -224,7 +229,8 @@ export function planSelectedPair(
     holeIndex,
     courseName: course.name,
     ...(individualPlayback ? { playback: { version: 1 as const, pin: { ...(resolveCourseSetup(sourceHole, "member", course.activePinRotation ?? "A").pin ?? sourceHole.green) } } } : {}),
-    group: plans.map(plan => plan.golfer),
+    group: plans.map(({ golfer }) => !practice?.players && practice?.golferNamespace
+      ? { ...golfer, id: practice.golferNamespace + ":" + golfer.id } : golfer),
   };
   const id = canonicalInvitedPreviewEvidenceId(evidence);
   return { evidence: { ...evidence, id }, outcomes: plans.map(plan => plan.outcomes) };

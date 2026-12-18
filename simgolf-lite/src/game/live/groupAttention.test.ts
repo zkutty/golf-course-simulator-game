@@ -1,3 +1,8 @@
+import { advanceGolfer } from "./golfer";
+import { applyGreenHands } from "./greenHands";
+import { greenHand } from "../greens/ballMarker";
+import { DEFAULT_COURSE } from "../models/defaults";
+import { LIVE } from "./liveConfig";
 import { describe, expect, it } from "vitest";
 import { createRetainedShotMotion, sampleRetainedShotMotion } from "../rules/shotMotion";
 import { applyGroupAttention } from "./groupAttention";
@@ -97,6 +102,123 @@ describe("quiet attention to staged playing partners", () => {
     applyGroupAttention(players, display, 12);
     expect(display[1].groupAttention).toBeUndefined();
   });
+
+  it("marks only a resting green ball on the actual break and resets reused slots", () => {
+    const { players, display } = company();
+    const stroke = players[0].segments[1], motion = stroke.motion!;
+    const from = motion.from, bend = { ...from, point: { x: 5, y: 5 } }, end = { ...from, point: { x: 6, y: 4 } };
+    stroke.motion = createRetainedShotMotion({
+      identity: { ...motion.identity, club: "Putter", style: "putt" },
+      yardsPerTile: 10, from, landing: from, physicalRest: end, flight: null, rollPath: [from, bend, end], holed: true,
+    })!;
+    display[0].shot = "putt";
+    const waiting = display[1];
+    waiting.ballX = 5;
+    waiting.ballY = 5;
+    waiting.ballMotion = { identity: motion.identity, pose: sampleRetainedShotMotion(motion, 1)!,
+      events: motion.events, active: false, contactTerrain: "green", groundRestTerrain: "green", collisionTerrain: null };
+    const marked = () => { applyGroupAttention(players, display, 12); return waiting.ballMarked; };
+    expect(marked()).toBe(true);
+    waiting.ballY = 4;
+    expect(marked()).toBe(false);
+    waiting.ballY = 5;
+    waiting.ballMotion.active = true;
+    expect(marked()).toBe(false);
+    waiting.ballMotion.active = false;
+    expect(marked()).toBe(true);
+    players[1].groupId = "other";
+    expect(marked()).toBe(false);
+  });
+});
+
+describe("public green etiquette", () => {
+  const course = { ...DEFAULT_COURSE, tiles: DEFAULT_COURSE.tiles.map(() => "green" as const),
+    elevations: DEFAULT_COURSE.elevations.map(() => 0), obstacles: [], decorations: [], buildings: [] };
+  const pin = { x: 12, y: 12 };
+  function putting(id: number, away: number) {
+    const g = player(id);
+    const start = { x: pin.x - away, y: pin.y };
+    const from = { point: start, heightYards: 0 }, end = { point: pin, heightYards: 0 };
+    const motion = createRetainedShotMotion({
+      identity: { ...g.segments[1].motion!.identity, shotNumber: 3, club: "Putter", style: "putt" },
+      yardsPerTile: 10, from, landing: from, physicalRest: end, flight: null,
+      rollPath: [from, end], holed: true, rollTiming: { version: 1, steps: [0, 5] }, groundRestTerrain: "green",
+    })!;
+    g.pos = start;
+    g.segments = [
+      { kind: "pause", from: start, to: start, dur: .3, holeIndex: 0 },
+      { kind: "flight", from: start, to: pin, dur: .3, holeIndex: 0, motion, shot: "putt" },
+      { kind: "walk", from: start, to: pin, dur: away * .15, holeIndex: 0 },
+      { kind: "walk", from: pin, to: { x: 20, y: 12 }, dur: 1.2, holeIndex: -1 },
+    ];
+    return g;
+  }
+
+  it("reserves the cup through a tap-in pickup, then scores exactly once", () => {
+    const g = putting(1, .1), other = putting(2, .65);
+    stageGroupTurns([g, other]);
+    const pause = g.segments[3];
+    expect(pause).toMatchObject({ kind: "pause", greenTask: "collect", from: pin });
+    expect(pause.dur / LIVE.speed["1x"]).toBeCloseTo(.4);
+    expect(other.segments[0].dur).toBeGreaterThanOrEqual(.615 + pause.dur - 1e-8);
+    advanceGolfer(g, .615 + .5 * pause.dur, 1);
+    expect(g.scoredHoles).toBe(0);
+    const snapshot = structuredClone(g);
+    const draw = (golfer: Golfer) => {
+      const row = render(golfer);
+      applyGreenHands([golfer], [row], course);
+      return row;
+    };
+    const frame = draw(g);
+    expect(frame.greenAction?.kind).toBe("pickup");
+    expect(frame.greenAction?.progress).toBeCloseTo(.5);
+    expect(Math.hypot(frame.x - pin.x, frame.y - pin.y)).toBeCloseTo(.3);
+    expect(draw(snapshot)).toEqual(frame);
+    expect(g).toEqual(snapshot);
+    advanceGolfer(g, .5 * pause.dur + .01, 1);
+    expect(draw(g).greenAction).toBeUndefined();
+    expect(g.scoredHoles).toBe(1);
+    advanceGolfer(g, 2, 1);
+    expect(g.strokes).toBe(4);
+  });
+
+  it("keeps a marked ball down through a partner's pickup and returns it on contact", () => {
+    const a = putting(1, 1.25), b = putting(2, .62);
+    stageGroupTurns([a, b]);
+    const wait = b.segments[0];
+    expect(wait.greenTask).toBe("mark");
+    const motion = b.segments[2].motion!;
+    const sample = (time: number) => {
+      b.segElapsed = time;
+      const row = render(b, { ballX: b.pos.x, ballY: b.pos.y, ballMotion: {
+        active: false, identity: motion.identity, pose: sampleRetainedShotMotion(motion, 1)!,
+        events: [], contactTerrain: "green", groundRestTerrain: "green", collisionTerrain: null } });
+      applyGreenHands([b], [row], course);
+      return row;
+    };
+    expect(sample(.3)).toMatchObject({ ballMarked: false, greenAction: { kind: "mark" } });
+    expect(sample(.48)).toMatchObject({ ballMarked: true, greenAction: { kind: "mark" } });
+    expect(sample(wait.dur / 2).ballMarked).toBe(true);
+    const before = sample(wait.dur - .5);
+    expect(before).toMatchObject({ ballMarked: true, greenAction: { kind: "replace" } });
+    expect(greenHand(before.greenAction!).ball).toBe(true);
+    expect(sample(wait.dur - .3)).toMatchObject({ ballMarked: false, ballX: b.pos.x, ballY: b.pos.y });
+  });
+
+  it("does not schedule an inferred pickup or replay one on a reused slot", () => {
+    const g = putting(1, .2);
+    const motion = g.segments[1].motion;
+    g.segments[1].motion = undefined;
+    stageGroupTurns([g]);
+    expect(g.segments.some(s => s.greenTask)).toBe(false);
+    g.segments[1].motion = motion;
+    g.segments.splice(2, 1);
+    stageGroupTurns([g]);
+    expect(g.segments.some(s => s.greenTask)).toBe(false);
+    const row = render(g, { greenAction: { kind: "pickup", progress: .5, target: pin } });
+    applyGreenHands([g], [row], course);
+    expect(row.greenAction).toBeUndefined();
+  });
 });
 
 describe("finishing out in a live group", () => {
@@ -134,8 +256,8 @@ describe("finishing out in a live group", () => {
     return golfer;
   }
 
-  function schedule(first: Golfer) {
-    const group = [first, putter(2, [])];
+  function schedule(first: Golfer, second = putter(2, [])) {
+    const group = [first, second];
     stageGroupTurns(group);
     return group.flatMap(g => {
       let t = 0;
@@ -148,8 +270,14 @@ describe("finishing out in a live group", () => {
 
   it("gives a nearby partner time to clear a first-putt finish without delaying a distant ball", () => {
     const first = putter(1, []);
-    const turns = schedule(first);
-    expect(turns[1].start - turns[0].end).toBeCloseTo(.35);
+    const turns = schedule(first, putter(2, [], "green", 5));
+    const collect = first.segments.find(segment => segment.greenTask === "collect")!;
+    expect(collect.dur).toBeCloseTo(LIVE.pace.pickup);
+    expect(turns[1].start - turns[0].end).toBeCloseTo(.05 + collect.dur);
+    const shortWalk = putter(1, []);
+    shortWalk.segments[2].to = { x: .05, y: 0 };
+    const withoutPickup = schedule(shortWalk, putter(2, [], "green", 5));
+    expect(withoutPickup[1].start - withoutPickup[0].end).toBeCloseTo(.35);
     const distant = putter(2, [], "green", 1);
     stageGroupTurns([putter(1, []), distant]);
     // Only the original address and the wait for the first stroke.
@@ -158,10 +286,16 @@ describe("finishing out in a live group", () => {
   });
 
   it("lets a player step away from a short miss when the turn changes", () => {
-    const turns = schedule(putter(1, [5]));
+    const first = putter(1, [5]), second = putter(2, []);
+    const turns = schedule(first, second);
     expect(turns.map(turn => turn.id)).toEqual([1, 2, 1]);
-    expect(turns[1].start - turns[0].end).toBeCloseTo(.15);
-    expect(turns[2].start - turns[1].end).toBeCloseTo(.35);
+    expect(second.segments[0].greenTask).toBe("mark");
+    expect(turns[1].start - turns[0].end).toBeCloseTo(.15 + .82);
+    expect(first.segments.some(segment => segment.greenTask === "mark")).toBe(true);
+    expect(turns[2].start - turns[1].end).toBeCloseTo(.05 + LIVE.pace.pickup + .82);
+    const withoutMark = schedule(putter(1, [5]), putter(2, [], "green", 5));
+    expect(withoutMark.map(turn => turn.id)).toEqual([1, 2, 1]);
+    expect(withoutMark[1].start - withoutMark[0].end).toBeCloseTo(.15);
   });
 
   it("lets a player finish repeated close misses, preserving every stroke and clearing the cup", () => {

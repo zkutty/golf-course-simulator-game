@@ -33,6 +33,8 @@ export interface Segment {
   from: Point;
   to: Point;
   dur: number; // game-minutes
+  /** Optional staged pause at a retained lie. Older rounds omit it. */
+  greenTask?: "collect" | "mark";
   holeIndex: number; // hole this segment belongs to (-1 for arrival/exit)
   holeId?: string;
   // Render-facing only (ZKU-153): which stroke a "flight" represents, so the
@@ -72,6 +74,15 @@ export type GolferArchetypeName =
   | "pro";
 
 export interface Golfer {
+  detour?: import("./refreshmentDetour").RefreshmentDetour;
+  vendorOffer?: import("./refreshmentDetour").VendorOffer;
+  /** A partner may finish the current hole and walk on before waiting at the tee. */
+  serviceWait?: { hole: number; remaining: number };
+  needs?: import("./golferNeeds").GolferNeeds;
+  needsUpdatedAt?: number;
+  needRemark?: { kind: "hungry" | "thirsty"; minute: number };
+  snack?: import("./golferNeeds").SnackStop;
+  lastDrink?: import("./courseEncounters").Refreshment;
   lastRefreshmentAt?: number;
   refreshment?: import("./courseEncounters").Refreshment;
   lastSharedShot?: import("./courseEncounters").SharedShot;
@@ -233,6 +244,7 @@ export interface CoursePaceDayMetrics {
 }
 
 export interface LiveState {
+  vendors?: import("./vendorPatrol").VendorPatrol[];
   localPractice?: import("../onboarding/localPractice").LocalPractice;
   bookingWeek?: number;
   dayIndex: number; // 0-based day counter within the current week
@@ -311,6 +323,16 @@ export interface RoundReactions {
 // the canvas never triggers React re-renders.
 export interface GolferRenderData {
   arrival?: import("./paidArrival").PaidArrival;
+  vendorOffer?: {
+    phase: "offer" | "reply";
+    progress: number;
+    result?: "satisfied" | "cost" | "limit";
+    vendorName?: string;
+  };
+  refreshment?: import("./courseEncounters").Refreshment;
+  detour?: "outbound" | "service" | "return";
+  detourKind?: "cart" | "snack";
+  vendorId?: string;
   handoffProgress?: number;
   courseRemark?: import("./courseEncounters").CourseRemark;
   speaker?: string;
@@ -328,6 +350,8 @@ export interface GolferRenderData {
   ballLandingY?: number | null;
   ballMotion?: LiveBallMotionV1 | null;
   addressingPutt?: boolean;
+  ballMarked?: boolean;
+  greenAction?: import("../greens/ballMarker").GreenAction;
   /** Upcoming / active retained chip, independent of the previous ball at rest. */
   compactSwing?: boolean;
   /** Walk without a carry bag near the cup or alongside a push cart. */

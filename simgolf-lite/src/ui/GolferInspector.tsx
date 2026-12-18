@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
-import { arrivalNote, refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
+import { arrivalNote, vendorExchange, golferMemoryLines, serviceTripLabel, refreshmentNote, sharedShotNote, snackNote } from "./courseEncounterNotes";
+import { GolferNeedsDisplay, GolferMemories } from "./GolferLife";
 import type { SelectedGolferDetail } from "../hooks/useLiveSimulation";
+import type { RegularGolfer } from "../game/livingClub/types";
+import type { Hole } from "../game/models/types";
 import { formatCurrency } from "../i18n/format";
 import { ARCHETYPES } from "../game/live/archetypes";
 import type { GolferArchetypeName } from "../game/live/types";
@@ -39,6 +42,8 @@ function moodLabel(m: number): string {
 // Reads the throttled detail from useLiveSimulation; no per-frame work here.
 export function GolferInspector(props: {
   selected: SelectedGolferDetail | null;
+  regular?: RegularGolfer;
+  holes?: readonly Hole[];
   onClose: () => void;
   following?: boolean;
   firstGroup?: boolean;
@@ -50,9 +55,21 @@ export function GolferInspector(props: {
 }) {
   const { selected, onClose } = props;
   const [showStats, setShowStats] = useState(false);
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   if (!selected) return null;
 
+  // A live actor ID is local to a tee sheet. Only its persistent person ID
+  // can identify a club record, even when two guests have the same name.
+  const regular = selected.personId && selected.personId === props.regular?.id ? props.regular : undefined;
+  const status = regular ? t(regular.member ? "practice.people.member" : "practice.people.regular")
+    : selected.personId?.startsWith("guest-") ? t("practice.people.visitor") : undefined;
+  const favorite = regular?.favoriteHoleId ? props.holes?.findIndex(hole => hole.id === regular.favoriteHoleId) : undefined;
+  const history = regular && [
+    t("practice.people.visits", { count: regular.visits }),
+    regular.rounds > 0 && regular.bestToPar !== 99 && Number.isFinite(regular.bestToPar)
+      && t("practice.people.best", { score: toPar(regular.bestToPar) }),
+    favorite != null && favorite >= 0 && t("practice.people.favorite", { hole: props.holes?.[favorite]?.name || favorite + 1 }),
+  ].filter(Boolean).join(" · ");
   const arch = ARCHETYPES[selected.archetype as GolferArchetypeName];
   const moodHue = Math.round(120 * Math.max(0, Math.min(1, selected.mood)));
   const mood = moodLabel(selected.mood);
@@ -60,6 +77,8 @@ export function GolferInspector(props: {
   const holeText = selected.currentHole >= 0
     ? translateCurrent("live.hole", { hole: selected.currentHole + 1 }) : translateCurrent("live.clubhouse");
   const played = selected.scoredHoles;
+  const conversation = selected.exchange && vendorExchange(selected.exchange.vendorId, selected.exchange.name,
+    selected.name, selected.id + played, selected.exchange.phase, t, selected.refreshment);
   const capabilities = selected.capabilities;
   const evidence = selected.currentShotEvidence ?? { phase: "unavailable" as const, reason: "missing" as const };
   const emotes = recentEmotes(selected.id);
@@ -77,7 +96,10 @@ export function GolferInspector(props: {
         <div className="cc-golfer-identity">
           <h2>{selected.name}</h2>
           {props.firstGroup && <div className="cc-golfer-summary">{holeText} · {toPar(selected.scoreToPar)}</div>}
-          <div className="cc-golfer-secondary">{arch ? translateCurrent(`livingClub.archetype.${arch.name}`) : selected.archetype}</div>
+          <div className="cc-golfer-secondary">
+            {status && <strong className="cc-golfer-accent" data-testid="golfer-club-status">{status} · </strong>}
+            {arch ? translateCurrent(`livingClub.archetype.${arch.name}`) : selected.archetype}
+          </div>
         </div>
         {props.firstGroup && <button type="button" className="cc-golfer-more"
           aria-expanded={showStats} onClick={() => setShowStats(open => !open)}>
@@ -104,6 +126,8 @@ export function GolferInspector(props: {
           onClick={props.onSkipShot}>{translateCurrent("live.skipShot")}</button>
       </div>}
 
+      {history && <div className="cc-golfer-section" data-testid="golfer-club-history">{history}</div>}
+
       <dl className="cc-golfer-stats">
         <Stat name="position" value={holeText} />
         <Stat name="score" value={toPar(selected.scoreToPar)} accent />
@@ -125,7 +149,14 @@ export function GolferInspector(props: {
         {selected.arrival.stage === "direct" && <small>{translateCurrent("live.arrival.fallback")}</small>}
       </section>}
 
-      {(selected.refreshment || selected.sharedShot) && <section className="cc-golfer-section" data-testid="golfer-encounters">
+      <GolferNeedsDisplay needs={selected.needs} hint={selected.serviceHint}
+        activity={conversation ? [conversation.name, conversation.text].join(" · ")
+          : selected.trip && (selected.trip.phase !== "service" || !selected.remark)
+          ? serviceTripLabel(selected.trip, t) : selected.remark && t(`live.remark.${selected.remark}`, { guest: selected.name })} />
+
+      {(selected.refreshment || selected.lastDrink || selected.sharedShot || selected.snack) && <section className="cc-golfer-section" data-testid="golfer-encounters">
+        {selected.snack && <div>{snackNote(selected.snack)}</div>}
+        {selected.lastDrink && selected.lastDrink.id !== selected.refreshment?.id && <div>{refreshmentNote(selected.lastDrink)}</div>}
         {selected.refreshment && <div>{refreshmentNote(selected.refreshment)}</div>}
         {selected.sharedShot && <div>{sharedShotNote(selected.sharedShot)}</div>}
       </section>}
@@ -148,6 +179,8 @@ export function GolferInspector(props: {
           <div style={{ width: `${moodValue}%`, background: `hsl(${moodHue}, 75%, 50%)` }} />
         </div>
       </div>
+
+      {regular && <GolferMemories key={regular.id} lines={golferMemoryLines(regular, selected.sharedShot?.partnerId)} />}
 
       {emotes.length > 0 && <section className="cc-golfer-section">
         <h3>{translateCurrent("auto.ui.golferinspector.recent.thoughts")}</h3>

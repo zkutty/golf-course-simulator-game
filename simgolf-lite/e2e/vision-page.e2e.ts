@@ -58,6 +58,10 @@ test("shareable vision page links from the title screen and tells the full story
   await page.screenshot({ path: testInfo.outputPath("vision-page-biomes.png") });
   await page.locator('[data-biome-collection="expanded"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("vision-page-biomes-expanded-desktop.png") });
+  const portrait = page.locator(".cc-vision-caddie-portrait");
+  await portrait.scrollIntoViewIfNeeded();
+  await expect(portrait.getByRole("img")).toBeVisible();
+  await expect(portrait.getByRole("img")).toHaveCSS("background-image", /caddie-portraits/);
   await page.getByRole("link", { name: "The World" }).click();
   await expect(page.locator("#vision-world")).toBeInViewport();
   await page.waitForTimeout(650);

@@ -48,9 +48,19 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
   const wait = golfer.segments[index];
   const cached = slots.get(wait);
   if (cached?.course === course) return cached.point;
-  const putt = stagedCupPutt(golfer, index)!;
+  const putt = stagedCupPutt(golfer, index);
+  if (!putt) return;
   const green = course.holes[putt.holeIndex]?.green;
   if (!green || separation(putt.to, green) > 2.5) return;
+  // Adjacent greens share waiting space. Use the connected set of nearby
+  // cups so either group can request its slots first with the same result.
+  const nearbyHoles = new Set([putt.holeIndex]);
+  for (const index of nearbyHoles) {
+    const cup = course.holes[index].green!;
+    for (const [otherIndex, hole] of course.holes.entries()) {
+      if (hole.green && separation(cup, hole.green) <= 5.8) nearbyHoles.add(otherIndex);
+    }
+  }
   const members = golfers.filter(g => g.groupId && g.courseId === golfer.courseId);
   // Both reservations use the same booked clock, including group delays.
   const waits: { g: Golfer; i: number; segment: Segment; stroke: Segment; start: number; end: number }[] = [];
@@ -60,10 +70,11 @@ export function cupWaitingSlot(golfers: readonly Golfer[], golfer: Golfer, cours
     return g.segments.flatMap((s, i) => {
       const start = time - (g.segments[i - 1]?.kind === "pause" ? g.segments[i - 1].dur : 0);
       time += s.dur;
-      if (s.holeIndex !== putt.holeIndex) return [];
+      if (!nearbyHoles.has(s.holeIndex)) return [];
       if (s.kind === "walk") travel.push({ g, segment: s, start: time - s.dur, end: time });
       const stroke = stagedCupPutt(g, i);
-      if (stroke && separation(stroke.to, green) <= 2.5) {
+      const cup = stroke && course.holes[stroke.holeIndex]?.green;
+      if (stroke && cup && separation(stroke.to, cup) <= 2.5) {
         waits.push({ g, i, segment: s, stroke, start: time - s.dur - .45, end: time });
       }
       return s.kind === "flight" ? [{ segment: s, start, end: time,

@@ -201,6 +201,35 @@ describe("cup companions", () => {
     expect(stagedCupPutt(g, 0)).toBeUndefined();
   });
 
+  it("shares waiting space across two adjacent cups without moving either pair's balls", () => {
+    const f = fixture();
+    const pin = { x: cup.x + 3, y: cup.y };
+    f.course.holes.push({ ...f.course.holes[0], green: pin });
+    for (const g of f.players.slice(2)) {
+      g.groupId = "neighbors";
+      g.currentHole = 1;
+      g.pos = { ...g.pos, x: g.pos.x + 3 };
+      g.ball = { ...g.pos };
+      for (const s of g.segments) {
+        s.holeIndex = 1;
+        s.from = g.pos;
+        s.to = s.kind === "flight" ? pin : g.pos;
+        if (s.motion) {
+          const from = { point: g.pos, heightYards: 0 }, to = { point: pin, heightYards: 0 };
+          s.motion = createRetainedShotMotion({ identity: { ...s.motion.identity, holeId: "two" }, yardsPerTile: 10,
+            from, landing: from, physicalRest: to, flight: null, rollPath: [from, to], holed: true })!;
+        }
+      }
+    }
+    const rows = f.sample();
+    for (const [i, row] of rows.entries()) {
+      const origin = f.players[i].pos;
+      expect([row.ballX, row.ballY]).toEqual([origin.x, origin.y]);
+      expect(companyPath(f.course, origin, row, true)).toBe(true);
+      for (const p of [cup, pin, ...rows.slice(0, i), ...f.players.map(g => g.pos)]) readable(row, p);
+    }
+  });
+
   it("plans the same positions in any order and keeps them when partners finish or leave", () => {
     const a = fixture(), b = fixture();
     b.players.reverse();

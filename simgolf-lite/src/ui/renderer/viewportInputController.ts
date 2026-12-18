@@ -88,6 +88,8 @@ export interface ViewportScreenRect {
 
 export interface ViewportPuttCloseUpFocus {
   id: string;
+  /** Live positions for narrow viewports during an opted-in fairway walk. */
+  walkers?: readonly (Point & { elevation?: number })[];
   /** World positions including frozen elevation; ball paths, golfer origins and cup. */
   points: readonly (Point & { elevation?: number })[];
 }
@@ -146,7 +148,7 @@ export interface ViewportInputConfig {
   openingFocus?: Point | null;
   onOpeningFollowCanceled?: () => void;
   /** Set only after an explicit public-golfer Follow action. */
-  followGolferId?: number | null;
+  followGolferId?: number | string | null;
   onGolferFollowCanceled?: () => void;
   puttCloseUp?: boolean;
   onPuttCloseUpCanceled?: () => void;
@@ -380,7 +382,8 @@ export class ViewportInputController {
   private pendingPracticeFrame: { points: readonly Point[]; after: number } | null = null;
   private followReturn: ViewportInputFrame | null = null;
   private openingSaved: { cx: number; cy: number; zoom: number } | null = null;
-  private followedGolferId: number | null = null;
+  private followedGolferId: number | string | null = null;
+  private practiceReturn: ViewportInputFrame | null = null;
   private golferFollowCanceled = false;
   private liveFollowFocus: { point: Point; elevation: number; movingBall: boolean; leading: boolean } | null = null;
   private followPreferredZoom: number | null = null;
@@ -444,10 +447,20 @@ export class ViewportInputController {
     }
     if (config.cameraState || config.openingWatch || config.openingFollow || config.followGolferId != null) this.endPuttCloseUp();
     if (config.followGolferId !== this.config.followGolferId) {
-      if (config.followGolferId == null && this.followReturn) {
-        if (!config.cameraState && !config.openingWatch) this.setFrame(this.followReturn, !config.cameraSmoothing, false);
-        this.followReturn = null;
+      // Practice shares the viewport with a playable shot. Closing Follow
+      // restores its framing unless the player deliberately took the camera.
+      if (typeof config.followGolferId === "string") {
+        this.hover = null;
+        this.ports.overlay()?.setHover(null);
+        this.config.updateCursor?.(null);
+        this.practiceReturn ??= { center: { x: this.camera.cx, y: this.camera.cy }, zoom: this.camera.zoom };
+      } else if (this.practiceReturn) {
+        if (!config.cameraState && !config.openingWatch && !this.golferFollowCanceled) this.setFrame(this.practiceReturn, true, true);
+        this.practiceReturn = null;
+      } else if (config.followGolferId == null && this.followReturn && !config.cameraState && !config.openingWatch) {
+        this.setFrame(this.followReturn, !config.cameraSmoothing, false);
       }
+      if (config.followGolferId == null) this.followReturn = null;
       this.followedGolferId = null;
       this.liveFollowFocus = null;
       this.followPreferredZoom = null;
@@ -618,7 +631,9 @@ export class ViewportInputController {
     if (![point.x, point.y, elevation].every(Number.isFinite)) return;
     this.liveFollowFocus = { point: { ...point }, elevation, movingBall: options.movingBall === true, leading: !!options.lead };
     if (this.followedGolferId !== id) {
-      this.followReturn ??= { center: { x: this.camera.tcx, y: this.camera.tcy }, zoom: this.camera.tzoom };
+      if (typeof id === "number") {
+        this.followReturn ??= { center: { x: this.camera.tcx, y: this.camera.tcy }, zoom: this.camera.tzoom };
+      }
       this.followedGolferId = id;
       // A whole-course fit leaves golfers too small to watch. Raise the zoom
       // once per explicit Follow; retain a closer view the player chose.
@@ -707,7 +722,7 @@ export class ViewportInputController {
     this.camera.tcy = next.y;
   }
 
-  /** A retained putting sequence owns a fixed envelope until it ends or input takes over. */
+  /** Keep a stable shot frame until the phase ends or manual input takes over. */
   followPutt(focus: ViewportPuttCloseUpFocus | null): void {
     if (!focus || !this.config.puttCloseUp || this.config.cameraState || this.config.openingWatch
       || this.config.openingFollow || this.config.followGolferId != null || this.flyover) {
@@ -722,8 +737,13 @@ export class ViewportInputController {
     const bottom = panel && panel.right > 0 && panel.left < width && panel.top < height && panel.bottom > 0
       ? Math.min(height - 24, Math.max(80, panel.top - 24)) : height - (width <= 560 ? 176 : 150);
     const signature = `${focus.id}:${width}:${height}:${bottom}:${this.rotation}`;
-    if (signature === this.puttFrameSignature) return;
-    const projected = focus.points.map(point => worldToIso(point.x, point.y, point.elevation ?? 0, this.rotation));
+    // A whole drive can shrink golfers to ten pixels on a phone. On the
+    // walk only, follow their midpoint at a capped zoom, allowing more room
+    // when their routes diverge. Keep the fixed view without smoothing.
+    const walkers = width <= 560 && this.config.cameraSmoothing && focus.walkers?.length === 2 ? focus.walkers : null;
+    const continuing = signature === this.puttFrameSignature;
+    if (continuing && !walkers) return;
+    const projected = (walkers ?? focus.points).map(point => worldToIso(point.x, point.y, point.elevation ?? 0, this.rotation));
     if (!projected.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) return;
     const left = Math.min(...projected.map(point => point.x));
     const right = Math.max(...projected.map(point => point.x));
@@ -732,11 +752,18 @@ export class ViewportInputController {
     const safe = { left: 28, right: width - 28, top: 66, bottom };
     // Space above each origin includes the full golfer, putter and pin. World
     // margins also bound the magnification on tiny tap-ins.
-    const zoom = Math.max(this.minimumZoom(), Math.min(3.2,
+    const zoom = Math.max(this.minimumZoom(), Math.min(walkers ? .95 : 3.2,
       (safe.right - safe.left) / (right - left + 72),
       Math.max(40, safe.bottom - safe.top) / (base - top + 94)));
     const center = isoToWorld((left + right) / 2 - ((safe.left + safe.right) / 2 - width / 2) / zoom,
       (top + base - 42) / 2 - ((safe.top + safe.bottom) / 2 - height / 2) / zoom, this.rotation);
+    if (continuing && walkers) {
+      const target = this.clampCenter(center.x, center.y, zoom);
+      this.camera.tcx = target.x;
+      this.camera.tcy = target.y;
+      this.camera.tzoom = zoom;
+      return;
+    }
     this.puttReturn ??= { center: { x: this.camera.tcx, y: this.camera.tcy }, zoom: this.camera.tzoom };
     this.puttFrameSignature = signature;
     this.edgePointer = null;
@@ -1335,6 +1362,7 @@ export class ViewportInputController {
     if (this.config.followGolferId == null || this.golferFollowCanceled) return;
     // Latch immediately: the live renderer may tick before React receives the
     // cancellation, and must not pull a manual pan back to the golfer.
+    this.practiceReturn = null;
     this.golferFollowCanceled = true;
     this.followReturn = null;
     this.followedGolferId = null;
@@ -1889,8 +1917,8 @@ export class ViewportInputController {
   };
 
   private handleStagePointerMove = (event: PIXI.FederatedPointerEvent): void => {
-    // Recorded play is read-only. Keep the editor diamond off the shot.
-    if (this.config.openingWatch) return;
+    // Do not display an editor quote while watching a shot or guest.
+    if (this.config.openingWatch || typeof this.config.followGolferId === "string") return;
     const tile = this.screenToTile(event.global.x, event.global.y);
     this.hover = tile;
     const changed = this.ports.overlay()?.setHover(tile) ?? true;

@@ -1,4 +1,30 @@
+import { crossesPuttingLine } from "../greens/ballMarker";
 import type { Golfer, Segment } from "./types";
+import { LIVE } from "./liveConfig";
+
+// A normal tap-in walk can be shorter than a single display tick. Schedule
+// the pickup once, before reserving shared turns, only on fresh itineraries.
+// A loaded round continues using its existing segments and cursor.
+function stagePickups(g: Golfer) {
+  const segments = g.segments;
+  const staged: Segment[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    const flight = segments[i];
+    staged.push(flight);
+    if (i < g.segIndex || flight.kind !== "flight" || !flight.motion || flight.motion.reliefPosition ||
+        flight.motion.events.at(-1)?.kind !== "hole_out") continue;
+    const target = flight.motion.physicalRest.point;
+    while (segments[i + 1]?.kind === "walk" && segments[i + 1].holeIndex === flight.holeIndex) {
+      staged.push(segments[++i]);
+      if (Math.hypot(segments[i].to.x - target.x, segments[i].to.y - target.y) < .01) break;
+    }
+    const arrived = segments[i] === flight ? flight.from : segments[i].to;
+    if (segments[i + 1]?.greenTask === "collect" || Math.hypot(arrived.x - target.x, arrived.y - target.y) > .01) continue;
+    staged.push({ kind: "pause", greenTask: "collect", from: target, to: target, holeIndex: flight.holeIndex,
+      holeId: flight.holeId, dur: LIVE.pace.pickup });
+  }
+  if (staged.length !== segments.length) g.segments = staged;
+}
 
 // A short leave keeps the same player at the cup. Measure it from the
 // retained pin and scale, independent of the result of the following putt.
@@ -22,21 +48,32 @@ function finishOuts(golfer: Golfer) {
 /** Reserve the shared tee, then play ready golf. Only add waits to a fresh
  * itinerary. Each member keeps their walks, shot timings and scored history. */
 export function stageGroupTurns(group: Golfer[]) {
+  for (const golfer of group) stagePickups(golfer);
   if (group.length < 2) return;
   const players = group.map(golfer => {
     let elapsed = 0;
     const turns = [];
     const close = finishOuts(golfer);
     const waits = new Map<number, number>();
+    const markers = new Set<number>();
     for (let i = golfer.segIndex; i < golfer.segments.length; i++) {
       const flight = golfer.segments[i], address = golfer.segments[i - 1];
       if (flight.motion && address?.kind === "pause" && !address.concession && i > golfer.segIndex) {
-        turns.push({ i, start: elapsed - address.dur, end: elapsed + flight.dur, hole: flight.holeIndex,
+        let clear = 0;
+        if (flight.motion.events.at(-1)?.kind === "hole_out") {
+          let next = i + 1;
+          while (golfer.segments[next]?.kind === "walk" && golfer.segments[next].holeIndex === flight.holeIndex) {
+            clear += golfer.segments[next++].dur;
+          }
+          if (golfer.segments[next]?.greenTask === "collect") clear += golfer.segments[next].dur;
+          else clear = 0;
+        }
+        turns.push({ i, start: elapsed - address.dur, end: elapsed + flight.dur, hole: flight.holeIndex, clear,
           finish: close.has(flight.motion.identity.shotId), tee: flight.motion.identity.shotNumber === 1 });
       }
       elapsed += flight.dur;
     }
-    return { golfer, turns, waits, delay: 0, cursor: 0 };
+    return { golfer, turns, waits, markers, delay: 0, cursor: 0 };
   });
   // No global lock across groups. Ready times include each player's actual
   // travel and earlier waits, including different tees and mobility modes.
@@ -46,27 +83,51 @@ export function stageGroupTurns(group: Golfer[]) {
   let free = 0;
   for (const hole of [...holes].sort((a, b) => a - b)) {
     const cohort = players.filter(p => p.turns[p.cursor]?.hole === hole && p.cursor < p.turns.length);
-    let vacating: { golfer: Golfer; stroke: Segment; minutes: number } | undefined;
+    let cupReady = free;
+    let lastVacating = false;
+    const vacating: { player: Golfer; roll: Segment; end: number }[] = [];
+    const putts: { player: Golfer; roll: Segment; strokeEnd: number; pickupEnd: number }[] = [];
     const play = (p: typeof players[number]) => {
       const turn = p.turns[p.cursor++];
-      const stroke = p.golfer.segments[turn.i];
-      // Allow the previous player to collect the ball or step aside after
-      // a short miss. Travel time already spent walking counts toward this.
-      if (vacating && vacating.golfer !== p.golfer
-        && Math.hypot(vacating.stroke.to.x - stroke.from.x, vacating.stroke.to.y - stroke.from.y) < .83) {
-        free += vacating.minutes;
+      const arrival = turn.start + p.delay, roll = p.golfer.segments[turn.i];
+      // An occupied spot near the address delays the next turn. Leave
+      // distant balls on the ready-golf schedule as the finisher collects.
+      let readyAt = free;
+      for (const other of vacating) {
+        if (other.player !== p.golfer
+          && Math.hypot(other.roll.to.x - roll.from.x, other.roll.to.y - roll.from.y) < .83) {
+          readyAt = Math.max(readyAt, other.end);
+        }
       }
-      const holed = stroke.motion?.events.at(-1)?.kind === "hole_out";
-      const club = stroke.motion?.identity.club;
-      const short = (club === "Putter" || club === "Chip")
-        && Math.hypot(stroke.to.x - stroke.from.x, stroke.to.y - stroke.from.y) < 1.6;
-      vacating = holed || short ? { golfer: p.golfer, stroke, minutes: holed ? .35 : .15 } : undefined;
-      const delay = Math.max(0, free - turn.start - p.delay);
+      const club = roll.motion?.identity.club;
+      let delay = Math.max(0, readyAt - arrival);
+      // A ball marked because it lies on an upcoming putt line stays marked
+      // through that stroke and pickup. Leave time for the replacement.
+      if (club === "Putter") {
+        let replaceAfter = arrival;
+        for (const other of putts) {
+          if (other.player !== p.golfer && other.strokeEnd > arrival && crossesPuttingLine(roll.from, other.roll.motion)) {
+            replaceAfter = Math.max(replaceAfter, other.pickupEnd);
+          }
+        }
+        if (replaceAfter > arrival) {
+          p.markers.add(turn.i - 1);
+          delay = Math.max(readyAt, replaceAfter) - arrival + .82;
+        }
+      }
       if (delay > 1e-8) {
         p.waits.set(turn.i - 1, delay);
         p.delay += delay;
       }
       free = turn.end + p.delay;
+      const holed = roll.motion?.events.at(-1)?.kind === "hole_out";
+      const short = (club === "Putter" || club === "Chip")
+        && Math.hypot(roll.to.x - roll.from.x, roll.to.y - roll.from.y) < 1.6;
+      const clearance = holed ? Math.max(.35, turn.clear) : short ? .15 : 0;
+      lastVacating = clearance > 0;
+      if (lastVacating) vacating.push({ player: p.golfer, roll, end: free + clearance });
+      if (club === "Putter") putts.push({ player: p.golfer, roll, strokeEnd: free, pickupEnd: free + turn.clear });
+      if (turn.clear > 0) cupReady = Math.max(cupReady, free + turn.clear);
     };
     const ready = (p: typeof players[number]) => p.turns[p.cursor].start + p.delay;
     const tees = cohort.filter(p => p.turns[p.cursor].tee).sort((a,b) => ready(a) - ready(b));
@@ -96,15 +157,16 @@ export function stageGroupTurns(group: Golfer[]) {
         play(next);
       }
       // Let the finisher step clear before a partner takes their stance.
-      if (!vacating && next.cursor > firstFollow) free += .18;
+      if (!lastVacating && next.cursor > firstFollow) free += .18;
     }
+    free = Math.max(free, cupReady);
   }
-  for (const { golfer, waits } of players) {
+  for (const { golfer, waits, markers } of players) {
     if (!waits.size) continue;
     const staged: Segment[] = [];
     for (const [i, segment] of golfer.segments.entries()) {
       const wait = waits.get(i);
-      if (wait) staged.push({ kind: "pause", from: segment.from, to: segment.from, dur: wait,
+      if (wait) staged.push({ ...(markers.has(i) ? { greenTask: "mark" as const } : {}), kind: "pause", from: segment.from, to: segment.from, dur: wait,
         holeId: segment.holeId, holeIndex: segment.holeIndex });
       staged.push(segment);
     }

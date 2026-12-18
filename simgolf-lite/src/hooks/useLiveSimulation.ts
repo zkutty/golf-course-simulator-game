@@ -3,7 +3,10 @@ import { affectedItineraries } from "../game/live/objectEdits";
 import { createDayAdvanceRequest, runDayAdvanceChunk, type DayAdvanceRequest } from "../game/live/dayAdvance";
 import { acquireFocusedShot, focusedShotAudioEvents, focusedShotMatches, projectFocusedShot, retainFocusedShotAfterReconcile, restoreFocusedShot, snapshotFocusedShot, type FocusedShotOwner } from "../game/live/focusedShot";
 import { advanceShotPacingCursor, shotPacingFrame } from "../game/live/shotPacing";
-import { invitationStatus } from "../game/live/courseEncounters";
+import { vendorFrames, type VendorFrame } from "../game/live/vendorPatrol";
+import { serviceHint } from "../game/live/golferNeeds";
+import { repairServiceWalk } from "../game/live/refreshmentDetour";
+import { courseRemark, invitationStatus } from "../game/live/courseEncounters";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Course, CourseOperations, PacePreset, PinRotation, TeeSet, WeekResult, World } from "../game/models/types";
 import { advanceLocalPractice, closeLocalPractice, localPracticeView, reconcileLocalPractice, startLocalPractice } from "../game/onboarding/localPractice";
@@ -57,13 +60,13 @@ const STATUS_THROTTLE_MS = 150;
 /** A borrowed synchronous render view; generation follows authoritative population identity. */
 export function createLivePopulationPublisher() {
   let authority: object | null = null;
-  let population: Readonly<{ generation: symbol; golfers: readonly GolferRenderData[] }> = Object.freeze({ generation: Symbol("live-population"), golfers: [] });
+  let population: Readonly<{ generation: symbol; golfers: readonly GolferRenderData[]; vendors: readonly VendorFrame[] }> = Object.freeze({ generation: Symbol("live-population"), golfers: [], vendors: [] });
   return {
     read: () => population,
-    publish: (nextAuthority: object | null, golfers: readonly GolferRenderData[]) => {
+    publish: (nextAuthority: object | null, golfers: readonly GolferRenderData[], vendors: readonly VendorFrame[] = []) => {
       const generation = nextAuthority === authority ? population.generation : Symbol("live-population");
       authority = nextAuthority;
-      population = Object.freeze({ generation, golfers });
+      population = Object.freeze({ generation, golfers, vendors });
     },
   };
 }
@@ -72,6 +75,13 @@ export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> 
 
 export interface SelectedGolferDetail {
   arrival?: GolferRenderData["arrival"];
+  serviceHint?: ReturnType<typeof serviceHint>;
+  exchange?: { vendorId: string; name?: string; phase: "offer" | "reply" | "service" | "reaction" };
+  trip?: import("../ui/courseEncounterNotes").ServiceTrip;
+  needs?: import("../game/live/golferNeeds").GolferNeeds;
+  snack?: import("../game/live/golferNeeds").SnackStop;
+  remark?: import("../game/live/courseEncounters").CourseRemark;
+  lastDrink?: import("../game/live/courseEncounters").Refreshment;
   refreshment?: import("../game/live/courseEncounters").Refreshment;
   sharedShot?: import("../game/live/courseEncounters").SharedShot;
   id: number;
@@ -209,6 +219,12 @@ function buildSelected(
   if (live == null || id == null) return null;
   const g = live.golfers.find((x) => x.id === id);
   if (!g) return null;
+  const vendor = g.vendorOffer || g.detour?.kind === "cart" ? live.vendors?.find(v => v.guestId === g.id) : undefined;
+  const exchange = vendor && (g.vendorOffer || g.detour?.phase === "service") ? {
+    vendorId: vendor.id, name: vendor.name,
+    phase: g.vendorOffer ? g.refreshment?.hole === g.vendorOffer.hole ? "reply" : "offer"
+      : g.detour?.refused ? "reply" : g.detour && g.detour.elapsed >= g.detour.pause / 2 ? "reaction" : "service",
+  } as const : undefined;
   return {
     id: g.id,
     personId: g.personId,
@@ -220,7 +236,19 @@ function buildSelected(
     scoreToPar: g.scoreToPar,
     mood: g.mood,
     thought: g.thought,
+    needs: g.needs,
+    exchange,
+    trip: g.detour && { kind: g.detour.kind, phase: g.detour.phase, midHole: !!g.detour.midHole,
+      attendant: vendor?.name },
+    serviceHint: !g.finished && !g.tournamentId && g.courseId ? serviceHint(g.needs,
+      live.operationsByCourse?.[g.courseId]?.beverage,
+      (live.beverageCoverageByCourse?.[g.courseId] ?? 0) > 0,
+      g.refreshment && (g.refreshment.hole === g.scoredHoles || g.refreshment.shotNumber && g.refreshment.hole === g.scoredHoles + 1) && (g.refreshment.result === "cost" || g.refreshment.result === "limit")
+        && (g.lastRefreshmentAt ?? -1) < g.refreshment.minute ? g.refreshment.result : undefined) : undefined,
+    snack: g.snack,
+    remark: courseRemark(g, live.dayMinute),
     refreshment: g.refreshment,
+    lastDrink: g.lastDrink,
     sharedShot: g.sharedShot,
     arrival: display.find(row => row.id === id)?.arrival,
     holePar: g.holePar,
@@ -395,7 +423,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   }
   const publishRenderPopulation = useCallback((authority: LiveState | null, golfers: GolferRenderData[]) => {
     golfersRef.current = golfers;
-    populationPublisherRef.current!.publish(authority, golfers);
+    populationPublisherRef.current!.publish(authority, golfers, authority ? vendorFrames(authority) : []);
   }, []);
   const readLivePopulation = useCallback(() => populationPublisherRef.current!.read(), []);
 
@@ -501,18 +529,37 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     const skipGolferReconcile = skipNextReconcileRef.current;
     skipNextReconcileRef.current = false;
     if (skipGolferReconcile) return;
-    const affected = enabled && live && !pinChanged ? affectedItineraries(prev, course, live.golfers) : null;
+    let affected = enabled && live && !pinChanged ? affectedItineraries(prev, course, live.golfers) : null;
     if (enabled && live) live.walkCache.clear();
-    if (affected?.size === 0) return;
-    clearRequest();
-    const retainedFocus = affected && focusRef.current && !affected.has(focusRef.current.golferId) ? focusRef.current : null;
-    if (!retainedFocus) clearFocus();
+    let repairedServiceWalk = false;
+    if (live && affected && (prev.buildings !== course.buildings || prev.decorations !== course.decorations)) {
+      const selected = new Set(affected);
+      for (const g of live.golfers) {
+        if (!g.detour || g.finished || selected.has(g.id)) continue;
+        const result = repairServiceWalk(live, course, g);
+        if (result === "rerouted") repairedServiceWalk = true;
+        if (result === "blocked") {
+          selected.add(g.id);
+          if (g.groupId) for (const member of live.golfers) {
+            if (member.groupId === g.groupId && !member.finished) selected.add(member.id);
+          }
+        }
+      }
+      affected = selected;
+    }
+    if (affected?.size === 0 && !repairedServiceWalk) return;
+    if (affected?.size !== 0) {
+      clearRequest();
+      if (!affected || !focusRef.current || affected.has(focusRef.current.golferId)) clearFocus();
+    }
     if (enabled && live && live.golfers.length > 0) {
       statusDirtyRef.current = true;
-      reconcileGolfers(live, course, pinChanged ? "daily-pin" : "geometry", affected ?? undefined);
-      if (retainedFocus) {
-        focusRef.current = retainFocusedShotAfterReconcile(retainedFocus, live, worldRef.current);
-        if (!focusRef.current) clearFocus();
+      if (affected?.size !== 0) {
+        reconcileGolfers(live, course, pinChanged ? "daily-pin" : "geometry", affected ?? undefined);
+        if (focusRef.current) {
+          focusRef.current = retainFocusedShotAfterReconcile(focusRef.current, live, worldRef.current);
+          if (!focusRef.current) clearFocus();
+        }
       }
       const render = buildRenderData(live);
       if (focusRef.current) projectFocusedShot(focusRef.current, render);

@@ -54,6 +54,8 @@ export interface PersonMemory {
 export interface RegularVisit {
   sharedShot?: import("../live/courseEncounters").SharedShot;
   refreshment?: import("../live/courseEncounters").Refreshment;
+  needs?: import("../live/golferNeeds").GolferNeeds;
+  snack?: import("../live/golferNeeds").SnackStop;
   id: string;
   week: number;
   day: number;

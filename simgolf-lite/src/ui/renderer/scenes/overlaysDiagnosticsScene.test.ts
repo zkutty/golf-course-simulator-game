@@ -34,21 +34,23 @@ class FakeDisplay {
   destroy = vi.fn((_options?: { children?: boolean }) => {});
 }
 
-function playerShot() {
+function playerShot(reliefPosition: { x: number; y: number } | null = { x: 2, y: 2 }) {
   const flight = resolveObstacleCollision({ from: { x: 1, y: 5 }, to: { x: 11, y: 5 }, flight: { profile: "standard", apexHeightYards: 10,
     curve: { kind: "lateral_quadratic_v1", lateralOffsetTiles: 2 } }, width: 16, height: 16, yardsPerTile: 10,
     endpointHeightsYards: { from: 5, to: 5 }, obstacles: [], retainGeometry: true }).retained!;
   const at = (x: number, y: number) => ({ point: { x, y }, heightYards: 5 });
   const motion = createRetainedShotMotion({ identity: { shotId: "s1", holeId: "h1", shotNumber: 1, seed: 1, club: "7 Iron", style: "fade", modelVersion: "club_styles_v1" },
     yardsPerTile: 10, from: at(1, 5), landing: at(11, 5), physicalRest: at(12, 6), flight,
-    rollPath: [at(11, 5), at(12, 5), at(12, 6)], holed: false, reliefPosition: { x: 2, y: 2 } })!;
-  const shot = { id: "s1", from: { x: 1, y: 5 }, aim: { x: 11, y: 5 }, rest: { x: 2, y: 2 }, club: "7 Iron", penaltyStrokes: 1,
+    rollPath: [at(11, 5), at(12, 5), at(12, 6)], holed: false, reliefPosition })!;
+  const shot = { id: "s1", from: { x: 1, y: 5 }, aim: { x: 11, y: 5 }, rest: reliefPosition ?? motion.physicalRest.point, club: "7 Iron", penaltyStrokes: reliefPosition ? 1 : 0,
     sharedOutcome: { motion }, greenRollout: { landing: { x: 11, y: 5 }, path: [{ x: 11, y: 5 }, { x: 12, y: 6 }] } } as unknown as PlayerShotTrace;
   const round = { id: "r1", phase: "flight", pendingShot: shot, shots: [], ball: shot.from } as unknown as PlayerPlayableRound;
   return { shot, round, motion };
 }
 
 class FakeGraphics extends FakeDisplay {
+  setFillStyle = vi.fn();
+  texture = vi.fn();
   clear = vi.fn();
   circle = vi.fn();
   ellipse = vi.fn();
@@ -464,14 +466,14 @@ describe("overlay and diagnostics scene ownership", () => {
     scene.system.destroy!();
   });
 
-  it("uses frozen grass at physical rest for the Pro ball, leaving relief clear", () => {
+  it("uses frozen grass at the Pro ball's playable rest", () => {
     const scene = fixture();
-    const { round, shot } = playerShot();
+    const { round, shot } = playerShot(null);
     const tiles = Array(256).fill("fairway");
     tiles[6 * 16 + 12] = "deep_rough";
     round.course = { width: 16, height: 16, elevations: Array(256).fill(2), tiles, holes: [] } as unknown as PlayerPlayableRound["course"];
     scene.system.create!({ ...snapshot(), playerRound: { ...round, phase: "awaiting_shot", pendingShot: null,
-      shots: [shot], ball: { x: 2, y: 2 } } });
+      shots: [shot], ball: shot.rest } });
     const graphics = scene.graphics.at(-1)!;
     const rest = worldToIso(12.5, 6.5, 2, 0);
     expect(graphics.circle.mock.lastCall![0]).toBe(rest.x);
@@ -488,10 +490,19 @@ describe("overlay and diagnostics scene ownership", () => {
     const rest = worldToIso(12.5, 6.5, 2, 0);
     const relief = worldToIso(2.5, 2.5, 2, 0);
     expect(graphics.circle).toHaveBeenCalledWith(rest.x, rest.y - 2, 3);
-    expect(graphics.circle).toHaveBeenCalledTimes(1);
+    expect(graphics.circle).toHaveBeenCalledWith(relief.x, relief.y - 2, 3);
+    expect(graphics.circle).toHaveBeenCalledTimes(2);
+    expect(graphics.fill.mock.calls.filter(([fill]) => fill === 0xffffff)).toHaveLength(1);
     expect(graphics.moveTo).toHaveBeenCalledWith(relief.x - 4, relief.y);
     expect(graphics.lineTo).toHaveBeenCalledWith(relief.x + 4, relief.y);
     expect(graphics.lineTo).not.toHaveBeenCalledWith(relief.x, relief.y);
+    expect(graphics.lineTo).not.toHaveBeenCalledWith(relief.x, relief.y - 2);
+    scene.system.update!({ ...snapshot(2), surfaceHeightAt: () => 2, playerShotAim: { x: 9, y: 2 },
+      playerRound: { ...round, phase: "awaiting_shot", pendingShot: null, shots: [shot], ball: { x: 2, y: 2 } } });
+    const aiming = scene.graphics.at(-1)!;
+    expect(aiming.moveTo).toHaveBeenCalledWith(relief.x, relief.y - 7);
+    expect(aiming.moveTo).not.toHaveBeenCalledWith(rest.x, rest.y - 7);
+    expect(aiming.lineTo).toHaveBeenCalledWith(rest.x, rest.y - 5);
   });
 
   it("reaches the existing swing/putt contact frames exactly when retained motion starts", () => {
@@ -680,4 +691,60 @@ it.each(ISO_ROTATIONS)("walks the previous golfer clear, then holds the waiting 
   expect(scene.sprites[2]!.visible).toBe(false);
   scene.system.destroy!();
   for (const sprite of scene.sprites) expect(sprite.destroy).toHaveBeenCalledOnce();
+});
+
+it("keeps path walkers moving through cloned checkpoints and yields to live play", () => {
+  const scene = fixture({ atlasReady: () => true });
+  const { round, shot } = playerShot();
+  const tiles = Array(256).fill("rough");
+  for (let x = 1; x <= 14; x++) tiles[x + 10 * 16] = "path";
+  const practiceRound = { ...round, kind: "exhibition", currentHoleIndex: 0, scorecard: [{ complete: false }],
+    course: { width: 16, height: 16, tiles, elevations: Array(256).fill(2), obstacles: [], yardsPerTile: 10,
+      holes: [{ id: "h1", tee: shot.from, pin: { x: 14, y: 5 } }] },
+    practicePartner: { status: "waiting", shots: [] }, opponent: { id: "other" },
+  } as unknown as PlayerPlayableRound;
+  const sample = (dtMs: number, passers = true, reducedMotion = false) => {
+    scene.system.tick(tickInput({ playerShotPlayback: playerShotPlaybackFrame(shot.id, .5),
+      practice: { dtMs, passers, t: key => key, zoom: 1 }, reducedMotion }));
+    return scene.system.playerShotPlayback()?.passers;
+  };
+  scene.system.create!({ ...snapshot(), playerRound: practiceRound });
+  const initial = sample(100)!;
+  for (let n = 0; n < 15; n++) {
+    scene.system.update!({ ...snapshot(n + 2), playerRound: structuredClone(practiceRound) });
+    sample(100);
+  }
+  const advanced = sample(0)!;
+  expect(advanced[0]!.x).toBeGreaterThan(initial[0]!.x + 1);
+  expect(sample(0)).toEqual(advanced);
+  expect(sample(100, false)).toBeUndefined();
+  expect(sample(100, true, true)).toBeUndefined();
+  const autoDetail = (watchingGuest: boolean, reducedMotion = false) => {
+    scene.system.tick(tickInput({ playerShotPlayback: playerShotPlaybackFrame(shot.id, .5),
+      practice: { dtMs: 0, passers: true, watchingGuest, t: key => key, zoom: 1 }, animationsEnabled: false, reducedMotion }));
+    return scene.system.playerShotPlayback()?.passers;
+  };
+  expect(autoDetail(false)).toBeUndefined();
+  expect(autoDetail(true)).toEqual(advanced);
+  expect(autoDetail(true, true)).toBeUndefined();
+  expect(sample(0)).toEqual(advanced);
+  scene.system.destroy!();
+  expect(scene.fx.children).toHaveLength(0);
+});
+
+it("reveals a resolved drop only after physical rest and clears it on the next flight", () => {
+  const scene = fixture({ atlasReady: () => true });
+  const { shot, round, motion } = playerShot();
+  const pending = { ...shot, sharedOutcome: { ...shot.sharedOutcome, relief: { status: "resolved", finalPosition: motion.reliefPosition } } } as PlayerShotTrace;
+  scene.system.create!({ ...snapshot(), playerRound: { ...round, pendingShot: pending } });
+  const sample = (progress?: number) => {
+    scene.system.tick(tickInput({ playerShotPlayback: { ...playerShotPlaybackFrame(shot.id, progress == null ? .4 : .98),
+      ...(progress != null && { motionProgress: 1, outcome: { kind: "penalty_area" as const,
+        rest: motion.physicalRest, durationMs: 850, strokeIndex: 0, progress } }) } }));
+    return scene.system.playerShotPlayback()!;
+  };
+  expect(sample().relief).toBeUndefined();
+  expect(sample(.1).relief).toBeUndefined();
+  expect(sample(.7)).toMatchObject({ point: motion.physicalRest.point, relief: motion.reliefPosition });
+  expect(sample().relief).toBeUndefined();
 });

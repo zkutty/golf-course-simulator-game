@@ -11,7 +11,7 @@
       "sources": [
         {
           "path": "e2e/zk813-profile-certification.e2e.ts",
-          "sha256": "76aa7fbd615bb4cf30e66276193d2df0cc806f91123a030c5da34822397f9f2a"
+          "sha256": "a5477db856ee2cbf2512d0fc030d90697fb8cb0c76ca1c8ca7b082ec2e7b3051"
         }
       ],
       "expected": {
@@ -30,7 +30,7 @@
         },
         {
           "path": "src/game/testing/zk813ProfileCertification.test.ts",
-          "sha256": "b88be33c39224d21056c054039cb48209b78133e0eacbb96259c03caa36aab23"
+          "sha256": "0811cce5ee9b85fc351061218c62da475316aba55d88820cbf36d473c1e1f9ad"
         }
       ],
       "expected": {
@@ -47,7 +47,7 @@
       "sources": [
         {
           "path": "e2e/zk813-profile-certification.e2e.ts",
-          "sha256": "76aa7fbd615bb4cf30e66276193d2df0cc806f91123a030c5da34822397f9f2a"
+          "sha256": "a5477db856ee2cbf2512d0fc030d90697fb8cb0c76ca1c8ca7b082ec2e7b3051"
         }
       ],
       "expected": {
@@ -73,7 +73,7 @@
         },
         {
           "path": "src/game/testing/zk813ProfileCertification.test.ts",
-          "sha256": "b88be33c39224d21056c054039cb48209b78133e0eacbb96259c03caa36aab23"
+          "sha256": "0811cce5ee9b85fc351061218c62da475316aba55d88820cbf36d473c1e1f9ad"
         }
       ],
       "expected": {

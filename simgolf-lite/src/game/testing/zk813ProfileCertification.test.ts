@@ -23,6 +23,14 @@ vi.mock("../m49/demand", async (importOriginal) => ({
   premiumDemandShare: () => 1,
 }));
 
+// The released guest model had no end-of-hole shortage penalty. Restore
+// only that behavior here. The unmodified modern replay still exercises
+// hunger, thirst and their effect on satisfaction across the same week.
+vi.mock("../live/golferNeeds", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../live/golferNeeds")>(),
+  noticeNeeds: () => undefined,
+}));
+
 const RELAXED_HIDDEN = new Set(["localized-turf", "irrigation", "drainage", "resort", "mobility"]);
 const CLASSIC_HIDDEN = new Set(["localized-turf", "irrigation", "drainage", "pace", "mobility", "community"]);
 

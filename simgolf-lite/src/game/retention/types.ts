@@ -32,6 +32,8 @@ export interface CompletedRound {
   guestPersonality?: import("../live/personality").Personality;
   sharedShot?: import("../live/courseEncounters").SharedShot;
   refreshment?: import("../live/courseEncounters").Refreshment;
+  needs?: import("../live/golferNeeds").GolferNeeds;
+  snack?: import("../live/golferNeeds").SnackStop;
   golferId: number;
   golferName: string;
   archetype: GolferArchetypeName;

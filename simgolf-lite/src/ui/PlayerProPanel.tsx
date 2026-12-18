@@ -1,3 +1,4 @@
+import { lieLabel } from "./playerPro/lieLabel";
 import { partnerCard } from "../game/playerPro/practicePartner";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { playerStrokeTimeline } from "../game/playerPro/shotPlayback";
@@ -92,20 +93,6 @@ function constrainedFlight(technique: PlayerShotTechnique): ShotFlightProfile | 
 
 function pointLabel(point: PlayerProPoint | null | undefined): string {
   return point ? `(${point.x.toFixed(1)}, ${point.y.toFixed(1)})` : "—";
-}
-
-const LIE_LABELS: Readonly<Partial<Record<string, MessageKey>>> = {
-  tee: "designDock.terrain.tee", fairway: "designDock.terrain.fairway",
-  rough: "designDock.terrain.rough", deep_rough: "designDock.terrain.deepRough",
-  sand: "designDock.terrain.sand", waste_area: "designDock.terrain.wasteArea",
-  green: "designDock.terrain.green", path: "designDock.terrain.path",
-  water: "designDock.terrain.water", wetland: "designDock.terrain.wetland",
-  cup: "playerPro.shot.lie.cup", out_of_bounds: "playerPro.shot.lie.out_of_bounds",
-};
-
-function lieLabel(lie: string, t: Translator): string {
-  const key = LIE_LABELS[lie];
-  return key ? t(key) : lie;
 }
 
 function rulingLabel(ruling: ShotRuling | null | undefined, t: Translator, trace?: PlayerShotTrace): string {
@@ -782,8 +769,11 @@ function PracticePairCard({ round, contacts }: { round: PlayerPlayableRound; con
       <strong>{t("practice.card", { name: t("practice.you"), score: player.total + (partnerPlaying ? 0 : contacts) })}</strong>
       <strong style={{ color: "#225778" }}>{t("practice.card", { name: opponent.name, score: pickedUp ? "—" : partner.total + (partnerPlaying ? contacts : 0) })}</strong>
     </div>
+    {(compare || player.penalties > 0) && <small>{t("practice.detail", {
+      name: t("practice.you"), lie: lieLabel(player.lie, t), putts: player.putts, penalties: player.penalties,
+    })}</small>}
     <small style={{ color: "#225778" }}>{pickedUp ? t("practice.pickup")
-      : t("practice.detail", { lie: lieLabel(partner.lie, t), putts: partner.putts, penalties: partner.penalties })}</small>
+      : t("practice.detail", { name: opponent.name, lie: lieLabel(partner.lie, t), putts: partner.putts, penalties: partner.penalties })}</small>
     {compare && <strong>{player.total === partner.total ? t("practice.tie")
       : player.total < partner.total ? t("practice.win") : t("practice.loss", { name: opponent.name })}</strong>}
   </section>;
@@ -864,14 +854,19 @@ export function PlayerShotHud(props: {
   const yards = Math.round(Math.hypot(hole.pin.x - props.round.ball.x, hole.pin.y - props.round.ball.y) * yardsPerTile);
   const latestShot = props.round.shots.at(-1);
   const pendingShot = props.round.pendingShot;
-  const timeline = useMemo(() => pendingShot ? playerStrokeTimeline(pendingShot, props.round.course) : null,
-    [pendingShot, props.round.course]);
+  const timeline = useMemo(() => pendingShot ? playerStrokeTimeline(pendingShot, props.round.course, props.round) : null,
+    [pendingShot, props.round]);
   const progress = props.round.shotPresentation?.progress ?? 0;
   const pendingStroke = timeline?.strokes[timeline.indexAt(progress)]?.identity ?? pendingShot;
   const transition = timeline?.transitionAt(progress);
   const outcome = timeline?.outcomeAt(progress);
   const playbackMessage = outcome?.kind === "holed" ? "playerPro.shot.ruling.holed"
     : outcome?.kind === "near_miss" ? "playerPro.shot.nearMiss"
+    : outcome?.kind === "approach" ? "playerPro.shot.onGreen"
+    : outcome?.kind === "bunker" ? "playerPro.shot.inBunker"
+    : outcome?.kind === "penalty_area" ? "playerPro.shot.inPenaltyArea"
+    : outcome?.kind === "out_of_bounds" ? "playerPro.shot.beyondBoundary"
+    : timeline?.fairwayAt(progress) ? "playerPro.shot.pairWalk"
     : transition ? (transition.phase === "walk" ? "playerPro.shot.walkToPutt" : "playerPro.shot.lineUpPutt")
     : pendingStroke?.club === "Putter" ? "playerPro.shot.putting" : "playerPro.shot.animation";
   const previewWindCues = appliedWindCues(newModel ? preview.expectedWind : preview.sharedOutcome?.appliedWind, locale);
@@ -937,7 +932,7 @@ export function PlayerShotHud(props: {
         <label className="cc-putt-close-up" title={t("settings.puttCloseUpHint")}>
           <input type="checkbox" data-testid="putt-close-up" checked={!!props.puttCloseUp}
             onChange={(event) => props.onPuttCloseUpChange?.(event.currentTarget.checked)} />
-          {t("settings.puttCloseUp")}
+          {t(props.round.practicePartner ? "playerPro.shot.pairCloseUp" : "settings.puttCloseUp")}
         </label>}
       {latestShot && props.round.phase !== "flight" && <PlayerShotResult shot={latestShot} nextLieYards={aiming && latestShot.holeId === hole.id ? yards : null} />}
       {aiming && <div style={{ display: "grid", gap: 8, marginTop: 10 }}>

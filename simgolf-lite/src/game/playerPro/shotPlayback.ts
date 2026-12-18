@@ -1,7 +1,9 @@
-import type { PlayerRoundCourseSnapshot, PlayerShotTrace } from "../models/playerProTypes";
+import { fairwayWalk, type FairwayWalk } from "./fairwayWalk";
+import { fieldOutcome } from "./fieldOutcome";
+import type { PlayerPlayableRound, PlayerRoundCourseSnapshot, PlayerShotTrace } from "../models/playerProTypes";
 import { isValidRetainedShotMotionV1, type RetainedShotMotionV1 } from "../rules/shotMotion";
 import { playerWalkRoute, type PlayerWalkRoute } from "./playerWalkRoute";
-import { playerPuttOutcome, type PlayerPuttOutcomeBeat } from "./playerPuttReaction";
+import { playerPuttOutcome, type PlayerShotOutcomeBeat } from "./playerPuttReaction";
 /** Presentation-only cursor. Scores, shot outcomes and RNG never depend on it. */
 export interface PlayerShotPresentationV1 {
   version: 1;
@@ -17,8 +19,9 @@ export interface PlayerPuttTransition {
   route?: PlayerWalkRoute;
 }
 export interface PlayerShotPlaybackFrame {
-  /** A verified putt result, sampled only while the ball is at its physical rest. */
-  outcome?: PlayerPuttOutcomeBeat;
+  /** A verified stroke result, sampled only while the ball is at its physical rest. */
+  outcome?: PlayerShotOutcomeBeat;
+  fairway?: { plan: FairwayWalk; elapsedMs: number };
   /** Locomotion before the indexed putt; the ball remains at that putt's from. */
   transition?: PlayerPuttTransition;
   /** Index zero is the parent swing. Saved progress always spans the whole sequence. */
@@ -86,12 +89,24 @@ function strokeRoutes(shot: PlayerShotTrace, strokes: Array<RetainedShotMotionV1
 }
 
 /** One normalized save cursor, with independent stroke clocks and contacts. */
-export function playerStrokeTimeline(shot: PlayerShotTrace, course?: PlayerRoundCourseSnapshot) {
+export function playerStrokeTimeline(shot: PlayerShotTrace, course?: PlayerRoundCourseSnapshot, round?: PlayerPlayableRound) {
   const strokes = [shot.sharedOutcome?.motion, ...(shot.greenPutting?.strokes ?? [])];
   const durations = strokes.map((motion, index) => index === 0 ? playerShotDurationMs(shot.club, shot.carryYards)
     : puttPresentationMs(motion?.groundTiming?.steps.at(-1)));
   const routes = strokeRoutes(shot, strokes, course);
-  const outcomes = strokes.map(motion => playerPuttOutcome(shot, motion, course));
+  const outcomes = strokes.map((motion, i) => i === 0 && shot.club !== "Putter"
+    ? fieldOutcome(shot, course) : playerPuttOutcome(shot, motion, course));
+  // Leave enough time to see the observer respond after the striker. Keep
+  // solo rounds and normal tap-ins at their original pace.
+  if (round?.kind === "exhibition" && round.practicePartner && round.opponent && round.course === course) {
+    for (const beat of outcomes) {
+      if (beat && (beat.kind !== "holed" || beat.make === "long")) beat.durationMs = 1450;
+    }
+  }
+  // A short green arrival already owns travel to this lie. Never walk it twice.
+  const pair = !routes[1] && round?.course === course ? fairwayWalk(round, shot) : undefined;
+  const tails = outcomes.map((outcome, i) => (outcome?.durationMs ?? 0) + (i === 0 && pair ? pair.durationMs : 0));
+  const motionLimit = (i: number) => tails[i] ? .94 : 1;
   const walks = routes.map(route => route ? Math.round(Math.max(650, Math.min(4000, route.distance * course!.yardsPerTile * 85))) : 0);
   const transitionDurations = walks.map(walk => walk ? walk + 220 + 180 : 0);
   // V1 progress keeps its stroke boundaries, contacts and save shape. Travel
@@ -101,7 +116,7 @@ export function playerStrokeTimeline(shot: PlayerShotTrace, course?: PlayerRound
   const normalizedMs = durations.reduce((sum, duration) => sum + duration, 0);
   const prefix = .12;
   const elapsedDurations = durations.map((duration, index) => (transitionDurations[index]
-    ? duration * (1 - prefix) + transitionDurations[index]! : duration) + (outcomes[index]?.durationMs ?? 0));
+    ? duration * (1 - prefix) + transitionDurations[index]! : duration) + tails[index]!);
   const totalMs = elapsedDurations.reduce((sum, duration) => sum + duration, 0);
   let offset = 0, elapsedOffset = 0;
   const spans = durations.map((ms, index) => {
@@ -111,7 +126,7 @@ export function playerStrokeTimeline(shot: PlayerShotTrace, course?: PlayerRound
     const end = offset / normalizedMs;
     return { start, contact: start + (end - start) * PLAYER_SHOT_CONTACT_FRACTION,
       strokeStart: start + (transitionDurations[index] ? prefix * (end - start) : 0),
-      motionEnd: start + (end - start) * (outcomes[index] ? .94 : 1), end, elapsedStart, elapsedEnd: elapsedOffset };
+      motionEnd: start + (end - start) * motionLimit(index), end, elapsedStart, elapsedEnd: elapsedOffset };
   });
   const indexAt = (progress: number) => progress >= 1 ? spans.length - 1 : Math.max(0, spans.findIndex(span => span.end > progress));
   const elapsedAt = (progress: number) => {
@@ -119,11 +134,11 @@ export function playerStrokeTimeline(shot: PlayerShotTrace, course?: PlayerRound
     const local = Math.max(0, Math.min(1, (progress - span.start) / (span.end - span.start)));
     const duration = transitionDurations[index]!;
     const contact = PLAYER_SHOT_CONTACT_FRACTION;
-    const motionEnd = outcomes[index] ? .94 : 1;
+    const motionEnd = motionLimit(index);
     const strokeLocal = local < contact ? local : contact + (Math.min(local, motionEnd) - contact) / (motionEnd - contact) * (1 - contact);
     const active = !duration ? strokeLocal * durations[index]!
       : local < prefix ? local / prefix * duration : duration + (strokeLocal - prefix) * durations[index]!;
-    return span.elapsedStart + active + (local > motionEnd ? (local - motionEnd) / (1 - motionEnd) * outcomes[index]!.durationMs : 0);
+    return span.elapsedStart + active + (local > motionEnd ? (local - motionEnd) / (1 - motionEnd) * tails[index]! : 0);
   };
   const progressAt = (elapsedMs: number) => {
     if (elapsedMs >= totalMs) return 1;
@@ -132,9 +147,9 @@ export function playerStrokeTimeline(shot: PlayerShotTrace, course?: PlayerRound
     const strokeElapsed = durations[index]! * (duration ? 1 - prefix : 1) + duration;
     const strokeLocal = !duration ? elapsed / durations[index]!
       : elapsed < duration ? elapsed / duration * prefix : prefix + (elapsed - duration) / durations[index]!;
-    const contact = PLAYER_SHOT_CONTACT_FRACTION, motionEnd = outcomes[index] ? .94 : 1;
-    const local = outcomes[index] && elapsed >= strokeElapsed
-      ? motionEnd + (elapsed - strokeElapsed) / outcomes[index]!.durationMs * (1 - motionEnd)
+    const contact = PLAYER_SHOT_CONTACT_FRACTION, motionEnd = motionLimit(index);
+    const local = tails[index] && elapsed >= strokeElapsed
+      ? motionEnd + (elapsed - strokeElapsed) / tails[index]! * (1 - motionEnd)
       : strokeLocal < contact ? strokeLocal : contact + (strokeLocal - contact) / (1 - contact) * (motionEnd - contact);
     return span.start + local * (span.end - span.start);
   };
@@ -154,10 +169,18 @@ export function playerStrokeTimeline(shot: PlayerShotTrace, course?: PlayerRound
     if (progress <= span.contact) return Math.max(0, (progress - span.strokeStart) / (span.contact - span.strokeStart)) * PLAYER_SHOT_CONTACT_FRACTION;
     return Math.min(1, PLAYER_SHOT_CONTACT_FRACTION + (progress - span.contact) / (span.motionEnd - span.contact) * (1 - PLAYER_SHOT_CONTACT_FRACTION));
   };
-  const outcomeAt = (progress: number): PlayerPuttOutcomeBeat | undefined => {
+  const outcomeAt = (progress: number): PlayerShotOutcomeBeat | undefined => {
     const index = indexAt(progress), span = spans[index]!, outcome = outcomes[index];
     if (!outcome || progress < span.motionEnd || progress >= span.end) return undefined;
-    return { ...outcome, strokeIndex: index, progress: (progress - span.motionEnd) / (span.end - span.motionEnd) };
+    const elapsed = (progress - span.motionEnd) / (span.end - span.motionEnd) * tails[index]!;
+    if (elapsed >= outcome.durationMs) return undefined;
+    return { ...outcome, strokeIndex: index, progress: elapsed / outcome.durationMs };
   };
-  return { strokes, routes, spans, totalMs, indexAt, transitionAt, elapsedAt, progressAt, strokeProgressAt, outcomeAt };
+  const fairwayAt = (progress: number) => {
+    const span = spans[0]!;
+    if (!pair || progress < span.motionEnd || progress >= span.end) return;
+    const elapsedMs = (progress - span.motionEnd) / (span.end - span.motionEnd) * tails[0]! - (outcomes[0]?.durationMs ?? 0);
+    return elapsedMs < 0 ? undefined : { plan: pair, elapsedMs };
+  };
+  return { strokes, routes, spans, totalMs, indexAt, transitionAt, elapsedAt, progressAt, strokeProgressAt, outcomeAt, fairwayAt, pair };
 }

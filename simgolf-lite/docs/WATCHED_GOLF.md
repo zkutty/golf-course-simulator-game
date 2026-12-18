@@ -78,6 +78,8 @@ git diff --check
 
 The $120 North Course in the historical certification predates premium demand conversion. The historical test freezes the two conversion multipliers alongside the prior shot model to retain the original digest `0f18ca6b`. The premium demand revision produced report `08528479` and eight-day digest `d10b6ff9`. With six-foot public gimmes the report is `521d8b2d` and both uninterrupted and resumed eight-day runs yield `facc2bf5`. Disabling only the concession condition reproduces the prior pair. The nine fresh profile rows and campaign receipts agree between reports.
 
+The combined woodland and recovery build produced report `419480d5` with eight-day digest `60203351`. With the current guest needs and group play, two independent runs produced report `13409c9b` and eight-day digest `9bf98ae9` for both continuous play and save/resume. The historical test also retains the pre-shortage satisfaction model. In a comparison against the preceding build, excluding only the new end-of-hole shortage penalty from the legacy simulation reproduced all eight days of course, world and daily results byte for byte. The current test runs the full guest model.
+
 The startup asset budget remains unchanged. PNG recompression preserves every decoded RGBA byte of the original caddie portraits. Original game footage, test saves and diagnostic recordings are local review materials and are excluded from the game distribution.
 
 ### Local handoff

@@ -41,6 +41,7 @@ export const LIVE = {
     walkPerTile: 0.15,
     interHoleWalkCap: 6,
     puttPause: 0.3,
+    pickup: 1.12, // 400 ms at normal speed, shared with the next player’s wait.
     puttFlight: 0.2,
     puttWalk: 0.2,
     recoverySearchPause: 2.5,

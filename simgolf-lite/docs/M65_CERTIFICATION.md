@@ -28,8 +28,8 @@ dirty-worktree field, so identical inputs produce identical bytes and digest.
 The headless determinism hash is `0f18ca6b`. Certification code remains under
 `src/game/testing/` and is not imported by the production runtime.
 The generated report SHA-256 digest is
-`8f94633ba2b65cb3f9e9dcfef3722ed9c6c1655cb5e140cd796abc75b2028ca9`.
-<!-- m65-report-digest:8f94633ba2b65cb3f9e9dcfef3722ed9c6c1655cb5e140cd796abc75b2028ca9 -->
+`8f3018c76c2c2b22ea8372ffa3d3ce13dc379f02f43af7e0adc616911bb3365c`.
+<!-- m65-report-digest:8f3018c76c2c2b22ea8372ffa3d3ce13dc379f02f43af7e0adc616911bb3365c -->
 
 ## Deferred human gates
 

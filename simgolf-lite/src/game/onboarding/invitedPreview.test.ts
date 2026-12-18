@@ -280,9 +280,9 @@ describe("recorded Watch motion", () => {
     for (const [index, { shot }] of shots.entries()) {
       const track = shot.motion!;
       expect(track.identity.shotId).toBe(shot.id);
-      const { strokeMs, totalMs } = openingStrokeTiming(shots, index);
+      const { readMs, strokeMs, totalMs } = openingStrokeTiming(shots, index);
       for (const t of [0, .3, .75, .85, 1]) {
-        const frame = openingPlaybackFrame(loaded, index, (.16 + .70 * t) * strokeMs / totalMs)!;
+        const frame = openingPlaybackFrame(loaded, index, (readMs + (.16 + .70 * t) * strokeMs) / totalMs)!;
         const actual = sampleRetainedShotMotion(track, t)!;
         expect(frame.pose?.profileSource).toBe("retained");
         expect(frame.ball?.x).toBeCloseTo(actual.point.x, 5);
