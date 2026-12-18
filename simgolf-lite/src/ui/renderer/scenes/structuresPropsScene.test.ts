@@ -274,6 +274,18 @@ describe("structures and authored props scene ownership", () => {
     expect(scene.decals.children).toHaveLength(4);
   });
 
+  it("grounds compact lamps without enlarging their shadow or changing the rotation anchor", () => {
+    for (const rotation of ISO_ROTATIONS) {
+      const scene = fixture();
+      const authored = course("parkland", [{ kind: "lamp", x: 7, y: 8, rotation: 0, origin: "player" }]);
+      scene.system.create!(snapshot(1, { course: authored, rotation }));
+      expect(scene.sprites[0].width).toBeCloseTo(TILE_W * .48);
+      expect(scene.graphics[0].ellipse).toHaveBeenCalledWith(0, 0, 6, 3);
+      expect(scene.sprites[0].anchor.y).toBe(1);
+      scene.system.destroy!();
+    }
+  });
+
   it("preserves decoration atlas, anchor, footprint, rotation, depth, scale, and shadow presentation", () => {
     const scene = fixture();
     scene.system.create!(snapshot());
@@ -288,7 +300,8 @@ describe("structures and authored props scene ownership", () => {
 
     const [bench, flower] = scene.sprites;
     expect([bench.anchor.x, bench.anchor.y]).toEqual([0.5, 1]);
-    expect(bench.width).toBeCloseTo(TILE_W * 0.95);
+    expect(bench.width).toBeCloseTo(TILE_W * .62);
+    expect(scene.graphics[0].ellipse).toHaveBeenCalledWith(0, 0, 12, 5);
     expect(bench.height).toBeCloseTo(bench.width * 0.75);
     expect(bench.zIndex % 1).toBeCloseTo(0.05);
     expect(bench.eventMode).toBe("none");

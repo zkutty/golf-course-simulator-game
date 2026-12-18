@@ -268,7 +268,10 @@ export function createStructuresPropsSceneSystem(
           shadow.ellipse(-3, 1, radius, radius * 0.36);
           shadow.fill({ color: 0x243025, alpha: 0.3 });
         }
-        shadow.position.set(placement.position.x + 3, placement.position.y - (firstFairway ? 8 : TILE_H / 2 - 2));
+        // Keep the contact shadow under the feet of compact furniture.
+        const inset = decoration.kind === "lamp" ? 3 : decoration.kind === "bench" ? 5
+          : firstFairway ? 8 : TILE_H / 2 - 2;
+        shadow.position.set(placement.position.x + 3, placement.position.y - inset);
         shadow.eventMode = "none";
         terrainDecals.addChild(shadow);
       }

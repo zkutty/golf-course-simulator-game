@@ -604,6 +604,14 @@ describe("natural props scene ownership", () => {
         expect(first.alpha).toBe(0.25);
         scene.tick({ nowMs: 0, animationsEnabled: false, treeSway: false, focus: null });
         expect(first.alpha).toBe(1);
+        // A low foreground shrub can hide the club even when the canopy is clear.
+        const behind = isoToWorld(first.position.x, first.position.y - first.height * .4, rotation);
+        const live = { nowMs: 100, animationsEnabled: false, treeSway: false, focus: null };
+        scene.tick({ ...live, golfers: [{ x: behind.x - .5, y: behind.y - .5, shot: "swing" }] });
+        expect(first.alpha).toBeLessThanOrEqual(.25);
+        const ahead = isoToWorld(first.position.x, first.position.y + 10, rotation);
+        scene.tick({ ...live, golfers: [{ x: ahead.x - .5, y: ahead.y - .5, shot: "swing" }] });
+        expect(first.alpha).toBe(1);
         expect(scene.legacyHabitatCount()).toBe(0);
         expect(scene.fallbackTextureCount()).toBe(0);
       }

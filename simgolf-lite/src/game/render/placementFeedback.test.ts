@@ -91,6 +91,6 @@ describe("placement feedback", () => {
     const decoration = { ...at, kind:"bench" as const, rotation: 1 as const };
     const preview = placementFeedback(state.course, at, { ...context, tool: {kind:"decor", item:decoration, free:false} });
     const next = applyAction(state, { type: "PLACE_DECORATION", decoration });
-    expect(preview).toMatchObject({ flip:true, valid:true, cost:state.world.cash-next.world.cash });
+    expect(preview).toMatchObject({ flip:true, width: .62, valid:true, cost:state.world.cash-next.world.cash });
   });
 });
