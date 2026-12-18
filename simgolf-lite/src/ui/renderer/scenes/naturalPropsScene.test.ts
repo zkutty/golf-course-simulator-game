@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as PIXI from "pixi.js";
 import { seasonalVisualState } from "../../../game/presentation/seasonalVisualState";
 import { treeFloorBeds } from "../../../game/geometry/treeFootprint";
+import { naturalFootLip } from "./propGround";
 import { drawFairwayTreeDetail } from "./fairwayTreeDetail";
 import { DEFAULT_STATE } from "../../../game/gameState";
 import { createNewGame } from "../../../game/gen/newGame";
@@ -169,6 +170,30 @@ function snapshot(overrides: Partial<RenderSnapshot> = {}): RenderSnapshot {
 }
 
 describe("natural props scene ownership", () => {
+  it.each(BIOME_KEYS)("roots planted trees, shrubs and stones on their own %s bank, including old saves", theme => {
+    const objects = new FakeContainer(), decals = new FakeContainer();
+    const scene = createNaturalPropsSceneSystem(
+      objects as unknown as PIXI.Container, decals as unknown as PIXI.Container, undefined,
+      { getAtlasTexture: fakeTexture, createGraphics: fakeGraphics, createSprite: fakeSprite },
+    );
+    const height = (x: number, y: number) => (x-8)*3 + (y-9);
+    const tiles = DEFAULT_STATE.course.tiles.map((): Terrain => "rough");
+    tiles[9*DEFAULT_STATE.course.width+9] = "water";
+    for (const type of ["tree","bush","rock"] as const) for (const origin of ["player", undefined] as const) {
+      const obstacles = [{type, origin, x:8, y:9}];
+      const course = { ...DEFAULT_STATE.course, theme, obstacles, tiles };
+      for (const rotation of ISO_ROTATIONS) {
+        scene.update?.(snapshot({course, obstacles, effectiveTiles:tiles, rotation, surfaceHeightAt:height}));
+        const at = worldToIso(8.5,9.5,height(8.5,9.5),rotation);
+        const sprite = (objects.children as PIXI.Sprite[]).find(s => s.label === "structure-prop:natural:8,9")!;
+        expect(sprite.position.x).toBeCloseTo(at.x);
+        expect(sprite.position.y).toBeCloseTo(at.y + (type === "tree" ? 0 : naturalFootLip(sprite.width)), 0);
+        expect((decals.children as PIXI.Graphics[]).some(g => g.position.x === at.x && g.position.y === at.y)).toBe(true);
+      }
+    }
+    scene.destroy?.();
+  });
+
   it("keeps detail off a surrounding path at all turns and limits work for dense plantings", () => {
     const tiles = Array<string>(9).fill("path");
     tiles[4] = "fairway";

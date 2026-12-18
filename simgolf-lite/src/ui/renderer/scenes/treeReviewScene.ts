@@ -39,7 +39,7 @@ export function createTreeReviewScene(layers: OverlaysDiagnosticsLayers, depende
             && isWaterHazard(input.effectiveTiles[y * input.course.width + x])) shore = true;
         }
       }
-      const anchor = shore ? { x: tree.x + .5, y: tree.y + .5 } : frontCorner({ x: tree.x, y: tree.y, w: 1, d: 1 }, input.rotation);
+      const anchor = shore || tree.origin !== "natural" ? { x: tree.x + .5, y: tree.y + .5 } : frontCorner({ x: tree.x, y: tree.y, w: 1, d: 1 }, input.rotation);
       const at = input.worldPointToScreen(anchor.x, anchor.y, input.surfaceHeightAt(anchor.x, anchor.y));
       root.position.set(at.x, at.y);
       const text = String(target.number);

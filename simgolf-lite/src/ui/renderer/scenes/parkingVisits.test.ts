@@ -12,7 +12,7 @@ function site(turns = 0, offset = 0) {
     for (let i = 0; i < turns; i++) [x, y] = [(i % 2 ? 5 : 4)-y, x];
     return { x: x + 20, y: y + 20 };
   }
-  const lot = { x: 20, y: 20, width: turns % 2 ? 5 : 6, height: turns % 2 ? 6 : 5,
+  const lot = { kind: "parking", x: 20, y: 20, width: turns % 2 ? 5 : 6, height: turns % 2 ? 6 : 5,
     pedestrianRoute: { points: [tile(0,4),tile(0,5)] } } as PropertyAsset;
   const road = { id: "property-road-starter", kind: "road", enabled: true,
     route: { points: [tile(10,1+offset), ...Array.from({length: 6}, (_,i) => tile(10-i,2+offset))] } };
@@ -78,7 +78,7 @@ describe("parking at the clubhouse", () => {
   });
 
   it("merges a half-tile centre offset without losing the near row or jumping at the kerb", () => {
-    const lot = {x:105, y:61, width:6, height:5, pedestrianRoute:{points:[{x:107,y:65},{x:107,y:66}]}} as PropertyAsset;
+    const lot = {kind:"parking",x:105, y:61, width:6, height:5, pedestrianRoute:{points:[{x:107,y:65},{x:107,y:66}]}} as PropertyAsset;
     const road = {id:"property-road-starter", kind:"road", enabled:true,
       route:{points:Array.from({length:27}, (_,i) => ({x:107, y:35+i}))}};
     const layout = parkingLayout({property:{assets:[road,lot]}} as Course,lot);

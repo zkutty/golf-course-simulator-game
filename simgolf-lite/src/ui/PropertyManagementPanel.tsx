@@ -90,8 +90,8 @@ export function PropertyManagementPanel(props: {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [props.operationsFocus, referenceReady]);
-  const repair = useMemo(() => activeTab === "campus" && props.course.property?.arrivalVersion === 1 && !summary.accessCapacity
-    ? entranceRepairPreview(props.course) : null, [activeTab, props.course, summary.accessCapacity]);
+  const repair = useMemo(() => activeTab === "campus" && props.course.property?.arrivalVersion === 1
+    ? entranceRepairPreview(props.course) : null, [activeTab, props.course]);
   const run = (command: PropertyCommand) => {
     if (command.type === "REMOVE" || command.type === "TOGGLE") {
       const asset = summary.assets.find((item) => item.id === command.assetId);
@@ -179,9 +179,9 @@ export function PropertyManagementPanel(props: {
 
       <div role="tabpanel" id="property-shell-tabpanel" aria-labelledby={`property-tab-${activeTab}`} tabIndex={0} className="cc-property-body">
         {activeTab !== "ledger" && <PropertyMap course={props.course} summary={summary} repair={repair} />}
-        {repair && <aside data-testid="entrance-repair" className="cc-property-notice is-error">
+        {repair && <aside data-testid="entrance-repair" className={repair.review ? "cc-property-notice" : "cc-property-notice is-error"}>
           <div>
-            <strong>{translateCurrent("property.arrival.closed", { reason: repair.closed ? translateCurrent("property.arrival.reopen") : repair.reason })}</strong>
+            <strong>{repair.review ? (repair.plan ? translateCurrent("property.arrival.overlap") : repair.reason) : translateCurrent("property.arrival.closed", { reason: repair.closed ? translateCurrent("property.arrival.reopen") : repair.reason })}</strong>
             {repair.plan && repair.candidate && <>
               <div>{translateCurrent("property.arrival.plan", {
                 gate: coordinates(repair.plan.gateway), parking: coordinates(repair.plan.parking),

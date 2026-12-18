@@ -1,3 +1,4 @@
+import { overlapsPlay, onPlayingSurface } from "../../../game/property/arrivalOverlap";
 import type { Course, Point } from "../../../game/models/types";
 import type { PropertyAsset } from "../../../game/property/types";
 
@@ -41,8 +42,8 @@ function crossing(lot: PropertyAsset, points: readonly Point[]) {
 }
 
 export function parkingLayout(course: Course, lot: PropertyAsset): ParkingLayout {
-  const road = course.property?.assets.find(a => a.kind === "road" && a.id === "property-road-starter"
-    && a.enabled && !a.constructionDaysRemaining);
+  const road = lot.kind === "parking" ? course.property?.assets.find(a =>
+    a.kind === "road" && a.route && crossing(lot,a.route.points)) : undefined;
   const route = road?.route?.points ?? [];
   const drive = crossing(lot, route);
   const walk = crossing(lot, lot.pedestrianRoute?.points ?? []);
@@ -57,7 +58,11 @@ export function parkingLayout(course: Course, lot: PropertyAsset): ParkingLayout
   const across = (p: Point) => (p.y - cy) * dx - (p.x - cx) * dy;
   const along = (p: Point) => (p.x - cx) * dx + (p.y - cy) * dy + depth / 2;
   const offset = drive ? across(drive) : 0;
-  const layout: ParkingLayout = { drive, walk, point, depth, width, angle, bays: [], route };
+  const blocked = Boolean(course.tiles && overlapsPlay(course, lot));
+  const connected = road?.enabled && !road.constructionDaysRemaining && !blocked
+    && (!course.tiles || !overlapsPlay(course,road))
+    && route.every((p,i) => i === 0 || Math.abs(p.x-route[i-1].x)+Math.abs(p.y-route[i-1].y) === 1);
+  const layout: ParkingLayout = { drive, walk, point, depth, width, angle, bays: [], route: connected ? route : [] };
   // A walk arriving at the end of an aisle turns inside the lot, in the
   // reserved end bay. A side entrance crosses only its own row of stalls.
   if (walk) {
@@ -77,6 +82,7 @@ export function parkingLayout(course: Course, lot: PropertyAsset): ParkingLayout
       // Keep their turning apron free instead of parking across the drive.
       if (drive && u < 2.12 && side * offset > .5) continue;
       if (walk && Math.abs(along(walk) - u) < 1.2 && side * across(walk) > .3) continue;
+      if (blocked && [-.43,0,.43].some(s => [.3,.9,1.6].some(d => onPlayingSurface(course,point(u+s,side*(width/2-d)))))) continue;
       layout.bays.push({ ...point(u, side * (width / 2 - 1.1)), angle: angle + side * Math.PI / 2, along: u, side });
     }
   }

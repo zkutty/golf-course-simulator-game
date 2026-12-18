@@ -27,6 +27,7 @@ export const en = {
   "grounds.occupied": "Choose clear, dry ground away from objects, tees, pins and access routes.",
   "grounds.terrain": "This change would flood a site or break a crossing. Move the object or adjust the outline first.",
   "property.arrival.reconnect": "Reconnect entrance · {cost}",
+  "property.arrival.overlap": "The entrance crosses a playing surface. Access is still open. Review the proposed route before moving it.",
   "property.arrival.closed": "Entrance disconnected. {reason}",
   "property.arrival.reopen": "Reopen the road and parking to resume arrivals.",
   "property.arrival.plan": "Gate {gate} → parking {parking} → clubhouse {door} · Capacity {capacity}",

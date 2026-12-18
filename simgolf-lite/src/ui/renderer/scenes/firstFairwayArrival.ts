@@ -1,3 +1,5 @@
+import { drawLotSurface } from "./parkingGround";
+import { arrivalPalette, arrivalSurface } from "./arrivalMaterials";
 import type { Graphics } from "pixi.js";
 import { buildingEntrance, buildingSpec, buildingSupportElevation } from "../../../game/models/buildings";
 import type { Point } from "../../../game/models/types";
@@ -105,14 +107,15 @@ export function drawFirstFairwayArrival(
   elevation: number,
 ): void {
   const { course } = snapshot;
-  const lot = course.property?.assets.find(item => item.id === "property-parking-starter" && item.kind === "parking");
+  const lot = course.property?.assets.find(item => item.kind === "parking" && road.route?.points.some(p => inLot(p,item)));
+  const surface = arrivalSurface(road);
+  const color = arrivalPalette(course.theme)[surface][1];
   const route = road.route?.points;
   if (!route || route.length < 2) {
-    // Retain a visible, selectable gate on a disconnected older site.
+    // With no stored route, stay inside the purchased road parcel.
     const x = road.x + road.width / 2, y = road.y + road.height / 2;
-    const start = { x, y: y + .5, dx: 0, dy: -1, distance: 0 };
-    drawArrivalPaving(g, snapshot, arrivalSections([start,{x,y:y-.5}]), "gravel", 0xc1aa85, elevation);
-    drawArrivalGate(g, snapshot, road, start);
+    const points = Array.from({length:road.width+1},(_,i)=>({x:x-road.width/2+i,y}));
+    drawArrivalPaving(g,snapshot,arrivalSections(points),surface,color,elevation);
     return;
   }
   const first = center(route[0]);
@@ -126,7 +129,7 @@ export function drawFirstFairwayArrival(
   if (drive) path.push(drive);
   const points = arrivalSections(path);
   const height = lot && drive ? snapshot.surfaceHeightAt(lot.x + lot.width/2, lot.y + lot.height/2) : undefined;
-  drawArrivalPaving(g, snapshot, points, "gravel", 0xc1aa85, height);
+  drawArrivalPaving(g, snapshot, points, surface, color, height);
   if (points.length > 1) drawArrivalGate(g, snapshot, road, points[0]);
 }
 
@@ -177,7 +180,7 @@ export function drawClubhouseWalk(
   if (!route?.length) return;
   const { walk, drive, bays } = parkingLayout(snapshot.course, lot);
   const character = clubCharacter(snapshot.course);
-  const finish = character === "club" ? 0xc98865 : character === "resort" ? 0xffe2a6 : 0xdcc39e;
+  const finish = character === "club" ? 0xc98865 : character === "resort" ? 0xffe2a6 : arrivalPalette(snapshot.course.theme).walk;
   terrace(g, snapshot, lot, route[route.length - 1]);
   if (!walk) return;
   const path: Point[] = [walk];
@@ -223,6 +226,7 @@ function plantBorders(g: Graphics, snapshot: RenderSnapshot, lot: PropertyAsset,
   const clear = arrivalClearance(snapshot.course, lot);
   const shrubs: Point[] = [];
   function plant(x: number, y: number) {
+    if (snapshot.course.theme === "desert" && Math.round(2*(x+y))%3 !== 0) return;
     if (path.some(p => Math.hypot(p.x-x,p.y-y) < .88)) return;
     if (x > lot.x-.25 && y > lot.y-.25 && x < lot.x+lot.width+.25 && y < lot.y+lot.height+.25) return;
     if (![-.23,.23].every(dx => [-.23,.23].every(dy => clear({x:x+dx,y:y+dy})))) return;
@@ -242,7 +246,7 @@ function plantBorders(g: Graphics, snapshot: RenderSnapshot, lot: PropertyAsset,
     if (Math.abs(y-walk.y) < 1.2 && Math.abs(lot.x+i-walk.x) < 2.4) plant(lot.x+i,y);
   }
   // Batch flecks by colour so the border stays cheap on a terrain edit.
-  const colors = [0x213923,0x344d23,0x496729,0x728c36,0x95ab4c,0xffe2a6,0xe8a543];
+  const colors = arrivalPalette(snapshot.course.theme).foliage;
   const flecks = colors.map(() => [] as Point[]);
   for (const [i,p] of shrubs.entries()) {
     const r = 6.6 + (i*31 % 7)*.37;
@@ -262,4 +266,16 @@ function plantBorders(g: Graphics, snapshot: RenderSnapshot, lot: PropertyAsset,
     for (const p of dots) g.rect(p.x,p.y,i<5 ? 2.3 : 1.5,1.64);
     if (dots.length) g.fill({color:colors[i]});
   });
+}
+
+export function drawValet(g: Graphics, snapshot: RenderSnapshot, lot: PropertyAsset, elevation: number, open: boolean) {
+  drawLotSurface(g,snapshot,lot,elevation);
+  if (!open) return;
+  const at = (x: number,y: number,z=0) => {
+    const p = groundPoint(snapshot,{x:lot.x+x,y:lot.y+y},elevation);
+    return {...p,y:p.y-z};
+  };
+  for (const y of [1.56,2.64]) line(g,at(.12,y),at(lot.width-.12,y),1.7,0xffe1ac);
+  face(g,[at(2.55,2.1),at(2.2,1.87),at(2.2,2.33)],0xffe1ac);
+  drawEntrance(g,at,lot.width/2,.78,true);
 }

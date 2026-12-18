@@ -1,6 +1,8 @@
 import { holePlacement, markerSiteIssue } from "../../../game/editor/holePlacement";
 import { localHoleEligibility } from "../../../game/onboarding/localHole";
 import { computeTerrainChangeCost } from "../../../game/models/terrainEconomics";
+import { buildingArtPosition } from "./buildingFooting";
+import { drawCactus, importedCactus, specimenFrame, trunkAnchor } from "./plantingArt";
 import { drawCrossing } from "./timberCrossing";
 import * as PIXI from "pixi.js";
 import { translateCurrent as t } from "../../../i18n/core";
@@ -83,12 +85,14 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
     const tool = input.placement.tool;
     const color = valid ? 0xf7e7a2 : 0xff907b;
     const corner = frontCorner(fp, input.rotation);
-    const site = input.course.tiles[fp.y * input.course.width + fp.x];
-    const stone = tool.kind === "nature" && tool.item.type === "rock"
-      && (site === "fairway" || site === "rough" || site === "deep_rough");
-    const location = quote.treeBed || stone
+    // A single-tile prop samples its own grade. Only a building uses
+    // the engineered support height at the front of a wider footprint.
+    const specimen = tool.kind === "decor" ? specimenFrame(tool.item, input.course.theme) : undefined;
+    const cactus = tool.kind === "decor" && importedCactus(tool.item, input.course.theme);
+    const location = tool.kind === "nature" || specimen || cactus
       ? tileCenterIso(fp.x, fp.y, input.surfaceHeightAt(fp.x + .5, fp.y + .5), input.rotation)
-      : placeObject(fp, quote.grade ?? input.surfaceHeightAt(corner.x, corner.y), input.rotation).position;
+      : placeObject(fp, tool.kind === "decor" ? input.surfaceHeightAt(fp.x + .5, fp.y + .5)
+        : quote.grade ?? input.surfaceHeightAt(corner.x, corner.y), input.rotation).position;
     if (quote.treeBed) {
       const outline = quote.treeBed.ring.flatMap(({ x, y }) => {
         const point = worldToIso(x, y, input.surfaceHeightAt(x, y), input.rotation);
@@ -117,21 +121,29 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
       footprint.ellipse(end.x, end.y, 7, 3.5).stroke({ color, width: 1.4 });
     }
     if (tool.kind === "decor" && (tool.item.kind === "bridge" || tool.item.kind === "boardwalk")) {
-      drawCrossing(deck, tool.item.kind, fp, input.rotation, input.surfaceHeightAt);
+      drawCrossing(deck, tool.item.kind, fp, input.rotation, input.surfaceHeightAt, input.course.theme);
       deck.tint = valid ? 0xffffff : 0xff8875;
       deck.alpha = valid ? .7 : .48;
       return;
     }
-    const texture = getPropFrame(input.course.theme, input.graphicsQuality, frame);
+    if (cactus) {
+      drawCactus(deck, location, flip);
+      deck.tint = valid ? 0xffffff : 0xff8875;
+      deck.alpha = valid ? .7 : .48;
+      return;
+    }
+    const texture = getPropFrame(input.course.theme, input.graphicsQuality, specimen ?? frame);
     if (!texture) return;
-    const tree = input.firstFairway && tool.kind === "nature";
+    const tree = input.firstFairway && input.course.theme === "parkland" && tool.kind === "nature";
     prop.texture = texture;
-    const scale = width * TILE_W / texture.width * (tree ? firstFairwayPropScale(tool.item.type) : 1);
+    const scale = (specimen === "desert_tree_saguaro" ? .55 : width) * TILE_W / texture.width * (tree ? firstFairwayPropScale(tool.item.type) : 1);
     prop.scale.set((flip ? -1 : 1) * scale, scale);
-    prop.anchor.set(anchor[0], anchor[1]);
+    const rootAnchor = trunkAnchor(specimen ?? frame) ?? anchor;
+    prop.anchor.set(rootAnchor[0], rootAnchor[1]);
     const lift = tool.kind === "decor" ? decorationLift(tool.item.kind) : 0;
-    const lip = quote.treeBed?.shrub || stone ? naturalFootLip(texture.width * scale) : 0;
-    prop.position.set(location.x, location.y + lip - lift);
+    const lip = tool.kind === "nature" && tool.item.type !== "tree" ? naturalFootLip(texture.width * scale) : 0;
+    const art = tool.kind === "building" ? buildingArtPosition(tool.type, location) : location;
+    prop.position.set(art.x, art.y + lip - lift);
     prop.tint = valid ? 0xffffff : 0xff8875;
     prop.alpha = valid ? .7 : .48;
     prop.visible = true;

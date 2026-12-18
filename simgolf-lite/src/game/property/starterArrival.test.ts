@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createNewGame } from "../gen/newGame";
 import type { GameSetup } from "../models/setup";
 import { encodeTerrainBaseline, isOwnedTile } from "../estate/estate";
-import { applyPropertyCommand, normalizePropertyCourse, propertyAccessCapacity } from "./property";
+import { applyPropertyCommand, entranceRepairPreview, normalizePropertyCourse, propertyAccessCapacity } from "./property";
 import { installStarterArrival, planStarterArrival, validateStarterArrival, type StarterArrivalPlan } from "./starterArrival";
 
 function setup(seed: number, theme: GameSetup["theme"]): GameSetup {
@@ -214,4 +214,30 @@ describe("Starter access on a developed course", () => {
     course.estate!.naturalBaseline.terrainRle = encodeTerrainBaseline(course.tiles.map(() => "rough" as const));
     expect(planStarterArrival(course)).toBeNull();
   });
+});
+
+it("preserves existing access over newly painted golf until an explicit free reroute", () => {
+  const {course,world} = createNewGame(setup(42,"parkland"));
+  const [road,lot] = course.property!.assets;
+  lot.surface = "paver";
+  lot.tier = 5;
+  road.surface = "asphalt";
+  road.tier = 4;
+  const cell = lot.x + course.width*lot.y;
+  const originalCapacity = propertyAccessCapacity(course);
+  course.tiles[cell] = "green";
+  const before = structuredClone(course);
+  expect(propertyAccessCapacity(course)).toBe(originalCapacity);
+  const repair = entranceRepairPreview(course);
+  expect(repair).toMatchObject({review:true, cost:0});
+  expect(repair?.plan).toBeTruthy();
+  expect(course).toEqual(before);
+  const after = applyPropertyCommand(course,world,{type:"RECONNECT_ENTRANCE",quotedCost:0});
+  expect(after.ok).toBe(true);
+  expect(after.course.tiles).toEqual(before.tiles);
+  expect(after.world.cash).toBe(world.cash);
+  expect(after.course.property!.assets[0]).toMatchObject({tier:4,surface:"asphalt"});
+  expect(after.course.property!.assets[1]).toMatchObject({tier:5,surface:"paver"});
+  expect(entranceRepairPreview(after.course)).toBeNull();
+  expect(propertyAccessCapacity(after.course)).toBe(originalCapacity);
 });

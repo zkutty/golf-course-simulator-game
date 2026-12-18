@@ -233,6 +233,7 @@ export interface ArchitectureOverlayRevisionInput {
 }
 
 export interface PropertyAssetsRevisionInput {
+  readonly surveyMode?: boolean;
   readonly firstFairway?: boolean;
   readonly graphicsQuality?: RenderSnapshot["graphicsQuality"];
   readonly course: Pick<Course, "property" | "theme" | "buildings">
@@ -425,8 +426,9 @@ export function surfaceEditorRevisionDependencies(
 export function propertyAssetsRevisionDependencies(
   input: PropertyAssetsRevisionInput,
 ): readonly unknown[] {
-  const arrival = input.course.theme === "parkland" && (input.firstFairway || input.course.property?.arrivalVersion === 1);
+  const arrival = input.course.property?.assets.some(a => a.kind === "road" || a.kind === "parking" || a.kind === "overflow_parking");
   return [
+    Boolean(input.surveyMode),
     arrival && input.course.tiles,
     arrival && input.course.decorations,
     arrival && input.course.obstacles,

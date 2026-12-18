@@ -1,3 +1,5 @@
+import { onPlayingSurface } from "../../../game/property/arrivalOverlap";
+import type { InfrastructureSurface } from "../../../game/property/types";
 import type { Graphics } from "pixi.js";
 import type { Point } from "../../../game/models/types";
 import { worldToIso } from "../../../game/render/iso";
@@ -67,22 +69,22 @@ export function drawArrivalPaving(
   g: Graphics,
   snapshot: RenderSnapshot,
   sections: Section[],
-  kind: "gravel" | "walk",
+  kind: InfrastructureSurface | "walk",
   finish: number,
   lotHeight?: number,
 ) {
   const last = sections.at(-1);
   if (!last) return;
-  const gravel = kind === "gravel";
+  const drive = kind !== "walk";
   const low = snapshot.graphicsQuality === "low";
   const edge = (p: Section, d: number) => {
-    const height = lotHeight !== undefined && (gravel ? p === last : p.distance === 0) ? lotHeight : undefined;
+    const height = lotHeight !== undefined && (drive ? p === last : p.distance === 0) ? lotHeight : undefined;
     return groundPoint(snapshot, shift(p, 0, d), height);
   };
   function section(p: Section) {
     const mouth = Math.max(0, 1 - p.distance / 1.35);
-    const width = gravel ? Math.min(.54 + mouth * mouth * .52, (p.radius ?? 2) * .93) : .39;
-    const border = gravel ? .075 : .054;
+    const width = drive ? Math.min(.54 + mouth * mouth * .52, (p.radius ?? 2) * .93) : .39;
+    const border = drive ? .075 : .054;
     return { left: edge(p, -width), right: edge(p, width), a: edge(p, -width + border), b: edge(p, width - border) };
   }
   let prior = section(sections[0]);
@@ -90,10 +92,25 @@ export function drawArrivalPaving(
     const p = sections[i], next = section(p);
     const length = p.distance - sections[i - 1].distance;
     const mix = (t: number, u: number) => between(between(prior.a, next.a, t), between(prior.b, next.b, t), u);
-    face(g, [prior.left, next.left, next.right, prior.right], gravel ? 0x867954 : 0x91785b);
+    if (onPlayingSurface(snapshot.course,p) || onPlayingSurface(snapshot.course,sections[i-1])) {
+      prior = next;
+      continue;
+    }
+    face(g, [prior.left, next.left, next.right, prior.right], kind === "asphalt" ? 0x383936 : drive ? 0x867954 : 0x91785b);
     face(g, [prior.a, next.a, next.b, prior.b], finish);
-    if (gravel) {
-      for (const u of [.21, .79]) line(g, mix(0,u), mix(1,u), 3.1, 0xffe4b6, .34);
+    if (kind === "asphalt") {
+      for (const u of [.06,.94]) line(g,mix(0,u),mix(1,u),1.1,0xffe8b9,.79);
+      if (!low) line(g,mix(0,.52),mix(1,.52),.85,0x292b2c,.41);
+    } else if (kind === "paver") {
+      const rows = Math.max(1,Math.round(length*(low ? 2 : 4)));
+      for (let j=0; j<rows; j++) {
+        const t = j/rows, u = (j%2) * .22;
+        line(g,mix(t,0),mix(t,1),.8,0x5d3d28,.48);
+        if (!low) for (const k of [.12,.61]) line(g,mix(t,k+u),mix((j+1)/rows,k+u),.85,0x5d3d28,.44);
+      }
+    } else if (drive) {
+      const gravel = kind === "gravel";
+      for (const u of [.21, .79]) line(g, mix(0,u), mix(1,u), gravel ? 3.1 : 5, gravel ? 0xffe4b6 : 0x6d4d2c, .34);
       if (!low) {
         // Stable flecks with one batched fill per segment.
         for (let j = 0; j < Math.ceil(length * 10); j++) {

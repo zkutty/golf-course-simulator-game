@@ -199,7 +199,7 @@ import type { OverlaysDiagnosticsSceneSystem } from "./renderer/scenes/overlaysD
 import { createEstateSurveySceneSystem } from "./renderer/scenes/estateSurveyScene";
 import { routeDestinationHierarchy } from "./renderer/scenes/routeDestinationHierarchy";
 import type { ParkingClock } from "./renderer/scenes/parkingVisits";
-import { createPropertyAssetsSceneSystem } from "./renderer/scenes/propertyAssetsScene";
+import type { PropertyAssetsSceneSystem } from "./renderer/scenes/propertyAssetsScene";
 import { createSurfaceEditorSceneSystem } from "./renderer/scenes/surfaceEditorScene";
 import type { MobilityEntitiesSceneSystem } from "./renderer/scenes/mobilityEntitiesScene";
 import type { LiveEntitiesSceneSystem, LiveEntityPopulation } from "./renderer/scenes/liveEntitiesScene";
@@ -870,7 +870,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const habitatFieldSceneRef = useRef<HabitatFieldSceneSystem | null>(null);
   const playerProCollectionSceneRef = useRef<PlayerProCollectionSceneSystem | null>(null);
   const holeMarkersSceneRef = useRef<HoleMarkersSceneSystem | null>(null);
-  const parkingRef = useRef<ReturnType<typeof createPropertyAssetsSceneSystem> | null>(null);
+  const parkingRef = useRef<PropertyAssetsSceneSystem | null>(null);
   const mobilityEntitiesSceneRef = useRef<MobilityEntitiesSceneSystem | null>(null);
   const liveEntitiesSceneRef = useRef<LiveEntitiesSceneSystem | null>(null);
   const overlaysDiagnosticsSceneRef = useRef<OverlaysDiagnosticsSceneSystem | null>(null);
@@ -1284,6 +1284,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       surfaceHeightAt,
     }),
     propertyAssets: propertyAssetsRevisionDependencies({
+      surveyMode: props.surveyMode,
       course,
       graphicsQuality: props.graphicsQuality,
       firstFairway: props.firstFairway,
@@ -4125,7 +4126,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       layers.terrainDecals,
       layers.objects,
     );
-    const propertyAssets = createPropertyAssetsSceneSystem(layers.objects);
+    const propertyAssets = deferredWorldScenes.createPropertyAssetsSceneSystem(layers.objects);
     const mobilityEntities = deferredWorldScenes.createMobilityEntitiesSceneSystem(layers.objects);
     const liveEntities = deferredWorldScenes.createLiveEntitiesSceneSystem({
       objects: layers.objects,

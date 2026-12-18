@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type * as PIXI from "pixi.js";
 import { DEFAULT_STATE, type GameState } from "../../../game/gameState";
 import type { PropertyAsset, ResidentialUnit } from "../../../game/property/types";
-import { worldToIso } from "../../../game/render/iso";
+import { isoDepth, worldToIso } from "../../../game/render/iso";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import { SceneSystemHost } from "../SceneSystemHost";
 import { createPropertyAssetsSceneSystem } from "./propertyAssetsScene";
@@ -192,7 +192,7 @@ function hasOperation(graphic: FakeGraphics, name: string, argument: unknown): b
 }
 
 describe("property asset scene ownership", () => {
-  it("grounds the opt-in Parkland arrival behind objects at each rotation and restores the original on exit", () => {
+  it("grounds existing parking on every theme and preserves walk coordinates through rotation", () => {
     const objects = container();
     const scene = createPropertyAssetsSceneSystem(objects as unknown as PIXI.Container, {
       createGraphics: () => graphics() as unknown as PIXI.Graphics,
@@ -223,8 +223,12 @@ describe("property asset scene ownership", () => {
     }
     scene.update?.({ ...baseline, firstFairway: false, course: { ...course, property: { ...course.property!, arrivalVersion: 1 } } });
     expect((objects.children[0] as FakeGraphics).zIndex).toBeLessThan(-course.width - course.height);
-    scene.update?.({ ...baseline, firstFairway: true, course: { ...course, theme: "links" } });
-    expect((objects.children[0] as FakeGraphics).operations).toEqual(baselineOps);
+    for (const theme of ["links","desert"] as const) {
+      scene.update?.({ ...baseline, course: { ...course, theme } });
+      const g = objects.children[0] as FakeGraphics;
+      expect(g.zIndex).toBeLessThan(-course.width-course.height);
+      expect(hasOperation(g,"fill",{color:theme==="links" ? 0x938f7d : 0xb59876})).toBe(true);
+    }
     scene.update?.(baseline);
     expect((objects.children[0] as FakeGraphics).operations).toEqual(baselineOps);
     scene.destroy?.();
@@ -244,12 +248,14 @@ describe("property asset scene ownership", () => {
       } },
     );
 
-    scene.create?.(snapshot(1, ASSETS, surfaceHeightAt));
+    scene.create?.({...snapshot(1, ASSETS, surfaceHeightAt), surveyMode:true});
 
     expect(scene.contentCount()).toBe(ASSETS.length);
     expect(objects.children).toEqual(created);
     expect(created.map((graphic) => graphic.zIndex)).toEqual(
-      ASSETS.map(({ x, y, width, height }) => (x + width + y + height) * 10 + 5),
+      ASSETS.map(({ x, y, width, height, kind }) => kind === "parking"
+        ? -(DEFAULT_STATE.course.width + DEFAULT_STATE.course.height + 1)
+        : isoDepth(x+width/2,y+height/2,x+y+(width+height)/2,0)),
     );
 
     const [homes, closedLodge, hotel, shuttle, practice, parking, netting, screening, fence, berm, sign] = created;
@@ -267,7 +273,8 @@ describe("property asset scene ownership", () => {
     expect(practice.circle.mock.calls.some(([, , radius]) => radius === 4)).toBe(true);
     expect(practice.circle.mock.calls.some(([, , radius]) => radius === 3)).toBe(true);
     expect(hasOperation(practice, "stroke", { width: 4, color: 0xe0a32f, alpha: 0.9 })).toBe(true);
-    expect(parking.roundRect).toHaveBeenCalledTimes(4);
+    expect(parking.roundRect).not.toHaveBeenCalled();
+    expect(parking.poly).toHaveBeenCalled();
     expect(hasOperation(netting, "stroke", { width: 2, color: 0x355c3d, alpha: 0.75 })).toBe(true);
     expect(hasOperation(screening, "fill", { color: 0x2f663d, alpha: 0.75 })).toBe(true);
     expect(hasOperation(fence, "stroke", { width: 2, color: 0x5c5d57, alpha: 0.75 })).toBe(true);
@@ -321,7 +328,7 @@ describe("property asset scene ownership", () => {
     });
     const parking = asset("property-parking-starter", "parking", "access", 4, {
       surface: "gravel",
-      pedestrianRoute: { id: "starter-arrival-pedestrian", points: [{ x: 4, y: 2 }, { x: 4, y: 3 }] },
+      pedestrianRoute: { id: "starter-arrival-pedestrian", points: [{ x: 4, y: 4 }, { x: 4, y: 5 }] },
     });
     const scene = createPropertyAssetsSceneSystem(objects as unknown as PIXI.Container, { createGraphics: () => {
       const value = graphics();
@@ -331,9 +338,9 @@ describe("property asset scene ownership", () => {
 
     scene.create?.(snapshot(1, [road, parking]));
 
-    expect(hasOperation(created[0], "stroke", { width: 13, color: 0x655f55, cap: "round", join: "round" })).toBe(true);
-    expect(hasOperation(created[0], "stroke", { width: 8, color: 0x8b8b83, cap: "round", join: "round" })).toBe(true);
-    expect(hasOperation(created[1], "stroke", { width: 4, color: 0x9a8068, cap: "round", join: "round" })).toBe(true);
+    expect(hasOperation(created[0],"fill",{color:0xc1aa85})).toBe(true);
+    expect(hasOperation(created[1],"fill",{color:0x9d9079})).toBe(true);
+    expect(hasOperation(created[1],"stroke",{color:0x806749})).toBe(true);
   });
 });
 
@@ -441,7 +448,7 @@ describe("parkland access ground", () => {
     const edited = draw();
     expect(hasOperation(edited,"fill",{color:0xffdb86})).toBe(false);
     expect(hasOperation(edited,"fill",{color:0x1b4033})).toBe(false);
-    expect(hasOperation(edited,"fill",{color:0xc1aa85})).toBe(true);
+    expect(hasOperation(edited,"fill",{color:0xc1aa85})).toBe(false);
   });
 
   it("connects the clubhouse landing to its saved walk while leaving an adjacent green bare", () => {
@@ -489,4 +496,34 @@ it("keeps service markers outside a through-aisle and omits them if a site edit 
   }
   course.tiles[6+7*course.width]="green";
   expect(draw()).toEqual([]);
+});
+
+describe("access finishes on existing saves", () => {
+  it.each(["parkland","links","desert"] as const)("renders independent road and lot upgrades on %s", theme => {
+    const surfaces = ["grass","dirt","gravel","asphalt","paver"] as const;
+    const road = asset("original-road","road","access",1,{y:8,width:8,height:2,
+      route:{id:"drive",points:Array.from({length:7},(_,i)=>({x:1+i,y:8}))}});
+    const lot = asset("original-lot","parking","access",7,{y:6,width:6,height:5,
+      pedestrianRoute:{id:"walk",points:[{x:12,y:10},{x:12,y:11}]}});
+    const frame = snapshot(1,[road,lot],()=>0);
+    const course = {...frame.course,theme,buildings:[],obstacles:[],decorations:[],tiles:frame.course.tiles.map(()=>"rough" as const)};
+    const objects = container();
+    const scene = createPropertyAssetsSceneSystem(objects as unknown as PIXI.Container,{createGraphics:()=>graphics() as unknown as PIXI.Graphics});
+    const roadColors = new Set<number>(), lotColors = new Set<number>();
+    for (const surface of surfaces) {
+      road.surface = surface;
+      lot.surface = surfaces[(surfaces.indexOf(surface)+1)%5];
+      const saved = JSON.stringify([road,lot]);
+      scene.update?.({...frame,course});
+      const [r,l] = objects.children as FakeGraphics[];
+      const fills = (g:FakeGraphics) => g.operations.filter(([op])=>op==="fill").map(([,style])=>(style as {color:number}).color);
+      roadColors.add(fills(r)[1]);
+      lotColors.add(fills(l)[0]);
+      expect(hasOperation(l,"stroke",{color:0x806749})).toBe(true);
+      expect(JSON.stringify([road,lot])).toBe(saved);
+    }
+    expect(roadColors.size).toBe(5);
+    expect(lotColors.size).toBe(5);
+    scene.destroy?.();
+  });
 });

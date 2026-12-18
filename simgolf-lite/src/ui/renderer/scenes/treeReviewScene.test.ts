@@ -74,3 +74,12 @@ describe("green tree course locator", () => {
     expect(screenOverlay.children).toHaveLength(0);
   });
 });
+
+it.each(ISO_ROTATIONS)("follows the trunk of a placed and a legacy tree at %i°", rotation => {
+  const { scene, input, worldPointToScreen } = fixture();
+  for (const origin of ["player",undefined] as const) {
+    scene.tick({...input, rotation, course:{...input.course, obstacles:[{type:"tree", x:5, y:8, origin}]}});
+    expect(worldPointToScreen).toHaveBeenLastCalledWith(5.5,8.5,3);
+  }
+  scene.destroy();
+});

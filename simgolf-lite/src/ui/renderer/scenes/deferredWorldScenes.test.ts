@@ -10,7 +10,7 @@ describe("deferred world scene activation", () => {
     expect(source).toContain('import type { OverlaysDiagnosticsSceneSystem } from "./renderer/scenes/overlaysDiagnosticsScene"');
     expect(source).toContain("deferredWorldScenes.createOverlaysDiagnosticsSceneSystem(");
     expect(source).not.toMatch(/import\s*\{[^}]*createOverlaysDiagnosticsSceneSystem/);
-    for (const factory of ["createLiveEntitiesSceneSystem", "createAtmosphereSceneSystem", "createArchitectureOverlaySceneSystem"]) {
+    for (const factory of ["createPropertyAssetsSceneSystem", "createLiveEntitiesSceneSystem", "createAtmosphereSceneSystem", "createArchitectureOverlaySceneSystem"]) {
       expect(source).toContain(`deferredWorldScenes.${factory}(`);
       expect(source).not.toMatch(new RegExp(`import\\s*\\{[^}]*${factory}`));
     }

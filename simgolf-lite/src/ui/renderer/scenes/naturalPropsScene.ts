@@ -39,6 +39,7 @@ import { treeFloorBeds } from "../../../game/geometry/treeFootprint";
 import { fairwayTreeFloor } from "../../../game/render/fairwayTreeFloor";
 import { drawFairwayTreeDetail, drawStoneContact } from "./fairwayTreeDetail";
 import { woodlandFloorMesh } from "./woodlandFloorMesh";
+import { trunkAnchor } from "./plantingArt";
 import { naturalFootLip } from "./propGround";
 import { firstFairwayPropScale } from "./firstFairwayProps";
 import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp, woodlandSeason } from "../../../game/render/grovePresentation";
@@ -909,13 +910,16 @@ export function createNaturalPropsSceneSystem(
         texture = fallback.texture;
       }
       const footprint = { x: obstacle.x, y: obstacle.y, w: 1, d: 1 };
-      // Front corners can fall over the water from one side of the bank.
-      // Give the native trunk and its shadow one fixed dry root at all turns.
+      // The front corner can sit on the next bank or a different grade.
+      // Keep a placed root at the same centre as its preview on every turn.
       const lie = snapshot.effectiveTiles[obstacle.y * course.width + obstacle.x];
-      const stone = obstacle.type === "rock" && (lie === "fairway" || obstacle.origin === "player" && (lie === "rough" || lie === "deep_rough"));
-      const centeredRoot = !!bed || stone || obstacle.type === "tree" && course.theme === "parkland"
-        && (obstacle.origin === "player" && (obstacle.plantId === "parkland-oak" || obstacle.plantId === "parkland-white-pine")
-          || firstFairway && obstacle.origin === "natural" && terrainNearWater(obstacle.x, obstacle.y, 1));
+      const placed = obstacle.origin === "player";
+      const stone = obstacle.type === "rock" && (lie === "fairway" || placed
+        && (lie === "rough" || lie === "deep_rough" || lie === "waste_area" || lie === "sand"));
+      // Old saves may omit origin. Keep their feet and shadows together
+      // without changing which props are treated as player-owned.
+      const centeredRoot = obstacle.origin !== "natural" || !!bed || stone
+        || (firstFairway && obstacle.type === "tree" && terrainNearWater(obstacle.x, obstacle.y, 1));
       const anchor = centeredRoot ? { x: obstacle.x + .5, y: obstacle.y + .5 } : frontCorner(footprint, snapshot.rotation);
       const z = snapshot.surfaceHeightAt(anchor.x, anchor.y);
       const placement = placeObject(footprint, z, snapshot.rotation);
@@ -923,7 +927,8 @@ export function createNaturalPropsSceneSystem(
       const sprite = createSprite(texture);
       if (firstFairway) sprite.eventMode = "none";
       sprite.label = `structure-prop:natural:${key}`;
-      sprite.anchor.set(selected.variant.anchor[0], selected.variant.anchor[1]);
+      const root = centeredRoot && atlasTexture ? trunkAnchor(selected.variant.frame) ?? selected.variant.anchor : selected.variant.anchor;
+      sprite.anchor.set(root[0], root[1]);
       sprite.position.set(placement.position.x, placement.position.y);
       const scale = firstFairway && obstacle.origin === "player"
         ? firstFairwayPropScale(obstacle.type)
@@ -931,7 +936,7 @@ export function createNaturalPropsSceneSystem(
       const visibleScale = firstFairway ? edgeTreeScale(obstacle, scale, snapshot.effectiveTiles, course.width) : scale;
       const size = TILE_W * 0.72 * selected.scale * visibleScale;
       // A small rounded rock or shrub meets the ground behind its front lip.
-      if (stone || bed?.shrub) sprite.position.y += naturalFootLip(size);
+      if (centeredRoot && obstacle.type !== "tree") sprite.position.y += naturalFootLip(size);
       sprite.width = size * (seasonal?.scaleX ?? 1);
       sprite.height = (size * texture.height) / texture.width * (seasonal?.scaleY ?? 1);
       const authoredParkland = course.theme === "parkland" && obstacle.origin === "player";
@@ -948,7 +953,7 @@ export function createNaturalPropsSceneSystem(
       const habitatGraphic = legacyHabitatEnabled && selectedHabitat ? createGraphics() : null;
       if (habitatGraphic && selectedHabitat) {
         drawHabitat(habitatGraphic, buildTreeHabitat(selectedHabitat, selected.scale));
-        habitatGraphic.position.set(placement.position.x, placement.position.y - TILE_H / 2 + 1);
+        habitatGraphic.position.set(placement.position.x, placement.position.y - (centeredRoot ? 0 : TILE_H / 2 - 1));
         terrainDecals.addChild(habitatGraphic);
       }
       const shadow = createGraphics();
@@ -968,13 +973,14 @@ export function createNaturalPropsSceneSystem(
         color: firstFairway ? 0x18251b : 0x000000,
         alpha: selected.variant.shadow.alpha * (firstFairway ? 1.16 : selectedHabitat ? 0.46 : 1),
       });
-      if (firstFairway && !bed && snapshot.graphicsQuality !== "low") {
+      if ((firstFairway || placed) && !bed && !stone && snapshot.graphicsQuality !== "low") {
         shadow.ellipse(0, 0, size * 0.14, Math.max(2, size * 0.05));
         shadow.fill({ color: 0x17241b, alpha: 0.34 });
       }
       // World-relative clusters stay on rough ground even when a path
       // cuts across the crown’s shadow, or the camera turns.
-      const groundY = placement.position.y - (bed ? 0 : firstFairway ? size / 32 : TILE_H / 2 - 1);
+      const inset = firstFairway && obstacle.type === "tree" && !bed ? size / 32 : 0;
+      const groundY = placement.position.y - (centeredRoot ? inset : firstFairway ? size / 32 : TILE_H / 2 - 1);
       if (authoredParkland && season && snapshot.graphicsQuality !== "low"
         && (lie === "rough" || lie === "deep_rough") && obstacle.type === "tree"
         && (obstacle.plantId === "parkland-oak" || obstacle.plantId === "parkland-white-pine")) {

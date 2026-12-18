@@ -5,7 +5,8 @@ import type { BedArt } from "../../../game/render/flowerBedArt";
 import { DEFAULT_STATE } from "../../../game/gameState";
 import type { Course, Decoration, LandTheme, Terrain } from "../../../game/models/types";
 import { plantDefinition } from "../../../game/models/plantRegistry";
-import { TILE_W, worldToIso } from "../../../game/render/iso";
+import { decorationLift } from "./propGround";
+import { ISO_ROTATIONS, TILE_H, TILE_W, worldToIso } from "../../../game/render/iso";
 import { DECORATION_KINDS, decorationTiles } from "../../../game/models/decorations";
 import {
   seasonalDecorationPlantForm,
@@ -495,4 +496,44 @@ describe("bridge and boardwalk camera span orientation", () => {
       expect(scene.texture.destroy).not.toHaveBeenCalled();
     }
   });
+});
+
+
+it.each(["parkland","links","desert"] as const)("keeps single-tile %s props and shadows on the same sloping ground", theme => {
+  const height = (x: number, y: number) => (x-7)*3 + y-8;
+  for (const kind of DECORATION_KINDS) {
+    if (kind === "bridge" || kind === "boardwalk") continue;
+    const active = course(theme, [{kind, x:7, y:8, rotation:0}]);
+    for (const rotation of ISO_ROTATIONS) {
+      const scene = fixture();
+      scene.system.create!(snapshot(1, {course: active, rotation, surfaceHeightAt: height}));
+      const at = worldToIso(7.5,8.5,height(7.5,8.5),rotation);
+      expect(scene.sprites[0].position).toMatchObject({x:at.x, y:at.y+TILE_H/2-decorationLift(kind)});
+      expect(scene.graphics[0].position).toMatchObject({x:at.x+3, y:at.y+2});
+      scene.system.destroy?.();
+    }
+  }
+});
+
+
+it.each(["parkland", "links", "desert"] as const)("distinguishes named trees and cacti from the %s fountain", theme => {
+  for (const plantId of ["parkland-specimen-tree", "links-windbreak", "desert-sculptural-cactus", undefined] as const) {
+    const item: Decoration = {kind:"ornamental_feature", x:7, y:8, rotation:0, origin:"player", plantId};
+    const scene = fixture();
+    scene.system.create!(snapshot(1, {course:course(theme,[item])}));
+    expect(scene.system.contentCount()).toBe(1);
+    if (!plantId) {
+      expect(scene.atlasCalls).toEqual([[theme,"high",theme+"_ornamental_feature"]]);
+    } else if (theme !== "desert" && plantId === "desert-sculptural-cactus") {
+      expect(scene.atlasCalls).toHaveLength(0);
+      expect(scene.graphics[0].stroke).toHaveBeenCalled();
+    } else {
+      expect(scene.atlasCalls[0][2]).toMatch(new RegExp("^"+theme+"_tree_"));
+      expect(scene.sprites[0].position).toMatchObject(worldToIso(7.5,8.5,2,0));
+      if (plantId === "links-windbreak" && theme === "links") expect(scene.sprites[0].anchor.x).toBeCloseTo(.1);
+    }
+    scene.system.destroy?.();
+    expect(scene.objects.children).toHaveLength(0);
+    expect(scene.decals.children).toHaveLength(0);
+  }
 });

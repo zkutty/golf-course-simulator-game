@@ -20,6 +20,7 @@ export const naturalFootLip = (width: number) => width * .145;
 const path = 0xb69f7e, shade = 0x4e4634, sun = 0xe2cf9e;
 const directions = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
 const turf = (t?: Terrain) => t === "fairway" || t === "rough" || t === "deep_rough";
+const dryGround = (t?: Terrain) => turf(t) || t === "waste_area" || t === "sand";
 const walk = (t?: Terrain) => t === "path" || turf(t);
 
 function segment(g: Graphics, a: Point, b: Point, color: number, width: number, alpha: number, rise = 0) {
@@ -48,13 +49,14 @@ export function propGround(snapshot: RenderSnapshot) {
   const high = graphicsQuality === "high";
   const gravel = course.theme === "desert" ? 0xcaab79 : course.theme === "links" ? 0xaba68c : path;
   const adjacent = (p: Point, kind: DecorationKind) => directions.filter(
-    d => occupied.get(index(p.x + d.x, p.y + d.y)) === kind && turf(surface(p.x + d.x, p.y + d.y)),
+    d => occupied.get(index(p.x + d.x, p.y + d.y)) === kind
+      && dryGround(surface(p.x, p.y)) && dryGround(surface(p.x + d.x, p.y + d.y)),
   );
 
   /** Keep contacts in world axes even when the billboard is mirrored. A landing
    * stops at the edge of a neighboring path instead of painting over its center. */
   function furnish(g: Graphics, item: Decoration, origin: Point) {
-    if (!turf(surface(item.x, item.y))) return;
+    if (!dryGround(surface(item.x, item.y))) return;
     const center = { x: item.x + .5, y: item.y + .5 };
     const project = (u: number, v: number) => {
       const p = at(center.x + u, center.y + v);
@@ -63,14 +65,15 @@ export function propGround(snapshot: RenderSnapshot) {
     const neighbors = (kind: DecorationKind) => adjacent(item, kind);
     const directPath = directions.find(d => surface(item.x + d.x, item.y + d.y) === "path");
     const seed = item.x * 83 + item.y * 43;
-    if (item.kind === "flower_bed") {
+    const specimen = item.kind === "ornamental_feature" && !!item.plantId;
+    if (item.kind === "flower_bed" || specimen) {
       // Push a narrow tongue of mulch into the next bed. The soil lip ends
       // inside that tongue, leaving the exposed sides scalloped.
-      const near = neighbors("flower_bed");
+      const near = specimen ? [] : neighbors("flower_bed");
       const ring = (scale: number) => Array.from({ length: low ? 16 : 36 }, (_, i) => {
         const t = Math.PI * 2 * i / (low ? 16 : 36);
         const x = Math.cos(t), y = Math.sin(t);
-        const r = (.555 + .032 * Math.sin(5 * t + seed) + .014 * Math.sin(9 * t)) * scale;
+        const r = ((specimen ? .42 : .555) + .032 * Math.sin(5 * t + seed) + .014 * Math.sin(9 * t)) * scale;
         const clamp = (v: number, dx: number, dy: number) => {
           const dir = Math.sign(v);
           if (near.some(d => d.x === dx * dir && d.y === dy * dir)) return Math.max(-.5, Math.min(.5, v * 1.4));
@@ -132,6 +135,34 @@ export function propGround(snapshot: RenderSnapshot) {
     }
   }
 
+  // Shadow graphics start three pixels right and two below tile centre.
+  // Use a dark contact under the foot and cast longer forms towards the
+  // same light-facing diagonal as the clubhouse. Never rotate the light.
+  function contact(g: Graphics, item: Decoration, width: number) {
+    const ink = course.theme === "desert" ? 0x4c331f : 0x19271d;
+    const lamp = item.kind === "lamp";
+    const radius = width * (lamp ? .1 : item.kind === "bin" ? .19 : .3);
+    g.ellipse(-3, 1, radius, radius * .36);
+    g.fill({ color: ink, alpha: .29 });
+    if (low) return;
+    if (lamp) {
+      segment(g, { x: -3, y: 0 }, { x: 13, y: 8 }, ink, 2.1, .32);
+      g.ellipse(13, 8, 3.1, 1.55);
+      g.fill({ color: ink, alpha: .28 });
+    } else if (item.kind === "tee_sign" || item.kind === "bench" || item.kind === "fence") {
+      const sign = item.rotation % 2 ? -1 : 1;
+      const r = width * .29;
+      const a = { x: -3 - r, y: 1 - sign*r*.39 };
+      const b = { x: -3 + r, y: 1 + sign*r*.39 };
+      const length = item.kind === "tee_sign" ? 9 : 5;
+      for (const p of [a, b]) {
+        segment(g, { x:p.x-1, y:p.y }, { x:p.x+1, y:p.y }, ink, 2.4, .38);
+        segment(g, p, { x: p.x + length, y: p.y + length*.56 }, ink, 2.5, .25);
+      }
+      segment(g, { x: a.x+length, y: a.y+length*.56 }, { x: b.x+length, y: b.y+length*.56 }, ink, 3, .22);
+    }
+  }
+
   function entrance(g: Graphics, building: Building, support: number) {
     const p = buildingEntrance(course, building);
     if (!walk(surface(p.x, p.y)) || occupied.has(index(p.x, p.y))) return;
@@ -159,7 +190,7 @@ export function propGround(snapshot: RenderSnapshot) {
   function banks(g: Graphics, tiles: Point[], timber: boolean) {
     for (const i of [0, tiles.length - 1]) {
       const p = tiles[i], next = tiles[i ? i - 1 : 1];
-      if (!next || !walk(surface(p.x, p.y))) continue;
+      if (!next || !(dryGround(surface(p.x, p.y)) || surface(p.x, p.y) === "path")) continue;
       const dx = p.x - next.x, dy = p.y - next.y;
       const pt = (r: number, s: number) => at(p.x+.5+r*dx-s*dy, p.y+.5+r*dy+s*dx);
       const end = surface(p.x,p.y) === "path" ? .08 : surface(p.x+dx,p.y+dy) === "path" ? .76 : .45;
@@ -181,10 +212,11 @@ export function propGround(snapshot: RenderSnapshot) {
     const cx = post.x + .5, cy = post.y + .5;
     const base = at(cx, cy);
     g.zIndex = isoDepth(cx, cy, surfaceHeightAt(cx, cy), rotation) + .05;
-    const timber = course.theme === "links" ? 0x897660 : 0x985d2e;
+    const timber = course.theme === "links" ? 0x897660 : course.theme === "desert" ? 0xab6f36 : 0x985d2e;
     function upright(p: Point) {
       shadow.ellipse(p.x, p.y, 5, 2.5);
       shadow.fill({ color: 0x51432c, alpha: .72 });
+      if (!low) segment(shadow, p, {x:p.x+4, y:p.y+2.25}, 0x302514, 3.6, .31);
       const cap = { x: p.x, y: p.y - 17 };
       segment(g, p, cap, 0x49311f, 5, 1);
       segment(g, p, cap, timber, 3.6, 1);
@@ -199,10 +231,10 @@ export function propGround(snapshot: RenderSnapshot) {
         segment(g, base, end, timber, 2.8, 1, h);
         if (!low) segment(g, base, end, 0xe8b982, .8, 1, h + 1);
       }
-      segment(shadow, base, end, 0x302514, 3, .24);
+      segment(shadow, {x:base.x+3,y:base.y+1.7}, {x:end.x+3,y:end.y+1.7}, 0x302514, 3, .24);
     }
     upright(base);
     g.eventMode = shadow.eventMode = "none";
   }
-  return { furnish, banks, entrance, adjacent, fence };
+  return { furnish, contact, banks, entrance, adjacent, fence };
 }

@@ -1,3 +1,4 @@
+import { arrivalPalette } from "./arrivalMaterials";
 import type { Graphics } from "pixi.js";
 import { buildingTiles } from "../../../game/models/buildings";
 import { decorationTiles } from "../../../game/models/siteOccupancy";
@@ -33,6 +34,7 @@ export function arrivalClearance(course: Course, source: PropertyAsset) {
 export function drawArrivalGate(g: Graphics, snapshot: RenderSnapshot, road: PropertyAsset, start: Section) {
   const { course } = snapshot;
   const clear = arrivalClearance(course, road);
+  const palette = arrivalPalette(course.theme);
   const at = (forward: number, side: number, rise = 0) => {
     const p = groundPoint(snapshot, shift(start, forward, side));
     return { x: p.x, y: p.y - rise };
@@ -80,16 +82,18 @@ export function drawArrivalGate(g: Graphics, snapshot: RenderSnapshot, road: Pro
       const sign = (d: number, h: number) => at(1, d * side, h);
       for (const d of [1.68, 2.98]) line(g, sign(d,0), sign(d,31), 4, 0x624a2b);
       face(g, [sign(1.51,10),sign(3.15,10),sign(3.15,32),sign(1.51,32)], 0xe1c789);
-      face(g, [sign(1.56,12),sign(3.1,12),sign(3.1,30),sign(1.56,30)], 0x1b4033);
+      face(g, [sign(1.56,12),sign(3.1,12),sign(3.1,30),sign(1.56,30)], palette.sign);
       line(g, sign(2.75,16), sign(2.75,27), 1.7, 0xfff2b7);
       face(g, [sign(2.75,27),sign(3.01,25),sign(2.75,22)], 0xe9ae46);
       line(g, sign(2.46,21), sign(1.76,21), 2, 0xffedb7);
       face(g, [sign(1.68,21),sign(1.96,26),sign(1.96,16)], 0xffedb7);
       signed = true;
     }
+    const shadow = groundPoint(snapshot,base,elevation);
+    line(g,shadow,{x:shadow.x+16,y:shadow.y+7},12,0x35291e,.32);
     stone(.22, 0, 4, 0x9b8158, 0x59432b, 0xd6b885);
     for (let i = 0; i < 5; i++) {
-      stone(.17, 4 + i*4, 7.8 + i*4, i%2 ? 0xc6af88 : 0xd3bb99, 0x897257, 0x78624b);
+      stone(.17, 4 + i*4, 7.8 + i*4, palette.stone[0] - (i%2 ? 0x090907 : 0), palette.stone[1], palette.stone[2]);
     }
     stone(.22, 24, 27, 0xd9bc8b, 0x9c8561, 0xf3deb2);
     stone(.12, 27, 30, 0x382f23, 0x222819, 0x67542b);
