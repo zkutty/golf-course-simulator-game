@@ -484,8 +484,8 @@ function TerrainPercentages({ composition }: { composition: TerrainComposition }
     { key: "waste_area", label: "designDock.terrain.wasteArea" },
     { key: "water", label: "designDock.terrain.water" },
     { key: "wetland", label: "designDock.terrain.wetland" },
-    { key: "green", label: "designDock.terrain.green" },
-    { key: "tee", label: "designDock.terrain.tee" },
+    { key: "green", label: "terrain.green" },
+    { key: "tee", label: "terrain.tee" },
     { key: "path", label: "designDock.terrain.path" },
   ];
 

@@ -552,7 +552,7 @@ export function HUD(props: {
                       : translateCurrent(holeDef?.tee || draftTee ? "designStudio.draft" : "localHole.empty") }} />
                 </strong>
                 <select aria-label={translateCurrent("designStudio.holeSelect")} value={activeHoleIndex} onChange={event => setActiveHoleIndex(Number(event.target.value))}>
-                  {course.holes.map((hole, index) => <option key={hole.id} value={index}>{index + 1} · {translateCurrent(hole.tee && hole.green ? "localHole.built" : "localHole.empty")}</option>)}
+                  {course.holes.map((hole, index) => <option key={hole.id ? `hole-${hole.id}` : `slot-${index}`} value={index}>{index + 1} · {translateCurrent(hole.tee && hole.green ? "localHole.built" : "localHole.empty")}</option>)}
                 </select>
               </div>
               <div className="cc-studio-marker-actions" data-tutorial-target="hole-wizard">
