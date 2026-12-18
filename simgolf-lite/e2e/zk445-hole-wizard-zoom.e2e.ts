@@ -44,6 +44,7 @@ test("manual zoom remains stable in the hole editor", async ({ page }, testInfo)
   }).toBe("M23 Course Standards Club");
 
   await page.getByRole("button", { name: "Exit", exact: true }).click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   await expect(page.getByRole("button", { name: "Fit", exact: true })).toBeVisible();
 
