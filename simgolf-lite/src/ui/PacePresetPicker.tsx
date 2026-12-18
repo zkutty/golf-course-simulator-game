@@ -29,7 +29,7 @@ const COMPENSATION: Record<CourseOperations["compensationPolicy"], MessageKey> =
 const MENU: Record<CourseOperations["beverage"]["menu"], MessageKey> = {
   off: "common.off", refreshments: "live.pace.refreshments", beer_wine: "live.pace.beerWine",
 };
-type Setting = Exclude<keyof CourseOperations, "beverage"> | `beverage.${keyof CourseOperations["beverage"]}`;
+type Setting = Exclude<keyof CourseOperations, "beverage" | "starterSpacing"> | `beverage.${keyof CourseOperations["beverage"]}`;
 type PreviewRow = { label: MessageKey; value: string | number };
 
 function previewRows(operations: CourseOperations): Record<Setting, PreviewRow> {
@@ -82,6 +82,7 @@ export function PacePresetPicker(props: { currentPreset?: PacePreset; onApply?: 
       onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } }}>
       <h3 ref={heading} tabIndex={-1} id={`${id}-title`}>{translateCurrent("pacePreview.title", { preset: translateCurrent(`live.pace.preset.${selected}`) })}</h3>
       <p id={`${id}-warning`}>{translateCurrent("pacePreview.warning")}</p>
+      {selected !== "brisk" && <p>{translateCurrent("sheet.preset")}</p>}
       <dl>{Object.entries(previewRows(PACE_PRESETS[selected])).map(([setting, row]) => <div key={setting} data-setting={setting}>
         <dt>{translateCurrent(row.label)}</dt><dd>{row.value}</dd>
       </div>)}</dl>

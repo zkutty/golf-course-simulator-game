@@ -1,4 +1,5 @@
-import { ballTerrainAt } from "../geometry/bunkerContact";
+import { ballTerrainAt, type BallCourse } from "../geometry/bunkerContact";
+import { onTreeRough } from "../geometry/treeFootprint";
 import { capturesPutt } from "./cup";
 import type { AuthoritativeFlightGeometryV1, RetainedFlightResolutionV1 } from "../rules/obstacleCollision";
 import type { ClubImpactV1 } from "../rules/shotStyles";
@@ -84,6 +85,7 @@ export interface FrozenGreenRolloutCourse extends Pick<
   GreenCourseCarrier,
   "width" | "height" | "tiles" | "elevations" | "greenSurface" | "greenProgram" | "greenLocalState"
 > {
+  obstacles?: BallCourse["obstacles"];
   holes: readonly Pick<Hole, "id" | "green">[];
 }
 
@@ -320,12 +322,13 @@ function legacyWeatherRollMultiplier(kind: string): number {
   return 1;
 }
 
-function lineTouchesGreen(course: FrozenGreenRolloutCourse, from: Point, direction: Point, distanceTiles: number, includeSand = false): boolean {
+function lineTouchesGreen(course: FrozenGreenRolloutCourse, from: Point, direction: Point, distanceTiles: number, includeOtherContact = false): boolean {
   const samples = Math.min(96, Math.max(1, Math.ceil(distanceTiles * 4)));
   for (let index = 0; index <= samples; index++) {
     const distance = distanceTiles * index / samples;
-    const terrain = terrainAt(course, { x: from.x + direction.x * distance, y: from.y + direction.y * distance });
-    if (terrain === "green" || (includeSand && terrain === "sand")) return true;
+    const point = { x: from.x + direction.x * distance, y: from.y + direction.y * distance };
+    const terrain = terrainAt(course, point);
+    if (terrain === "green" || (includeOtherContact && (terrain === "sand" || (terrain === "rough" && onTreeRough(course, point))))) return true;
   }
   return false;
 }
@@ -449,6 +452,7 @@ export function createGreenRolloutContext(course: FrozenGreenRolloutCourse): {
     width: course.width,
     height: course.height,
     tiles: course.tiles.slice(),
+    obstacles: course.obstacles?.map(({ x, y, type }) => ({ x, y, type })),
     elevations: course.elevations?.slice(),
     holes: course.holes.map((hole) => ({ id: hole.id, green: hole.green ? { ...hole.green } : null })),
   };
@@ -502,8 +506,8 @@ function resolvePreparedGreenRollout(input: ResolveGreenRolloutInput, prepared: 
   let workloadCapped = false;
   const fineInteraction = Boolean(input.impact) || initialTerrain === "green"
     || lineTouchesGreen(input.course, landing, direction, legacyRequestedTiles, true);
-  // Keep the legacy line off greens and bunkers. A green or sand crossing
-  // needs timed samples so the local material can slow the ball.
+  // Greens, bunker contours and tree beds need timed samples so the
+  // local material can slow the ball within a tile.
   if (!fineInteraction) {
     rest = roundedPoint({
       x: landing.x + direction.x * legacyRequestedTiles,

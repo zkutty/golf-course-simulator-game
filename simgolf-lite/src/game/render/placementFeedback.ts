@@ -5,6 +5,7 @@ import { naturalFeatureInstallationQuote } from "../models/plantRegistry";
 import { nearbyPinForTree } from "../models/treeSiting";
 import { isOwnedTile } from "../estate/estate";
 import { isWaterHazard } from "../models/terrainRules";
+import { treeBeds, type TreeBed } from "../geometry/treeFootprint";
 import { isConcessionUnlocked, isObstacleUnlocked } from "../progression/progression";
 import { pickNaturalProp, isCultivatedNaturalProp } from "./naturalProps";
 import type { Footprint } from "./objectPlacement";
@@ -31,6 +32,7 @@ export interface PlacementFeedback {
   cost: number;
   valid: boolean;
   nearbyPin?: ReturnType<typeof nearbyPinForTree>;
+  treeBed?: TreeBed;
 }
 export type PlacementReceipt = Point & { cost: number; at: number };
 
@@ -71,6 +73,10 @@ export function placementFeedback(course: Course, { x, y }: Point, context: Plac
   const { variant, scale } = pickNaturalProp({ theme: course.theme, runSeed: context.seed, obstacle, terrain,
     elevation: course.elevations[index] ?? 0, nearWater, cultivated: isCultivatedNaturalProp(obstacle, course.buildings ?? []) });
   const valid = isOwnedTile(course, x, y) && !isWaterHazard(terrain) && isObstacleUnlocked(obstacle.type, reputation) && cash >= cost;
+  const treeBed = valid && obstacle.type === "tree" && terrain === "fairway"
+    ? treeBeds({ ...course, obstacles: [...course.obstacles.filter((other) => other.type === "tree"
+      && Math.abs(other.x - x) <= 1 && Math.abs(other.y - y) <= 1), obstacle] }).get(index)
+    : undefined;
   return { fp: { x, y, w: 1, d: 1 }, frame: variant.frame, width: .72 * scale, anchor: variant.anchor, flip: false, cost,
-    valid, nearbyPin: valid && obstacle.type === "tree" ? nearbyPinForTree(course, obstacle) : undefined };
+    valid, treeBed, nearbyPin: valid && obstacle.type === "tree" ? nearbyPinForTree(course, obstacle) : undefined };
 }

@@ -1,6 +1,7 @@
-import type { Course, Hole } from "../models/types";
+import type { Course, Hole, Terrain } from "../models/types";
 import { sampleLine } from "../sim/holes";
 import { scoreHole } from "../sim/holes";
+import { treeCareTiles } from "../geometry/treeFootprint";
 
 export interface TerrainComposition {
   fairway: number;
@@ -30,7 +31,8 @@ export interface HoleTerrainStats {
 function computeHoleAreaComposition(
   course: Course,
   hole: Hole,
-  holeIndex: number
+  holeIndex: number,
+  tiles: readonly Terrain[],
 ): TerrainComposition {
   if (!hole.tee || !hole.green) {
     return {
@@ -94,7 +96,7 @@ function computeHoleAreaComposition(
   for (let y = bboxMinY; y <= bboxMaxY; y++) {
     for (let x = bboxMinX; x <= bboxMaxX; x++) {
       const idx = y * course.width + x;
-      const terrain = course.tiles[idx];
+      const terrain = tiles[idx];
       if (terrain in counts) {
         counts[terrain as keyof TerrainComposition]++;
       } else {
@@ -114,7 +116,7 @@ function computeHoleAreaComposition(
 function computeCorridorComposition(
   course: Course,
   hole: Hole,
-  _holeIndex: number
+  tiles: readonly Terrain[],
 ): TerrainComposition {
   if (!hole.tee || !hole.green) {
     return {
@@ -177,7 +179,7 @@ function computeCorridorComposition(
   for (const key of corridorPoints) {
     const [x, y] = key.split(",").map(Number);
     const idx = y * course.width + x;
-    const terrain = course.tiles[idx];
+    const terrain = tiles[idx];
     if (terrain in counts) {
       counts[terrain as keyof TerrainComposition]++;
     } else {
@@ -197,8 +199,9 @@ export function computeHoleTerrainStats(
   hole: Hole,
   holeIndex: number
 ): HoleTerrainStats {
+  const tiles = treeCareTiles(course);
   return {
-    total: computeHoleAreaComposition(course, hole, holeIndex),
-    corridor: computeCorridorComposition(course, hole, holeIndex),
+    total: computeHoleAreaComposition(course, hole, holeIndex, tiles),
+    corridor: computeCorridorComposition(course, hole, tiles),
   };
 }

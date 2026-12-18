@@ -89,12 +89,17 @@ function compareNumber(a: number, b: number): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function validateSnapshot(snapshot: PenaltyRulesSnapshot): RulesGeometryResult<{
+type MapSize = {
   width: number;
   height: number;
   cells: number;
   componentCount: number;
-}> {
+};
+const validatedMaps = new WeakMap<PenaltyRulesSnapshot, MapSize>();
+
+function validateSnapshot(snapshot: PenaltyRulesSnapshot): RulesGeometryResult<MapSize> {
+  const known = validatedMaps.get(snapshot);
+  if (known) return success(known);
   if (typeof snapshot !== "object" || snapshot === null) {
     return failure("invalid-map", "snapshot", "A decoded controlled-round snapshot is required.");
   }
@@ -169,7 +174,11 @@ function validateSnapshot(snapshot: PenaltyRulesSnapshot): RulesGeometryResult<{
   ) {
     return failure("invalid-map", "snapshot.penaltyComponents", "Component IDs must use the snapshot's four-connected row-major vocabulary.");
   }
-  return success({ width, height, cells, componentCount });
+  const size = { width, height, cells, componentCount };
+  if (Object.isFrozen(snapshot) && Object.isFrozen(snapshot.inBounds)
+    && Object.isFrozen(snapshot.penaltyComponents) && Object.isFrozen(snapshot.components)
+    && snapshot.components.every(Object.isFrozen)) validatedMaps.set(snapshot, size);
+  return success(size);
 }
 
 function validatePoints(

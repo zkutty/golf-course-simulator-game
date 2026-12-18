@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { courseNotice, pendingCourseMilestone } from "./courseNotice";
+import type { Course } from "../models/types";
+import { constructionMilestone, courseNotice, pendingCourseMilestone } from "./courseNotice";
 
 describe("course notice order", () => {
   const crowded = {
@@ -34,4 +35,30 @@ describe("course notice order", () => {
     expect(pendingCourseMilestone([9], true, true)).toBeUndefined();
     expect(pendingCourseMilestone([3, 6], false, false)).toBe(3);
   });
+});
+
+function property(count: number): Course {
+  const width = 60, height = 40;
+  const tiles: Course["tiles"] = Array(width * height).fill("fairway");
+  const holes = Array.from({ length: count }, (_, i) => {
+    const y = 2 + 4 * i;
+    tiles[y * width + 4] = "tee";
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) tiles[(y + dy) * width + 30 + dx] = "green";
+    return { id: String(i), tee: { x: 4, y }, green: { x: 30, y }, parMode: "AUTO" as const };
+  });
+  return { width, height, name: "Meadows", holes, tiles, elevations: tiles.map(() => 0),
+    condition: 1, yardsPerTile: 10, baseGreenFee: 60, buildings: [], obstacles: [] };
+}
+
+it("recognizes newly playable holes six through nine once and defers to a club story", () => {
+  for (const count of [6, 7, 8, 9] as const) {
+    const before = property(count - 1), after = property(count);
+    expect(constructionMilestone(before, after, 0)?.milestone).toBe(count);
+    expect(constructionMilestone(before, after, count)?.milestone ?? null).toBeNull();
+    expect(constructionMilestone(after, { ...after }, 0)?.milestone ?? null).toBeNull();
+    const context = { milestone: count, inspecting: false, achievement: true, teeOffer: true, placingMarker: false, advisor: null };
+    expect(courseNotice({ ...context, blocked: true })).toBeNull();
+    expect(courseNotice({ ...context, blocked: false })).toBe("milestone");
+  }
+  expect(pendingCourseMilestone([6, 7, 8, 9], true, false)).toBe(9);
 });

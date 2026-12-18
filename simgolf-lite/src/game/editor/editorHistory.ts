@@ -14,6 +14,8 @@ export type EditorEditSnapshot = Pick<GameState, "course" | "world"> & {
   // An edit can be followed by a grant or a public fee before Undo.
   // Keep the reversible cash movement separate from those transactions.
   editCash?: number;
+  /** Immutable post-stroke snapshot for a private replay, never serialized. */
+  afterPaint?: GameState["course"];
 };
 
 export interface EditorEditHistory {
@@ -46,6 +48,7 @@ export function recordEditorEdit(
   if (next === previous || !UNDOABLE_EDITOR_ACTIONS.has(action.type)) return history;
   return {
     undo: append(history.undo, { course: previous.course, world: previous.world, capital,
+      ...((action.type === "PAINT_TILES" || action.type === "EDIT_SURFACE_FEATURE") ? { afterPaint: next.course } : {}),
       ...(["PLACE_HOLE", "PAINT_TILES", "EDIT_SURFACE_FEATURE", "MOVE_TEE", "MOVE_GREEN"].includes(action.type)
         ? { editCash: previous.world.cash - next.world.cash } : {}),
     }),
@@ -69,7 +72,7 @@ export function undoEditorEdit(
     snapshot: restoreEdit(snapshot, current),
     history: {
       undo: history.undo.slice(0, -1),
-      redo: append(history.redo, { course: current.course, world: current.world, capital, editCash: snapshot.editCash === undefined ? undefined : -snapshot.editCash }),
+      redo: append(history.redo, { afterPaint: snapshot.afterPaint, course: current.course, world: current.world, capital, editCash: snapshot.editCash === undefined ? undefined : -snapshot.editCash }),
     },
   };
 }
@@ -84,7 +87,7 @@ export function redoEditorEdit(
   return {
     snapshot: restoreEdit(snapshot, current),
     history: {
-      undo: append(history.undo, { course: current.course, world: current.world, capital, editCash: snapshot.editCash === undefined ? undefined : -snapshot.editCash }),
+      undo: append(history.undo, { afterPaint: snapshot.afterPaint, course: current.course, world: current.world, capital, editCash: snapshot.editCash === undefined ? undefined : -snapshot.editCash }),
       redo: history.redo.slice(0, -1),
     },
   };

@@ -22,6 +22,7 @@ export function normalizeOperations(raw?: Partial<CourseOperations>): CourseOper
     ...base,
     ...raw,
     preset,
+    starterSpacing: raw?.starterSpacing === "manual" || raw?.starterSpacing === "adaptive" ? raw.starterSpacing : undefined,
     teeIntervalMinutes: Math.max(7, Math.min(15, Math.round(raw?.teeIntervalMinutes ?? base.teeIntervalMinutes))),
     maxGroupSize,
     starterGapEveryGroups: Math.max(0, Math.min(12, Math.round(raw?.starterGapEveryGroups ?? base.starterGapEveryGroups))),

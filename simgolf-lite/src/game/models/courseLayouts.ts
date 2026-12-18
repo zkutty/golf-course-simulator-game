@@ -1,3 +1,4 @@
+import { normalizeGreenFee } from "./greenFee";
 import type { Course, CourseLayout, Hole } from "./types";
 import { scoreCourseHoles } from "../sim/holes";
 import { normalizeOperations } from "./courseOperations";
@@ -106,7 +107,7 @@ export function normalizeCourseLayouts(input: Course): Course {
       publishedHoleIds,
       roundLength: raw.roundLength === 18 ? 18 : 9,
       state: raw.state === "closed" ? "closed" : "open",
-      greenFee: Number.isFinite(raw.greenFee) ? Math.max(0, Math.round(raw.greenFee)) : input.baseGreenFee,
+      greenFee: normalizeGreenFee(raw.greenFee, normalizeGreenFee(input.baseGreenFee)),
       operations: normalizeOperations(raw.operations),
       legacyPartial: raw.legacyPartial === true || undefined,
     });
@@ -120,7 +121,7 @@ export function normalizeCourseLayouts(input: Course): Course {
       publishedHoleIds: all,
       roundLength: all.length >= 18 ? 18 : 9,
       state: "open",
-      greenFee: input.baseGreenFee,
+      greenFee: normalizeGreenFee(input.baseGreenFee),
       operations: normalizeOperations(),
       legacyPartial: all.length !== 9 && all.length !== 18 ? true : undefined,
     });
@@ -252,7 +253,7 @@ export function updateLayout(course: Course, courseId: string, patch: Partial<Pi
     ...layout,
     ...(patch.name != null ? { name: patch.name.trim() || layout.name } : {}),
     ...(patch.state != null ? { state: patch.state } : {}),
-    ...(patch.greenFee != null ? { greenFee: Math.max(0, Math.round(patch.greenFee)) } : {}),
+    ...(patch.greenFee != null ? { greenFee: normalizeGreenFee(patch.greenFee, layout.greenFee) } : {}),
     ...(patch.operations != null ? { operations: normalizeOperations(patch.operations) } : {}),
     ...(patch.draftHoleIds != null ? { draftHoleIds: [...new Set(patch.draftHoleIds.filter((id) => validIds.has(id)))] } : {}),
   });

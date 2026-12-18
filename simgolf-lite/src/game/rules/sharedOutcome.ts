@@ -1,3 +1,4 @@
+import { ballTerrainAt } from "../geometry/bunkerContact";
 import { isPlayableShotLie } from "./shotEffects";
 import type { ClubImpactV1 } from "./shotStyles";
 import type { Point } from "../models/types";
@@ -173,6 +174,34 @@ function wrongGreen(tiles: readonly string[], width: number, rest: Point, pin: P
   return holes.some(h => cells.has(cell(h.pin)));
 }
 
+// Candidate shots share the same immutable round map. Keep derived data
+// out of the save and let it expire with the round. A shallow freeze is
+// insufficient because a changed classification can change the ruling.
+type ShotRules = { snapshot: ControlledRoundSnapshotV2; geometry: PenaltyRulesSnapshot };
+const roundMaps = new WeakMap<object, ShotRules>();
+
+function rulesForShot(value: unknown): ShotRules | null {
+  if (!value || typeof value !== "object") return null;
+  const cached = roundMaps.get(value);
+  if (cached) return cached;
+  const decoded = decodeControlledRoundSnapshotV2(value);
+  if (!decoded.ok) return null;
+  const { snapshot, inBounds, penaltyComponents, components } = decoded.value;
+  const geometry = { width: snapshot.width, height: snapshot.height, inBounds, penaltyComponents, components };
+  const rules = { snapshot, geometry };
+  const holes = (value as ControlledRoundSnapshotV2).holeClassifications;
+  if (Object.isFrozen(value) && Object.isFrozen(holes)
+    && holes.every(h => Object.isFrozen(h) && Object.isFrozen(h.red) && Object.isFrozen(h.yellow))) {
+    Object.freeze(inBounds);
+    Object.freeze(penaltyComponents);
+    for (const component of components) Object.freeze(component);
+    Object.freeze(components);
+    Object.freeze(geometry);
+    roundMaps.set(value, rules);
+  }
+  return rules;
+}
+
 /** Resolve the frozen map and relief contract without throwing on old saves. */
 export function resolveSharedRules(args: {
   rulesSnapshot?: unknown;
@@ -203,17 +232,11 @@ export function resolveSharedRules(args: {
     };
   };
 
-  const decoded = decodeControlledRoundSnapshotV2(args.rulesSnapshot);
-  if (!decoded.ok) return fallback();
-  const classification = holeClassification(decoded.value.snapshot, args.holeId);
+  const map = rulesForShot(args.rulesSnapshot);
+  if (!map) return fallback();
+  const classification = holeClassification(map.snapshot, args.holeId);
   if (!classification) return fallback();
-  const rulesSnapshot: PenaltyRulesSnapshot = {
-    width: decoded.value.snapshot.width,
-    height: decoded.value.snapshot.height,
-    inBounds: decoded.value.inBounds,
-    penaltyComponents: decoded.value.penaltyComponents,
-    components: decoded.value.components,
-  };
+  const rulesSnapshot = map.geometry;
   const derived = deriveShotRuling({
     snapshot: rulesSnapshot,
     holeClassification: classification,
@@ -228,8 +251,15 @@ export function resolveSharedRules(args: {
     : [];
   const tileAt = (p: Point) => args.tiles?.[Math.floor(p.y) * rulesSnapshot.width + Math.floor(p.x)];
   const surface = tileAt(args.physicalRest);
-  const otherGreen = surface === "green" && args.tiles && args.holes
-    && wrongGreen(args.tiles, rulesSnapshot.width, args.physicalRest, args.hole, args.holes);
+  // A ball beyond the curved lip can sit on the adjoining green while its
+  // rules cell still says sand. Use the same surface as the next shot, and
+  // only project the cell for the connectivity check. Relief starts at rest.
+  const greenLip = surface === "sand" && args.tiles && args.holes
+    && args.holes.length > 1 && ballTerrainAt({ tiles: args.tiles, width: rulesSnapshot.width,
+      height: rulesSnapshot.height }, args.physicalRest) === "green";
+  const otherGreen = (surface === "green" || greenLip) && args.tiles && args.holes && wrongGreen(args.tiles, rulesSnapshot.width,
+    greenLip ? { x: args.physicalRest.x + .5, y: args.physicalRest.y + .5 } : args.physicalRest,
+    args.hole, args.holes);
   const relief = ruling.status === "in_play" && args.tiles && (surface === "path" || otherGreen)
     ? freeDrop(otherGreen ? "wrong_green_drop" : "path_drop", rulesSnapshot, args.tiles,
       args.physicalRest, args.hole, args.yardsPerTile ?? 1)

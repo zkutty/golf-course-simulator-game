@@ -1,0 +1,57 @@
+import { applySystemControlCommand } from "../experience/systemControl";
+import { activeCourseLayout, courseForLayout, updateLayout } from "../models/courseLayouts";
+import type { Course, World } from "../models/types";
+import { greenFeePolicy } from "../seasons/seasons";
+import { LIVE } from "./liveConfig";
+import { courseOperations, groupTimeParMinutes } from "./pace";
+import { createLiveState } from "./simulation";
+import { starterSheetPolicy } from "./spawn";
+
+export type SpacingDraft = "adaptive" | number;
+
+/** Dry-run the same public booking path as day open. No active state is passed
+ * in or replaced. Finishes use recent durations or a rough route estimate. */
+export function previewTeeSheet(course: Course, world: World, dayIndex: number,
+  publicThreeHoleOperation: boolean, draft?: SpacingDraft) {
+  const layout = activeCourseLayout(course);
+  const current = courseOperations(course, layout.id);
+  if (draft === "adaptive") {
+    world = applySystemControlCommand(world, { type: "RETURN_SYSTEM_TO_PROFILE", system: "pace" }).world;
+  }
+  if (draft != null) {
+    course = updateLayout(course, layout.id, { operations: draft === "adaptive"
+      ? { ...current, starterSpacing: "adaptive" }
+      : { ...current, teeIntervalMinutes: draft, starterSpacing: "manual" } });
+  }
+  const view = courseForLayout(course, layout.id);
+  const { adaptive, eligible, automated, previous, clearance, measured, operations, built } = starterSheetPolicy(view, world);
+  const day = createLiveState(course, world, dayIndex, { tutorialThreeHolePreview: publicThreeHoleOperation });
+  const starts = day.tournament ? [] : (day.groups ?? [])
+    .filter(group => group.courseId === layout.id && group.bookedAt <= operations.lastTeeMinute)
+    .map(group => group.bookedAt);
+  const last = starts.at(-1);
+  const duration = previous?.p90DurationMinutes || (eligible
+    ? built * clearance : groupTimeParMinutes(built, operations.maxGroupSize, operations));
+  const finish = last == null ? undefined : Math.round(last + duration);
+  const averageGap = last != null && starts.length > 1 ? (last - starts[0]) / (starts.length - 1) : undefined;
+  const estimatedClearance = eligible ? clearance : measured;
+  return {
+    adaptive, eligible, automated, starts, last, finish,
+    tournament: !!day.tournament, interval: operations.teeIntervalMinutes,
+    clearance: estimatedClearance == null ? undefined : Math.round(estimatedClearance),
+    backlog: averageGap != null && estimatedClearance != null && averageGap < estimatedClearance * .9,
+    late: finish != null && finish > LIVE.day.closeMinute,
+    strict: operations.daylightPolicy === "strict_sunset",
+  };
+}
+
+/** Project the next unbooked day at current course condition and pace history.
+ * Apply the charter quote before sampling demand, including across Sundays. */
+export function previewNextSheet(course: Course, world: World, dayIndex: number,
+  publicThreeHoleOperation: boolean, draft?: SpacingDraft) {
+  const layout = activeCourseLayout(course);
+  const fee = greenFeePolicy(course, world, layout).next;
+  const nextCourse = fee === layout.greenFee ? course : updateLayout(course, layout.id, { greenFee: fee });
+  const nextWorld = dayIndex === 6 ? { ...world, week: world.week + 1 } : world;
+  return previewTeeSheet(nextCourse, nextWorld, (dayIndex + 1) % 7, publicThreeHoleOperation, draft);
+}

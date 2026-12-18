@@ -22,7 +22,11 @@ describe("ZK-813 current modern physical stream", () => {
     expect(first.rows).toHaveLength(9);
     expect(first.campaign).toMatchObject({ chapterCount: 6, phaseEvidenceCount: 18, serializedReceipts: 6 });
     expect(first.longSession.uninterruptedHash).toBe(first.longSession.resumedHash);
-    expect(first.determinismHash).toMatch(/^[0-9a-f]{8}$/);
+    // The current replay includes the premium North Course, tree lies
+    // and live recovery decisions. Only the eight-day simulation changes
+    // when combining these rules. Profile and campaign checks stay exact.
+    expect(first.longSession.uninterruptedHash).toBe("9aa24d86");
+    expect(first.determinismHash).toBe("0944689b");
     expect(replay).toEqual(first);
   });
 

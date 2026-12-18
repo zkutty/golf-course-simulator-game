@@ -5,9 +5,11 @@ import { applyAction } from "../core/reducer";
 import { terrainCostMult } from "../game/balance/difficulty";
 import { emptyEditorEditHistory, recordEditorEdit, redoEditorEdit, undoEditorEdit } from "../game/editor/editorHistory";
 import { createNewGame } from "../game/gen/newGame";
-import { DEFAULT_STATE } from "../game/gameState";
+import { DEFAULT_STATE, type GameState } from "../game/gameState";
+import { treeBeds, treeCareTiles } from "../game/geometry/treeFootprint";
 import { naturalFeatureRemovalQuote } from "../game/models/plantRegistry";
-import type { Course, Obstacle } from "../game/models/types";
+import { computeTerrainChangeCost } from "../game/models/terrainEconomics";
+import type { Course, Obstacle, Terrain } from "../game/models/types";
 import { starterPropertyCourse } from "../game/property/property";
 import { CURRENT_SAVE_SCHEMA_VERSION, parseSaveText, payloadForPersistence } from "../utils/save";
 import { GreenTreeReview } from "./GreenTreeReview";
@@ -197,6 +199,53 @@ describe("green-side tree review", () => {
     const html = renderToStaticMarkup(<GreenTreeReview course={{ ...course, obstacles: [planted] }} pin={pin} onRemoveTree={() => undefined} />);
     expect(html).toContain("Player planted");
     expect(html).toContain("refund");
+  });
+
+  it("reads derived rough after reload and undo, and restores the last paint when the tree goes", () => {
+    const state = fixture();
+    const at = { x: 96, y: 61 };
+    const index = at.y * state.course.width + at.x;
+    const costMult = terrainCostMult(state.world.economicPressure ?? "balanced");
+    const paint = (before: GameState, terrain: Terrain) => applyAction(before, {
+      type: "PAINT_TILES", tiles: [{ ...at, terrain }],
+    });
+    const markup = (course: Course) => renderToStaticMarkup(<GreenTreeReview course={course} pin={pin} />);
+
+    const initial = paint({ ...state, world: { ...state.world, reputation: 100 } }, "fairway");
+    const planted = applyAction(initial, { type: "PLACE_OBSTACLE", ...at, obstacleType: "tree" });
+    expect(markup(planted.course)).toContain("Rough lie under tree");
+    expect(planted.course.tiles[index]).toBe("fairway");
+    expect(treeCareTiles(planted.course)[index]).toBe("rough");
+
+    const sand = paint(planted, "sand");
+    expect(sand.world.cash).toBeCloseTo(planted.world.cash - computeTerrainChangeCost("fairway", "sand", costMult, "parkland").net);
+    expect(sand.course.obstacles).toEqual(planted.course.obstacles);
+    expect(treeCareTiles(sand.course)[index]).toBe("sand");
+    expect(markup(sand.course)).not.toContain("Rough lie under tree");
+
+    const restoredFairway = paint(sand, "fairway");
+    expect(treeBeds(restoredFairway.course).get(index)).toEqual(treeBeds(planted.course).get(index));
+    const saved = payloadForPersistence({ course: restoredFairway.course, world: restoredFairway.world, history: [] });
+    const loaded = parseSaveText(JSON.stringify({ schemaVersion: CURRENT_SAVE_SCHEMA_VERSION, savedAt: 123, ...saved }));
+    if (!loaded.ok) throw new Error(JSON.stringify(loaded.error));
+    expect(loaded.payload.course.tiles[index]).toBe("fairway");
+    expect(treeCareTiles(loaded.payload.course)[index]).toBe("rough");
+    expect(treeBeds(loaded.payload.course).get(index)).toEqual(treeBeds(restoredFairway.course).get(index));
+    expect(markup(loaded.payload.course)).toContain("Rough lie under tree");
+
+    const before = { ...restoredFairway, course: loaded.payload.course, world: loaded.payload.world };
+    const remove = { type: "REMOVE_OBSTACLE" as const, ...at };
+    const after = applyAction(before, remove);
+    expect(after.course.tiles).toBe(before.course.tiles);
+    expect(treeCareTiles(after.course)[index]).toBe("fairway");
+    expect(markup(after.course)).not.toContain("Rough lie under tree");
+    const history = recordEditorEdit(emptyEditorEditHistory(), before, after, capital, remove);
+    const undone = undoEditorEdit(history, after, capital)!;
+    expect(treeCareTiles(undone.snapshot.course)[index]).toBe("rough");
+    expect(undone.snapshot.world.cash).toBe(before.world.cash);
+    const redone = redoEditorEdit(undone.history, undone.snapshot, capital)!;
+    expect(treeCareTiles(redone.snapshot.course)[index]).toBe("fairway");
+    expect(redone.snapshot.world.cash).toBe(after.world.cash);
   });
 
   it("can move the pin on existing green terrain without removing trees or spending money", () => {

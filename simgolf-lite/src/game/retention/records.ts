@@ -1,4 +1,5 @@
-import type { WeekResult } from "../models/types";
+import { capturePublicShot } from "./publicShot";
+import type { Course, WeekResult } from "../models/types";
 import type { CompletedRound, CourseRecords, GolferHallEntry } from "./types";
 
 export const HISTORY_POINT_BYTES = 6 * 8;
@@ -25,7 +26,7 @@ function hallEntry(records: CourseRecords, round: CompletedRound): GolferHallEnt
   return existing ?? { golferName: round.golferName, golferId: round.golferId, archetype: round.archetype, rounds: 0, bestToPar: Number.POSITIVE_INFINITY, aces: 0 };
 }
 
-export function recordCompletedRound(records: CourseRecords, round: CompletedRound, week: number): { records: CourseRecords; aceHoles: number[]; courseRecord: boolean } {
+export function recordCompletedRound(records: CourseRecords, round: CompletedRound, week: number, visit?: { course: Course; day: number }): { records: CourseRecords; aceHoles: number[]; courseRecord: boolean } {
   const next: CourseRecords = JSON.parse(JSON.stringify(records)) as CourseRecords;
   const aceHoles: number[] = [];
   next.totalRounds++;
@@ -56,6 +57,10 @@ export function recordCompletedRound(records: CourseRecords, round: CompletedRou
     }
   });
   const courseRecord = next.bestRound == null || round.scoreToPar < next.bestRound.scoreToPar;
+  if (courseRecord && visit && !round.tournamentId) {
+    const shot = capturePublicShot(visit.course, round, week, visit.day);
+    if (shot) next.publicShot = shot;
+  }
   if (courseRecord) next.bestRound = { scoreToPar: round.scoreToPar, score: round.score, golferName: round.golferName, golferId: round.golferId, week };
   if (!scoped.bestRound || round.scoreToPar < scoped.bestRound.scoreToPar) scoped.bestRound = { scoreToPar: round.scoreToPar, score: round.score, golferName: round.golferName, golferId: round.golferId, week };
   next.hall.sort((a, b) => b.aces - a.aces || a.bestToPar - b.bestToPar || b.rounds - a.rounds);

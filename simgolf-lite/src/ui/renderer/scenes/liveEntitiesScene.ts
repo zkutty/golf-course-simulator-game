@@ -1,3 +1,4 @@
+import { arrivalNote } from "../../courseEncounterNotes";
 import { ballTerrainAt } from "../../../game/render/bunkerContact";
 import { translateCurrent } from "../../../i18n/core";
 import { crossingSurface } from "../../../game/render/crossingSurface";
@@ -565,7 +566,7 @@ export function createLiveEntitiesSceneSystem(
       if (!emote.feeChecked) {
         emote.feeChecked = true;
         if (trackPopulation) feeProcessedIds.add(golfer.id);
-        if (golfer.scoredHoles === 0) showEmote(feeEmote(course.baseGreenFee, golfer.id));
+        if (!golfer.arrival && golfer.scoredHoles === 0) showEmote(feeEmote(course.baseGreenFee, golfer.id));
       }
       if (
         golfer.segKind !== "flight"
@@ -583,7 +584,7 @@ export function createLiveEntitiesSceneSystem(
       entry.holder.position.set(center.x, center.y);
       const offscreen = center.x < cullBounds.left || center.x > cullBounds.right || center.y < cullBounds.top || center.y > cullBounds.bottom;
       entry.holder.visible = !offscreen;
-      if (!offscreen && golfer.courseRemark && !golfer.shot && (!speaker || selected)) speaker = golfer;
+      if (!offscreen && !golfer.shot && (golfer.courseRemark || golfer.arrival?.leader) && (!speaker || selected)) speaker = golfer;
       if (!offscreen && entry.holder.zIndex !== grounded.depth) entry.holder.zIndex = grounded.depth;
 
       if (offscreen && entry.sprite) {
@@ -642,7 +643,7 @@ export function createLiveEntitiesSceneSystem(
         const shot = teeTransition || golfer.shot === "putt" && !retainedPutt ? null : golfer.shot;
         const pose = golferPose({
           segKind: riding || !animationsEnabled ? null : poseSegment,
-          segT: golfer.teeCompany?.addressT ?? golfer.segT,
+          segT: golfer.ballMotion?.followThroughT ?? golfer.teeCompany?.addressT ?? golfer.segT,
           segDurationMinutes: golfer.segDurationMinutes,
           shot: animationsEnabled ? shot : null,
           facingOct: facingOctant(sprite.dirX, sprite.dirY, rotation),
@@ -892,7 +893,11 @@ export function createLiveEntitiesSceneSystem(
           }
         } else {
           followLanding = null;
-          followCamera(golfer.x, golfer.y);
+          const visit = golfer.arrival;
+          if (visit?.entrance) {
+            const context = (visit.stage === "tee" ? [visit.tee] : [visit.entrance, visit.tee]).map(p => ({ x: p.x, y: p.y, elevation: surfaceHeightAt(p.x + .5, p.y + .5) }));
+            followCamera(golfer.x, golfer.y, { context, elevation: surfaceHeightAt(golfer.x + .5, golfer.y + .5) });
+          } else followCamera(golfer.x, golfer.y);
         }
       }
     }
@@ -910,7 +915,7 @@ export function createLiveEntitiesSceneSystem(
     }
     if (caption) caption.visible = false;
     if (attendant) attendant.visible = false;
-    if (speaker?.courseRemark) {
+    if (speaker?.courseRemark || speaker?.arrival) {
       const world = (g: GolferRenderData) => worldPointToScreen(g.x + .5, g.y + .5, surfaceHeightAt(g.x + .5, g.y + .5));
       const at = world(speaker);
       // Keep the line clear of the 19rem inspector and the viewport edges.
@@ -940,8 +945,11 @@ export function createLiveEntitiesSceneSystem(
           caption.anchor.set(.5, 1);
           layers.screenOverlay.addChild(caption);
         }
-        const line = translateCurrent(`live.remark.${speaker.courseRemark}`, { guest: speaker.speaker ?? "" });
-        caption.text = speaker.courseRemark === "served" ? line : [speaker.speaker, line].filter(Boolean).join(" · ");
+        if (speaker.arrival) caption.text = arrivalNote(speaker.arrival);
+        else if (speaker.courseRemark) {
+          const line = translateCurrent(`live.remark.${speaker.courseRemark}`, { guest: speaker.speaker ?? "" });
+          caption.text = speaker.courseRemark === "served" ? line : [speaker.speaker, line].filter(Boolean).join(" · ");
+        }
         caption.position.set(Math.round(labelX), Math.round(y));
         caption.visible = true;
         // A single, clock-driven service pose. Declines, missed coverage,

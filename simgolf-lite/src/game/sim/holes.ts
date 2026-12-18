@@ -7,6 +7,7 @@ import { getGolferProfile } from "./golferProfiles";
 import type { ShotPlanStep } from "./shots/solveShotsToGreen";
 import { solveShotsToGreen } from "./shots/solveShotsToGreen";
 import { courseWithEffectiveSurfaces } from "../conditions/surfaceCare";
+import { treeCareTiles } from "../geometry/treeFootprint";
 import { prepareShotSearchDomain, sameShotSearchDomain, shotSearchConfigUnchanged, withShotSearchDomain, type ShotSearchDomain } from "./shots/shotSearchDomain";
 
 export const ORDINARY_ROUGH_ADVICE = "Mostly rough on main line";
@@ -467,6 +468,9 @@ export function scoreHole(
   // A draft has no shot search. The missing-marker result only reads par
   // and the marker pair, so avoid scanning both map arrays on every edit.
   if (!preparedDomain && (!hole.tee || !hole.green)) return scoreHoleUncached(course, hole, holeIndex);
+  const careTiles = treeCareTiles(course);
+  // Score the integer-cell planning grid before tracking the search's tile reads.
+  if (careTiles !== course.tiles) course = { ...course, tiles: careTiles as Terrain[] };
   const searchDomain = preparedDomain ?? prepareShotSearchDomain(course, hole);
   const projection = searchDomain.eligible ? mode : undefined;
   const elevations = course.elevations ?? [];

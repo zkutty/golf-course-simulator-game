@@ -11,6 +11,8 @@ import { sampleRetainedShotMotion } from "../rules/shotMotion";
 import { buildStrategicGolferRound } from "./m47Round";
 import { TimedItineraryBuilder, type TimedItineraryRouter } from "../m51/timedItinerary";
 import type { PlayerRoundCourseSnapshot } from "../models/playerProTypes";
+import { treeCareTiles } from "../geometry/treeFootprint";
+import { courseWithEffectiveSurfaces } from "../conditions/surfaceCare";
 
 // Optional tile-aware router; returns waypoints from just-after `from` to `to`,
 // or null to fall back to a straight-line walk.
@@ -87,6 +89,9 @@ export function planFromHole(args: {
   const course = courseForRoundSetup(baseCourse, args.teeSet ?? "member", args.pinRotation ?? baseCourse.activePinRotation ?? "A");
   const { profile, rng, personality, startHole, exit, route } = args;
   const summary = scoreCourseHoles(course);
+  const effectiveCourse = courseWithEffectiveSurfaces(course);
+  const careTiles = treeCareTiles(effectiveCourse);
+  const planningCourse = careTiles === effectiveCourse.tiles ? effectiveCourse : { ...effectiveCourse, tiles: careTiles as Course["tiles"] };
   const itinerary = new TimedItineraryBuilder({ course, cursor: args.cursor, personality, rng, route, wallet: args.wallet });
   const holePar: number[] = [];
   const holeStrokes: number[] = [];
@@ -126,7 +131,7 @@ export function planFromHole(args: {
     // Plan the shots to the green and play them out. The planner returns one
     // optimal line for the profile; personality then adds recovery strokes when
     // a shot is mishit, so the same hole yields a spread of scores (ZKU-113).
-    const solved = solveShotsToGreen({ course, tee, green, golfer: profile });
+    const solved = solveShotsToGreen({ course: planningCourse, tee, green, golfer: profile });
     let shots = 0;
     let penalties = 0;
     if (solved.reachable && solved.plan.length > 0) {

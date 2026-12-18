@@ -35,6 +35,9 @@ import { deriveCourseSceneComposition } from "../../../game/render/courseSceneCo
 import { parklandOutcrops, type MeadowAccent } from "../../../game/render/parklandOutcrops";
 import { composeArrivalGarden } from "../../../game/render/firstFairwayGarden";
 import { buildWoodlandFloor } from "../../../game/render/woodlandFloor";
+import { treeFloorBeds } from "../../../game/geometry/treeFootprint";
+import { fairwayTreeFloor } from "../../../game/render/fairwayTreeFloor";
+import { drawFairwayTreeDetail } from "./fairwayTreeDetail";
 import { woodlandFloorMesh } from "./woodlandFloorMesh";
 import { firstFairwayPropScale } from "./firstFairwayProps";
 import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp, woodlandSeason } from "../../../game/render/grovePresentation";
@@ -47,7 +50,12 @@ import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 import { deriveProjectedSceneComposition, type ReadProjectedSceneComposition } from "./projectedSceneComposition";
 
-interface NaturalPropSceneEntry {
+interface PropOpacity {
+  readonly baseAlpha: number;
+  lastGolferOcclusionMs: number | null;
+}
+
+interface NaturalPropSceneEntry extends PropOpacity {
   readonly sprite: PIXI.Sprite;
   readonly shadow: PIXI.Graphics;
   readonly habitat: PIXI.Graphics | null;
@@ -55,8 +63,6 @@ interface NaturalPropSceneEntry {
   readonly sway: NaturalPropVariant["sway"];
   readonly tall: boolean;
   readonly fadeAlpha: number;
-  readonly baseAlpha: number;
-  lastGolferOcclusionMs: number | null;
 }
 
 export interface NaturalPropsTickInput {
@@ -630,10 +636,11 @@ export function createNaturalPropsSceneSystem(
   const createContainer = dependencies.createContainer ?? (() => new PIXI.Container());
   const entries = new Map<string, NaturalPropSceneEntry>();
   const habitatDetails: PIXI.Sprite[] = [];
-  const groveAccents = new Map<PIXI.Sprite, number>();
+  const groveAccents = new Map<PIXI.Sprite, PropOpacity>();
   const fallingLeaves: { leaf: PIXI.Graphics; parent: PIXI.Sprite; phase: number; drift: number }[] = [];
   let gardenShadows: PIXI.Graphics | null = null;
   let woodland: PIXI.Mesh | null = null;
+  let treeFloor: PIXI.Mesh | null = null;
   let blossoms: PIXI.Texture | null = null;
   const habitatMasses: HabitatMassRuntime[] = [];
   let habitatMassDiagnostics: readonly HabitatMassDiagnostics[] = [];
@@ -667,13 +674,14 @@ export function createNaturalPropsSceneSystem(
     gardenShadows?.parent?.removeChild(gardenShadows);
     gardenShadows?.destroy();
     gardenShadows = null;
-    if (woodland) {
-      woodland.parent?.removeChild(woodland);
-      const geometry = woodland.geometry;
-      woodland.destroy({ texture: true, textureSource: true });
+    for (const mesh of [woodland, treeFloor]) {
+      if (!mesh) continue;
+      mesh.parent?.removeChild(mesh);
+      const geometry = mesh.geometry;
+      mesh.destroy({ texture: true, textureSource: true });
       geometry.destroy();
-      woodland = null;
     }
+    woodland = treeFloor = null;
     for (const sprite of habitatDetails) {
       sprite.parent?.removeChild(sprite);
       sprite.destroy();
@@ -731,8 +739,16 @@ export function createNaturalPropsSceneSystem(
       }
       return false;
     };
+    const ground = { width: course.width, height: course.height, tiles: snapshot.effectiveTiles, obstacles: snapshot.obstacles };
+    const floorBeds = treeFloorBeds(ground);
+    const floor = fairwayTreeFloor(ground, floorBeds, snapshot.graphicsQuality);
+    if (floor) {
+      treeFloor = woodlandFloorMesh(floor, snapshot, "fairway-tree-floor", 2);
+      terrainDecals.addChild(treeFloor);
+    }
     const prepared = snapshot.obstacles.map((obstacle) => {
       const index = obstacle.y * course.width + obstacle.x;
+      const bed = obstacle.type === "tree" ? floorBeds.get(index) : undefined;
       const context = {
         theme: course.theme,
         runSeed: snapshot.worldSeed,
@@ -768,7 +784,8 @@ export function createNaturalPropsSceneSystem(
         selected,
         seasonal,
         // First Fairway uses canopy scale for shadows and its own woodland floor.
-        habitat: firstFairway ? null : treeHabitatSource(selected.variant.frame, obstacle, snapshot.worldSeed),
+        bed,
+        habitat: firstFairway || bed ? null : treeHabitatSource(selected.variant.frame, obstacle, snapshot.worldSeed),
       };
     });
     const habitatBudget = snapshot.graphicsQuality === "high"
@@ -874,7 +891,7 @@ export function createNaturalPropsSceneSystem(
     }
     habitatMassDiagnostics = renderedDiagnostics;
 
-    for (const { obstacle, selected, seasonal, habitat } of prepared) {
+    for (const { obstacle, selected, seasonal, habitat, bed } of prepared) {
       const key = `${obstacle.x},${obstacle.y}`;
       if (entries.has(key)) continue;
       const selectedHabitat = habitatKeys.has(key) ? habitat : null;
@@ -896,7 +913,7 @@ export function createNaturalPropsSceneSystem(
       const footprint = { x: obstacle.x, y: obstacle.y, w: 1, d: 1 };
       // Front corners can fall over the water from one side of the bank.
       // Give the native trunk and its shadow one fixed dry root at all turns.
-      const centeredRoot = obstacle.type === "tree" && course.theme === "parkland"
+      const centeredRoot = !!bed || obstacle.type === "tree" && course.theme === "parkland"
         && (obstacle.origin === "player" && (obstacle.plantId === "parkland-oak" || obstacle.plantId === "parkland-white-pine")
           || firstFairway && obstacle.origin === "natural" && terrainNearWater(obstacle.x, obstacle.y, 1));
       const anchor = centeredRoot ? { x: obstacle.x + .5, y: obstacle.y + .5 } : frontCorner(footprint, snapshot.rotation);
@@ -936,25 +953,26 @@ export function createNaturalPropsSceneSystem(
       // Ground the visible foot of the sprite. The previous dim, tile-centered
       // mark floats a half tile above a bottom-anchored trunk or shrub.
       const habitatShadowScale = firstFairway ? visibleScale : selectedHabitat ? 0.68 : 1;
+      // Keep the offset canopy shadow inside the clipped root area on the cut.
+      const shadowScale = Math.min(bed ? 1.25 : Infinity,
+        selected.scale * habitatShadowScale * (seasonal?.shadowScale ?? 1));
       shadow.ellipse(
         selected.variant.shadow.offsetX,
         selected.variant.shadow.offsetY,
-        selected.variant.shadow.radiusX * selected.scale * habitatShadowScale
-          * (seasonal?.shadowScale ?? 1),
-        selected.variant.shadow.radiusY * selected.scale * habitatShadowScale
-          * (seasonal?.shadowScale ?? 1),
+        selected.variant.shadow.radiusX * shadowScale,
+        selected.variant.shadow.radiusY * shadowScale,
       );
       shadow.fill({
         color: firstFairway ? 0x18251b : 0x000000,
         alpha: selected.variant.shadow.alpha * (firstFairway ? 1.16 : selectedHabitat ? 0.46 : 1),
       });
-      if (firstFairway && snapshot.graphicsQuality !== "low") {
+      if (firstFairway && !bed && snapshot.graphicsQuality !== "low") {
         shadow.ellipse(0, 0, size * 0.14, Math.max(2, size * 0.05));
         shadow.fill({ color: 0x17241b, alpha: 0.34 });
       }
       // World-relative clusters stay on rough ground even when a path
       // cuts across the crown’s shadow, or the camera turns.
-      const groundY = placement.position.y - (firstFairway ? size / 32 : TILE_H / 2 - 1);
+      const groundY = placement.position.y - (bed ? 0 : firstFairway ? size / 32 : TILE_H / 2 - 1);
       const lie = snapshot.effectiveTiles[obstacle.y * course.width + obstacle.x];
       if (authoredParkland && season && snapshot.graphicsQuality !== "low"
         && (lie === "rough" || lie === "deep_rough") && obstacle.type === "tree"
@@ -990,7 +1008,8 @@ export function createNaturalPropsSceneSystem(
           fallingLeaves.push({ leaf, parent: sprite, phase, drift: Math.min(12, (seasonalClimate?.windMph ?? 0) * .55) });
         }
       }
-      shadow.position.set(placement.position.x, groundY);
+      if (bed) drawFairwayTreeDetail(shadow, snapshot, floorBeds, bed, selected.variant.seasonalProfile === "evergreen");
+      else shadow.position.set(placement.position.x, groundY);
       terrainDecals.addChild(shadow);
 
       entries.set(key, {
@@ -1082,7 +1101,7 @@ export function createNaturalPropsSceneSystem(
       sprite.alpha = seasonal.alpha;
       sprite.zIndex = placement.zIndex;
       objects.addChild(sprite);
-      groveAccents.set(sprite, seasonal.alpha);
+      groveAccents.set(sprite, { baseAlpha: seasonal.alpha, lastGolferOcclusionMs: null });
       if (firstFairway) {
         if (!gardenShadows) {
           gardenShadows = createGraphics();
@@ -1122,6 +1141,27 @@ export function createNaturalPropsSceneSystem(
       const coversGolfer = input.golfers?.length && occlusionProjection
         ? indexGolferOcclusion(input.golfers, occlusionProjection.rotation, occlusionProjection.surfaceHeightAt)
         : null;
+      // Low shrubs and rocks can cover the club and ball below a clear
+      // canopy. Use their grounded bounds, and taper only tall crowns.
+      const liveOpacity = (sprite: PIXI.Sprite, entry: PropOpacity, tall: boolean) => {
+        const blocks = coversGolfer?.({
+          x: sprite.position.x, y: sprite.position.y, width: sprite.width, height: sprite.height,
+          anchorX: sprite.anchor.x, anchorY: sprite.anchor.y, depth: sprite.zIndex, solid: !tall,
+        });
+        const faded = Math.min(entry.baseAlpha, tall ? .14 : .25);
+        if (blocks) {
+          entry.lastGolferOcclusionMs = input.nowMs;
+          return faded;
+        }
+        if (entry.lastGolferOcclusionMs == null) return entry.baseAlpha;
+        // Reveal immediately and ease back over 160ms on departure.
+        const elapsed = Math.max(0, input.nowMs - entry.lastGolferOcclusionMs);
+        if (input.animationsEnabled && !occlusionProjection?.reducedMotion && elapsed < 160) {
+          return entry.baseAlpha - (entry.baseAlpha - faded) * (1 - elapsed / 160) ** 2;
+        }
+        entry.lastGolferOcclusionMs = null;
+        return entry.baseAlpha;
+      };
       for (const entry of entries.values()) {
         if (entry.swayPhase !== null && entry.sway) {
           entry.sprite.skew.x = input.animationsEnabled && input.treeSway
@@ -1139,24 +1179,8 @@ export function createNaturalPropsSceneSystem(
         }) : false;
         const { sprite } = entry;
         const coversStroke = entry.tall && input.coversEdit?.(sprite.position.x, sprite.position.y, sprite.width, sprite.height);
-        const blocksGolfer = entry.tall && coversGolfer?.({
-          x: sprite.position.x, y: sprite.position.y, width: sprite.width, height: sprite.height,
-          anchorX: sprite.anchor.x, anchorY: sprite.anchor.y, depth: sprite.zIndex,
-        });
-        // Reveal immediately, then ease back over 160ms to avoid a crown
-        // popping solid as a walker exits. The lower live-only opacity also
-        // keeps the person legible through two overlapping foreground crowns.
-        if (blocksGolfer) entry.lastGolferOcclusionMs = input.nowMs;
-        let golferAlpha = entry.baseAlpha;
-        if (entry.lastGolferOcclusionMs != null) {
-          const elapsed = Math.max(0, input.nowMs - entry.lastGolferOcclusionMs);
-          if (blocksGolfer || input.animationsEnabled && !occlusionProjection?.reducedMotion && elapsed < 160) {
-            const remaining = blocksGolfer ? 1 : 1 - elapsed / 160;
-            golferAlpha = entry.baseAlpha - (entry.baseAlpha - Math.min(entry.baseAlpha, .14)) * remaining * remaining;
-          } else entry.lastGolferOcclusionMs = null;
-        }
         sprite.alpha = Math.min(
-          golferAlpha,
+          liveOpacity(sprite, entry, entry.tall),
           coversStroke ? .18 : entry.baseAlpha,
           blocksSelection ? entry.fadeAlpha : entry.baseAlpha,
         );
@@ -1171,7 +1195,8 @@ export function createNaturalPropsSceneSystem(
         leaf.rotation = sway * .85;
         leaf.alpha = Math.min(1, 8 * v, 6 * (1 - v)) * parent.alpha;
       }
-      for (const [sprite, baseAlpha] of groveAccents) {
+      for (const [sprite, opacity] of groveAccents) {
+        const baseAlpha = liveOpacity(sprite, opacity, false);
         const coversStroke = input.coversEdit?.(sprite.position.x, sprite.position.y, sprite.width, sprite.height);
         sprite.alpha = coversStroke || input.focus && shouldFadeTallProp({ tall: true,
           propX: sprite.position.x, propY: sprite.position.y, propWidth: sprite.width, propHeight: sprite.height,

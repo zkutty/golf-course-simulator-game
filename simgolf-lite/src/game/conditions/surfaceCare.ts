@@ -1,5 +1,6 @@
 import { economicPressureForWorld, terrainCostMult } from "../balance/experience";
 import { decodeTerrainBaseline } from "../estate/estate";
+import { treeBeds } from "../geometry/treeFootprint";
 import type {
   CultivatedTerrain,
   Course,
@@ -1690,14 +1691,21 @@ export function advanceSurfaceCareDay(input: {
     input.mobilityOffPathTiles ?? 0,
   );
   const growthSeason = Math.max(0.25, 1 - input.climate.vegetation.dormancy * 0.75);
+  const treeCellsByZone = new Map<string, number>();
+  for (const cell of treeBeds(input.course).keys()) {
+    const key = topology.zoneByTile[cell];
+    if (key) treeCellsByZone.set(key, (treeCellsByZone.get(key) ?? 0) + 1);
+  }
+  const roughWeight = Math.max(0.08, terrainMaintenanceWeight("rough", input.course.theme));
   const allocations: MutableZoneAllocation[] = topology.zones.map((zone) => {
     const previous = existing.records[zone.key] ?? initialRecord(zone);
     const localTraffic = traffic.get(zone.key) ?? 0;
     const repairDemand = previous.repair ? zone.cells.length * 0.55 : 0;
-    const presentationDemand = zone.cells.length
-      * Math.max(0.08, terrainMaintenanceWeight(zone.intendedTerrain, input.course.theme))
-      * growthSeason
-      * pressure.growth;
+    // Keep the authored zone and its repair history while pricing its tree beds as rough.
+    const treeCells = treeCellsByZone.get(zone.key) ?? 0;
+    const weight = Math.max(0.08, terrainMaintenanceWeight(zone.intendedTerrain, input.course.theme));
+    const presentationDemand = ((zone.cells.length - treeCells) * weight + treeCells * roughWeight)
+      * growthSeason * pressure.growth;
     const trafficDemand = localTraffic * (
       zone.intendedTerrain === "green" || zone.intendedTerrain === "tee" ? 0.6 : 0.32
     );

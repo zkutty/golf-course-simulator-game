@@ -334,6 +334,8 @@ describe("ViewportInputController", () => {
     advance(16);
     expect(controller.cameraSnapshot()).toMatchObject({ cx: 8, cy: 7, zoom: 2 });
     expect(controller.worldPointToScreen(8, 7)).toEqual({ x: 400, y: 300 });
+    controller.update({ ...config, followGolferId: null });
+    expect(controller.cameraSnapshot()).toEqual(fitted);
     controller.destroy();
   });
 

@@ -9,7 +9,7 @@ import { followUpIntent } from "./strategicOptions";
 const capabilities: GolferCapabilities = {"version": 1, "seed": 2486382328, "power": 75.02678927830209, "accuracy": 73.2109459758403, "irons": 72.68788085401393, "shortGame": 62.540749896530336, "recovery": 71.7755265111891, "consistency": 53.50264446076533, "riskTolerance": 0.4183787810970453, "challengeSeeking": 0.366114368354865, "sceneryAffinity": 0.6919910827465355, "valueSensitivity": 0.6349965525744483, "riskStyle": "balanced", "strengths": ["power", "accuracy"], "weaknesses": ["consistency", "shortGame"]};
 const personality = {"skill": 0.8450572847900912, "consistency": 0.62, "patience": 0.38474910940974955, "spendPropensity": 0.7697892431542277, "prefs": {"difficulty": -0.22745598656125365, "scenery": 0.3839821654930711, "price": -0.2699931051488966}, "pacePreference": 0.536605741409585};
 
-it("opens a third-shot lane after a clean tee escape beside another crown", () => {
+it.each(["recorded", "planned"])("opens a third-shot lane after the %s tee escape beside another crown", route => {
   const course = normalizeCourseLayouts(createTournamentStandardsCourse());
   course.activePinRotation = "A";
   const hole = { ...course.holes[6], tee: { x: 6, y: 23 } };
@@ -23,13 +23,21 @@ it("opens a third-shot lane after a clean tee escape beside another crown", () =
   expect(first.sharedOutcome?.collision).toMatchObject({ kind: "obstacle", obstacleType: "tree" });
   const recovery = { ...initial, from: first.rest, lie: first.lieAfter, shotNumber: 1,
     recentOutcomes: [first], obstacleRecoveryContext: true };
-  const second = resolveLiveShot({ ...recovery, shotNumber: 2, seed: 711194269, intent: followUpIntent(recovery) });
-  expect(second.rest).toEqual({ x: 6.753299, y: 26.115884 });
+  // Replay the original wedge to keep exercising the exact third-shot lie,
+  // even when the live planner chooses another gap beside the first tree.
+  const recorded: ShotIntent = { ...drive, id: "recorded-escape", kind: "recovery", from: first.rest,
+    target: { x: 6.888163553590007, y: 25.094654975725504 },
+    club: "Pitching Wedge", power: .25, flightProfile: "low" };
+  const second = resolveLiveShot({ ...recovery, shotNumber: 2, seed: 711194269,
+    intent: route === "recorded" ? recorded : followUpIntent(recovery) });
+  if (route === "recorded") expect(second.rest).toEqual({ x: 6.753299, y: 26.115884 });
+  expect(second.penaltyStrokes).toBe(0);
+  expect(second.rest).toEqual(second.sharedOutcome?.physicalRest);
   expect(second.sharedOutcome?.collision.kind).toBe("none");
   const returned = { ...initial, from: second.rest, lie: second.lieAfter, shotNumber: 2,
     recentOutcomes: [first, second], obstacleRecoveryContext: false };
   const intent = followUpIntent(returned);
-  expect(intent.facts).toContainEqual({ code: "context", detail: "escape:tree-return-clearance" });
+  if (route === "recorded") expect(intent.facts).toContainEqual({ code: "context", detail: "escape:tree-return-clearance" });
   const third = resolveLiveShot({ ...returned, shotNumber: 3, seed: 3813443722, intent });
   expect(third.sharedOutcome?.collision.kind).toBe("none");
   expect(third.penaltyStrokes).toBe(0);

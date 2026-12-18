@@ -34,6 +34,7 @@ interface HoleMinimapProps {
   thumbnail?: boolean;
   /** Normal gameplay may opt into the compact affordance without changing editor/overview defaults. */
   closed?: boolean;
+  following?: boolean;
 }
 
 function boundsFor(course: Course, hole?: Hole, holeIndex = 0): BoundingBox {
@@ -77,10 +78,10 @@ const subscribeToStaticViewport = () => () => {};
 const readStaticViewport = (): IsoCameraSnapshot | null => null;
 
 /** North-up isometric course overview and reusable per-hole thumbnail. */
-export function HoleMinimap({ course, hole, holeIndex = 0, viewport, golfersRef, onCenter, thumbnail = false, closed = false }: HoleMinimapProps) {
+export function HoleMinimap({ course, hole, holeIndex = 0, viewport, golfersRef, onCenter, thumbnail = false, closed = false, following = false }: HoleMinimapProps) {
   const view = useSyncExternalStore(
-    viewport?.subscribe ?? subscribeToStaticViewport,
-    viewport?.getSnapshot ?? readStaticViewport,
+    (!following && viewport?.subscribe) || subscribeToStaticViewport,
+    (!following && viewport?.getSnapshot) || readStaticViewport,
     readStaticViewport,
   );
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -194,7 +195,7 @@ export function HoleMinimap({ course, hole, holeIndex = 0, viewport, golfersRef,
   }, [course, hole, holeIndex]);
 
   useEffect(() => {
-    if (collapsed) return;
+    if (collapsed || following) return;
     const render = () => {
       const canvas = canvasRef.current;
       const base = baseRef.current;
@@ -230,8 +231,10 @@ export function HoleMinimap({ course, hole, holeIndex = 0, viewport, golfersRef,
     render();
     const interval = window.setInterval(render, 333); // live dots + viewport at 3 Hz
     return () => window.clearInterval(interval);
-  }, [collapsed, course, golfersRef, renderState, thumbnail, view]);
+  }, [collapsed, following, course, golfersRef, renderState, thumbnail, view]);
 
+  // Preserve the player’s map preference when Follow returns the camera.
+  if (following) return null;
   if (collapsed) {
     return <button className="cc-minimap-toggle" onClick={() => setCollapsed(false)} aria-label={translateCurrent("minimap.open")}>◇</button>;
   }

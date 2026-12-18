@@ -1,6 +1,8 @@
 import { indexGolferOcclusion } from "../../../game/render/golferOcclusion";
 import { describe, expect, it, vi } from "vitest";
 import type * as PIXI from "pixi.js";
+import { seasonalVisualState } from "../../../game/presentation/seasonalVisualState";
+import type { BedArt } from "../../../game/render/flowerBedArt";
 import { DEFAULT_STATE } from "../../../game/gameState";
 import type { Course, Decoration, LandTheme, Terrain } from "../../../game/models/types";
 import { plantDefinition } from "../../../game/models/plantRegistry";
@@ -155,6 +157,7 @@ function fixture(overrides: {
   getAtlasTexture?: () => PIXI.Texture | null;
   createSprite?: (texture: PIXI.Texture) => PIXI.Sprite;
   createGraphics?: () => PIXI.Graphics;
+  createBedTexture?: (art: BedArt) => PIXI.Texture | null;
 } = {}) {
   const objects = new FakeContainer();
   const decals = new FakeContainer();
@@ -168,6 +171,7 @@ function fixture(overrides: {
     decals as unknown as PIXI.Container,
     (count) => counts.push(count),
     {
+      createBedTexture: overrides.createBedTexture,
       getAtlasTexture: (...args) => {
         atlasCalls.push(args);
         return overrides.getAtlasTexture ? overrides.getAtlasTexture() : texture;
@@ -188,6 +192,44 @@ function fixture(overrides: {
 }
 
 describe("structures and authored props scene ownership", () => {
+  it.each(["low", "medium", "high"] as const)("shares named bed art on %s without adding hit targets or changing the atlas", graphicsQuality => {
+    const native = fakeTexture();
+    const createBedTexture = vi.fn(() => native);
+    const scene = fixture({ createBedTexture });
+    const authored = course("parkland", [decorations[2], { ...decorations[2], x: 15 }]);
+    const state = seasonalVisualState({ course: authored, world: DEFAULT_STATE.world, day: 0 });
+    for (const rotation of [0, 90, 180, 270] as const) {
+      scene.system.update!(snapshot(1, { course: authored, rotation, graphicsQuality, seasonalVisualState: state }));
+      expect(scene.objects.children).toHaveLength(2);
+      expect(scene.decals.children).toHaveLength(2);
+      expect(scene.sprites.at(-1)).toMatchObject({ texture: native, eventMode: "none" });
+      // A golfer can cover just one of two beds sharing the same texture.
+      const [first, second] = scene.sprites.slice(-2);
+      const original = first.alpha;
+      scene.system.tick(prop => prop.x === first.position.x && prop.y === first.position.y);
+      expect(first.alpha).toBe(.14);
+      expect(second.alpha).toBe(original);
+      scene.system.tick(null);
+      expect(first.alpha).toBe(original);
+    }
+    expect(createBedTexture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ plant: "parkland-perennial-bed" }));
+    expect(scene.atlasCalls).toHaveLength(0);
+    expect(native.destroy).not.toHaveBeenCalled();
+    scene.system.destroy!();
+    expect(native.destroy).toHaveBeenCalledExactlyOnceWith(true);
+    expect(scene.texture.destroy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the original atlas selectable for native beds", () => {
+    const authored = course("parkland", [decorations[2]]);
+    const scene = fixture({ createBedTexture: () => null });
+    scene.system.create!(snapshot(1, { course: authored,
+      seasonalVisualState: seasonalVisualState({ course: authored, world: DEFAULT_STATE.world, day: 0 }) }));
+    expect(scene.atlasCalls).toEqual([["parkland", "high", "parkland_flower_bed"]]);
+    scene.system.destroy!();
+    expect(scene.texture.destroy).not.toHaveBeenCalled();
+  });
+
   it("casts Parkland foundations to the southeast and retains the original placement anchors", () => {
     const authored = course("parkland", decorations.slice(0, 1));
     authored.buildings = [{ id: "club", type: "clubhouse", x: 12, y: 5 }];
@@ -232,6 +274,18 @@ describe("structures and authored props scene ownership", () => {
     expect(scene.decals.children).toHaveLength(4);
   });
 
+  it("grounds compact lamps without enlarging their shadow or changing the rotation anchor", () => {
+    for (const rotation of ISO_ROTATIONS) {
+      const scene = fixture();
+      const authored = course("parkland", [{ kind: "lamp", x: 7, y: 8, rotation: 0, origin: "player" }]);
+      scene.system.create!(snapshot(1, { course: authored, rotation }));
+      expect(scene.sprites[0].width).toBeCloseTo(TILE_W * .48);
+      expect(scene.graphics[0].ellipse).toHaveBeenCalledWith(0, 0, 6, 3);
+      expect(scene.sprites[0].anchor.y).toBe(1);
+      scene.system.destroy!();
+    }
+  });
+
   it("preserves decoration atlas, anchor, footprint, rotation, depth, scale, and shadow presentation", () => {
     const scene = fixture();
     scene.system.create!(snapshot());
@@ -246,7 +300,8 @@ describe("structures and authored props scene ownership", () => {
 
     const [bench, flower] = scene.sprites;
     expect([bench.anchor.x, bench.anchor.y]).toEqual([0.5, 1]);
-    expect(bench.width).toBeCloseTo(TILE_W * 0.95);
+    expect(bench.width).toBeCloseTo(TILE_W * .62);
+    expect(scene.graphics[0].ellipse).toHaveBeenCalledWith(0, 0, 12, 5);
     expect(bench.height).toBeCloseTo(bench.width * 0.75);
     expect(bench.zIndex % 1).toBeCloseTo(0.05);
     expect(bench.eventMode).toBe("none");

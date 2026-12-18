@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import * as PIXI from "pixi.js";
 import { seasonalVisualState } from "../../../game/presentation/seasonalVisualState";
+import { treeFloorBeds } from "../../../game/geometry/treeFootprint";
+import { drawFairwayTreeDetail } from "./fairwayTreeDetail";
 import { DEFAULT_STATE } from "../../../game/gameState";
 import { createNewGame } from "../../../game/gen/newGame";
 import { BIOME_KEYS } from "../../../game/models/biomes";
@@ -167,6 +169,72 @@ function snapshot(overrides: Partial<RenderSnapshot> = {}): RenderSnapshot {
 }
 
 describe("natural props scene ownership", () => {
+  it("keeps detail off a surrounding path at all turns and limits work for dense plantings", () => {
+    const tiles = Array<string>(9).fill("path");
+    tiles[4] = "fairway";
+    const beds = treeFloorBeds({ width: 3, height: 3, tiles, obstacles: [{ type: "tree", x: 1, y: 1 }] });
+    const bed = beds.get(4)!;
+    for (const rotation of ISO_ROTATIONS) {
+      const graphic = fakeGraphics();
+      drawFairwayTreeDetail(graphic, snapshot({ rotation }), beds, bed, true);
+      const samples = [...vi.mocked(graphic.lineTo).mock.calls];
+      for (const [x, y, rx, ry] of vi.mocked(graphic.ellipse).mock.calls) {
+        for (let i = 0; i < 16; i++) {
+          const t = i * Math.PI / 8;
+          samples.push([x + rx * Math.cos(t), y + ry * Math.sin(t)]);
+        }
+      }
+      expect(samples.every(([x, y]) => {
+        const offset = isoToWorld(x, y, rotation);
+        return Math.max(Math.abs(offset.x), Math.abs(offset.y)) <= .5;
+      })).toBe(true);
+    }
+    const dense = new Map(Array.from({ length: 1000 }, (_, id) => [id, bed] as const));
+    const graphic = fakeGraphics();
+    drawFairwayTreeDetail(graphic, snapshot(), dense, bed, true);
+    expect(vi.mocked(graphic.ellipse).mock.calls.length).toBeLessThan(10);
+    expect(vi.mocked(graphic.ellipse).mock.calls.at(-1)).toEqual([0, 0, 6.4, 2]);
+  });
+
+  it("drapes a single fairway floor under snapshot trees and frees it when the edit disappears", () => {
+    const course = { ...DEFAULT_STATE.course, theme: "parkland" as const, obstacles: [],
+      tiles: DEFAULT_STATE.course.tiles.map((): Terrain => "rough") };
+    const objects = new FakeContainer(), decals = new FakeContainer();
+    const scene = createNaturalPropsSceneSystem(
+      objects as unknown as PIXI.Container, decals as unknown as PIXI.Container, undefined,
+      { getAtlasTexture: fakeTexture, createGraphics: fakeGraphics, createSprite: fakeSprite },
+    );
+    const tiles = [...course.tiles];
+    tiles[9 * course.width + 8] = "fairway";
+    const obstacles = [{ x: 8, y: 9, type: "tree" as const }, { x: 9, y: 8, type: "tree" as const }];
+    const height = (x: number, y: number) => .25 * (x - 8) ** 2 + .5 * y;
+    const frame = snapshot({ course, obstacles, effectiveTiles: tiles, surfaceHeightAt: height });
+    const floors = () => (decals.children as PIXI.Mesh[]).filter(item => item.label === "fairway-tree-floor");
+    for (const rotation of ISO_ROTATIONS) {
+      scene.update?.({ ...frame, rotation, graphicsQuality: rotation === 180 ? "low" : "high" });
+      expect(floors()).toHaveLength(1);
+      const mesh = floors()[0];
+      const texture = mesh.texture;
+      const destroy = vi.spyOn(mesh.geometry, "destroy");
+      const { positions } = mesh.geometry as PIXI.MeshGeometry;
+      for (const { x, y } of obstacles) {
+        const p = worldToIso(x + .5, y + .5, height(x + .5, y + .5), rotation);
+        const trunk = (objects.children as PIXI.Sprite[]).find(s => s.label === `structure-prop:natural:${x},${y}`);
+        expect(trunk?.position).toMatchObject(p);
+        expect(positions.some((n, i) => i % 2 === 0 && n === p.x && positions[i + 1] === p.y)).toBe(true);
+      }
+      expect(scene.legacyHabitatCount()).toBe(0);
+      scene.tick({ nowMs: 100, animationsEnabled: true, treeSway: true, focus: null });
+      expect(floors()[0]).toBe(mesh);
+      scene.update?.({ ...frame, rotation, effectiveTiles: course.tiles });
+      expect(floors()).toHaveLength(0);
+      expect(texture.destroyed).toBe(true);
+      expect(destroy).toHaveBeenCalledTimes(1);
+    }
+    scene.destroy?.();
+    expect(decals.children).toHaveLength(0);
+  });
+
   it("roots the same native shoreline tree on dry ground at every rotation", () => {
     const tree = { x: 8, y: 9, type: "tree" as const, origin: "natural" as const };
     const course = { ...DEFAULT_STATE.course, theme: "parkland" as const, obstacles: [tree],
@@ -535,6 +603,14 @@ describe("natural props scene ownership", () => {
         scene.tick({ nowMs: 0, animationsEnabled: false, treeSway: false, focus: { x: first.position.x, y: first.position.y } });
         expect(first.alpha).toBe(0.25);
         scene.tick({ nowMs: 0, animationsEnabled: false, treeSway: false, focus: null });
+        expect(first.alpha).toBe(1);
+        // A low foreground shrub can hide the club even when the canopy is clear.
+        const behind = isoToWorld(first.position.x, first.position.y - first.height * .4, rotation);
+        const live = { nowMs: 100, animationsEnabled: false, treeSway: false, focus: null };
+        scene.tick({ ...live, golfers: [{ x: behind.x - .5, y: behind.y - .5, shot: "swing" }] });
+        expect(first.alpha).toBeLessThanOrEqual(.25);
+        const ahead = isoToWorld(first.position.x, first.position.y + 10, rotation);
+        scene.tick({ ...live, golfers: [{ x: ahead.x - .5, y: ahead.y - .5, shot: "swing" }] });
         expect(first.alpha).toBe(1);
         expect(scene.legacyHabitatCount()).toBe(0);
         expect(scene.fallbackTextureCount()).toBe(0);

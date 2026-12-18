@@ -1,3 +1,4 @@
+import { normalizeGreenFee } from "../models/greenFee";
 import type { Course, CourseLayout, LandTheme, World } from "../models/types";
 import { climateStateFor } from "../models/biomes";
 import { normalizeCourseLayouts } from "../models/courseLayouts";
@@ -493,12 +494,33 @@ export function charterBenefits(world: World, course: Course, day = 0) {
   return charterDefinition(state.charter).benefits;
 }
 
+function charterPriceMultiplier(charter: ClubCharter) {
+  return charter === "public-gem" ? 0.94 : charter === "championship-venue" ? 1.12 : charter === "destination-retreat" ? 1.08 : 1.03;
+}
+
+function automaticGreenFee(baseline: number, charter: ClubCharter): number {
+  return normalizeGreenFee(Math.max(10, baseline * charterPriceMultiplier(charter)));
+}
+
+/** Same saved per-layout baseline and charter rule as the next day settlement. */
+export function greenFeePolicy(course: Course, world: World, layout: CourseLayout) {
+  const state = seasonalState(world, course);
+  const fixed = world.constraints?.fixedGreenFee;
+  const automatic = fixed == null && resolveSystemControlPolicy(world).systems.some(s => s.id === "property" && s.mode === "automated");
+  const baseline = state.automation.baselineGreenFees[layout.id] ?? layout.greenFee;
+  return {
+    automatic, fixed, baseline,
+    multiplier: charterPriceMultiplier(state.charter),
+    next: fixed ?? (automatic ? automaticGreenFee(baseline, state.charter) : layout.greenFee),
+  };
+}
+
 function automationPolicy(preset: AutomationPreset, weather: DailyWeather, charter: ClubCharter) {
   const severe = weather.severity >= 0.55;
   const wet = weather.kind === "rain" || weather.kind === "heavy_rain" || weather.kind === "storm";
   const upkeep: FacilityUpkeepPolicy = preset === "stewardship" || severe ? "premium" : preset === "growth" ? "lean" : "standard";
   const hours = severe ? [9, 17] as const : preset === "growth" ? [6, 22] as const : [7, 20] as const;
-  const priceMultiplier = charter === "public-gem" ? 0.94 : charter === "championship-venue" ? 1.12 : charter === "destination-retreat" ? 1.08 : 1.03;
+  const priceMultiplier = charterPriceMultiplier(charter);
   const maintenanceMultiplier = preset === "stewardship" ? 1.22 : preset === "growth" ? 0.94 : 1.05;
   return {
     upkeep,
@@ -557,7 +579,7 @@ function applyAutomation(course: Course, world: World, state: SeasonalState, wea
       const result = applyOperationsCommand(nextCourse, nextWorld, {
         type: "SET_COURSE_GREEN_FEE",
         courseId: layout.id,
-        greenFee: Math.max(10, Math.round((baselineGreenFees[layout.id] ?? layout.greenFee) * policy.priceMultiplier)),
+        greenFee: automaticGreenFee(baselineGreenFees[layout.id] ?? layout.greenFee, state.charter),
       });
       if (result.ok) ({ course: nextCourse, world: nextWorld } = result);
     }

@@ -59,7 +59,17 @@ function deriveRulesSnapshot(course: Course, holes: PlayerRoundCourseSnapshot["h
     penaltyMask,
     holeClassifications: classifications.map((result) => result.ok ? result.value : { holeId: "invalid", red: [], yellow: [] }),
   });
-  return frozen.ok ? frozen.value : undefined;
+  if (!frozen.ok) return undefined;
+  // Only lock the private map built for this round. Caller-supplied maps
+  // and restored saves keep their normal validation and ownership.
+  const rules = frozen.value;
+  for (const hole of rules.holeClassifications) {
+    Object.freeze(hole.red);
+    Object.freeze(hole.yellow);
+    Object.freeze(hole);
+  }
+  Object.freeze(rules.holeClassifications);
+  return Object.freeze(rules);
 }
 
 export function liveCourseSnapshot(args: {
@@ -232,5 +242,6 @@ export const previewLiveShot = resolveLiveShot;
 export function terrainAt(course: Course, point: Point): Terrain {
   return ballTerrainAt({
     width: course.width, height: course.height, tiles: effectiveSurfaceTiles(course),
+    obstacles: course.obstacles,
   }, point) as Terrain;
 }

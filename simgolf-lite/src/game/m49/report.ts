@@ -1,6 +1,7 @@
 import type { Course, WeekResult, World } from "../models/types";
 import { activeCourseLayout } from "../models/courseLayouts";
 import { terrainMaintenanceWeight } from "../models/terrainEconomics";
+import { treeCareTiles } from "../geometry/treeFootprint";
 import { buildM49DemandPlan } from "./demand";
 import { m49CourseHistory, normalizeM49State } from "./history";
 import { strategicIdentity } from "./identity";
@@ -30,7 +31,7 @@ function ledgerRevenue(result: WeekResult): number | undefined {
 function conditionReport(course: Course, world: World, result?: WeekResult): M49CourseReport["condition"] {
   const careEvidence = observedSurfaceCareEvidence(course);
   const careSummary = surfaceCareConditionSummary(course);
-  const totalWeight = course.tiles.reduce(
+  const totalWeight = treeCareTiles(course).reduce(
     (sum, terrain) => sum + terrainMaintenanceWeight(terrain, course.theme),
     0,
   );

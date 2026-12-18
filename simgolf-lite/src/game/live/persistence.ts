@@ -1,3 +1,5 @@
+import { GREEN_FEE_MAX } from "../models/greenFee";
+import { restoreFocusedShot, snapshotFocusedShot, type FocusedShotSnapshotV1 } from "./focusedShot";
 import { validSharedShot, validRefreshment, validReturningPersonality } from "./courseEncounters";
 import { validVisitReceipts } from "./visitReceipts";
 import { normalizeLocalPractice } from "../onboarding/localPractice";
@@ -24,6 +26,12 @@ const MAX_GOLFERS = 500;
 const MAX_ARRIVALS = 1_000;
 const MAX_SEGMENTS_PER_GOLFER = 5_000;
 
+export interface WeekReportPendingV1 {
+  version: 1;
+  week: number;
+  resumeSpeed: SpeedName;
+}
+
 export interface LiveSimulationSnapshotV1 {
   version: 1 | 2 | 3 | 4 | 5 | 6;
   state: Omit<LiveState, "walkCache">;
@@ -33,6 +41,8 @@ export interface LiveSimulationSnapshotV1 {
   clockRemainderMinutes?: number;
   weekLedger?: LiveWeekLedger;
   trainingTime?: TrainingTimeRemainder;
+  focusedShot?: FocusedShotSnapshotV1;
+  weekReportPending?: WeekReportPendingV1;
 }
 
 export interface RestoredLiveSimulation {
@@ -43,6 +53,8 @@ export interface RestoredLiveSimulation {
   clockRemainderMinutes: number;
   weekLedger: LiveWeekLedger;
   trainingTime?: TrainingTimeRemainder;
+  focusedShot?: FocusedShotSnapshotV1;
+  weekReportPending?: WeekReportPendingV1;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -280,6 +292,8 @@ function arrival(value: unknown): value is Arrival {
   if (value.invitedPartner !== undefined && (!isRecord(value.invitedPartner)
     || typeof value.invitedPartner.id !== "string" || typeof value.invitedPartner.name !== "string"
     || !value.invitedPartner.name.trim() || !value.invitedPartner.id || value.invitedPartner.id === value.personId
+    || (value.invitedPartner.accepted !== undefined && value.invitedPartner.accepted !== true)
+    || (value.invitedPartner.startedTogether !== undefined && (value.invitedPartner.startedTogether !== true || !value.invitedPartner.accepted))
     || value.invitedPartner.name.length > 128 || value.invitedPartner.id.length > 512)) return false;
   if (value.returningPersonality !== undefined && !validReturningPersonality(value.returningPersonality)) return false;
   if (value.returningSeed !== undefined && !finite(value.returningSeed)) return false;
@@ -323,6 +337,8 @@ export function snapshotLiveSimulation(args: {
   clockRemainderMinutes?: number;
   weekLedger?: LiveWeekLedger;
   trainingTime?: TrainingTimeRemainder;
+  focusedShot?: FocusedShotSnapshotV1;
+  weekReportPending?: WeekReportPendingV1;
 }): LiveSimulationSnapshotV1 {
   const { walkCache: _walkCache, ...serializable } = args.state;
   void _walkCache;
@@ -335,6 +351,8 @@ export function snapshotLiveSimulation(args: {
     clockRemainderMinutes: Math.max(0, args.clockRemainderMinutes ?? 0),
     weekLedger: args.weekLedger ?? createWeekLedger(1),
     ...(args.trainingTime && { trainingTime: { ...args.trainingTime } }),
+    ...(args.focusedShot && { focusedShot: structuredClone(args.focusedShot) }),
+    ...(args.weekReportPending && { weekReportPending: { ...args.weekReportPending } }),
   };
 }
 
@@ -353,6 +371,8 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
   if (state.nextTeeFreeAtByCourse != null && (!isRecord(state.nextTeeFreeAtByCourse) || Object.values(state.nextTeeFreeAtByCourse).some((value) => !finite(value)))) return null;
   if (state.perCourse != null && (!isRecord(state.perCourse) || Object.values(state.perCourse).some((value) => {
     if (!isRecord(value) || typeof value.courseName !== "string") return true;
+    if (value.bookedGreenFee !== undefined && (!finite(value.bookedGreenFee)
+      || !Number.isInteger(value.bookedGreenFee) || value.bookedGreenFee < 0 || value.bookedGreenFee > GREEN_FEE_MAX)) return true;
     return ["arrivals", "roundsStarted", "roundsFinished", "greenFees", "satisfactionSum", "promoters", "detractors", "willReturnCount"].some((key) => !finite(value[key]));
   }))) return null;
   for (const key of [
@@ -368,6 +388,16 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
   if (input.clockRemainderMinutes != null && (!finite(input.clockRemainderMinutes) || input.clockRemainderMinutes < 0)) return null;
   if (input.selectedGolferId !== null && !Number.isInteger(input.selectedGolferId)) return null;
   const weekLedger = normalizeWeekLedger(input.weekLedger, 1);
+  const marker = input.weekReportPending;
+  let weekReportPending: WeekReportPendingV1 | undefined;
+  if (marker !== undefined) {
+    if (!isRecord(marker) || Object.keys(marker).length !== 3 || marker.version !== 1
+      || !finite(marker.week) || !Number.isSafeInteger(marker.week) || marker.week < 1
+      || weekLedger.week !== marker.week + 1 || state.dayIndex !== 0 || state.dayOver
+      || state.dayMinute !== LIVE.day.openMinute || speed !== "paused" || input.trainingTime != null
+      || !normalizedSpeed(marker.resumeSpeed) || normalizedSpeed(marker.resumeSpeed) !== marker.resumeSpeed) return null;
+    weekReportPending = { version: 1, week: marker.week, resumeSpeed: normalizedSpeed(marker.resumeSpeed)! };
+  }
   const training = input.trainingTime;
   let trainingTime: TrainingTimeRemainder | undefined;
   if (training !== undefined) {
@@ -458,14 +488,18 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
       blockingReasons: [],
     };
   }
+  const restoredState: LiveState = {
+    ...serializable,
+    greenDrainageLevel: finite(serializable.greenDrainageLevel)
+      ? Math.max(0, Math.min(3, Math.round(serializable.greenDrainageLevel)))
+      : 0,
+    walkCache: new Map(),
+  };
+  const focus = restoreFocusedShot(input.focusedShot, restoredState);
   return {
-    state: {
-      ...serializable,
-      greenDrainageLevel: finite(serializable.greenDrainageLevel)
-        ? Math.max(0, Math.min(3, Math.round(serializable.greenDrainageLevel)))
-        : 0,
-      walkCache: new Map(),
-    },
+    state: restoredState,
+    ...(focus && focus.golferId === input.selectedGolferId && { focusedShot: snapshotFocusedShot(focus) }),
+    ...(weekReportPending && { weekReportPending }),
     pendingCash: input.pendingCash,
     speed,
     selectedGolferId: input.selectedGolferId as number | null,
