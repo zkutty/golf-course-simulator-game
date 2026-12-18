@@ -24,7 +24,12 @@ test("pseudo locale brackets shell, options, game, and pause copy and persists",
   await page.getByRole("button", { name: /Dôñë/ }).click();
   await expect(page.getByRole("button", { name: /Qüïçk Stárt/ })).toBeVisible();
   await page.getByRole("button", { name: /Qüïçk Stárt/ }).click();
-  if (await page.getByRole("dialog", { name: /Fïrst-láüñçh tütôrïál/ }).count()) await page.keyboard.press("Escape");
+  // A new context has no tutorial history. Wait for the deferred dialog
+  // before trying to reach the pause button underneath it.
+  const tutorial = page.getByRole("dialog", { name: /Fïrst-láüñçh tütôrïál/ });
+  await expect(tutorial).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tutorial).toBeHidden();
   await page.getByRole("button", { name: /Ôpëñ páüsë mëñü/ }).click();
   await expect(page.getByRole("dialog", { name: /Gámë páüsëd/ })).toBeVisible();
   await expect(page.getByRole("dialog", { name: /Gámë páüsëd/ })).toContainText("⟦Ësç rësümës");
