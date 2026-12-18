@@ -71,7 +71,7 @@ import { selectFlagAction } from "./ui/flagActionModel";
 import { acceptsPublicStarts } from "./game/sim/isCoursePlayable";
 import { LocalHoleControls, LocalScore } from "./ui/LocalHoleControls";
 import type { ObstacleType } from "./game/models/types";
-import { scoreCourseHoles, scoreSelectedCourseHole } from "./game/sim/holes";
+import { ORDINARY_ROUGH_ADVICE, scoreCourseHoles, scoreSelectedCourseHole } from "./game/sim/holes";
 import { qualifyingCourseRating, computeCourseRatingAndSlope, computeRatingForSetup, computeRatingsByTee } from "./game/sim/courseRating";
 import { releasePrivateRatingScoringOwner } from "./game/sim/privateRatingScoring";
 import { canTakeBridgeLoan, canTakeExpansionLoan } from "./game/sim/loanEligibility";
@@ -601,13 +601,18 @@ export default function App() {
     ]).has(action.type);
     if (editingLocked && physicalEdit) return;
     const next = gameSession.dispatch(action);
-    if (action.type === "PLACE_HOLE" || action.type === "PLACE_GREEN" || action.type === "PLACE_TEE") {
+    if (action.type === "PLACE_HOLE" || action.type === "PLACE_GREEN" || action.type === "PLACE_TEE"
+      || action.type === "PAINT_TILES" || action.type === "EDIT_SURFACE_FEATURE") {
       const event = constructionMilestone(previous.course, next.course, openingPeak.current);
       if (event) {
         openingPeak.current = event.highWater;
         const count = event.milestone;
         if (count) {
-          setOpenedHole(action.holeIndex);
+          // A fairway stroke can finish a different hole than the selected one.
+          const prior = scoreCourseHoles(previous.course, "overview").holes;
+          const newlyPlayable = scoreCourseHoles(next.course, "overview").holes.findIndex(
+            (hole, i) => hole.isComplete && hole.isValid && !prior[i]?.isValid);
+          setOpenedHole(newlyPlayable >= 0 ? newlyPlayable : undefined);
           setTutorialMilestoneQueue([count]);
         }
       }
@@ -6214,7 +6219,11 @@ export default function App() {
     return () => window.removeEventListener("keydown", onPhotoKey);
   });
 
-  const upcomingMilestone = pendingCourseMilestone(tutorialMilestoneQueue, achievementQueue.some((award) => award.id === "front-nine"), frontNineAcknowledged);
+  const pendingMilestone = pendingCourseMilestone(tutorialMilestoneQueue, achievementQueue.some((award) => award.id === "front-nine"), frontNineAcknowledged);
+  // The publication achievement can arrive with the ninth pair of markers,
+  // before a final stroke has made the route playable. Keep the receipt queued.
+  const upcomingMilestone = pendingMilestone === 9 && scoreCourseHoles(activeOperatingCourse, "overview")
+    .holes.filter(hole => hole.isComplete && hole.isValid).length < 9 ? undefined : pendingMilestone;
   const normalAchievements = achievementQueue.filter((award) => award.id !== "front-nine");
   const nextAchievement = normalAchievements[0]?.id;
   const lastPaint = !activeTutorial && !playerRoundLocksEditing && workspace === "design"
@@ -6520,12 +6529,20 @@ export default function App() {
   const flagKey = flagAction ? [activeLayout.id, activeHoleIndex, wizardHole.green?.x,
     wizardHole.green?.y, flagAction.kind].join("/") : null;
   const currentFlag = flagKey !== dismissedFlag ? flagAction : null;
+  const practiceIndex = live.localPlay?.holeIndex;
+  const needsFairway = practiceIndex != null && routeStatus && !routeStatus.open
+    && scoreCourseHoles(course, "overview").holes[practiceIndex]?.issues.includes(ORDINARY_ROUGH_ADVICE);
   const publicProgress = routeStatus
-    ? routeStatus.open ? t("flag.publicOpen") : t("flag.progress", { valid: routeStatus.valid, target: earlyOpening ? 3 : 9 })
+    ? routeStatus.open ? t("flag.publicOpen")
+      : t(needsFairway ? "flag.mow" : "flag.progress", { valid: routeStatus.valid, target: earlyOpening ? 3 : 9 })
     : undefined;
   const practiceView = live.localPlay?.playing && workspace === "design" && !activeTutorial
     && !photoMode && editorMode !== "HOLE_WIZARD" && holeEditMode !== "hole";
+  const [needsPracticeRow, setNeedsPracticeRow] = useState(false);
+  const practiceFallback = currentFlag?.kind === "practice" && paneSize.width <= 722;
   const flagControls = currentFlag && <FlagActionLayer
+    practiceFallback={practiceFallback}
+    onPlacementUnavailable={setNeedsPracticeRow}
     courseWide={currentFlag.kind === "watch"}
     position={flagPosition}
     label={t(currentFlag.kind === "practice" ? "flag.practice" : currentFlag.kind === "watch"
@@ -6541,7 +6558,10 @@ export default function App() {
     onAction={() => {
       switch (currentFlag.kind) {
         case "practice": startFreePractice(); break;
-        case "watch": watchFirstGroup(); break;
+        case "watch":
+          if (upcomingMilestone === 9) acknowledgeCourseMilestone(9);
+          watchFirstGroup();
+          break;
         case "repair": enterHoleEditMode(activeHoleIndex, "member"); break;
         case "routing": setShowCourseManager(true); break;
       }
@@ -6697,22 +6717,6 @@ export default function App() {
         {saveLoadModal}
       {showRetention && <DeferredSurface label={t("deferredSurface.achievements")}><RetentionHub records={records} profile={appProfile} context={achievementContext(records)} onClose={() => setShowRetention(false)} /></DeferredSurface>}
       {primaryNotice === "achievement" && <Suspense fallback={null}><AchievementToasts queue={normalAchievements} biomeContext={contextualUiTheme} onDismiss={() => setAchievementQueue((queue) => queue.filter((award) => award.id !== visibleAchievementId))} /></Suspense>}
-      {primaryNotice === "milestone" && upcomingMilestone && (
-        <Suspense fallback={null}><CourseMilestoneNotice key={upcomingMilestone} holes={upcomingMilestone} onDismiss={() => acknowledgeCourseMilestone(upcomingMilestone)}
-          course={course} holeIndex={openedHole}
-          preview={tutorialPublicThreeHoleOperation(tutorialProgress, appProfile.tutorialCompleted, world)}
-          onInspect={(index) => {
-            acknowledgeCourseMilestone(upcomingMilestone);
-            selectWorkspace("design");
-            enterHoleEditMode(index);
-          }}
-          onWatch={upcomingMilestone === 9 && live.status.golfers.length > 0 ? () => {
-            acknowledgeCourseMilestone(upcomingMilestone);
-            selectWorkspace("operate");
-            setWatchGroup({ week: world.week });
-            document.querySelector<HTMLElement>('[data-testid="workspace-operate"]')?.focus();
-          } : undefined} /></Suspense>
-      )}
       {photoMode && <DeferredSurface label={t("photo.capture")}><PhotoModeOverlay showGolfers={photoGolfers} showMarkers={photoMarkers} onToggleGolfers={() => setPhotoGolfers((value) => !value)} onToggleMarkers={() => setPhotoMarkers((value) => !value)} onCapture={() => void capturePhoto()} onCard={() => void captureCard()} onShare={() => void shareCard()} onExit={exitPhotoMode} /></DeferredSurface>}
       {pwa.updateAvailable && <PwaUpdateToast onReload={() => { void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress }).finally(pwa.applyUpdate); }} />}
       {flow.modal === "save-load" && pwa.storagePersistent === false && <div role="status" className="cc-storage-warning">{t("pwa.storageWarning")}</div>}
@@ -7363,7 +7367,10 @@ export default function App() {
             {!activeTutorial && <Suspense fallback={null}><HoleMinimap
               course={minimapCourse}
               following={followSelected && live.selectedId != null}
-              closed={workspace === "operate" || (course.theme === "parkland" && !course.holes.some(hole => hole.tee || hole.green))}
+              // Do not expand the minimap under the finger that just placed
+              // the flag. The compatibility click would recenter the camera.
+              closed={workspace === "operate" || (course.theme === "parkland"
+                && (paneSize.width <= 722 || !course.holes.some(hole => hole.tee || hole.green)))}
               viewport={minimapViewport}
               golfersRef={live.golfersRef}
               onCenter={(center: Point) => {
@@ -7444,6 +7451,34 @@ export default function App() {
         </div>
 
         <div className="cc-sidebar-frame">
+          <div className="cc-landscape-notices">
+            {practiceFallback && needsPracticeRow && <div className="cc-practice-invite" data-testid="practice-row"
+              onKeyDown={event => {
+                if (event.key === "Escape") { event.stopPropagation(); setDismissedFlag(flagKey); }
+              }}>
+              <button type="button" onClick={startFreePractice}>
+                <strong>{t("flag.practice")}</strong>
+                <span>{t("flag.invite", { hole: activeHoleIndex + 1 })}</span>
+              </button>
+              <button type="button" aria-label={t("flag.dismiss")} onClick={() => setDismissedFlag(flagKey)}>×</button>
+            </div>}
+            {primaryNotice === "milestone" && upcomingMilestone && (
+              <Suspense fallback={null}><CourseMilestoneNotice key={upcomingMilestone} holes={upcomingMilestone} onDismiss={() => acknowledgeCourseMilestone(upcomingMilestone)}
+                course={course} holeIndex={openedHole} existingRoute={openedHole == null}
+                preview={tutorialPublicThreeHoleOperation(tutorialProgress, appProfile.tutorialCompleted, world)}
+                onInspect={(index) => {
+                  acknowledgeCourseMilestone(upcomingMilestone);
+                  selectWorkspace("design");
+                  enterHoleEditMode(index);
+                }}
+                onWatch={upcomingMilestone === 9 && currentFlag?.kind !== "watch" && live.status.golfers.length > 0 ? () => {
+                  acknowledgeCourseMilestone(upcomingMilestone);
+                  selectWorkspace("operate");
+                  setWatchGroup({ week: world.week });
+                  document.querySelector<HTMLElement>('[data-testid="workspace-operate"]')?.focus();
+                } : undefined} /></Suspense>
+            )}
+          </div>
           <div className="cc-design-dock-host" data-design-dock-host />
           {holeEditMode === "hole" && activeHoleEvaluation ? (
             <div

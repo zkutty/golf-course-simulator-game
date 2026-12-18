@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { placeFlagActions, type FlagAnchor, type FlagActionPlacement } from "./flagActionsPlacement";
 import "./FlagActions.css";
 
@@ -9,9 +9,11 @@ const CONTROL_SELECTOR = [
   ".cc-course-pane > [role='dialog']",
 ].join(",");
 
-export function FlagActions({ anchor, courseWide, label, hint, onAction, onDismiss, dismissLabel }: {
+export function FlagActions({ anchor, courseWide, practiceFallback, onPlacementUnavailable, label, hint, onAction, onDismiss, dismissLabel }: {
   anchor: FlagAnchor | null;
   courseWide?: boolean;
+  practiceFallback?: boolean;
+  onPlacementUnavailable?: (unavailable: boolean) => void;
   label: string;
   hint: string;
   onAction: () => void;
@@ -24,6 +26,9 @@ export function FlagActions({ anchor, courseWide, label, hint, onAction, onDismi
   const [position, setPosition] = useState<FlagActionPlacement | null>(null);
   const latestAnchor = useRef(anchor);
   const update = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    onPlacementUnavailable?.(Boolean(practiceFallback && anchor && !position));
+  }, [anchor, position, practiceFallback, onPlacementUnavailable]);
   useLayoutEffect(() => {
     latestAnchor.current = anchor;
     update.current?.();
@@ -51,7 +56,7 @@ export function FlagActions({ anchor, courseWide, label, hint, onAction, onDismi
         return [{ left: rect.left - bounds.left, top: rect.top - bounds.top, width: rect.width, height: rect.height }];
       });
       const next = placeFlagActions({
-        anchor: latestAnchor.current, courseWide,
+        anchor: latestAnchor.current, courseWide, practiceFallback,
         pane: { width: pane.clientWidth, height: pane.clientHeight },
         card: { width: card.offsetWidth, height: card.offsetHeight },
         obstacles,
@@ -82,7 +87,7 @@ export function FlagActions({ anchor, courseWide, label, hint, onAction, onDismi
       pane.removeEventListener("transitionend", schedule);
       window.removeEventListener("resize", schedule);
     };
-  }, [label, hint, courseWide]);
+  }, [label, hint, courseWide, practiceFallback]);
 
   return <div ref={rootRef} className="cc-flag-actions-layer"
     onPointerDown={event => event.stopPropagation()}
@@ -97,7 +102,7 @@ export function FlagActions({ anchor, courseWide, label, hint, onAction, onDismi
         x2={position.tipX} y2={position.tipY} />
     </svg>}
     <aside ref={cardRef} className="cc-flag-actions" data-testid="flag-actions"
-      data-course-wide={courseWide} aria-label={label} aria-hidden={!position} inert={!position}
+      data-course-wide={courseWide} data-practice-fallback={practiceFallback} data-detached={position?.detached} aria-label={label} aria-hidden={!position} inert={!position}
       style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? "visible" : "hidden" }}>
       <button type="button" className="cc-flag-actions-primary" data-testid="flag-action"
         aria-describedby={hintId} onClick={onAction}>

@@ -21,6 +21,36 @@ describe("flag action placement", () => {
     expect(placeFlagActions({ ...state, courseWide: true, obstacles: [{ left: 0, top: 0, ...phonePane }] })).toBeNull();
   });
 
+  it("retains hole practice offscreen without a misleading leader", () => {
+    const position = placeFlagActions({ anchor: { x: 500, y: 520, tee: { x: 40, y: 240 } },
+      pane: phonePane, card, obstacles: phoneControls, practiceFallback: true });
+    expect(position?.detached).toBe(true);
+    for (const obstacle of phoneControls) expect(overlaps({ ...position!, ...card }, obstacle)).toBe(false);
+  });
+
+  it("finds detached practice when a long diagonal has no nearby slot", () => {
+    const anchor = { x: 310, y: 320, tee: { x: 30, y: 40 } };
+    const obstacles = [{ left: 205, top: 220, width: 145, height: 145 }];
+    const state = { anchor, pane: phonePane, card, obstacles };
+    expect(placeFlagActions(state)).toBeNull();
+    const position = placeFlagActions({ ...state, practiceFallback: true });
+    expect(position?.detached).toBe(true);
+    for (const obstacle of obstacles) expect(overlaps({ ...position!, ...card }, obstacle)).toBe(false);
+    // A sampled diagonal plus its tee must remain outside the invitation.
+    for (let step = 0; step <= 100; step++) {
+      const x = anchor.tee.x + (anchor.x - anchor.tee.x) * step / 100;
+      const y = anchor.tee.y + (anchor.y - anchor.tee.y) * step / 100;
+      expect(x >= position!.left - 14 && x <= position!.left + card.width + 14
+        && y >= position!.top - 14 && y <= position!.top + card.height + 14).toBe(false);
+    }
+  });
+
+  it("reports no placement when even a detached practice invitation cannot fit", () => {
+    expect(placeFlagActions({ anchor: { x: 500, y: 520 }, pane: phonePane, card,
+      practiceFallback: true, obstacles: [{ left: 0, top: 0, ...phonePane }] })).toBeNull();
+    expect(placeFlagActions({ anchor: null, pane: phonePane, card, practiceFallback: true })).toBeNull();
+  });
+
   it("keeps phone practice beside its flag, clear of the minimap, controls, and approach", () => {
     const anchor = { x: 205, y: 200, tee: { x: 45, y: 265 } };
     const position = placeFlagActions({ anchor, pane: phonePane, card, obstacles: phoneControls });

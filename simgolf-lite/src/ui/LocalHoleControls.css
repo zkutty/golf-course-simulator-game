@@ -124,3 +124,11 @@
     bottom: var(--cc-live-controls-clearance, 94px);
   }
 }
+
+/* Keep the map tall enough for a long diagonal at the minimum camera zoom.
+   The score row uses space released by the collapsed phone tray. */
+@media (max-width: 768px) {
+  .cc-main:has(.cc-practice-view > .cc-practice) {
+    grid-template-rows: minmax(0, 1fr) clamp(146px, calc(100% - 464px), 250px);
+  }
+}

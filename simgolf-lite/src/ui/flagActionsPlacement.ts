@@ -50,9 +50,10 @@ function crossesRoute(anchor: FlagAnchor, rect: FlagActionRect): boolean {
   return true;
 }
 
-/** Choose a nearby, clear map location; never pin an offscreen flag to an edge. */
-export function placeFlagActions({ anchor, pane, card, obstacles = [], courseWide }: {
+/** Choose a clear map location; detached invitations never imply a flag location. */
+export function placeFlagActions({ anchor, pane, card, obstacles = [], courseWide, practiceFallback }: {
   courseWide?: boolean;
+  practiceFallback?: boolean;
   anchor: FlagAnchor | null;
   pane: { width: number; height: number };
   card: { width: number; height: number };
@@ -63,7 +64,7 @@ export function placeFlagActions({ anchor, pane, card, obstacles = [], courseWid
   const { x, y } = anchor;
   const { width, height } = card;
   const offscreen = x < 0 || y < 0 || x > pane.width || y > pane.height;
-  if (offscreen && !courseWide) return null;
+  if (offscreen && !courseWide && !practiceFallback) return null;
   const gap = 30;
   const candidates = offscreen ? [] : [
     [x - width / 2, y - height - gap],
@@ -99,15 +100,16 @@ export function placeFlagActions({ anchor, pane, card, obstacles = [], courseWid
       best = { left, top, tipX, tipY };
     }
   }
-  if (best || !courseWide) return best;
+  if (best || (!courseWide && !practiceFallback)) return best;
 
-  // A public group belongs to the whole course. When the flag is outside
-  // the view or hemmed in by controls, offer a plain invitation in clear
-  // space without pointing to another hole or moving the camera.
-  const rows = [8, ...obstacles.flatMap(o => [o.top + o.height + 8, o.top - height - 8])].sort((a, b) => a - b);
+  // When a flag is outside the view or hemmed in, retain an invitation in
+  // clear space without pointing to another hole or moving the camera.
+  const rows = [8, pane.height - height - 8, ...obstacles.flatMap(o => [o.top + o.height + 8, o.top - height - 8])].sort((a, b) => a - b);
   for (const top of rows) {
     if (top < 8 || top + height > pane.height - 8) continue;
-    for (const left of [8, pane.width - width - 8, (pane.width - width) / 2]) {
+    for (const left of [8, pane.width - width - 8, (pane.width - width) / 2,
+      ...obstacles.flatMap(o => [o.left + o.width + 8, o.left - width - 8])]) {
+      if (left < 8 || left + width > pane.width - 8) continue;
       const rect = { left, top, width, height };
       if (crossesRoute(anchor, rect) || obstacles.some(o => intersects(rect, o, 7))
         || intersects(rect, { left: x, top: y, width: 0, height: 0 }, 28)) continue;

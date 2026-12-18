@@ -724,7 +724,7 @@
     padding: 6px;
     box-sizing: border-box;
   }
-  .cc-sidebar-frame:has(.cc-design-dock-host:not(:empty)) > :not(.cc-design-dock-host) {
+  .cc-sidebar-frame:has(.cc-design-dock-host:not(:empty)) > :not(.cc-design-dock-host, .cc-landscape-notices) {
     flex: 1 1 0;
     min-height: 0;
     height: auto !important;

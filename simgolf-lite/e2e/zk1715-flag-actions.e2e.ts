@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 test.use({ hasTouch: true });
 
-async function placeFirstHole(page: Page, phone: boolean) {
+async function startParkland(page: Page) {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
   await button("New Game").click();
@@ -14,6 +14,10 @@ async function placeFirstHole(page: Page, phone: boolean) {
   await button("Skip tutorial").click();
   await page.waitForFunction(() => window.__coursecraftPixiTest?.viewport());
   await page.getByTestId("course-renderer-loading").waitFor({ state: "hidden" });
+}
+
+async function placeFirstHole(page: Page, phone: boolean) {
+  await startParkland(page);
   const teeY = phone ? 95 : 101;
   for (const y of [teeY, 75]) {
     await expect(page.getByTestId("flag-action")).toBeHidden();
@@ -26,16 +30,16 @@ async function placeFirstHole(page: Page, phone: boolean) {
   return teeY;
 }
 
-async function project(page: Page, row: number) {
-  return page.locator(".cc-pixi-stage canvas").evaluate((canvas, y) => {
+async function project(page: Page, row: number, column = 105) {
+  return page.locator(".cc-pixi-stage canvas").evaluate((canvas, [xTile, y]) => {
     const renderer = window.__coursecraftPixiTest!;
-    const tile = renderer.tileToScreen(105, y)!;
+    const tile = renderer.tileToScreen(xTile, y)!;
     const view = renderer.viewport()!;
     const r = canvas.getBoundingClientRect();
     const x = r.left + tile.x * r.width / view.width;
     const top = r.top + tile.y * r.height / view.height;
     return { x, y: top, clear: document.elementFromPoint(x, top) === canvas };
-  }, row);
+  }, [column, row]);
 }
 
 const read = (page: Page) => page.evaluate(() => {
@@ -131,3 +135,86 @@ for (const phone of [true, false]) {
     }
   });
 }
+
+test("ZK-1718 · a long diagonal stays put and offers practice below a crowded phone map", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await startParkland(page);
+  const points = [[105, 95], [101, 48]] as const;
+  const route = () => Promise.all(points.map(([x, y]) => project(page, y, x)));
+  const before = await route();
+  for (const point of before) {
+    expect(point.clear).toBe(true);
+    await page.touchscreen.tap(point.x, point.y);
+  }
+  const row = page.getByTestId("practice-row");
+  await expect(row).toContainText("Hole 1");
+  const start = row.getByRole("button", { name: /Start practice/ });
+  await expect(start).toBeInViewport({ ratio: 1 });
+  const saved = await read(page);
+  expect(saved).toMatchObject({ cash: 99550, starts: 0, hole: {
+    tee: { x: 105, y: 95 }, green: { x: 101, y: 48 }, issues: ["Mostly rough on main line"],
+  } });
+  // A touch release must not activate a newly expanded minimap.
+  expect(await route()).toEqual(before);
+  await start.tap();
+  await expect(page.getByLabel("Local practice", { exact: true })).toContainText("Free practice");
+  await expect(row).toBeHidden();
+  await expect(page.getByTestId("practice-progress")).toContainText("Mow fairway · 0/9 valid");
+  await expect.poll(async () => {
+    const framed = await route();
+    return framed.every(point => point.clear) && Math.abs(framed[0].x - before[0].x) > 2;
+  }).toBe(true);
+  expect(await read(page)).toMatchObject({ cash: saved.cash, starts: 0, hole: saved.hole });
+});
+
+test("ZK-1718 · finish the ninth fairway to celebrate and watch the first paid tee", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1360, height: 840 });
+  await startParkland(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const milestone = page.getByTestId("tutorial-milestone-toast");
+  // A fresh parcel. Use the same editor controls as the recorded round.
+  const lanes = [[128,98,148], [137,90,115], [115,84,137], [137,78,115], [115,72,130],
+    [130,66,108], [108,60,86], [86,54,108], [108,46,86]];
+  const valid = () => page.evaluate(() => window.__coursecraftTest!.terrainSurfaceState().holes.filter(h => h.valid).length);
+  const clear = async () => {
+    for (const control of [page.getByTestId("achievement-toast").first(), milestone.getByRole("button", { name: "Dismiss milestone" }),
+      button("Collapse course minimap"), button("Collapse design dock")]) {
+      if (await control.isVisible()) await control.click();
+    }
+  };
+  for (const [index, [from, y, to]] of lanes.entries()) {
+    await clear();
+    if (index) await button("New hole").click();
+    await expect(page.getByTestId("design-hole-status")).toContainText("Place tee");
+    for (const x of [from, to]) {
+      const point = await project(page, y, x);
+      expect(point.clear).toBe(true);
+      await page.mouse.click(point.x, point.y);
+    }
+    await expect(button("New hole")).toBeVisible();
+    if (index === 8) {
+      expect(await valid()).toBe(8);
+      await expect(milestone).toBeHidden();
+      expect((await read(page)).starts).toBe(0);
+    }
+    await clear();
+    const margin = Math.sign(to - from) * 2;
+    const a = await project(page, y, from + margin);
+    const b = await project(page, y, to - margin);
+    expect(a.clear && b.clear).toBe(true);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 14 });
+    await page.mouse.up();
+    await expect.poll(valid).toBe(index + 1);
+  }
+  await expect(milestone).toContainText("Your first nine, complete");
+  await expect(milestone).toContainText("taking public starts");
+  await expect(page.locator(".cc-sidebar-frame").getByTestId("tutorial-milestone-toast")).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Watch a group", exact: true })).toBeHidden();
+  await page.getByRole("button", { name: /Watch first group/ }).click();
+  await expect.poll(async () => (await read(page)).following).not.toBeNull();
+  expect((await read(page)).starts).toBeGreaterThan(0);
+  await expect(milestone).toBeHidden();
+});
