@@ -390,6 +390,20 @@ function triangleBytes(meshes: readonly Mesh[]): string[] {
 }
 
 describe("certified opaque base fields", () => {
+  it("batches the two rough cuts and skips path backing, Low and alternative palettes", () => {
+    const grass = (args: Parameters<typeof presentationMeshes>[0]) =>
+      presentationMeshes(args).meshes.filter(mesh => mesh.label === "parkland-standing-grass");
+    const high = grass({ width: 4 });
+    expect(high).toHaveLength(1);
+    expect(high[0].geometry.indices.length).toBe(8 * 6);
+    const medium = grass({ quality: "medium", width: 4, pathOverRough: true });
+    expect(medium[0].geometry.indices.length).toBe(4 * 6);
+    expect(medium[0].texture).toBe(high[0].texture);
+    expect(grass({ quality: "low" })).toHaveLength(0);
+    expect(grass({ standard: false })).toHaveLength(0);
+    expect(grass({ fieldsAvailable: false })).toHaveLength(0);
+  });
+
   it("attaches one shared green collar mesh at every quality and rotation without changing turf ownership", () => {
     const width = 7, height = 7;
     const tiles: Terrain[] = Array<Terrain>(width * height).fill("fairway");

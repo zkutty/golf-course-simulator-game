@@ -79,3 +79,14 @@ The live and player-controlled views now lower the white crown slightly and draw
 In `Rough-at-1x.mp4`, Avery’s three-wood enters from the right on hole 4 at Stone Meadows. In the underlying 1× trace, rollout started at 4.65 s, grass appeared at rest at 6.43 s and cleared at the next launch at 9.86 s. The following fairway finish stayed clear. The clip is cropped and starts partway through the first shot.
 
 A separate 29-second Chromium run with recording off grew from 28 to 32 golfers on 18 holes. The first second averaged 59.9 FPS with a 34.6 ms maximum gap. Subsequent play averaged 60.0 FPS with a 37.9 ms maximum gap. The selected golfer showed all ten swing poses and 757 distinct airborne samples. These figures describe this local run only.
+
+### Standing grass at the fairway edge
+
+The longer strokes in `94cf9b86` still looked like a crumpled surface. Rotating the camera turned the strokes sideways. In the new Parkland High and Medium views, the short ground texture is quieter. Taller, tapered blades project above the surface. Their roots rotate with the course while their tips grow upward at every bearing. A mix of short growth, taller fans and occasional pale seed tips avoids the evenly spaced clumps visible in the first trial. Deep rough has more of the tallest blades.
+
+The two cuts share one additional mesh. The meadow worker prepares the first view, and the other three bearings are cached on demand. Each patch uses the elevation at its tile center. Individual blades are static and do not bend around moving golfers. The effect follows the actual rough tiles, so path backing stays clear. Ball cover, lies and shot timing are unchanged.
+
+* Compare `Standing-grass.png` and `Standing-grass-at-1x.mp4`. The movie pairs two recordings of the same hole 4 three-wood, rollout and next shot. The first row of the sheet comes from gameplay. The remaining rows use controlled ball placements.
+* All 36 survey views picked the expected tiles. The six Low and 24 accessibility crops matched their references exactly. Removing an oak restored identical rough and fairway pixels after panning and a High–Medium–High graphics reload.
+* In a separate 29-second 1× Chromium run with recording disabled, 28 golfers grew to 32. The first second averaged 59.0 FPS with a 29.1 ms maximum gap. Subsequent play averaged 60.0 FPS with a 35.3 ms maximum gap. All ten swing poses and 757 distinct airborne samples appeared. Mobile GPU cost remains unmeasured.
+* On the smaller live editing fixture, maximum frame gaps for placement and removal were 83.7 and 76.6 ms for one oak and 165.1 and 147.8 ms for 34 objects. Large edits still hitch. Each run restored the original object counts and kept every sampled airborne position visible and distinct.

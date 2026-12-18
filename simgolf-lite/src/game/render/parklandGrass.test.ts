@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { BLADE_HEIGHT, BLADE_WIDTH, bladeGeometry, buildBladeAtlas } from "./parklandBlades";
+import { ISO_ROTATIONS, worldToIso } from "./iso";
 import { buildGrassInks, GRASS_CUTS, GRASS_SIZE, grassInk } from "./parklandGrass";
 import { buildLandscapeComponents } from "./landscapeGeometry";
 import { parklandGreenCollar } from "./parklandGreenCollar";
@@ -24,6 +26,49 @@ describe("Parkland grass finishes", () => {
     expect(means.get("deep_rough")).toBeGreaterThan(means.get("rough")!);
     expect(means.get("fairway")).toBeLessThan(means.get("tee")!);
     expect(inks).not.toHaveProperty("green");
+  });
+
+  it("keeps upright coverage and transparent frame edges at every bearing", () => {
+    for (const rotation of ISO_ROTATIONS) {
+      const pixels = buildBladeAtlas(rotation);
+      expect(pixels.length).toBe(BLADE_WIDTH * BLADE_HEIGHT * 4);
+      const coverage = [0, 0];
+      let bleed = 0, vertical = 0, horizontal = 0;
+      for (let y = 0; y < BLADE_HEIGHT; y++) for (let x = 0; x < BLADE_WIDTH; x++) {
+        const i = (y * BLADE_WIDTH + x) * 4 + 3;
+        const alpha = pixels[i];
+        if (x % (BLADE_WIDTH / 8) === 0 || y % (BLADE_HEIGHT / 8) === 0) bleed += alpha;
+        coverage[Number(y >= BLADE_HEIGHT / 2)] += alpha;
+        // A standing blade continues farther along the vertical than across the frame.
+        if (alpha) {
+          vertical += Math.min(alpha, pixels[i - BLADE_WIDTH * 8]);
+          horizontal += Math.min(alpha, pixels[i - 8]);
+        }
+      }
+      expect(bleed).toBe(0);
+      expect(coverage[0]).toBeGreaterThan(0);
+      expect(coverage[1]).toBeGreaterThan(coverage[0]);
+      expect(vertical).toBeGreaterThan(horizontal);
+    }
+  });
+
+  it("keeps roots projected at grade and restores the same variants after a terrain edit", () => {
+    const tiles: Terrain[] = ["rough", "path", "green", "deep_rough", "fairway", "water"];
+    for (const rotation of ISO_ROTATIONS) {
+      const project = (x: number, y: number) => worldToIso(x, y, 3, rotation);
+      const before = bladeGeometry(tiles, 3, project);
+      expect(before.indices.length).toBe(12);
+      expect(before.uvs[1]).toBeLessThan(.5);
+      expect(before.uvs[9]).toBeGreaterThanOrEqual(.5);
+      const at = project(.5, 1.5);
+      expect((before.positions[8] + before.positions[10]) / 2).toBe(at.x);
+      expect(before.positions[9]).toBeLessThan(at.y);
+      expect(before.positions[13]).toBeGreaterThan(at.y);
+      const after = bladeGeometry(["tee", ...tiles.slice(1)], 3, project);
+      expect(after.uvs).toEqual(before.uvs.slice(8));
+      expect(after.positions).toEqual(before.positions.slice(8));
+      expect(bladeGeometry(tiles, 3, project)).toEqual(before);
+    }
   });
 
   it("follows the joined apron without internal seams, edge overflow or a path crossing", () => {
