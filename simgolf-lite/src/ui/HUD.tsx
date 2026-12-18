@@ -26,6 +26,7 @@ import {
 import { useAudio } from "../audio/audioContext";
 import type { BuildingTier, ConcessionType, Course, DecorationKind, DecorationRotation, Point, Terrain, WeekResult, World } from "../game/models/types";
 import { demandBreakdown, priceAttractiveness } from "../game/sim/score";
+import { editorShotView } from "../game/editor/shotView";
 import { scoreCourseHoles, scoreSelectedCourseHole } from "../game/sim/holes";
 import { computeHoleDistanceTiles } from "../game/sim/holeMetrics";
 import { currentObjectiveFigures } from "../game/objectives/liveProgress";
@@ -41,7 +42,7 @@ import {
   getExperienceProfile,
 } from "../game/balance/experience";
 import paperTex from "../assets/textures/paper.svg";
-import { IconCash, IconCondition, IconHoles, IconReputation, LogoCourseCraft } from "@/assets/icons";
+import { LogoCourseCraft } from "@/assets/icons";
 import { GameButton } from "@/ui/gameui";
 import { ObjectiveMiniTracker, ObjectivesPanel } from "./ObjectivesPanel";
 import { BUILDING_SPECS, isConcession } from "../game/models/buildings";
@@ -62,6 +63,7 @@ import {
 } from "./biomeUiTheme";
 import { systemControlEnvelope } from "../game/experience/systemControl";
 import { systemControlProfileLabel } from "./systemControlPresentation";
+import "./DesignSidebar.css";
 
 type Tab = "Editor" | "Metrics" | "Results" | "Upgrades";
 
@@ -125,7 +127,7 @@ export function HUD(props: {
   draftTee: Point | null;
   draftGreen: Point | null;
   wizardActions?: React.ReactNode;
-  onWizardRedo: () => void;
+  onAdditionalTees?: () => void;
   onWizardCancel?: () => void;
   onWizardNextHole: () => void;
   setActiveHoleParMode: (m: "AUTO" | "MANUAL") => void;
@@ -188,9 +190,7 @@ export function HUD(props: {
     onEnterHoleEditMode,
     wizardStep,
     draftTee,
-    draftGreen,
     wizardActions,
-    onWizardRedo,
     onWizardCancel,
     onWizardNextHole,
     setActiveHoleParMode,
@@ -225,6 +225,9 @@ export function HUD(props: {
   } = props;
 
   const [tab, setTab] = useState<Tab>("Editor");
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsVisible = detailsOpen || !!props.managementFocus || !!tutorialTarget;
+  const detailsId = useId();
   const [objectivesOpen, setObjectivesOpen] = useState(false);
   const scheduledManagementFocusNonceRef = useRef<number | null>(null);
   const cancelledManagementFocusNonceRef = useRef<number | null>(null);
@@ -239,6 +242,7 @@ export function HUD(props: {
         if (scheduledManagementFocusNonceRef.current === nonce) scheduledManagementFocusNonceRef.current = null;
         return;
       }
+      setDetailsOpen(true);
       setTab("Upgrades");
       node.scrollIntoView({
         block: "center",
@@ -266,7 +270,7 @@ export function HUD(props: {
         ? "Editor"
         : props.managementFocus
           ? "Upgrades"
-          : tab;
+          : detailsVisible ? tab : "Editor";
   const showMetrics = activeTab === "Metrics";
   const showUpgrades = activeTab === "Upgrades";
   const pressure = getEconomicPressure(economicPressureForWorld(world));
@@ -280,20 +284,25 @@ export function HUD(props: {
   const costMult = pressure.terrainCostMult;
   const audio = useAudio();
 
-  const cartRentals = useMemo(() => editorMode === "BUILDING"
+  const showEditor = activeTab === "Editor";
+  const cartRentals = useMemo(() => showEditor && editorMode === "BUILDING"
     ? normalizeM51CourseMobilityState(course.m51, course).cartRentals
-    : undefined, [course, editorMode]);
-  const holeSummary = useMemo(() => scoreCourseHoles(course, "overview"), [course]);
+    : undefined, [course, editorMode, showEditor]);
+  const shotView = useMemo(() => editorShotView(course), [course]);
+  // The full active-hole result also satisfies the overview's scoring request.
+  const activeHole = useMemo(() => showEditor ? scoreSelectedCourseHole(shotView, activeHoleIndex) : undefined,
+    [activeHoleIndex, shotView, showEditor]);
+  const holeSummary = useMemo(() => scoreCourseHoles(shotView, "overview"), [shotView]);
   const price = useMemo(() => showMetrics ? Math.round(priceAttractiveness(course) * 100) : 0, [course, showMetrics]);
   const liveDemand = useMemo(() => showMetrics ? demandBreakdown(course, world) : null, [course, showMetrics, world]);
   const greenKeeping = useMemo(() => showUpgrades ? greenKeepingOverview(course, world) : null, [course, showUpgrades, world]);
   const greenProgram = useMemo(() => normalizeGreenProgram(course.greenProgram), [course.greenProgram]);
-  const activeHole = useMemo(() => activeTab === "Editor" ? scoreSelectedCourseHole(course, activeHoleIndex) : undefined, [activeTab, activeHoleIndex, course]);
   const holeDef = course.holes[activeHoleIndex];
   const distanceTiles =
     holeDef?.tee && holeDef?.green ? computeHoleDistanceTiles(holeDef.tee, holeDef.green) : null;
 
-  const tabs: Tab[] = viewMode === "ARCHITECT" ? ["Editor", "Metrics", "Results", "Upgrades"] : ["Editor", "Results", "Upgrades"];
+  const tabs: Tab[] = ["Editor", "Metrics", "Results", "Upgrades"];
+  const tabLabels: Record<Tab, MessageKey> = { Editor: "designStudio.holeDetails", Metrics: "auto.ui.hud.course.metrics", Results: "designStudio.review", Upgrades: "designStudio.club" };
   const { terrainCounts, treeRoughCount, totalMaintWeight } = useMemo(() => {
     const terrainCounts: Partial<Record<Terrain, number>> = {};
     if (!showMetrics) return { terrainCounts, treeRoughCount: 0, totalMaintWeight: 0 };
@@ -306,7 +315,7 @@ export function HUD(props: {
   }, [course, showMetrics]);
   const totalTiles = course.tiles.length || 1;
   const avgMaintWeight = totalMaintWeight / totalTiles;
-  const needsRating = showMetrics || viewMode === "COZY";
+  const needsRating = showMetrics || detailsVisible;
   const route = useMemo(() => courseForLayout(course), [course]);
   const routeLength = activeCourseLayout(course).roundLength;
   const teeRatings = useMemo(() => needsRating ? computeRatingsByTee(route) : null, [route, needsRating]);
@@ -316,6 +325,7 @@ export function HUD(props: {
     : undefined, [course, world, objectivesOpen, props.publicThreeHoleOperation]);
 
   const vibe = useMemo(() => {
+    if (!detailsVisible) return null;
     const complete = holeSummary.holes.filter((h) => h.isComplete && h.isValid);
     const avgAest =
       complete.length === 0
@@ -349,8 +359,8 @@ export function HUD(props: {
           ? "★★★☆☆"
           : "★★☆☆☆";
 
-    return { vibeLabel, sentiment, stars, avgAest, avgDiff, slope };
-  }, [course, holeSummary, rating?.slope]);
+    return { vibeLabel, sentiment, stars };
+  }, [course, holeSummary, rating?.slope, detailsVisible]);
 
   const validHoles = useMemo(() => {
     return holeSummary.holes.filter((h) => h.isComplete && h.isValid).length;
@@ -371,7 +381,7 @@ export function HUD(props: {
 
   return (
     <div
-      className="cc-hud cc-tycoon-panel"
+      className="cc-hud cc-tycoon-panel cc-design-sidebar"
       data-management-focus={props.managementFocus?.target}
       data-management-focus-nonce={props.managementFocus?.nonce}
       style={{
@@ -383,11 +393,8 @@ export function HUD(props: {
         border: "none",
         borderRadius: 0,
         overflow: "hidden",
-        background:
-          viewMode === "COZY"
-            ? `url(${paperTex}), var(--cc-parchment)`
-            : "#fff",
-        backgroundSize: viewMode === "COZY" ? "320px 320px" : undefined,
+        background: `url(${paperTex}), var(--cc-parchment)`,
+        backgroundSize: "320px 320px",
       }}
     >
       <div
@@ -397,7 +404,7 @@ export function HUD(props: {
         style={{ padding: 12, borderBottom: "1px solid rgba(0,0,0,0.06)", background: "rgba(255,255,255,0.22)" }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: "1 1 150px" }}>
             <LogoCourseCraft height={44} />
             <div style={{ display: "grid", gap: 2, minWidth: 0 }}>
               <div
@@ -417,7 +424,7 @@ export function HUD(props: {
               <div style={{ fontSize: 12, color: "#6b7280" }}>{formatWeekLabel(world.week)}</div>
             </div>
           </div>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flex: "0 1 146px", justifyContent: "flex-end" }}>
             <Tooltip content="Open the searchable reference for terrain, golfers, management systems, and controls.">
               <button onClick={() => onOpenGolfopedia()} style={{ padding: "6px 8px", borderRadius: 999, border: "1px solid #ddd", background: "#fff", fontSize: 12, fontWeight: 800 }}>
                 <T id="auto.ui.hud.help" /></button>
@@ -449,21 +456,7 @@ export function HUD(props: {
             >
               {experience.label.toUpperCase()} · {pressure.label.toUpperCase()}
             </span>
-            {(["COZY", "ARCHITECT"] as const).map((m) => (
-              <button
-                key={m}
-                onClick={() => setViewMode(m)}
-                style={{
-                  padding: "6px 8px",
-                  borderRadius: 999,
-                  border: viewMode === m ? "2px solid #000" : "1px solid #ddd",
-                  background: "#fff",
-                  fontSize: 12,
-                }}
-              >
-                {m === "COZY" ? "Cozy" : "Architect"}
-              </button>
-            ))}
+
           </div>
         </div>
         {isBankrupt && (
@@ -491,177 +484,28 @@ export function HUD(props: {
           objectives={world.objectives}
           week={world.week}
         />
-        <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
-          {viewMode === "COZY" ? (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <Tooltip block label={translateCurrent("hud.cashHelp")} content="Your available operating runway. Construction, losses, and loan payments reduce it; profitable play restores it." learnMore={() => onOpenGolfopedia("management-cash")}>
-              <div
-                style={{
-                  display: "flex",
-                  gap: 10,
-                  padding: 12,
-                  borderRadius: 14,
-                  background: "rgba(255,255,255,0.65)",
-                  boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
-                  alignItems: "center",
-                }}
-              >
-                <IconCash size={22} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 11, letterSpacing: "0.08em", color: "#6b7280" }}><T id="auto.ui.hud.cash" /></div>
-                  <div style={{ fontSize: 18, fontWeight: 800 }}>{formatCurrency(world.cash)}</div>
-                </div>
-              </div>
-              </Tooltip>
-              <Tooltip block label={translateCurrent("hud.reputationHelp")} content="The market's memory of golfer satisfaction. It falls faster than it recovers and directly supports demand." learnMore={() => onOpenGolfopedia("management-reputation")}>
-              <div
-                style={{
-                  display: "flex",
-                  gap: 10,
-                  padding: 12,
-                  borderRadius: 14,
-                  background: "rgba(255,255,255,0.65)",
-                  boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
-                  alignItems: "center",
-                }}
-              >
-                <IconReputation size={22} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 11, letterSpacing: "0.08em", color: "#6b7280" }}><T id="auto.ui.hud.reputation" /></div>
-                  <div data-testid="hud-reputation" style={{ fontSize: 16, fontWeight: 800 }}>{Math.round(world.reputation)}/100</div>
-                </div>
-              </div>
-              </Tooltip>
-              <Tooltip block label={translateCurrent("hud.conditionHelp")} content="Playing-surface health. Traffic causes wear; the maintenance budget restores condition each period." learnMore={() => onOpenGolfopedia("management-condition")}>
-              <div
-                style={{
-                  display: "flex",
-                  gap: 10,
-                  padding: 12,
-                  borderRadius: 14,
-                  background: "rgba(255,255,255,0.65)",
-                  boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
-                  alignItems: "center",
-                }}
-              >
-                <IconCondition size={22} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 11, letterSpacing: "0.08em", color: "#6b7280" }}><T id="auto.ui.hud.condition" /></div>
-                  <div style={{ fontSize: 16, fontWeight: 800 }}>{Math.round(course.condition * 100)}%</div>
-                </div>
-              </div>
-              </Tooltip>
-              <Tooltip block label={translateCurrent("hud.openHolesHelp")} content={translateCurrent("objectives.unlock", { count: props.publicThreeHoleOperation ? 3 : 9 })} learnMore={() => onOpenGolfopedia("management-demand")}>
-              <div
-                style={{
-                  display: "flex",
-                  gap: 10,
-                  padding: 12,
-                  borderRadius: 14,
-                  background: "rgba(255,255,255,0.65)",
-                  boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
-                  alignItems: "center",
-                }}
-              >
-                <IconHoles size={22} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 11, letterSpacing: "0.08em", color: "#6b7280" }}><T id="auto.ui.hud.holes.open" /></div>
-                  <div style={{ fontSize: 16, fontWeight: 800 }}>{validHoles}/{course.holes.length}</div>
-                </div>
-              </div>
-              </Tooltip>
-            </div>
-          ) : (
-            <>
-              <div data-tooltip="Available operating cash. Building, maintenance, staffing, and debt payments spend this balance." style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                <div style={{ fontSize: 12, color: "#6b7280" }}><T id="auto.ui.hud.cash.2" /></div>
-                <div style={{ fontSize: 18, fontWeight: 800 }}>{formatCurrency(world.cash)}</div>
-              </div>
-              <div data-tooltip={REPORT_HELP.Reputation} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                <div style={{ fontSize: 12, color: "#6b7280" }}><T id="auto.ui.hud.reputation.2" /></div>
-                <div data-testid="hud-reputation" style={{ fontSize: 16, fontWeight: 700 }}>{Math.round(world.reputation)}/100</div>
-              </div>
-              <div data-tooltip={REPORT_HELP.Condition} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                <div style={{ fontSize: 12, color: "#6b7280" }}><T id="auto.ui.hud.condition.2" /></div>
-                <div style={{ fontSize: 16, fontWeight: 700 }}>{Math.round(course.condition * 100)}%</div>
-              </div>
-            </>
-          )}
-          {viewMode === "COZY" && (
-            <div style={{ display: "grid", gap: 6 }}>
-              <div data-tooltip="A quick summary of the course's atmosphere, based on condition, satisfaction, and recent results." style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                <div style={{ fontSize: 12, color: "#6b7280" }}><T id="auto.ui.hud.vibe" /></div>
-                <div style={{ fontSize: 13, fontWeight: 800 }}>{vibe.vibeLabel}</div>
-              </div>
-              <div data-tooltip="The current mood of golfers on the course, summarized from their recent experiences." style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                <div style={{ fontSize: 12, color: "#6b7280" }}><T id="auto.ui.hud.golfer.sentiment" /></div>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <div style={{ fontSize: 12, letterSpacing: 1, color: "#111" }}>{vibe.stars}</div>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: "#111" }}>{vibe.sentiment}</div>
-                </div>
-              </div>
-              <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "flex-end" }}>
-                <button
-                  onClick={onFlyover}
-                  style={{
-                    padding: "6px 10px",
-                    borderRadius: 999,
-                    border: "1px solid #ddd",
-                    background: "#fff",
-                    fontSize: 12,
-                    fontWeight: 700,
-                  }}
-                >
-                  <T id="auto.ui.hud.flyover" /></button>
-                {setShowObstacles && (
-                  <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: "#374151" }}>
-                    <input
-                      type="checkbox"
-                      checked={showObstacles ?? true}
-                      onChange={(e) => setShowObstacles(e.target.checked)}
-                    />
-                    <T id="auto.ui.hud.obstacles" /></label>
-                )}
-              </div>
-            </div>
-          )}
+        <div className="cc-studio-balance">
+          <div><span><T id="auto.ui.hud.cash" /></span><strong>{formatCurrency(world.cash)}</strong></div>
+          <div><span><T id="auto.ui.hud.reputation" /></span><strong data-testid="hud-reputation">{Math.round(world.reputation)}/100</strong></div>
+          <div><span><T id="designStudio.built" params={{ count: course.holes.filter(hole => hole.tee && hole.green).length }} /></span></div>
         </div>
+        <button className="cc-studio-details-toggle" type="button" aria-expanded={detailsVisible} aria-controls={detailsId}
+          onClick={() => { setDetailsOpen(!detailsVisible); setTab("Editor"); cancelManagementFocus(); }}>
+          <T id="designStudio.details" /><span aria-hidden="true">{detailsVisible ? "−" : "+"}</span>
+        </button>
+        {detailsVisible && <div id={detailsId} className="cc-studio-details">
+          <div className="cc-studio-overlays">
+            <label><input type="checkbox" checked={viewMode === "ARCHITECT"} onChange={event => setViewMode(event.target.checked ? "ARCHITECT" : "COZY")} /><T id="designStudio.grid" /></label>
+            <label data-tutorial-target="shot-plan"><input type="checkbox" checked={showShotPlan} onChange={event => setShowShotPlan(event.target.checked)} /><T id="auto.ui.hud.show.shot.plan.overlay" /></label>
+            {setShowObstacles && <label><input type="checkbox" checked={showObstacles ?? true} onChange={event => setShowObstacles(event.target.checked)} /><T id="auto.ui.hud.obstacles" /></label>}
+            <button type="button" onClick={onFlyover}><T id="auto.ui.hud.flyover" /></button>
+          </div>
+          <div className="cc-studio-facts"><span><T id="auto.ui.hud.condition" /> {Math.round(course.condition * 100)}%</span>{vibe && <span>{vibe.vibeLabel} · {vibe.stars}</span>}</div>
+          <nav className="cc-studio-tabs" aria-label={translateCurrent("designStudio.details")}>
+            {tabs.map(item => <button key={item} type="button" aria-pressed={activeTab === item} onClick={() => { void audio.unlock(); setTab(item); cancelManagementFocus(); }}><T id={tabLabels[item]} /></button>)}
+          </nav>
+        </div>}
       </div>
-
-      {viewMode === "ARCHITECT" && (
-        <div
-          style={{
-            display: "flex",
-            gap: 6,
-            padding: 10,
-            borderBottom: "1px solid rgba(0,0,0,0.06)",
-            background: "rgba(255,255,255,0.35)",
-          }}
-        >
-          {tabs.map((t) => (
-            <button
-              key={t}
-              onClick={() => {
-                void audio.unlock();
-                setTab(t);
-                cancelManagementFocus();
-              }}
-              style={{
-                flex: 1,
-                padding: "8px 6px",
-                borderRadius: 999,
-                border: activeTab === t ? "2px solid rgba(0,0,0,0.75)" : "1px solid rgba(0,0,0,0.10)",
-                background: activeTab === t ? "var(--cc-grass)" : "rgba(255,255,255,0.75)",
-                color: activeTab === t ? "#fff" : "#3d4a3e",
-                fontSize: 12,
-                fontWeight: 900,
-              }}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      )}
 
       <div
         className="cc-sidebar-scroll-region"
@@ -696,10 +540,31 @@ export function HUD(props: {
               </div>
             )}
 
-            <div style={{ marginBottom: 10 }}>
-              <div style={{ marginBottom: 8 }}>
-                <b><T id="auto.ui.hud.editor.mode" /></b>
+            <section className="cc-studio-hole" aria-label={translateCurrent("localHole.choose")}>
+              <div className="cc-studio-hole-heading">
+                <strong data-testid="design-hole-status">
+                  <T id="designStudio.holeStatus" params={{ hole: activeHoleIndex + 1, status: editorMode === "HOLE_WIZARD" && wizardStep !== "CONFIRM"
+                    ? translateCurrent(wizardStep === "TEE" ? "designStudio.placeTee" : wizardStep === "MOVE_TEE" ? "designStudio.moveTee" : wizardStep === "MOVE_GREEN" ? "designStudio.moveFlag" : "designStudio.placeFlag")
+                    : holeDef?.tee && holeDef?.green && activeHole
+                      ? translateCurrent("designStudio.ready", { yards: Math.round((distanceTiles ?? 0) * course.yardsPerTile), par: activeHole.par })
+                      : translateCurrent(holeDef?.tee || draftTee ? "designStudio.draft" : "localHole.empty") }} />
+                </strong>
+                <select aria-label={translateCurrent("designStudio.holeSelect")} value={activeHoleIndex} onChange={event => setActiveHoleIndex(Number(event.target.value))}>
+                  {course.holes.map((hole, index) => <option key={hole.id} value={index}>{index + 1} · {translateCurrent(hole.tee && hole.green ? "localHole.built" : "localHole.empty")}</option>)}
+                </select>
               </div>
+              <div className="cc-studio-marker-actions" data-tutorial-target="hole-wizard">
+                <button type="button" aria-pressed={editorMode === "HOLE_WIZARD" && (wizardStep === "TEE" || wizardStep === "MOVE_TEE")} onClick={startPlaceTee ?? startWizard}><T id={holeDef?.tee ? "designStudio.moveTee" : draftTee ? "designStudio.back" : "designStudio.placeTee"} /></button>
+                <button type="button" disabled={!holeDef?.tee && !draftTee} aria-pressed={editorMode === "HOLE_WIZARD" && (wizardStep === "GREEN" || wizardStep === "MOVE_GREEN")} onClick={startPlaceGreen}><T id={holeDef?.green ? "designStudio.moveFlag" : "designStudio.placeFlag"} /></button>
+                {holeDef?.tee && holeDef?.green && <button type="button" disabled={!course.holes.some((hole, index) => index !== activeHoleIndex && (!hole.tee || !hole.green))} onClick={onWizardNextHole}><T id="designStudio.newHole" /></button>}
+                {editorMode === "HOLE_WIZARD" && wizardStep !== "CONFIRM" && onWizardCancel && <button className="cc-studio-cancel" type="button" onClick={onWizardCancel}><T id="localHole.cancel" /></button>}
+              </div>
+              {detailsVisible && props.onAdditionalTees && <button type="button" onClick={props.onAdditionalTees}><T id="courseSetup.offerAria" /></button>}
+              {wizardActions && <div className="cc-studio-practice">{wizardActions}</div>}
+              {!wizardActions && onPracticeHole && activeHole?.isComplete && activeHole.isValid && <button type="button" data-testid="design-play-hole" onClick={onPracticeHole}><T id="practice.single" /></button>}
+            </section>
+
+            <div style={{ marginBottom: 10 }}>
               <div data-tutorial-target="editor-tools" style={{ display: "flex", gap: 6, marginBottom: 10 }}>
                 <button
                   onClick={onEnterDesignMode}
@@ -714,19 +579,6 @@ export function HUD(props: {
                 >
                   <T id="workspace.design" />
                 </button>
-                <button
-                  onClick={startWizard}
-                  data-tutorial-target={editorMode === "HOLE_WIZARD" ? undefined : "hole-wizard"}
-                  style={{
-                    flex: 1,
-                    padding: "8px 6px",
-                    borderRadius: 10,
-                    border: editorMode === "HOLE_WIZARD" ? "2px solid #000" : "1px solid #ccc",
-                    background: "#fff",
-                    fontSize: 12,
-                  }}
-                >
-                  <T id="auto.ui.hud.hole.wizard" /></button>
                 <button
                   onClick={() => setEditorMode("SCULPT")}
                   style={{
@@ -856,19 +708,8 @@ export function HUD(props: {
                 </div>
               )}
 
-              {viewMode === "ARCHITECT" && (
-                <div data-tutorial-target="shot-plan" style={{ marginTop: -2, marginBottom: 10, fontSize: 12, color: "#374151" }}>
-                  <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <input
-                      type="checkbox"
-                      checked={showShotPlan}
-                      onChange={(e) => setShowShotPlan(e.target.checked)}
-                    />
-                    <T id="auto.ui.hud.show.shot.plan.overlay" /></label>
-                </div>
-              )}
 
-              {activeHole && (
+              {detailsVisible && activeHole?.isComplete && (
                 <div style={{ fontSize: 12, color: "#222" }}>
                   <div>
                     <b><T id="auto.ui.hud.hole" />{activeHoleIndex + 1}</b>:{" "}
@@ -914,7 +755,7 @@ export function HUD(props: {
                       )}
                     </div>
                   )}
-                  {viewMode === "ARCHITECT" && activeHole.isComplete && (
+                  {detailsVisible && activeHole.isComplete && (
                     <div style={{ marginTop: 6, display: "grid", gap: 2 }}>
                       <div data-tooltip={REPORT_HELP.Playability}>
                         <T id="auto.ui.hud.playability" /><b>{Math.round(activeHole.playabilityScore)}</b>/100
@@ -930,12 +771,12 @@ export function HUD(props: {
                       </div>
                     </div>
                   )}
-                  {activeHole.issues.length > 0 && (
+                  {activeHole.isComplete && activeHole.issues.length > 0 && (
                     <div style={{ marginTop: 4, color: "#a40000" }}>
                       {activeHole.issues.slice(0, 2).join(" • ")}
                     </div>
                   )}
-                  {viewMode === "ARCHITECT" && activeHole.isComplete && (
+                  {detailsVisible && activeHole.isComplete && (
                     <div style={{ marginTop: 6, fontSize: 12, color: "#444" }}>
                       {activeHole.autoPar === 5 &&
                         !activeHole.reachableInTwo &&
@@ -953,57 +794,7 @@ export function HUD(props: {
               )}
             </div>
 
-            {editorMode === "HOLE_WIZARD" ? (
-              <div data-tutorial-target="hole-wizard"><Section title={translateCurrent("auto.ui.hud.hole.setup.wizard")}>
-                <div>
-                  <b><T id="auto.ui.hud.hole" />{activeHoleIndex + 1} <T id="auto.ui.hud.of.9" /></b>
-                </div>
-                <div style={{ display: "flex", gap: 6, marginTop: 8, marginBottom: 8 }}>
-                  <button
-                    onClick={startPlaceTee}
-                    style={{
-                      flex: 1,
-                      padding: "8px 12px",
-                      borderRadius: 6,
-                      border: wizardStep === "TEE" || wizardStep === "MOVE_TEE" ? "2px solid #000" : "1px solid #ccc",
-                      background: wizardStep === "TEE" || wizardStep === "MOVE_TEE" ? "#e8f5e9" : "#fff",
-                      fontSize: 12,
-                      fontWeight: wizardStep === "TEE" || wizardStep === "MOVE_TEE" ? 600 : 400,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {course.holes[activeHoleIndex]?.tee ? "Move Tee" : "Place Tee"}
-                  </button>
-                  <button
-                    disabled={!course.holes[activeHoleIndex]?.tee && !draftTee}
-                    onClick={startPlaceGreen}
-                    style={{
-                      flex: 1,
-                      padding: "8px 12px",
-                      borderRadius: 6,
-                      border: wizardStep === "GREEN" || wizardStep === "MOVE_GREEN" ? "2px solid #000" : "1px solid #ccc",
-                      background: wizardStep === "GREEN" || wizardStep === "MOVE_GREEN" ? "#e8f5e9" : "#fff",
-                      fontSize: 12,
-                      fontWeight: wizardStep === "GREEN" || wizardStep === "MOVE_GREEN" ? 600 : 400,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {course.holes[activeHoleIndex]?.green ? "Move Green" : "Place Green"}
-                  </button>
-                </div>
-                <div style={{ color: "#444", fontSize: 12, marginTop: 8 }}>
-                  {wizardStep === "TEE" || wizardStep === "MOVE_TEE"
-                    ? "Click on the canvas to set tee position"
-                    : wizardStep === "GREEN" || wizardStep === "MOVE_GREEN"
-                      ? "Click on the canvas to set green position"
-                      : translateCurrent("localHole.moved")}
-                </div>
-                <div style={{ fontSize: 12, color: "#666", marginTop: 4 }}>
-                  <T id="auto.ui.hud.draft.tee" />{draftTee ? `(${draftTee.x},${draftTee.y})` : "—"} <T id="auto.ui.hud.green" />{" "}
-                  {draftGreen ? `(${draftGreen.x},${draftGreen.y})` : "—"}
-                </div>
-              </Section></div>
-            ) : editorMode === "OBSTACLE" || editorMode === "DECOR" ? (
+            {editorMode === "OBSTACLE" || editorMode === "DECOR" ? (
               <Section title={translateCurrent("designDock.guidanceTitle")}>
                 <div style={{ color: "#444", fontSize: 12 }}>
                   <T id="designDock.guidance" />
@@ -1082,7 +873,7 @@ export function HUD(props: {
               </>
             ) : (
               <>
-                {viewMode === "ARCHITECT" && (
+                {detailsVisible && (
                   <Section title={translateCurrent("auto.ui.hud.par.settings.active.hole")}>
                   <div style={{ display: "flex", gap: 8 }}>
                     <button
@@ -1145,7 +936,7 @@ export function HUD(props: {
                 </Section>
                 )}
 
-                {viewMode === "ARCHITECT" && (
+                {detailsVisible && (
                   <Section title={translateCurrent("auto.ui.hud.hole.list.overall.score")}>
                   {course.holes[activeHoleIndex]?.tee && course.holes[activeHoleIndex]?.green && (
                     <HoleMinimap course={course} hole={course.holes[activeHoleIndex]} holeIndex={activeHoleIndex} thumbnail />
@@ -1243,7 +1034,7 @@ export function HUD(props: {
                 )}
 
                 <div style={{ padding: 8, border: "1px solid #cbbd9d", borderRadius: 8, color: "#555", fontSize: 12 }}>
-                  <T id="designDock.terrainGuidance" />
+                  <T id={editorMode === "HOLE_WIZARD" ? "designDock.terrainGuidance" : "designStudio.paint"} />
                 </div>
               </>
             )}
@@ -1548,7 +1339,7 @@ export function HUD(props: {
               </Section>
             )}
 
-            {viewMode === "ARCHITECT" && last?.satisfaction && (
+            {detailsVisible && last?.satisfaction && (
               <Section title={translateCurrent("auto.ui.hud.satisfaction.breakdown")}>
                 <BreakdownTableDetailed
                   rows={[
@@ -1570,7 +1361,7 @@ export function HUD(props: {
               </Section>
             )}
 
-            {viewMode === "ARCHITECT" && last?.topIssues && last.topIssues.length > 0 && (
+            {detailsVisible && last?.topIssues && last.topIssues.length > 0 && (
               <Section title={translateCurrent("auto.ui.hud.top.issues.what.to.fix.next")}>
                 <ul style={{ margin: 0, paddingLeft: 16 }}>
                   {last.topIssues.map((t, i) => (
@@ -1946,62 +1737,6 @@ export function HUD(props: {
       <div className="cc-sidebar-scroll-affordance" aria-hidden="true">
         <span><T id="workspace.more" /> ↓</span>
       </div>
-
-      {editorMode === "HOLE_WIZARD" && (
-        <div
-          style={{
-            padding: 10,
-            borderTop: "1px solid #eee",
-            background: "#fff",
-            pointerEvents: isBankrupt ? "none" : "auto",
-            opacity: isBankrupt ? 0.55 : 1,
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, fontSize: 12 }}>
-            <div>
-              <b><T id="auto.ui.hud.hole" />{activeHoleIndex + 1} / 9</b>
-            </div>
-            <div style={{ color: "#555" }}>
-              {wizardStep === "TEE" || wizardStep === "MOVE_TEE"
-                ? "Click to place tee" : wizardStep === "CONFIRM" ? translateCurrent("localHole.saved") : "Click to place green"}
-            </div>
-          </div>
-          {wizardActions}
-          {wizardStep === "GREEN" && draftTee && !holeDef?.tee &&
-            <button type="button" onClick={onWizardCancel}>{translateCurrent("localHole.cancel")}</button>}
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <select aria-label={translateCurrent("localHole.choose")} value={activeHoleIndex} style={{ maxWidth: "42%" }}
-              onChange={event => setActiveHoleIndex(Number(event.target.value))}>
-              {course.holes.map((hole, index) => <option key={hole.id} value={index}>
-                {index + 1} · {hole.tee && hole.green ? translateCurrent("localHole.built") : translateCurrent("localHole.empty")}
-              </option>)}
-            </select>
-            <button
-              onClick={onWizardRedo}
-              style={{
-                flex: 1,
-                padding: 10,
-                borderRadius: 10,
-                border: "1px solid #ccc",
-                background: "#fff",
-              }}
-            >
-              <T id="auto.ui.hud.redo" /></button>
-            <button
-              disabled={!course.holes.some((h, i) => i !== activeHoleIndex && (!h.tee || !h.green))}
-              onClick={onWizardNextHole}
-              style={{
-                flex: 1,
-                padding: 10,
-                borderRadius: 10,
-                border: "1px solid #ccc",
-                background: "#fff",
-              }}
-            >
-              <T id="auto.ui.hud.next.hole" /></button>
-          </div>
-        </div>
-      )}
 
       <div
         className="cc-sidebar-footer"

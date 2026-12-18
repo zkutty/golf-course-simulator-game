@@ -232,12 +232,12 @@ test("ZK-443 bounds Vision/title, design, and operations audio", async ({ page }
   const skipTutorial = page.getByRole("button", { name: "Skip tutorial" });
   if (await skipTutorial.count()) await skipTutorial.click();
   await page.getByTestId("workspace-design").click();
-  await page.locator("button").filter({ hasText: /^Architect$/ }).click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await setContextOverride(page, "build-parkland");
   await expectTrack(page, "/audio/music/suno/build-parkland-01.mp3");
   await sampleAudio(page, samples, "design");
   await setContextOverride(page, "live");
-  await page.locator("button").filter({ hasText: /^Cozy$/ }).click();
+  await page.getByTestId("workspace-operate").click();
   await expectTrack(page, "/audio/music/suno/operate-01.mp3");
   await sampleAudio(page, samples, "operations");
 

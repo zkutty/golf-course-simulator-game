@@ -45,7 +45,8 @@ const editableCourse: Course = { ...course, surfaceIntent: {
 } };
 
 function harness(overrides: Partial<ViewportInputConfig> = {}, followOcclusion?: () => ViewportScreenRect | null,
-  puttCloseUpOcclusion?: () => ViewportScreenRect | null) {
+  puttCloseUpOcclusion?: () => ViewportScreenRect | null,
+  practiceBounds?: () => ViewportScreenRect | null) {
   const element = new FakeEventSurface();
   const windowTarget = new EventTarget();
   vi.stubGlobal("window", windowTarget);
@@ -119,6 +120,8 @@ function harness(overrides: Partial<ViewportInputConfig> = {}, followOcclusion?:
     resizeObserver: FakeResizeObserver as unknown as typeof ResizeObserver,
     followOcclusion,
     puttCloseUpOcclusion,
+    practiceBounds,
+    surfaceHeightAt: () => 3,
   });
   return {
     app, config, controller, element, overlay, terrain, windowTarget, world, stageListeners,
@@ -146,6 +149,59 @@ function keyEvent(key: string, code: string): Event {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("Practice camera framing", () => {
+  it.each(([0, 90, 180, 270] as const).flatMap(rotation => [[344, 275], [912, 760]].map(
+    ([width, height]) => ({ rotation, width, height }),
+  )))('frames a practice tee, golfer and flag in the measured clear area at $rotation in $width×$height', ({ rotation, width, height }) => {
+    const safe = { left: 0, top: width < 560 ? 62 : 175, right: width, bottom: height - 68 };
+    const { controller, resize, advance } = harness({ rotation }, undefined, undefined, () => safe);
+    controller.initializeDefault();
+    resize(width, height);
+    const endpoints = [{ x: 12, y: 6 }, { x: 30, y: 17 }];
+    controller.jump(endpoints[0], endpoints, true);
+    advance(130);
+    const zoom = controller.cameraSnapshot().zoom;
+    for (const point of endpoints) {
+      const screen = controller.worldPointToScreen(point.x + .5, point.y + .5, 3);
+      expect(screen.x - 28 * zoom).toBeGreaterThan(safe.left);
+      expect(screen.x + 28 * zoom).toBeLessThan(safe.right);
+      expect(screen.y - 54 * zoom).toBeGreaterThan(safe.top);
+      expect(screen.y + 22 * zoom).toBeLessThan(safe.bottom);
+    }
+    const framed = controller.cameraSnapshot();
+    advance(1000);
+    expect(controller.cameraSnapshot()).toEqual(framed);
+  });
+
+  it('waits for the practice layout to settle and never reapplies the fit on a later resize', () => {
+    const measure = vi.fn(() => ({ left: 0, top: 60, right: 344, bottom: 210 }));
+    const { controller, resize, advance } = harness({}, undefined, undefined, measure);
+    controller.initializeDefault();
+    controller.jump({ x: 20, y: 12 }, [{ x: 12, y: 6 }, { x: 30, y: 17 }], true);
+    advance(80);
+    resize(344, 275);
+    advance(80);
+    expect(measure).not.toHaveBeenCalled();
+    advance(50);
+    expect(measure).toHaveBeenCalledTimes(1);
+    resize(390, 300);
+    advance(500);
+    expect(measure).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a pending practice frame when the user manually pans', () => {
+    const measure = vi.fn(() => null);
+    const { controller, element, advance } = harness({}, undefined, undefined, measure);
+    controller.initializeDefault();
+    controller.jump({ x: 20, y: 12 }, [{ x: 12, y: 6 }, { x: 30, y: 17 }], true);
+    element.dispatchEvent(pointerEvent('pointerdown', { button: 1 }));
+    element.dispatchEvent(pointerEvent('pointermove', { clientX: 430 }));
+    element.dispatchEvent(pointerEvent('pointerup', { button: 1, clientX: 430 }));
+    advance(500);
+    expect(measure).not.toHaveBeenCalled();
+  });
+});
 
 describe("ViewportInputController", () => {
   const puttFocus = { id: "putt-1", points: [

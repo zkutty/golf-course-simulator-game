@@ -295,6 +295,8 @@ export function createHabitatFieldSceneSystem(
   let staleLoads = 0;
   let runtimes: PlacementRuntime[] = [];
   let diagnostics = emptyDiagnostics();
+  let pendingHash: CourseSceneCompositionPlanV1 | null = null;
+  let planHash: string | null = null;
   let settled = Promise.resolve();
 
   const clearSprites = () => {
@@ -424,6 +426,8 @@ export function createHabitatFieldSceneSystem(
     mount();
     generation++;
     const currentGeneration = generation;
+    pendingHash = null;
+    planHash = null;
     clearSprites();
     if (snapshot.course.theme !== "parkland") {
       diagnostics = {
@@ -453,10 +457,11 @@ export function createHabitatFieldSceneSystem(
       settled = Promise.resolve();
       return;
     }
+    pendingHash = plan;
     const placements = plan.habitatZones.flatMap((zone) => zone.placements);
     const base: HabitatFieldDiagnostics = {
       manifestHash: PARKLAND_HABITAT_MANIFEST_HASH,
-      planHash: hashCanonicalValue(plan),
+      planHash: null,
       tier: snapshot.graphicsQuality,
       colorMode: snapshot.colorVision,
       status: "loading",
@@ -530,7 +535,15 @@ export function createHabitatFieldSceneSystem(
         residency: loader.residency(),
       };
     },
-    diagnostics: () => ({ ...diagnostics, residency: [...diagnostics.residency] }),
+    diagnostics() {
+      // Canonicalizing every exclusion and placement is only needed for an
+      // actual diagnostics read. An intervening edit replaces the pending plan.
+      if (pendingHash) {
+        planHash = hashCanonicalValue(pendingHash);
+        pendingHash = null;
+      }
+      return { ...diagnostics, planHash, residency: [...diagnostics.residency] };
+    },
     whenSettled: () => settled,
   };
 }

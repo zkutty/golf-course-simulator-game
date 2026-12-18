@@ -14,20 +14,19 @@ test("terrain strokes preview and commit atomically, cancel safely, and reject u
 
   const canvas = page.locator(".cc-pixi-stage canvas");
   await expect(canvas).toBeVisible();
+  await expect(page.getByTestId("course-renderer-loading")).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.__coursecraftPixiTest?.viewport())).toBeTruthy();
   const box = await canvas.boundingBox();
   if (!box) throw new Error("Course canvas has no bounds");
   // Stay clear of the HUD, minimap, and live-controls overlays while still
   // crossing a representative run of visible course tiles.
   const start = { x: box.x + box.width * 0.43, y: box.y + box.height * 0.54 };
 
-  // The responsive Design dock starts collapsed at this viewport.  Capture
-  // the stable canvas geometry first, then make the terrain palette part of
-  // the fixture's explicit readiness contract before selecting a material.
-  // This avoids polling canvas visibility while the dock's first expansion
-  // performs its one-off responsive layout work.
   const designDock = page.getByTestId("design-dock");
-  await designDock.getByRole("button", { name: "Expand design dock" }).click();
+  const expand = designDock.getByRole("button", { name: "Expand design dock" });
+  if (await expand.isVisible()) await expand.click();
   await expect(designDock).toHaveAttribute("data-collapsed", "false");
+  await designDock.getByTestId("design-more-surfaces").click();
 
   await designDock.getByTestId("design-card-terrain-green").click();
   const beforeStroke = await page.evaluate(() => window.__coursecraftTest!.state());

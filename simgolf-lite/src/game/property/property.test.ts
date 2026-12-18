@@ -10,6 +10,7 @@ import {
   membershipProgramPreview,
   propertyAccessCapacity,
   propertyOutingPreview,
+  propertyRemovalPreview,
   propertySummary,
   propertyUpgradePreview,
   settlePropertyDay,
@@ -231,5 +232,50 @@ describe("property enterprise", () => {
     ({ course, world } = run(course, world, { type: "CANCEL_OUTING", outingId: outing.id }));
     expect(world.enterprise!.outings.at(-1)?.status).toBe("cancelled");
     expect(world.enterprise!.ledger.at(-1)).toMatchObject({ category: "events", grossRevenue: 0, netContribution: -Math.round(preview.deposit * 0.8) });
+  });
+});
+
+describe("Property footprints and removal", () => {
+  it("keeps automatic sites and moves off decorations and driveway connections", () => {
+    const { course, world } = fixture();
+    const original = run(course, world, { type: "BUILD", kind: "road" });
+    const { x, y } = original.course.property!.assets[0];
+    const decorated = { ...course, decorations: [{ kind: "bench" as const, x, y, rotation: 0 as const }] };
+    const placed = run(decorated, world, { type: "BUILD", kind: "road" });
+    expect(placed.course.property!.assets[0]).not.toMatchObject({ x, y });
+    const parking = run(original.course, original.world, { type: "BUILD", kind: "parking" });
+    const range = run(parking.course, parking.world, { type: "BUILD", kind: "driving_range" });
+    const asset = range.course.property!.assets.find((item) => item.kind === "driving_range")!;
+    const point = { x: asset.x + asset.width, y: asset.y };
+    const assets = range.course.property!.assets.map((item) => item.kind === "road"
+      ? { ...item, route: { id: "drive", points: [point] } } : item);
+    const connected = { ...range.course, property: { ...range.course.property!, assets } };
+    const move = applyPropertyCommand(connected, range.world, { type: "MOVE", assetId: asset.id, dx: 1, dy: 0 });
+    expect(move.ok).toBe(false);
+    expect(move.message).toContain("driveway");
+    expect(move.world).toBe(range.world);
+  });
+
+  it("blocks removal of booked rooms and the last scheduled event venue, then allows it after checkout", () => {
+    let { course, world } = fixture();
+    for (const kind of ["road", "parking", "clubhouse", "event_space", "lodge"] as const) {
+      ({ course, world } = run(course, world, { type: "BUILD", kind }));
+    }
+    const lodge = course.property!.assets.find((item) => item.kind === "lodge")!;
+    const venue = course.property!.assets.find((item) => item.kind === "event_space")!;
+    const booked: World = { ...world, enterprise: { ...world.enterprise!, reservations: [{
+      id: "test-booking", assetId: lodge.id, customerId: "test-customer", week: world.week,
+      nights: 2, package: "event", value: 500, status: "checked_in",
+    }] } };
+    for (const asset of [lodge, venue]) {
+      const preview = propertyRemovalPreview(course, booked, asset);
+      const removed = applyPropertyCommand(course, booked, { type: "REMOVE", assetId: asset.id });
+      expect(removed.ok).toBe(false);
+      expect(removed.message).toBe(preview.blocker);
+      expect(removed.course).toBe(course);
+      expect(removed.world).toBe(booked);
+      const settled = run(course, world, { type: "REMOVE", assetId: asset.id });
+      expect(settled.world.cash - world.cash).toBe(preview.salvage);
+    }
   });
 });

@@ -65,8 +65,8 @@ test("ZK-685 manual pricing takes authority atomically and survives the next aut
   await skipTutorialIfOffered(page);
   await page.evaluate(() => window.__coursecraftTest!.setM39Fixture());
   await page.getByTestId("seasons-legacy-panel").getByRole("button", { name: "Close", exact: true }).click();
-  await page.getByRole("button", { name: "Architect", exact: true }).click();
-  await page.getByRole("button", { name: "Upgrades", exact: true }).click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Club management", exact: true }).click();
   const fee = page.locator('[data-tutorial-target="green-fee"] input[type="range"]');
   await fee.fill("123");
   await expect.poll(() => page.evaluate(() => {

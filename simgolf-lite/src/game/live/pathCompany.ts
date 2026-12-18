@@ -58,6 +58,10 @@ export function companyRouteDirection(run: WalkRun, at: number, reach = .65): Po
 type Clearance = { course: Course; tiles: Course["tiles"]; obstacles: Course["obstacles"]; buildings: Course["buildings"];
   decorations: Course["decorations"]; elevations: Course["elevations"]; extent: number; step: number; widths: number[]; joining: number[] };
 const clearances = new WeakMap<WalkRun, Clearance>();
+// A foursome has four independent itineraries but often the same opening
+// walk. Reuse just the last exact polyline without retaining a route history.
+// Cart steering can alter points while preserving different distances.
+const lastWalk = new WeakMap<Course, { key: string; profile: Clearance }>();
 const walkKeys = new WeakMap<Segment[], Map<string, number>>();
 export function sharesCompanyWalk(g: Golfer, key: string): boolean {
   let keys = walkKeys.get(g.segments);
@@ -85,10 +89,14 @@ function authorityFor(course: Course) {
   return cached.value;
 }
 function clearance(course: Course, run: WalkRun, extent: number): Clearance {
-  const cached = clearances.get(run);
+  const prior = lastWalk.get(course);
+  const cached = clearances.get(run) ?? (prior?.key === run.key ? prior.profile : undefined);
   if (cached?.course === course && cached.tiles === course.tiles && cached.obstacles === course.obstacles
     && cached.buildings === course.buildings && cached.decorations === course.decorations
-    && cached.elevations === course.elevations && cached.extent === extent) return cached;
+    && cached.elevations === course.elevations && cached.extent === extent) {
+    if (!clearances.has(run)) clearances.set(run, cached);
+    return cached;
+  }
   const count = Math.max(1, Math.ceil(run.length / .2)), step = run.length / count;
   const raw: number[] = [], open: number[] = [];
   const authority = authorityFor(course);
@@ -128,6 +136,7 @@ function clearance(course: Course, run: WalkRun, extent: number): Clearance {
   const value = { course, tiles: course.tiles, obstacles: course.obstacles, buildings: course.buildings,
     decorations: course.decorations, elevations: course.elevations, extent, step, widths, joining };
   clearances.set(run, value);
+  if (!run.key.startsWith("cart:")) lastWalk.set(course, { key: run.key, profile: value });
   return value;
 }
 

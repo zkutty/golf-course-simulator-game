@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { onTreeRough, treeFloorBeds, type TreeGround } from "../geometry/treeFootprint";
 import { fairwayTreeFloor } from "./fairwayTreeFloor";
@@ -23,6 +24,13 @@ describe("fairway tree floor", () => {
   it.each(["high", "medium", "low"] as const)("covers the shared lie and joins through the diagonal and side at %s", quality => {
     const input = ground();
     const floor = render(input, quality)!;
+    // Pixel-for-pixel reference from the original full-grid distance pass.
+    const original = {
+      high: "29f7558731c3959dda32b757014cff07e7321571ffbe48d1bc78ce6f3766d689",
+      medium: "37883fcf1522ffe61ea3e3e2a0f9abf5a83d5beab70fb1c5161227d5fee5f3a1",
+      low: "2b6adf50576c109bb5552673a16df741ed0924d2e83e3dd529ffd2307391c5e0",
+    };
+    expect(createHash("sha256").update(floor.pixels).digest("hex")).toBe(original[quality]);
     const n = floor.stride - 1;
     let mismatches = 0;
     for (const cell of floor.cells) {

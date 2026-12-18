@@ -1,6 +1,8 @@
+import { decorationTiles, DEFAULT_CROSSING_SPAN, markerAt, propertyAt } from "./siteOccupancy";
+export { decorationTiles, rotationVector } from "./siteOccupancy";
 import { getElevation } from "./elevation";
 import { buildingAtTile } from "./buildings";
-import type { Course, Decoration, DecorationKind, DecorationRotation, LandTheme, Point, Terrain } from "./types";
+import type { Course, Decoration, DecorationKind, DecorationRotation, LandTheme, Terrain } from "./types";
 import { isOwnedTile } from "../estate/estate";
 import { BIOME_KEYS, getBiomeDefinition } from "./biomes";
 import {
@@ -52,17 +54,17 @@ const themed = (
 ) as Record<LandTheme, DecorationVisual>;
 
 export const DECORATION_SPECS: Record<DecorationKind, DecorationSpec> = {
-  fence: { kind: "fence", name: "Fence", category: "furniture", buildCost: 90, salvageRate: .5, blocksWalking: true, visuals: themed("fence", 1.05) },
+  fence: { kind: "fence", name: "Fence", category: "furniture", buildCost: 90, salvageRate: .5, blocksWalking: true, visuals: themed("fence", .73, { radiusX: 15, radiusY: 4, alpha: .19 }) },
   bench: { kind: "bench", name: "Bench", category: "furniture", buildCost: 140, salvageRate: .5, blocksWalking: false, visuals: themed("bench", .62, { radiusX: 12, radiusY: 5, alpha: .18 }) },
-  tee_sign: { kind: "tee_sign", name: "Tee Sign", category: "furniture", buildCost: 110, salvageRate: .5, blocksWalking: false, visuals: themed("tee_sign", .9) },
+  tee_sign: { kind: "tee_sign", name: "Tee Sign", category: "furniture", buildCost: 110, salvageRate: .5, blocksWalking: false, visuals: themed("tee_sign", .56, { radiusX: 13, radiusY: 4, alpha: .19 }) },
   lamp: { kind: "lamp", name: "Lamp", category: "furniture", buildCost: 220, salvageRate: .45, blocksWalking: false, visuals: themed("lamp", .48, { radiusX: 6, radiusY: 3, alpha: .18 }) },
-  bin: { kind: "bin", name: "Bin", category: "furniture", buildCost: 75, salvageRate: .5, blocksWalking: false, visuals: themed("bin", .72) },
+  bin: { kind: "bin", name: "Bin", category: "furniture", buildCost: 75, salvageRate: .5, blocksWalking: false, visuals: themed("bin", .20, { radiusX: 6, radiusY: 3, alpha: .19 }) },
   parked_cart: { kind: "parked_cart", name: "Parked Cart", category: "furniture", buildCost: 450, salvageRate: .55, blocksWalking: true, visuals: themed("parked_cart", 1.05) },
   flower_bed: { kind: "flower_bed", name: "Flower Bed", category: "planting", buildCost: 120, salvageRate: .35, blocksWalking: false, visuals: themed("flower_bed", .95, { radiusX: 15, radiusY: 5, alpha: .12 }) },
-  planter: { kind: "planter", name: "Planter", category: "planting", buildCost: 160, salvageRate: .4, blocksWalking: false, visuals: themed("planter", .9) },
-  ornamental_feature: { kind: "ornamental_feature", name: "Ornamental Feature", category: "planting", buildCost: 900, salvageRate: .35, blocksWalking: true, visuals: themed("ornamental_feature", 1.35, { radiusX: 23, radiusY: 9, alpha: .18 }) },
-  bridge: { kind: "bridge", name: "Bridge", category: "structure", buildCost: 1_200, salvageRate: .45, blocksWalking: false, allowedTerrain: ["water"], defaultSpan: 3, maxSpan: 6, visuals: themed("bridge", 1.05, { radiusX: 25, radiusY: 8, alpha: .14 }) },
-  boardwalk: { kind: "boardwalk", name: "Boardwalk", category: "structure", buildCost: 800, salvageRate: .45, blocksWalking: false, allowedTerrain: ["wetland"], defaultSpan: 3, maxSpan: 8, visuals: themed("boardwalk", 1.05, { radiusX: 25, radiusY: 8, alpha: .14 }) },
+  planter: { kind: "planter", name: "Planter", category: "planting", buildCost: 160, salvageRate: .4, blocksWalking: false, visuals: themed("planter", .70, { radiusX: 15, radiusY: 6, alpha: .19 }) },
+  ornamental_feature: { kind: "ornamental_feature", name: "Ornamental Feature", category: "planting", buildCost: 900, salvageRate: .35, blocksWalking: true, visuals: themed("ornamental_feature", .91, { radiusX: 22, radiusY: 8, alpha: .18 }) },
+  bridge: { kind: "bridge", name: "Bridge", category: "structure", buildCost: 1_200, salvageRate: .45, blocksWalking: false, allowedTerrain: ["water"], defaultSpan: DEFAULT_CROSSING_SPAN, maxSpan: 6, visuals: themed("bridge", 1.05, { radiusX: 25, radiusY: 8, alpha: .14 }) },
+  boardwalk: { kind: "boardwalk", name: "Boardwalk", category: "structure", buildCost: 800, salvageRate: .45, blocksWalking: false, allowedTerrain: ["wetland"], defaultSpan: DEFAULT_CROSSING_SPAN, maxSpan: 8, visuals: themed("boardwalk", 1.05, { radiusX: 25, radiusY: 8, alpha: .14 }) },
 };
 
 const bridgeTilesByCourse = new WeakMap<Course, Set<number>>();
@@ -76,18 +78,6 @@ export function decorationVisual(decoration: Decoration, theme: LandTheme = "par
   const visuals = decorationSpec(decoration.kind).visuals;
   const owner = getBiomeDefinition(theme).content.structures.decorations;
   return visuals[owner];
-}
-
-export function rotationVector(rotation: DecorationRotation): Point {
-  return rotation === 0 ? { x: 1, y: 0 } : rotation === 1 ? { x: 0, y: 1 } : rotation === 2 ? { x: -1, y: 0 } : { x: 0, y: -1 };
-}
-
-/** Every occupied/path-connected tile, including both dry approaches for spans. */
-export function decorationTiles(decoration: Decoration): Point[] {
-  if (decoration.kind !== "bridge" && decoration.kind !== "boardwalk") return [{ x: decoration.x, y: decoration.y }];
-  const span = Math.max(1, Math.floor(decoration.span ?? decorationSpec(decoration.kind).defaultSpan ?? 1));
-  const vector = rotationVector(decoration.rotation);
-  return Array.from({ length: span + 2 }, (_, i) => ({ x: decoration.x + vector.x * i, y: decoration.y + vector.y * i }));
 }
 
 export function decorationAtTile(course: Course, x: number, y: number): Decoration | undefined {
@@ -181,8 +171,9 @@ export function canPlaceDecoration(course: Course, decoration: Decoration): { ok
   if ((course.decorations ?? []).some((existing) => decorationTiles(existing).some((a) => tiles.some((b) => a.x === b.x && a.y === b.y)))) return { ok: false, reason: "overlaps course decor" };
   if (tiles.some((tile) => buildingAtTile(course, tile.x, tile.y))) return { ok: false, reason: "overlaps a building" };
   if (tiles.some((tile) => course.obstacles.some((obstacle) => obstacle.x === tile.x && obstacle.y === tile.y))) return { ok: false, reason: "blocked by a natural feature" };
-  if (tiles.some((tile) => course.holes.some((hole) => [hole.tee, hole.green].some((marker) => marker?.x === tile.x && marker.y === tile.y)))) return { ok: false, reason: "covers a tee or green" };
+  if (tiles.some((tile) => markerAt(course, tile.x, tile.y))) return { ok: false, reason: "covers a tee or green" };
 
+  if (tiles.some(tile => propertyAt(course, tile.x, tile.y))) return { ok: false, reason: "overlaps a facility or its access route" };
   if (spec.category === "structure") {
     const span = Math.floor(decoration.span ?? spec.defaultSpan ?? 0);
     if (span < 1 || span > (spec.maxSpan ?? 1)) return { ok: false, reason: "invalid span" };

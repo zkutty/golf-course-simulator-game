@@ -15,6 +15,7 @@ import {
 import {
   COURSE_SCENE_INTER_ZONE_GAP_CELLS,
   deriveCourseSceneComposition,
+  deriveEditorSceneComposition,
   type CourseSceneCompositionPlanV1,
   type CourseSceneHabitatZoneV1,
   type SceneExclusionGeometryV1,
@@ -215,6 +216,18 @@ function stressCourse(): Course {
 }
 
 describe("CourseSceneCompositionPlanV1", () => {
+  it("reuses unchanged habitat for furniture, refreshing the source hash and invalidating on planting", () => {
+    const course = createParklandVisualReferenceCourse();
+    const plan = deriveCourseSceneComposition({ course, seed: 1202 });
+    const decorated = { ...course, decorations: [{ kind: "bench" as const, rotation: 0 as const, x: 4, y: 3 }] };
+    const reused = deriveEditorSceneComposition({ course: decorated, seed: 1202 }, [course, 1202, plan]);
+    expect(reused).toEqual(deriveCourseSceneComposition({ course: decorated, seed: 1202 }));
+    expect(reused.habitatZones).toBe(plan.habitatZones);
+    const replanted = { ...decorated, obstacles: [...course.obstacles] };
+    expect(deriveEditorSceneComposition({ course: replanted, seed: 1202 }, [course, 1202, plan]).habitatZones)
+      .not.toBe(plan.habitatZones);
+  });
+
   it("turns actual M19 evidence into exact full-occupancy T1 zones without mutating authority", () => {
     const course = createParklandVisualReferenceCourse();
     const before = structuredClone(course);

@@ -194,6 +194,15 @@ interface Window {
   };
   __coursecraftTest?: {
     getWatchedShot: ReturnType<typeof import("./hooks/useLiveSimulation").useLiveSimulation>["getWatchedShot"];
+    getWatchSample(): {
+      quality: import("./game/render/graphicsQuality").ResolvedGraphicsQuality;
+      speed: import("./hooks/useLiveSimulation").LiveStatus["speed"];
+      dayMinute: number; onCourse: number; roundsToday: number; groups: number;
+      following: number | null;
+      watchedShot: ReturnType<NonNullable<Window["__coursecraftTest"]>["getWatchedShot"]>;
+      golfer: (Pick<import("./hooks/useLiveSimulation").SelectedGolferDetail,
+        "id" | "currentHole" | "scoredHoles" | "strokes" | "scoreToPar" | "spent"> & { scores: number[] }) | null;
+    };
     stabilityRuntime(): {
       dev: boolean; prod: boolean; mode: string; commit: string; buildId: string; privatePerfFixture: boolean;
       fixture: { id: string; theme: string; width: number; height: number; holes: number } | null;

@@ -3,9 +3,11 @@ import { getPinPosition, getTeeBox, resolveCourseSetup } from "../../../game/mod
 import { PIN_ROTATIONS, TEE_SETS, type Point, type TeeSet } from "../../../game/models/types";
 import { TILE_H, TILE_W, tileCenterIso } from "../../../game/render/iso";
 import { entityDepth } from "../../../game/render/objectPlacement";
-import { drawTeeDeck, drawTeeWalk, teeWalkClearance } from "./teeDecks";
+import { drawGreenExitSign, drawTeeDeck, drawTeeWalk, teeWalkClearance } from "./teeDecks";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
+
+import { greenExitSigns } from "./teeWayfinding";
 
 type LivePosition = Point & { currentHoleId?: string; teeSet?: TeeSet };
 
@@ -82,9 +84,9 @@ export function createHoleMarkersSceneSystem(
       snapshot.surfaceHeightAt(green.x + 0.5, green.y + 0.5),
       snapshot.rotation,
     );
-    graphic.ellipse(center.x, center.y, 4.5, 2.2);
+    graphic.ellipse(center.x, center.y, 3.2, 1.6);
     graphic.fill({ color: 0x1c2b1c, alpha });
-    graphic.stroke({ width: 1, color: 0xe9efe4, alpha: 0.85 * alpha });
+    graphic.stroke({ width: 0.65, color: 0xe9efe4, alpha: 0.6 * alpha });
   };
 
   const drawFlag = (graphic: PIXI.Graphics, snapshot: RenderSnapshot, holeIndex: number, nowMs: number, golfers?: readonly LivePosition[], tendedHoleId?: string) => {
@@ -93,16 +95,8 @@ export function createHoleMarkersSceneSystem(
     const waveTwo = Math.sin(phase + 0.9) * 4;
     const flagColor = snapshot.flagColor ?? "#d9534f";
     graphic.clear();
-    if (tendedHoleId && snapshot.holes[holeIndex].id === tendedHoleId) {
-      // Keep just the lip on the putting surface, even with editor markers off.
-      graphic.ellipse(0, 0, 4.5, 2.2);
-      graphic.fill(0x1c2b1c);
-      graphic.stroke({ width: 1, color: 0xe9efe4, alpha: .85 });
-      return;
-    }
-    graphic.circle(0, 0, 4.5);
-    graphic.fill({ color: 0x173f31, alpha: 0.78 });
-    graphic.stroke({ width: 1.5, color: 0xfff4ba, alpha: 0.95 });
+    // The cup lives on the turf. Only the pole and pennant can occlude a golfer.
+    if (tendedHoleId && snapshot.holes[holeIndex].id === tendedHoleId) return;
     // Tend the flag for a nearby stroke. Keep the cup in place, including
     // during flag ticks, without rebuilding all markers on every ball frame.
     const from = snapshot.openingMarker?.shot.from;
@@ -185,8 +179,18 @@ export function createHoleMarkersSceneSystem(
           }
         }
       }
+      for (const sign of greenExitSigns(snapshot)) {
+        drawGreenExitSign(acquireMarker(), snapshot, sign.point, sign.tee, sign.number);
+      }
       if (snapshot.draftTee) drawTeeDeck(acquireMarker(), snapshot, snapshot.draftTee, snapshot.draftGreen, snapshot.selectedTeeSet ?? "member", true, null, true);
       if (snapshot.draftGreen) drawMarker(snapshot, snapshot.draftGreen, 0x1b5e20, 0.55);
+    } else {
+      // Photo mode hides the editing markers. The physical cup remains
+      // on the turf even when a nearby golfer takes the flag out.
+      for (const hole of snapshot.holes) {
+        const pin = getPinPosition(hole, snapshot.course.activePinRotation ?? "A") ?? getPinPosition(hole, "A");
+        if (pin) drawCup(snapshot, pin);
+      }
     }
     hideUnusedMarkers();
 

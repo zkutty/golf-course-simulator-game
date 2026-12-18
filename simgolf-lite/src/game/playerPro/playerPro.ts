@@ -999,6 +999,8 @@ function roundedPoint(value: PlayerProPoint): PlayerProPoint {
 export function resolvePlayableShot(args: {
   practicePartnerShot?: true;
   individualPlayback?: boolean;
+  /** Set only when building an ordinary public golfer’s itinerary. */
+  allowPublicGimme?: boolean;
   /** Internal candidate probes consume only terminal outcomes and rulings. */
   planningProbe?: true;
   snapshot: PlayerRoundCourseSnapshot;
@@ -1315,6 +1317,7 @@ export function resolvePlayableShot(args: {
   if (!trace.holed && !blockedDrop && (trace.lieAfter === "green" || fringe)) {
     const automaticPuttingPerformance = resolvePerformanceModifiers(args.performanceLoadout, { clubId: "putter", lie: "green", flightProfile: "standard", leaveDistanceYards });
     trace.greenPutting = resolveAutomaticPutts({
+      allowPublicGimme: args.allowPublicGimme && !args.practicePartnerShot && !args.planningProbe && !trace.penaltyStrokes,
       ...(individual ? { owner: { shotId: trace.id, shotNumber: trace.shotNumber } } : {}),
       snapshot: args.snapshot,
       holeId: args.holeId,

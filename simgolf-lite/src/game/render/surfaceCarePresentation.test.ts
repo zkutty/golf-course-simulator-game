@@ -218,6 +218,25 @@ describe("surface care presentation", () => {
     })).toEqual([]);
   });
 
+  it("softens overlapping traffic marks only at the active cup without hiding wear", () => {
+    const course = observedFixture({ "surface-west": { wear: 1, lastTraffic: 90, turfHealth: .58 } });
+    const project = () => surfaceCareVisualCommands({ course, quality: "high", seed: 912 });
+    const initial = project();
+    const divot = initial.find(c => c.cue === "divot" && Math.floor(c.x) !== 12)!;
+    const pin = { x: Math.floor(divot.x), y: Math.floor(divot.y) };
+    course.holes[0].pinPositions!.B = pin;
+    course.activePinRotation = "B";
+    const revised = project();
+    const atCup = revised.find(c => c.id === divot.id)!;
+    expect(atCup).toEqual({ ...divot, alpha: .1848 });
+    expect(revised.map(c => c.id)).toEqual(initial.map(c => c.id));
+    for (const mark of revised) {
+      if (Math.floor(mark.x) !== pin.x && Math.floor(mark.x) !== 12 || mark.cue === "thinning") {
+        expect(mark).toEqual(initial.find(c => c.id === mark.id));
+      }
+    }
+  });
+
   it("projects every requested problem family from exact local telemetry", () => {
     const wearCues = cues(observedFixture({
       "surface-west": {

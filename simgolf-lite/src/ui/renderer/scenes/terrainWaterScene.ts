@@ -92,6 +92,9 @@ export class TerrainWaterSceneSystem {
   lowPresentationLayer: PIXI.Container | null = null;
   readonly landscapeMaterialTextures = new Map<string, PIXI.Texture>();
 
+  // A terrain rebuild replaces the cover array. During a camera pan only
+  // chunks crossing the view boundary or a detail tier need sprite writes.
+  private coverTiers = new WeakMap<TerrainWaterChunk["groundCoverSprites"], number>();
   private revision: number | null = null;
   private surroundRebuilds = 0;
   private chunkRebuilds = 0;
@@ -192,8 +195,11 @@ export class TerrainWaterSceneSystem {
       const inView = chunk.maxX >= left && chunk.minX <= right
         && chunk.maxY >= top && chunk.minY <= bottom;
       chunk.container.visible = inView;
-      for (const cover of chunk.groundCoverSprites) {
-        cover.display.visible = inView && cover.tier <= coverTier;
+      const tier = inView ? coverTier : 0;
+      const covers = chunk.groundCoverSprites;
+      if (covers.length && this.coverTiers.get(covers) !== tier) {
+        for (const cover of covers) cover.display.visible = cover.tier <= tier;
+        this.coverTiers.set(covers, tier);
       }
       if (inView) visible++;
     }

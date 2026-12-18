@@ -52,7 +52,7 @@ test("M12 iso minimap, tycoon chrome, and sole-renderer fixture", async ({ page 
   await expect.poll(async () => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").camera.center)).not.toEqual(before);
   await page.screenshot({ path: "/tmp/coursecraft-m12-1280.png", fullPage: true });
 
-  await page.getByRole("button", { name: "Architect" }).click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   await expect(page.getByLabel("Isometric preview of hole 1")).toBeVisible();
   await page.screenshot({ path: "/tmp/coursecraft-m12-hole.png", fullPage: true });

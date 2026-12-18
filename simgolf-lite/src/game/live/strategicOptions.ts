@@ -236,6 +236,9 @@ function legalRecoverySelection(args: {
   }).playsLikeDistanceYards;
   const powerScale = .82 + args.capabilities.power / 500;
   const calibrated = plannerDistanceProfile(args.snapshot);
+  // On a clear short approach, prefer control over the longest legal club.
+  const proportionate = calibrated && !args.club && targetYards <= 130
+    && !routeObstacle(args.course, args.from, args.target);
   const legal = availableShotClubs(args.lie).flatMap((club) => {
     if (args.club && args.club !== club.label) return [];
     const result = calculateShotEffects({
@@ -251,7 +254,7 @@ function legalRecoverySelection(args: {
       : result.value.carryYards * powerScale;
     const power = clamp(targetYards / Math.max(1, fullCarry), .25, 1.15);
     const utilization = targetYards / Math.max(1, fullCarry * power);
-    const routeBias = args.route === "safe"
+    const routeBias = args.route === "safe" || proportionate
       ? result.value.dispersionTiles * .08 + Math.abs(power - .72) * .22
       : args.route === "hero"
         ? Math.max(0, 1 - fullCarry / Math.max(1, targetYards)) * .8 - fullCarry / 2_000
@@ -1069,7 +1072,19 @@ function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: Pla
       return i >= 0 && i < snapshot.width && j >= 0 && j < snapshot.height
         && snapshot.tiles[j * snapshot.width + i] === "sand";
     });
-  if (!stalled && !bunkerApproach && !bunker && !exposed && !seam && !narrow && !edge && (green(x - 1, y) || green(x + 1, y) || green(x, y - 1) || green(x, y + 1))) return null;
+  // Inspect at most six connected cells; a small cross-shaped authored green
+  // has the same exposed cup boundary as a single cell.
+  const connected: Point[] = [{ x, y }];
+  for (let index = 0; index < connected.length && connected.length <= 5; index++) {
+    const cell = connected[index];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const next = { x: cell.x + dx, y: cell.y + dy };
+      if (green(next.x, next.y) && !connected.some(point => point.x === next.x && point.y === next.y)) connected.push(next);
+      if (connected.length >= 6) break;
+    }
+  }
+  const small = connected.length <= 5;
+  if (!stalled && !bunkerApproach && !bunker && !exposed && !seam && !narrow && !edge && !small) return null;
   const center = { x: x + .5, y: y + .5 };
   const line = unit(from, center);
   // Reserve about half the chip’s full rollout for a partial shot. The
@@ -1161,9 +1176,15 @@ function physicalShortGreenChip(args: {
     return dispersion.ok ? { along: Math.sqrt(dispersion.value.covariance.longitudinalVariance),
       across: Math.sqrt(dispersion.value.covariance.lateralVariance) } : null;
   };
+  // A bump crossing a fringe or slope can bounce through a small green
+  // despite a good nominal landing. Compare the same nine strike offsets
+  // used for touch shots before deciding whether to fly the ball higher.
+  const checkFringe = !close && (args.lie === "rough" || args.lie === "fairway")
+    && yards <= 20
+    && !hasFlatChipCorridor(args.snapshot, args.from, center, args.lie);
   const search = (flightProfile: ShortGreenChip["flightProfile"], style: ShortGreenChip["style"], incumbent?: Point) => {
     const best: { value: (ShortGreenChip & { rest: Point; cost: number; onGreen: boolean; dispersionTiles: number; greenSamples: number }) | null } = { value: null };
-    let spread: ReturnType<typeof landingSpread>;
+    let spread: ReturnType<typeof landingSpread> = null;
     const evaluate = (target: Point) => {
       if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))) return;
       const selection = legalRecoverySelection({ ...args, target, route: "safe", technique: "normal", flightProfile,
@@ -1236,7 +1257,7 @@ function physicalShortGreenChip(args: {
       || Math.floor(args.from.y) === Math.floor(center.y);
     if (!close && flightProfile === "low" && (sideOn || distance(args.from, args.pin) >= .5)) {
       evaluate(inset);
-      if (!incumbent && best.value?.onGreen && best.value.cost <= .25) return best.value;
+      if (!incumbent && best.value?.onGreen && best.value.cost <= .25 && (!spread || best.value.greenSamples >= 8)) return best.value;
     }
     // A partial chip still rolls forward. Permit fringe run-up landings.
     const retreat = Math.min(1.6, distance(args.from, center) * .8);
@@ -1269,7 +1290,7 @@ function physicalShortGreenChip(args: {
     return incumbentSamples !== undefined && (best.value?.greenSamples ?? 0) < incumbentSamples + 2 ? null : best.value;
   };
   const low = search("low", "chip");
-  if (!close && low?.onGreen && Math.floor(args.from.x) !== Math.floor(center.x) && Math.floor(args.from.y) !== Math.floor(center.y)
+  if (!checkFringe && !close && low?.onGreen && Math.floor(args.from.x) !== Math.floor(center.x) && Math.floor(args.from.y) !== Math.floor(center.y)
     && hasFlatChipCorridor(args.snapshot, args.from, center, args.lie)) {
     const spread = landingSpread(low.dispersionTiles);
     if (spread) {
@@ -1281,12 +1302,14 @@ function physicalShortGreenChip(args: {
       if (cornerOffset <= 1) return search("low", "chip", low.target) ?? low;
     }
   }
+  if (!low) return null;
   // Inside twenty yards, deep rough can hold the nominal line while its
   // spread catches the fringe. Compare the softer short landing as well.
   const dispersedShortRecovery = args.lie === "deep_rough"
-    && distance(args.from, args.pin) * args.snapshot.yardsPerTile <= 20
-    && low?.greenSamples !== 9;
-  if (!low || (low.onGreen && (close ? low.cost <= .08 : !dispersedShortRecovery))) return low;
+    && yards <= 20
+    && low.greenSamples !== 9;
+  const reliableBump = close ? low.cost <= .08 : !dispersedShortRecovery && (!checkFringe || low.greenSamples >= 8);
+  if (low.onGreen && reliableBump) return low;
   // Compare a softer landing if the bump runs through or leaves
   // a long return putt from beside the cup.
   const high = search("high", "straight_run");

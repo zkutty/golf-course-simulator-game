@@ -7,7 +7,7 @@ export type AchievementMetric = "holes" | "publishedHoles" | "courses" | "trees"
 export interface AchievementDefinition { id: string; icon: string; title: string; hint: string; metric: AchievementMetric; target: number; hidden?: boolean }
 
 export const ACHIEVEMENTS: AchievementDefinition[] = [
-  { id: "first-hole", icon: "⛳", title: "Groundbreaker", hint: "Open your first playable hole.", metric: "holes", target: 1 },
+  { id: "first-hole", icon: "⛳", title: "Groundbreaker", hint: "Place your first tee and flag.", metric: "holes", target: 1 },
   { id: "front-nine", icon: "9️⃣", title: "Front Nine", hint: "Publish nine unique, complete holes.", metric: "publishedHoles", target: 9 },
   { id: "full-eighteen", icon: "🏌️", title: "The Full Eighteen", hint: "Publish eighteen unique, complete holes.", metric: "publishedHoles", target: 18 },
   { id: "second-course", icon: "🗺️", title: "A Second Routing", hint: "Publish a second operating course.", metric: "courses", target: 2 },

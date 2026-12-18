@@ -438,6 +438,53 @@ function retainedGolfer(progress: number, terrain = "fairway", active = true, gr
 }
 
 describe("retained live ball rendering", () => {
+  it("seats only a stopped ball in the current cut and clears the pooled ink on takeoff", () => {
+    const scene = fixture();
+    const tiles = DEFAULT_COURSE.tiles.slice();
+    tiles[5 * DEFAULT_COURSE.width + 11] = "fairway";
+    tiles[6 * DEFAULT_COURSE.width + 12] = "rough";
+    tiles[6 * DEFAULT_COURSE.width + 13] = "deep_rough";
+    scene.system.create!(snapshot(1, { effectiveTiles: tiles }));
+    const rest = retainedGolfer(1);
+    rest.ballLandingX = 11;
+    rest.ballLandingY = 5;
+    tick(scene, [rest]);
+    const ball = scene.objects.children[1] as FakeGraphics;
+    const shadow = scene.terrainDecals.children[0];
+    const roughY = ball.circle.mock.lastCall![1];
+    expect(roughY).toBeGreaterThan(-2);
+    expect(ball.position).toMatchObject(tileCenterIso(12, 6, 2, 0));
+    expect(ball.poly).toHaveBeenCalledTimes(2);
+    expect(shadow.alpha).toBeLessThan(1);
+    tick(scene, [golfer(7, { ballX: 12, ballY: 6 })]);
+    expect(ball.clear).toHaveBeenCalledOnce();
+    tick(scene, [golfer(7, { ballX: 13, ballY: 6 })]);
+    expect(ball.circle.mock.lastCall![1]).toBeGreaterThan(roughY);
+    ball.poly.mockClear();
+    tick(scene, [retainedGolfer(.35, "rough")]);
+    expect(ball.circle).toHaveBeenLastCalledWith(0, -2, 2.2);
+    tick(scene, [retainedGolfer(.98, "rough")]);
+    tick(scene, [golfer(7, { ballX: 11, ballY: 5 })]);
+    expect(ball.poly).not.toHaveBeenCalled();
+    expect(shadow.alpha).toBe(1);
+    scene.system.destroy!();
+  });
+
+  it("keeps green contact free of a second white target around the ball shadow", () => {
+    const scene = fixture();
+    scene.system.create!(snapshot());
+    try {
+      tick(scene, [retainedGolfer(1, "green", true, "green")]);
+      scene.system.tickEffects(1050, true);
+      const fx = scene.fx.children[0] as FakeGraphics;
+      expect(fx.circle).toHaveBeenCalled();
+      expect(fx.ellipse).not.toHaveBeenCalled();
+      const shadow = scene.terrainDecals.children[0] as FakeGraphics;
+      expect(shadow.ellipse).toHaveBeenCalledOnce();
+      expect(shadow.stroke).not.toHaveBeenCalled();
+    } finally { scene.system.destroy!(); }
+  });
+
   it.each([0, 90, 180, 270] as IsoRotation[])("rests the ball and its shadow at the inset sand floor at %s degrees", rotation => {
     const scene = fixture();
     const host = new SceneSystemHost([scene.system]);
@@ -560,6 +607,8 @@ describe("retained live ball rendering", () => {
     expect(scene.objects.children[1].visible).toBe(false);
     const marker = scene.terrainDecals.children.find((child) => child.label === "live-shot-relief-marker")!;
     expect(marker.position).toMatchObject(tileCenterIso(2, 3, 2, 0));
+    expect((marker as FakeGraphics).poly).not.toHaveBeenCalled();
+    expect((marker as FakeGraphics).lineTo).toHaveBeenCalledWith(4, 0);
     const graphicsCount = scene.graphics.length;
     for (let i = 0; i < 20; i++) scene.system.tickEntities({ ...input, golfers: [retainedGolfer(1, "water", false)] });
     expect(startle).toHaveBeenCalledTimes(1);
@@ -832,7 +881,7 @@ describe("live golfer pose authority", () => {
       golfer(2, { x: 4.2, mobilityUnitId: "cart", mobilityUnitMode: "riding_cart", mobilityTravelMode: "riding_cart" }),
       golfer(3, { x: 12, mobilityUnitId: "cart", mobilityUnitMode: "riding_cart", mobilityTravelMode: "riding_cart" })];
     const show = () => scene.system.tickEntities({ nowMs: 1000, animationsEnabled: false, golfers: riders,
-      selectedGolferId: 1, followSelected: true, cullBounds: unbounded,
+      selectedGolferId: 1, followSelected: false, cullBounds: unbounded,
       worldPointToScreen: (x, y) => ({ x, y }), followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() });
     try {
       show();
@@ -867,28 +916,30 @@ describe("live golfer pose authority", () => {
     } finally { scene.system.destroy!(); }
   });
 
-  it("keeps selection quiet through a putt and restores it off the green", () => {
+  it("hides selection in Follow and reuses one quiet outline when inspecting a golfer", () => {
     const scene = fixture({ atlasReady: true });
     scene.system.create!(snapshot());
-    const show = (g: GolferRenderData, nowMs: number) => {
+    const show = (g: GolferRenderData, nowMs: number, followSelected: boolean) => {
       scene.system.tickEntities({
-        nowMs, animationsEnabled: true, golfers: [g], selectedGolferId: g.id, cullBounds: unbounded,
+        nowMs, animationsEnabled: true, golfers: [g], selectedGolferId: g.id, followSelected, cullBounds: unbounded,
         worldPointToScreen: (x, y) => ({ x, y }), followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn(),
       });
     };
     try {
       const g = golfer(7, { shot: "putt", segKind: "pause", addressingPutt: true });
-      show(g, 150);
+      show(g, 150, false);
       const ring = (scene.objects.children[0] as FakeContainer).children[1] as FakeGraphics;
       expect(ring.visible).toBe(true);
-      expect(ring.ellipse).toHaveBeenLastCalledWith(0, 0, 11, 5.5);
-      expect(ring.stroke).toHaveBeenLastCalledWith(expect.objectContaining({ alpha: .42 }));
+      expect(ring.stroke).toHaveBeenCalledWith({ width: 1, color: 0xffffff, alpha: .42 });
+      show(g, 300, true);
+      expect(ring.visible).toBe(false);
       const miss = retainedGolfer(1, "green", false, "green");
-      show({ ...miss, id: g.id, ballX: 12, ballY: 6 }, 500);
-      expect(ring.ellipse).toHaveBeenLastCalledWith(0, 0, 11, 5.5);
-      expect(ring.stroke).toHaveBeenLastCalledWith(expect.objectContaining({ alpha: .42 }));
-      show(golfer(7), 970);
-      expect(ring.stroke).toHaveBeenLastCalledWith(expect.objectContaining({ alpha: .95 }));
+      show({ ...miss, id: g.id, ballX: 12, ballY: 6 }, 500, true);
+      expect(ring.visible).toBe(false);
+      show(golfer(7), 970, false);
+      expect(ring.visible).toBe(true);
+      expect(ring.ellipse).toHaveBeenCalledExactlyOnceWith(0, 0, 10, 4.5);
+      expect(ring.stroke).toHaveBeenCalledOnce();
     } finally { scene.system.destroy!(); }
   });
 
@@ -913,7 +964,7 @@ describe("live golfer pose authority", () => {
       expect(riding.walkPhase).toBe(0);
       const moving = sample({ segKind: "walk", x: 20.1, mobilityUnitMode: "walk" });
       expect(moving.frame).toContain("_walk_");
-      expect(moving.walkPhase).toBeCloseTo(.135);
+      expect(moving.walkPhase).toBeCloseTo(1 / 8);
       expect(sample({ segKind: "walk", x: 20.1 }).walkPhase).toBe(moving.walkPhase);
       sample({ scoredHoles: 1, lastHoleDelta: -2 }, false);
       expect(sample({ scoredHoles: 1, lastHoleDelta: -2 }).frame).toContain("_idle_");

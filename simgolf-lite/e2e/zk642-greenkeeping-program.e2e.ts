@@ -27,9 +27,9 @@ test("ZK-642 green programs expose persistent advanced targets and realized trad
     return state.systemControl.systems.find((system: { id: string }) => system.id === "localized-turf");
   })).toMatchObject({ visibility: "full", mode: "manual", source: "save-override" });
   await seasons.getByRole("button", { name: "Close", exact: true }).click();
-  const architect = page.getByRole("button", { name: "Architect", exact: true });
-  if (await architect.isVisible()) await architect.click();
-  await page.getByRole("button", { name: "Upgrades", exact: true }).click();
+  const details = page.getByRole("button", { name: "Details", exact: true });
+  if (await details.getAttribute("aria-expanded") !== "true") await details.click();
+  await page.getByRole("button", { name: "Club management", exact: true }).click();
 
   await expect(page.getByTestId("green-program-balanced")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("green-keeping-realized")).toContainText("budget");

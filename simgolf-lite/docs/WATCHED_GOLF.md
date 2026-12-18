@@ -6,6 +6,8 @@ Start a Relaxed course with a public tee sheet. Choose **Watch group** or follow
 
 A watched stroke holds the operating clock while the renderer samples the retained trajectory. At the end, the simulation advances through the original segment once. Weather, cash, booking limits and scoring stay on the fixed clock. General overview, private invitations and Player Pro retain separate timing. Walking between strokes is still compressed. The invitation can be dismissed.
 
+During newly planned public rounds, golfers pick up on the green at six feet or closer. The card counts one putt. In Follow, look for **Gimme · 1 stroke** after completion. [Green play review](GREEN_PLAY_REVIEW.md) covers the updated visuals, sample scores and time saved. The timing results below describe the earlier build.
+
 ## Timing and visual checks
 
 Compared the earlier public build at `bf492817` with changes based on `5ebb4509`. The local comparison uses the same paused Stone Meadows public save, seed 995463, week two, day one, minute 34.8. On the test par three, Robin A. tees off at (105, 88) for a flag at (105, 75). The low 7-iron carries 108.58 yd and finishes 127.68 yd from the tee. Track impact, first contact with the ground and physical rest separately.
@@ -74,7 +76,7 @@ npm run lint:i18n
 git diff --check
 ```
 
-The $120 North Course in the historical certification predates premium demand conversion. The historical test freezes the two conversion multipliers alongside the prior shot model to retain the original digest `0f18ca6b`. The companion current-policy test exercises production demand with an exact digest of `08528479`. Its uninterrupted and resumed eight-day runs both yield `d10b6ff9`. The nine fresh profile rows and campaign receipts agree between reports.
+The $120 North Course in the historical certification predates premium demand conversion. The historical test freezes the two conversion multipliers alongside the prior shot model to retain the original digest `0f18ca6b`. The premium demand revision produced report `08528479` and eight-day digest `d10b6ff9`. With six-foot public gimmes the report is `521d8b2d` and both uninterrupted and resumed eight-day runs yield `facc2bf5`. Disabling only the concession condition reproduces the prior pair. The nine fresh profile rows and campaign receipts agree between reports.
 
 The startup asset budget remains unchanged. PNG recompression preserves every decoded RGBA byte of the original caddie portraits. Original game footage, test saves and diagnostic recordings are local review materials and are excluded from the game distribution.
 

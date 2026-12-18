@@ -4,6 +4,7 @@ import {
   type EffectiveSurfaceTreatment,
   type ObservedSurfaceCareZone,
 } from "../conditions/surfaceCare";
+import { getPinPosition } from "../models/courseSetup";
 import type {
   Course,
   CultivatedTerrain,
@@ -336,6 +337,12 @@ function commandAt(
   const affinity = nearestHoleAffinity(input.course, center);
   const routeAligned = evidence.cue === "worn-line"
     || evidence.cue === "compaction";
+  // A heavily used, single-tile green can stack nine traffic marks under
+  // the ball. Keep the wear visible without obscuring the active cup.
+  const cupWear = (routeAligned || evidence.cue === "divot") && input.course.holes.some(hole => {
+    const pin = getPinPosition(hole, input.course.activePinRotation) ?? getPinPosition(hole);
+    return pin?.x === tileX && pin.y === tileY;
+  });
   const rotation = routeAligned
     ? affinity.heading + (unitHash(`${identity}:r:${salt}`) - 0.5) * 0.18
     : unitHash(`${identity}:r:${salt}`) * Math.PI * 2;
@@ -354,7 +361,7 @@ function commandAt(
     y: Number((tileY + 0.18 + unitHash(`${identity}:y:${salt}`) * 0.64).toFixed(4)),
     rotation: Number(rotation.toFixed(4)),
     scale: Number((0.72 + unitHash(`${identity}:s:${salt}`) * 0.56).toFixed(4)),
-    alpha: Number((0.2 + evidence.severity * 0.46).toFixed(4)),
+    alpha: Number(((0.2 + evidence.severity * 0.46) * (cupWear ? .28 : 1)).toFixed(4)),
     color: CUE_COLOR[evidence.cue],
     severity: Number(evidence.severity.toFixed(4)),
     animated: evidence.cue === "groundskeeper-work" && !input.reducedMotion,

@@ -1,3 +1,5 @@
+import { ArrivalPlanner } from "../game/live/arrivalPlanner";
+import { preservesItineraries } from "../game/live/objectEdits";
 import { createDayAdvanceRequest, runDayAdvanceChunk, type DayAdvanceRequest } from "../game/live/dayAdvance";
 import { acquireFocusedShot, focusedShotAudioEvents, focusedShotMatches, projectFocusedShot, restoreFocusedShot, snapshotFocusedShot, type FocusedShotOwner } from "../game/live/focusedShot";
 import { advanceShotPacingCursor, shotPacingFrame } from "../game/live/shotPacing";
@@ -383,6 +385,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   // effect can never overwrite a just-selected tier at a day boundary.
   const speedRef = useRef<SpeedName>(speed);
   const liveRef = useRef<LiveState | null>(null);
+  const arrivalPlanner = useRef<ArrivalPlanner | null>(null);
   const [practiceAvailable, setPracticeAvailable] = useState(false);
   const [practice, setPractice] = useState<ReturnType<typeof localPracticeView>>(null);
   const golfersRef = useRef<GolferRenderData[]>([]);
@@ -470,16 +473,16 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   // golfers already on the course so they don't walk a stale itinerary. The
   // reducer replaces these arrays on every edit, while daily condition updates
   // keep the same references — so identity comparison isolates real edits.
-  const geomRef = useRef({ tiles: course.tiles, holes: course.holes, obstacles: course.obstacles, buildings: course.buildings, activePinRotation: course.activePinRotation ?? "A" });
+  const geomRef = useRef(course);
   useEffect(() => {
     const course = courseRef.current;
     const prev = geomRef.current;
-    const pinChanged = prev.activePinRotation !== (course.activePinRotation ?? "A");
+    const pinChanged = (prev.activePinRotation ?? "A") !== (course.activePinRotation ?? "A");
     const changed = pinChanged ||
       prev.tiles !== course.tiles ||
       prev.holes !== course.holes ||
       prev.obstacles !== course.obstacles ||
-      prev.buildings !== course.buildings;
+      prev.buildings !== course.buildings || prev.decorations !== course.decorations;
     const live = liveRef.current;
     courseCanReceiveArrivalsRef.current = null;
     if (enabled && live && ensureOpeningDayArrivals(live, course, worldRef.current, operationPolicyRef.current)) {
@@ -491,11 +494,15 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       else if (changed && !skipNextReconcileRef.current) reconcileLocalPractice(live.localPractice, course, worldRef.current);
       setPractice(localPracticeView(live.localPractice));
     }
+    geomRef.current = course;
     if (!changed) return;
-    geomRef.current = { tiles: course.tiles, holes: course.holes, obstacles: course.obstacles, buildings: course.buildings, activePinRotation: course.activePinRotation ?? "A" };
     const skipGolferReconcile = skipNextReconcileRef.current;
     skipNextReconcileRef.current = false;
     if (skipGolferReconcile) return;
+    if (enabled && live && !pinChanged) {
+      live.walkCache.clear();
+      if (preservesItineraries(prev, course, live.golfers)) return;
+    }
     clearRequest();
     clearFocus();
     if (enabled && live && live.golfers.length > 0) {
@@ -701,7 +708,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   // uses this same quantum, including synchronous round and payment callbacks.
   const step = useCallback((live: LiveState) => {
     const receiptCount = live.receipts?.length ?? 0;
-    const ev = stepLive(live, courseRef.current, FIXED_GAME_STEP_MINUTES, worldRef.current);
+    const ev = stepLive(live, courseRef.current, FIXED_GAME_STEP_MINUTES, worldRef.current, arrivalPlanner.current ?? undefined);
     for (const round of ev.completedRounds) {
       const recordedWorld = recordLivingClubRound(worldRef.current, courseRef.current, round, live.dayIndex);
       worldRef.current = recordedWorld;
@@ -856,6 +863,10 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       publishRenderPopulation(initial, []);
     }
 
+    const planner = new ArrivalPlanner();
+    arrivalPlanner.current = planner;
+    let pausedCourse: Course | undefined;
+    let stableSince = 0;
     const tick = (ts: number) => {
       const live = liveRef.current;
       if (!live) return;
@@ -863,7 +874,21 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       const realDtSec = Math.min(0.1, (ts - last) / 1000); // clamp big gaps
       lastTsRef.current = ts;
 
-      if (!document.hidden) advanceSimulation(live, realDtSec * 1000);
+      if (!document.hidden) {
+        // Watch can jump straight from a paused morning to the first fee.
+        // Wait for edits to settle before preparing that tee time.
+        if (pausedCourse !== courseRef.current) {
+          pausedCourse = courseRef.current;
+          stableSince = ts;
+        }
+        const firstBooking = speedRef.current === "paused" && !live.roundsStarted && ts - stableSince >= 500
+          && worldRef.current.experienceProfile === "relaxed";
+        if (!requestRef.current && (speedRef.current === "1x" || firstBooking)) planner.prepare(live, courseRef.current);
+        const request = requestRef.current;
+        const awaitingOpening = request?.goal === "next-event" && request.live === live
+          && planner.waitForOpening(live, courseRef.current, ts);
+        if (!awaitingOpening) advanceSimulation(live, realDtSec * 1000);
+      }
 
       // Keep the original cadence for changed state and the selected inspector,
       // which also reads renderer-owned emotes outside LiveStatus.
@@ -889,6 +914,8 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     document.addEventListener("visibilitychange", resetClock);
     rafRef.current = requestAnimationFrame(tick);
     return () => {
+      arrivalPlanner.current = null;
+      planner.dispose();
       document.removeEventListener("visibilitychange", resetClock);
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;

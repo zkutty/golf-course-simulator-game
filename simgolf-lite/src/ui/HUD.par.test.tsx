@@ -106,7 +106,7 @@ function renderParLabels(course: Course, activeHoleIndex = 0, overrides: Partial
     wizardStep: "TEE",
     draftTee: null,
     draftGreen: null,
-    onWizardRedo: () => undefined,
+    onAdditionalTees: () => undefined,
     onWizardNextHole: () => undefined,
     setActiveHoleParMode: () => undefined,
     setActiveHoleParManual: () => undefined,
@@ -199,6 +199,12 @@ function retiredStraightDistanceDetail(course: Course) {
   return `${translate("en", "auto.ui.hud.par")}${straightDistance == null ? 4 : computeAutoPar(straightDistance)}`;
 }
 
+// SSR cannot click a disclosure. The shot-plan tutorial exposes the same
+// requested Details content while keeping its full par-authority assertions.
+function renderParDetails(course: Course, activeHoleIndex = 0) {
+  return renderParLabels(course, activeHoleIndex, { tutorialTarget: "shot-plan" });
+}
+
 describe("ZK-1184 first-hole editor par authority", () => {
   it("keeps the 342-yard guided-hole regression fixture on the scored par, not the retired straight-distance threshold", () => {
     const course = courseWithFirstHole(firstHole());
@@ -210,7 +216,7 @@ describe("ZK-1184 first-hole editor par authority", () => {
     // At 342 yards the registered clubs now require a second shot.
     expect(scoredPar).toBe(4);
 
-    const markup = renderParLabels(course);
+    const markup = renderParDetails(course);
     // This is the visible value produced by origin/develop's former distance
     // line. Assert it before test-only selectors so the regression remains
     // red against that baseline rather than merely missing a new attribute.
@@ -230,7 +236,7 @@ describe("ZK-1184 first-hole editor par authority", () => {
     { course: compactWaterRingCourse(4), expectedPar: 5 },
   ])("renders each auto-derived scored par through summary, detail, list, and explanation", ({ course, expectedPar }) => {
     const scoredPar = scoreCourseHoles(course).holes[0].par;
-    const markup = renderParLabels(course);
+    const markup = renderParDetails(course);
 
     expect(scoredPar).toBe(expectedPar);
     expect(parLabel(markup, "active-hole-summary-par")).toBe(scoredPar);
@@ -243,7 +249,7 @@ describe("ZK-1184 first-hole editor par authority", () => {
 
   it("keeps a manual selection while exposing the current Auto Par recommendation", () => {
     const manualCourse = courseWithFirstHole(firstHole({ parMode: "MANUAL", parManual: 5 }));
-    const markup = renderParLabels(manualCourse);
+    const markup = renderParDetails(manualCourse);
 
     expect(parLabel(markup, "active-hole-summary-par")).toBe(5);
     expect(parLabel(markup, "active-hole-distance-par")).toBe(5);
@@ -269,8 +275,8 @@ describe("ZK-1184 first-hole editor par authority", () => {
       holes: [firstHoleCourse.holes[0], secondHole, ...DEFAULT_COURSE.holes.slice(2)],
     };
     const scored = scoreCourseHoles(course).holes;
-    const firstSelected = renderParLabels(course, 0);
-    const secondSelected = renderParLabels(course, 1);
+    const firstSelected = renderParDetails(course, 0);
+    const secondSelected = renderParDetails(course, 1);
 
     expect(scored[0]).toMatchObject({ par: 4, autoPar: 4 });
     expect(scored[1]).toMatchObject({ par: 5, autoPar: 3 });
@@ -301,15 +307,60 @@ describe("ZK-1184 first-hole editor par authority", () => {
 
     expect(scoreCourseHoles(course).holes[0].par).toBe(4);
     expect(scoreCourseHoles(movedCourse).holes[0].par).toBe(3);
-    expect(parLabel(renderParLabels(course), "active-hole-distance-par")).toBe(4);
-    expect(parLabel(renderParLabels(movedCourse), "active-hole-distance-par")).toBe(3);
+    expect(parLabel(renderParDetails(course), "active-hole-distance-par")).toBe(4);
+    expect(parLabel(renderParDetails(movedCourse), "active-hole-distance-par")).toBe(3);
 
-    const incompleteAuto = renderParLabels(incompleteAutoCourse);
-    const incompleteManual = renderParLabels(incompleteManualCourse);
-    expect(parLabel(incompleteAuto, "active-hole-distance-par")).toBe(4);
-    expect(testIdText(incompleteAuto, "active-hole-auto-par-explanation")).toBe("Auto Par 4");
-    expect(parLabel(incompleteManual, "active-hole-distance-par")).toBe(3);
-    expect(testIdText(incompleteManual, "active-hole-auto-par-explanation")).toBe("Auto Par 4");
-    expect(incompleteManual).toContain("(manual)");
+    const incompleteAuto = renderParDetails(incompleteAutoCourse);
+    const incompleteManual = renderParDetails(incompleteManualCourse);
+    // Incomplete holes keep manual par controls inside requested Details, but
+    // never show a fabricated yardage/par or missing-marker error in the card.
+    for (const markup of [incompleteAuto, incompleteManual]) {
+      expect(markup).not.toContain('data-testid="active-hole-distance-par"');
+      expect(markup).not.toContain('data-testid="active-hole-summary-par"');
+      expect(markup).toContain('data-testid="design-hole-status">Hole 1 · Unfinished');
+      expect(testIdText(markup, "active-hole-auto-par-explanation")).toBe("Auto Par 4");
+    }
+    expect(incompleteManual).toContain("Manual");
+  });
+});
+
+
+describe("unified design sidebar", () => {
+  it.each(["COZY", "ARCHITECT"] as const)("keeps Details closed independently of the %s grid preference", (viewMode) => {
+    const course = courseWithFirstHole(firstHole());
+    const markup = renderParLabels(course, 0, { viewMode });
+    const par = scoreCourseHoles(course).holes[0].par;
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toContain(`Hole 1 · 342 yd · Par ${par}`);
+    expect(markup).not.toContain('data-testid="active-hole-summary-par"');
+    expect(markup).not.toContain("Hole Wizard");
+    expect(markup).not.toMatch(/>Cozy<|>Architect</);
+    expect(markup).toContain("New hole");
+    expect(markup).toContain("Move tee");
+    expect(markup).toContain("Move flag");
+    expect(markup).toContain("1 / 9 built");
+  });
+
+  it("keeps supplied practice actions after saving into paint mode", () => {
+    const markup = renderParLabels(courseWithFirstHole(firstHole()), 0, {
+      editorMode: "PAINT", wizardStep: "CONFIRM",
+      wizardActions: <button>Open free practice</button>,
+    });
+    expect(markup.match(/Open free practice/g)).toHaveLength(1);
+    expect(markup).toContain("New hole");
+  });
+
+  it.each([
+    { wizardStep: "TEE" as const, draftTee: null, status: "Place tee" },
+    { wizardStep: "GREEN" as const, draftTee: { x: 10, y: 10 }, status: "Place flag" },
+  ])("shows one contextual $status prompt during a draft", ({ wizardStep, draftTee, status }) => {
+    const markup = renderParLabels(courseWithFirstHole(firstHole({ tee: null, green: null })), 0, {
+      editorMode: "HOLE_WIZARD", wizardStep, draftTee, onWizardCancel: () => undefined,
+    });
+    expect(markup).toContain(`data-testid="design-hole-status">Hole 1 · ${status}`);
+    expect(markup).not.toContain("missing tee/green");
+    expect(markup).not.toContain("Auto Par");
+    expect(markup).not.toContain("Hole Setup Wizard");
+    expect(markup).toContain("Cancel");
   });
 });

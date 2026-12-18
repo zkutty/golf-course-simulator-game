@@ -22,6 +22,7 @@ function authoredCourse(terrain: Terrain = "fairway"): { course: Course; feature
     tiles: new Array<Terrain>(width * height).fill("rough"),
     elevations: new Array<number>(width * height).fill(0),
     estate: undefined,
+    property: undefined,
     surfaceIntent: undefined,
   };
   const feature = corridorFeature(

@@ -1,3 +1,5 @@
+import { ballCover, drawBall } from "./ballCover";
+import { drawReliefSpot } from "./reliefSpot";
 import type { GreenTreeHighlight } from "../../greenTreeReviewModel";
 import { playerPuttReaction } from "../../../game/playerPro/playerPuttReaction";
 import { practiceWatcherExit } from "../practiceWatcher";
@@ -29,7 +31,7 @@ import type {
 } from "../../../game/models/types";
 import type { SeasonalVisualState } from "../../../game/presentation/seasonalVisualState";
 import { classifyBunkerVisualType } from "../../../game/render/bunkerShapes";
-import { bunkerContactRings, bunkerDepthAtWorld } from "../../../game/render/bunkerContact";
+import { ballTerrainAt, bunkerContactRings, bunkerDepthAtWorld } from "../../../game/render/bunkerContact";
 import { ELEVATION_STEP_PX, TILE_H, TILE_W, worldToIso, type IsoRotation } from "../../../game/render/iso";
 import { ELEVATION_STEP_YARDS, sampleAuthoritativeFlightGeometry } from "../../../game/rules/obstacleCollision";
 import { isValidRetainedShotMotionV1, sampleRetainedShotMotion } from "../../../game/rules/shotMotion";
@@ -76,6 +78,7 @@ export interface TerrainPreviewRenderDiagnostics {
 }
 
 export interface OverlayTickInput {
+  readonly hideEditorHover?: boolean;
   readonly viewportSize?: { width: number; height: number };
   reviewedTree?: GreenTreeHighlight | null;
   firstFairway?: boolean;
@@ -227,7 +230,8 @@ export function createOverlaysDiagnosticsSceneSystem(
   let placementScene: ReturnType<typeof createPlacementScene> | undefined;
   let hoverHighlight: PIXI.Graphics | null = null;
   let hoverLine: PIXI.Graphics | null = null;
-  let hover: Point | null = null;
+  let hoveredTile: Point | null = null;
+  let hoverHidden = false;
   let dirty = true;
   let previewDiagnostics: TerrainPreviewRenderDiagnostics | null = null;
   const perf = {
@@ -263,7 +267,9 @@ export function createOverlaysDiagnosticsSceneSystem(
     const next = createContainer();
     next.label = "player-pro-shot-overlay";
     const graphics = createGraphics();
-    const trace = round.pendingShot ?? round.shots[round.shots.length - 1];
+    const lastShot = round.pendingShot ?? round.shots[round.shots.length - 1];
+    const hole = round.course?.holes[round.currentHoleIndex];
+    const trace = !hole || lastShot?.holeId === hole.id ? lastShot : undefined;
     const retained = isValidRetainedShotMotionV1(trace?.sharedOutcome?.motion) ? trace.sharedOutcome.motion : null;
     const moving = round.phase === "flight" && retained;
     const settled = retained && round.phase !== "flight" ? retained.physicalRest : null;
@@ -272,14 +278,6 @@ export function createOverlaysDiagnosticsSceneSystem(
       ? settled.heightYards / ELEVATION_STEP_YARDS - (round.course ? bunkerDepthAtWorld(round.course, ballPoint.x + .5, ballPoint.y + .5) : 0)
       : snapshot.surfaceHeightAt(ballPoint.x + 0.5, ballPoint.y + 0.5);
     const ball = worldToIso(ballPoint.x + 0.5, ballPoint.y + 0.5, ballElevation, snapshot.rotation);
-    if (!moving) {
-    graphics.circle(ball.x, ball.y - 2, retained ? 3 : 7);
-    graphics.fill({ color: retained ? 0xffffff : 0xffd25b, alpha: 0.95 });
-    graphics.stroke({ width: 2.5, color: 0x253c2b, alpha: 1 });
-    graphics.circle(ball.x, ball.y - 2, retained ? 7 : 11);
-    graphics.stroke({ width: 2, color: 0xfff0a0, alpha: 0.75 });
-    }
-
     // Keep the other ball visible when a practice partner takes their turn.
     const partner = round.practicePartner;
     if (partner && (partner.status === "waiting" || partner.status === "playing")) {
@@ -289,19 +287,15 @@ export function createOverlaysDiagnosticsSceneSystem(
       if (otherBall && (moving || otherBall.x !== ballPoint.x || otherBall.y !== ballPoint.y)) {
         const height = frozenHeightAt?.(otherBall) ?? snapshot.surfaceHeightAt(otherBall.x + .5, otherBall.y + .5);
         const point = worldToIso(otherBall.x + .5, otherBall.y + .5, height, snapshot.rotation);
-        graphics.circle(point.x, point.y - 2, 3);
-        graphics.fill({ color: 0xffffff, alpha: .95 });
-        graphics.stroke({ width: 2.5, color: partner.status === "playing" ? 0x467449 : 0x236b9a, alpha: 1 });
+        const cover = round.course ? ballCover(ballTerrainAt(round.course, otherBall)) : null;
+        drawBall(graphics, point.x, point.y, cover, partner.status === "playing" ? "waiting-player" : "waiting-partner");
       }
     }
 
     if (retained?.reliefPosition && round.phase !== "flight") {
       const p = retained.reliefPosition;
       const relief = worldToIso(p.x + .5, p.y + .5, frozenHeightAt?.(p) ?? snapshot.surfaceHeightAt(p.x + .5, p.y + .5), snapshot.rotation);
-      graphics.circle(relief.x, relief.y - 2, 9);
-      graphics.stroke({ color: 0xffcf67, width: 2, alpha: .9 });
-      graphics.moveTo(relief.x - 4, relief.y - 2); graphics.lineTo(relief.x + 4, relief.y - 2);
-      graphics.stroke({ color: 0xffcf67, width: 1.5, alpha: .9 });
+      drawReliefSpot(graphics, relief.x, relief.y);
     }
 
     if (snapshot.playerShotAim && round.phase === "awaiting_shot") {
@@ -361,8 +355,14 @@ export function createOverlaysDiagnosticsSceneSystem(
         graphics.lineTo(rest.x, rest.y - 5);
       }
       graphics.stroke({ width: 2.5, color: trace.penaltyStrokes > 0 ? 0xc84a37 : 0xf7f0c2, alpha: 0.78 });
-      graphics.circle(rest.x, rest.y - 5, 5);
-      graphics.fill({ color: trace.penaltyStrokes > 0 ? 0xd34b39 : 0xffffff, alpha: 0.95 });
+    }
+    // Draw one grounded ball over its trace, without an endpoint dot or
+    // selection ring. A holed shot leaves the lip clear for the next player.
+    if (!moving && !trace?.holed && retained?.events.at(-1)?.kind !== "hole_out") {
+      const cover = round.course ? ballCover(ballTerrainAt(round.course, ballPoint)) : null;
+      graphics.ellipse(ball.x + .6, ball.y, 3.4, 1.5);
+      graphics.fill({ color: 0x101b13, alpha: cover ? .19 : .45 });
+      drawBall(graphics, ball.x, ball.y, cover, "player");
     }
     next.addChild(graphics);
     layers.fx.addChild(next);
@@ -585,6 +585,10 @@ export function createOverlaysDiagnosticsSceneSystem(
   const tick = (input: OverlayTickInput) => {
     tickPlayerMotion(input);
     ensureDynamicDisplays();
+    const hidden = Boolean(input.hideEditorHover);
+    if (hidden !== hoverHidden) dirty = true;
+    hoverHidden = hidden;
+    const hover = hidden ? null : hoveredTile;
     if (!placementScene && (input.placement || input.placed || input.paintHover
       || (hover && treeBeds(input.course).has(hover.y * input.course.width + hover.x)))) {
       placementScene = createPlacementScene(layers);
@@ -980,7 +984,8 @@ export function createOverlaysDiagnosticsSceneSystem(
     perf.win.reset();
     perf.enabled = false;
     perf.sections = {};
-    hover = null;
+    hoveredTile = null;
+    hoverHidden = false;
     dirty = true;
     previewDiagnostics = null;
   };
@@ -998,8 +1003,8 @@ export function createOverlaysDiagnosticsSceneSystem(
       dirty = true;
     },
     setHover(tile) {
-      const changed = hover?.x !== tile?.x || hover?.y !== tile?.y;
-      hover = tile ? { x: tile.x, y: tile.y } : null;
+      const changed = hoveredTile?.x !== tile?.x || hoveredTile?.y !== tile?.y;
+      hoveredTile = tile ? { x: tile.x, y: tile.y } : null;
       if (changed) dirty = true;
       return changed;
     },

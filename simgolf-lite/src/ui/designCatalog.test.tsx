@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { BIOME_KEYS } from "../game/models/biomes";
@@ -345,5 +346,56 @@ describe("path width toolbar", () => {
     expect(pending).toContain('data-testid="design-path-width-apply" disabled=""'); expect(pending).toContain("Cancel width");
     const affordable = renderToStaticMarkup(<PathWidthControl width={2.5} pending canApply onChange={() => undefined} />);
     expect(affordable).not.toContain('data-testid="design-path-width-apply" disabled=""');
+  });
+});
+
+
+describe("compact studio palette", () => {
+  const noOp = () => undefined;
+  const studioProps = (): ComponentProps<typeof DesignDock> => ({
+    theme: "parkland", quality: "low",
+    catalog: buildDesignCatalog({ theme: "parkland", season: "spring", weatherKind: "clear" }),
+    selectedItemId: "terrain:fairway", cash: 25_000, reputation: 100,
+    terrainTool: "curve", onTerrainTool: noOp,
+    terrainBrushWidth: 3, onTerrainBrushWidth: noOp,
+    onUndo: noOp, onRedo: noOp, onSelect: noOp,
+    decorationAction: "place", onDecorationAction: noOp,
+    decorationRotation: 0, onDecorationRotation: noOp,
+    decorationSpan: 3, onDecorationSpan: noOp, onOpenGolfopedia: noOp,
+    startExpanded: true,
+    holeTools: { step: "tee", hasTee: false, hasFlag: false, onTee: noOp, onFlag: noOp },
+  });
+
+  it("offers actual marker actions beside common surfaces without exposing paint-only turf", () => {
+    const html = renderToStaticMarkup(<DesignDock {...studioProps()} />);
+    expect(html).toContain('data-testid="design-place-tee" aria-pressed="true"');
+    expect(html).toContain('data-testid="design-place-flag" aria-pressed="false" disabled=""');
+    expect(html).not.toContain('aria-label="Terrain brush width"');
+    for (const surface of ["fairway", "rough", "sand", "water", "path"]) {
+      expect(html).toContain(`data-testid="design-card-terrain-${surface}"`);
+    }
+    expect(html).not.toContain('data-testid="design-card-terrain-tee"');
+    expect(html).not.toContain('data-testid="design-card-terrain-green"');
+    expect(html).toContain('data-testid="design-more-surfaces" aria-expanded="false"');
+    expect(html).not.toContain('data-testid="design-tool-spline"');
+    expect(html).toContain('id="design-placement-inspector" hidden=""');
+    expect(html).toContain('data-collapsed="false"');
+  });
+
+  it("distinguishes moving saved markers and keeps paint consequences visible", () => {
+    const props = studioProps();
+    props.holeTools = { ...props.holeTools!, step: "built", hasTee: true, hasFlag: true };
+    props.selectedItemId = "terrain:green";
+    props.cash = 0;
+    const html = renderToStaticMarkup(<DesignDock {...props} />);
+    expect(html).toContain("Move tee");
+    expect(html).toContain("Move flag");
+    const cards = [...html.matchAll(/data-testid="design-card-terrain-([^"]+)"/g)].map(match => match[1]);
+    expect(cards.slice(0, 3)).toEqual(["fairway", "green", "rough"]);
+    expect(cards).not.toContain("tee");
+    expect(html).toContain("Green turf");
+    expect(html).toContain("Changes grass only");
+    expect(html).toContain('data-testid="design-affordability"');
+    expect(html).toContain("/ tile");
   });
 });

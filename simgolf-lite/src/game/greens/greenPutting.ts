@@ -1,5 +1,5 @@
 import type { RetainedShotMotionV1 } from "../rules/shotMotion";
-import { resolvePuttSequence, validPuttSequence, type PuttFallback, type PuttOwner } from "./puttSequence";
+import { resolvePuttSequence, validPuttSequence, type Gimme, type PuttFallback, type PuttOwner } from "./puttSequence";
 import type { Point } from "../models/types";
 import type { PlayerRoundCourseSnapshot, PlayerProSkills } from "../models/playerProTypes";
 import { mulberry32 } from "../../utils/rng";
@@ -13,6 +13,8 @@ export interface GreenPuttingV1 {
   /** Absent on legacy count-only results. Each new stroke owns its actual rest and timing. */
   strokes?: RetainedShotMotionV1[];
   cup?: Point;
+  /** Counts as one putt in addition to the retained, physically played strokes. */
+  gimme?: Gimme;
   /** Pickups retain all attempts and never claim a cup event. */
   fallback?: PuttFallback;
   leaveDistanceYards: number;
@@ -107,6 +109,7 @@ export function resolveAutomaticPutts(args: {
   seed: number;
   /** Pass the committed approach identity to simulate individual attempts. */
   owner?: PuttOwner;
+  allowPublicGimme?: boolean;
 }): GreenPuttingV1 {
   const puttingSkill = clamp((args.skills.putting + args.skills.shortGame * .2) / 120, 0, 1);
   const consistency = clamp((args.skills.putting * .6 + args.skills.recovery * .4) / 100, 0, 1);
@@ -148,29 +151,35 @@ export function isValidGreenPutting(value: unknown): value is GreenPuttingV1 {
     || !["leaveDistanceYards", "breakTiles", "pinDifficulty", "realizedSpeedFeet", "effectiveMoisture", "wear", "puttingSkill", "consistency"]
       .every((key) => Number.isFinite(candidate[key as keyof GreenPuttingV1]))) return false;
   if (candidate.strokes === undefined) {
-    return candidate.cup === undefined && candidate.fallback === undefined && [1, 2, 3].includes(candidate.putts);
+    return candidate.gimme === undefined && candidate.cup === undefined && candidate.fallback === undefined && [1, 2, 3].includes(candidate.putts);
   }
   if (candidate.seed < 0 || candidate.seed > 0xffffffff || candidate.breakTiles < 0
     || candidate.realizedSpeedFeet < 5.5 || candidate.realizedSpeedFeet > 15.5
     || [candidate.pinDifficulty, candidate.effectiveMoisture, candidate.wear, candidate.puttingSkill, candidate.consistency]
       .some((v) => v < 0 || v > 1)
-    || !validPuttSequence(candidate.strokes, candidate.cup, candidate.seed, candidate.putts, candidate.fallback)) return false;
-  const first = candidate.strokes[0]!;
+    || !validPuttSequence(candidate.strokes, candidate.cup, candidate.seed, candidate.putts, candidate.fallback, candidate.gimme)) return false;
+  const first = candidate.strokes[0];
+  const from = first?.from.point ?? candidate.gimme!.from;
   const cup = candidate.cup!;
-  return candidate.leaveDistanceYards === round(Math.hypot(first.from.point.x - cup.x, first.from.point.y - cup.y)
-    * Math.max(1, first.units.yardsPerTile), 2);
+  return candidate.leaveDistanceYards === round(Math.hypot(from.x - cup.x, from.y - cup.y)
+    * Math.max(1, first?.units.yardsPerTile ?? candidate.gimme!.yardsPerTile), 2);
 }
 
 export function isValidGreenPuttingForShot(
-  value: unknown, owner: PuttOwner & { holeId: string; rest: Point; pin?: Point; seed?: number; yardsPerTile?: number },
+  value: unknown, owner: PuttOwner & { holeId: string; rest: Point; pin?: Point; seed?: number; yardsPerTile?: number; publicLieAfter?: string },
 ): value is GreenPuttingV1 {
   if (!isValidGreenPutting(value)) return false;
-  const first = value.strokes?.[0];
-  return !first || (!!owner.rest && first.identity.shotId === `${owner.shotId}-putt-1` && first.identity.shotNumber === owner.shotNumber + 1
-    && first.identity.holeId === owner.holeId && first.from.point.x === owner.rest.x && first.from.point.y === owner.rest.y
+  if (!value.strokes) return true; // Historical aggregate.
+  const first = value.strokes[0];
+  if (value.gimme && (!owner.publicLieAfter || owner.seed === undefined || owner.yardsPerTile === undefined
+    || (!first && owner.publicLieAfter !== "green"))) return false;
+  const from = first?.from.point ?? value.gimme!.from;
+  return !!owner.rest && from.x === owner.rest.x && from.y === owner.rest.y
+    && (!first || (first.identity.shotId === `${owner.shotId}-putt-1` && first.identity.shotNumber === owner.shotNumber + 1
+      && first.identity.holeId === owner.holeId))
     && (owner.seed === undefined || value.seed === ((owner.seed ^ 0x640a77) >>> 0))
-    && (owner.yardsPerTile === undefined || first.units.yardsPerTile === owner.yardsPerTile)
-    && (!owner.pin || (value.cup!.x === owner.pin.x && value.cup!.y === owner.pin.y)));
+    && (owner.yardsPerTile === undefined || (first?.units.yardsPerTile ?? value.gimme!.yardsPerTile) === owner.yardsPerTile)
+    && (!owner.pin || (value.cup!.x === owner.pin.x && value.cup!.y === owner.pin.y));
 }
 
 

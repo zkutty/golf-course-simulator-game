@@ -68,9 +68,9 @@ describe("OpeningDemoDetails retained comparison truth", () => {
     expect(visible).toContain('aria-label="Focus on preview hole"');
     expect(visible).toContain('data-testid="opening-speed-1" aria-pressed="true"');
     expect(visible).not.toContain("opening-evidence-context");
-    expect(visible).not.toContain("The gold square");
+    expect(visible).not.toContain("A gold dash");
     expect(html).toContain("opening-evidence-context");
-    expect(html).toContain("The gold square");
+    expect(html).toContain("A gold dash");
   });
 
   it("shows the current result and only usable controls during static playback", () => {

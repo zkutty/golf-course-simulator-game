@@ -724,7 +724,7 @@
     padding: 6px;
     box-sizing: border-box;
   }
-  .cc-sidebar-frame:has(.cc-design-dock-host:not(:empty)) > :not(.cc-design-dock-host) {
+  .cc-sidebar-frame:has(.cc-design-dock-host:not(:empty)) > :not(.cc-design-dock-host, .cc-landscape-notices) {
     flex: 1 1 0;
     min-height: 0;
     height: auto !important;
@@ -756,4 +756,205 @@
   .cc-design-dock-host .cc-design-categories button {
     min-height: 36px;
   }
+}
+
+/* The everyday studio keeps the map in reach: markers, grass and hazards
+   share a single shallow tray. Precision tools and care live in Details. */
+.cc-design-palette-row { min-width: 0; }
+.cc-design-dock[data-studio="true"] {
+  bottom: var(--cc-live-controls-clearance, 132px);
+}
+.cc-design-dock[data-studio="true"] .cc-design-dock__shell {
+  position: relative;
+  overflow: visible;
+  border: 1px solid #8d9678;
+  border-top-color: #e5dfc5;
+  border-radius: 12px;
+  background: #faf6e9f5;
+  box-shadow: 0 5px 22px #14291c38;
+}
+.cc-design-dock[data-studio="true"] .cc-design-toolbar {
+  min-height: 38px;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 6px 9px;
+  border-bottom: 1px solid #bdc6ac;
+  background: #214c38;
+  color: #fff9e5;
+}
+.cc-design-dock[data-studio="true"] .cc-design-toolbar > strong { display: none; }
+.cc-design-dock[data-studio="true"][data-collapsed="true"] .cc-design-toolbar > strong { display: block; }
+.cc-design-dock[data-studio="true"] .cc-design-toolbar__width {
+  min-width: 125px;
+  max-width: 210px;
+  margin-left: auto;
+  order: 0;
+  flex: 0 1 180px;
+}
+.cc-design-dock[data-studio="true"] .cc-design-toolbar__collapse { order: 0; margin-left: 0; }
+.cc-design-dock[data-studio="true"] .cc-design-toolbar__history { order: 0; }
+.cc-design-dock[data-studio="true"] .cc-design-dock__body {
+  position: static;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto auto auto;
+  gap: 5px 8px;
+  height: auto;
+  max-height: min(350px, 48vh);
+  padding: 7px 9px;
+  overflow: auto;
+}
+.cc-design-dock[data-studio="true"] .cc-design-dock__body[hidden] { display: none; }
+.cc-design-dock[data-studio="true"] .cc-design-categories {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+}
+.cc-design-dock[data-studio="true"] .cc-design-categories button,
+.cc-design-surface-options button {
+  min-height: 28px;
+  padding: 5px 9px;
+  border: 1px solid #b1bea6;
+  border-radius: 7px;
+  background: #fffdf5;
+  color: #274b35;
+  font: 700 .72rem/1.2 var(--font-body);
+}
+.cc-design-dock[data-studio="true"] .cc-design-categories button[aria-selected="true"] {
+  background: #e1ebd4;
+  border-color: #547547;
+  color: #214c38;
+  box-shadow: none;
+}
+.cc-design-dock[data-studio="true"] .cc-design-palette-panel { grid-column: 1 / -1; }
+.cc-design-dock[data-studio="true"] .cc-design-palette-panel[hidden] { display: none; }
+.cc-design-dock[data-studio="true"] .cc-design-palette-row {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  touch-action: pan-x;
+}
+.cc-design-markers { display: flex; gap: 5px; padding: 1px 8px 4px 1px; border-right: 1px solid #c3ceb5; }
+.cc-design-dock[data-studio="true"] .cc-design-palette {
+  display: flex;
+  gap: 5px;
+  height: auto;
+  flex: 1 0 auto;
+  overflow: visible;
+  padding: 1px 2px 4px;
+}
+.cc-design-dock[data-studio="true"] .cc-design-card {
+  width: 70px;
+  min-width: 70px;
+  height: 60px;
+  border-color: #b5bfa4;
+  border-radius: 8px;
+  background: #fffdf5;
+}
+.cc-design-dock[data-studio="true"] .cc-design-card[aria-selected="true"],
+.cc-design-dock[data-studio="true"] .cc-design-marker[aria-pressed="true"] {
+  border: 2px solid #2e653d;
+  background: #e5efd8;
+  box-shadow: 0 0 0 1px #99b480;
+}
+.cc-design-marker svg { flex-shrink: 0; }
+.cc-design-dock[data-studio="true"] .cc-design-card__label { font-size: .7rem; }
+.cc-design-notice {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  display: flex;
+  padding: 5px 8px;
+  border: 1px solid #c5b478;
+  border-radius: 6px;
+  background: #fffae8;
+  box-shadow: 0 2px 8px #0002;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  color: #74500c;
+  font-size: .72rem;
+  line-height: 1.35;
+}
+.cc-design-notice:empty { display: none; }
+.cc-design-dock[data-studio="true"] .cc-design-inspector:not([hidden]) {
+  position: static;
+  grid-column: 1 / -1;
+  width: 100%;
+  height: auto;
+  max-height: 145px;
+  min-height: 0;
+  border: 1px solid #b4bfa5;
+  padding: 8px;
+  box-shadow: none;
+}
+.cc-design-dock[data-studio="true"][data-placement-shelf="true"][data-collapsed="false"] {
+  top: 72px;
+  bottom: auto;
+  right: 14px;
+}
+.cc-design-dock[data-studio="true"][data-placement-shelf="true"] .cc-design-toolbar .cc-design-categories { margin-left: auto; }
+@media (max-width: 980px) {
+  .cc-design-dock[data-studio="true"][data-collapsed="false"] {
+    top: auto;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    width: auto;
+  }
+  .cc-main:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-controls {
+    visibility: visible;
+    pointer-events: auto;
+  }
+  .cc-design-dock[data-studio="true"] .cc-design-dock__shell { height: auto; }
+  .cc-design-dock[data-studio="true"] .cc-design-toolbar__width { flex: 0 1 145px; }
+  .cc-design-dock[data-studio="true"] .cc-design-dock__body { flex: 0 0 auto; }
+}
+@media (max-width: 560px) {
+  .cc-design-dock[data-studio="true"] .cc-design-toolbar { gap: 5px; }
+  .cc-design-dock[data-studio="true"] .cc-design-selection { flex: 1 1 130px; }
+  .cc-design-dock[data-studio="true"] .cc-design-toolbar__width { flex: 1 1 100px; }
+  .cc-design-dock[data-studio="true"] .cc-design-categories button,
+  .cc-design-surface-options button { min-width: 0; padding-inline: 7px; }
+  .cc-design-dock[data-studio="true"] .cc-design-card { width: 66px; min-width: 66px; }
+}
+
+.cc-design-marker:disabled { opacity: .48; cursor: default; }
+
+@media (min-width: 769px) and (max-width: 980px) {
+  .cc-design-dock[data-studio="true"][data-placement-shelf="true"][data-collapsed="false"] {
+    top: 72px;
+    bottom: auto;
+  }
+}
+@media (max-width: 768px) {
+  .cc-design-dock-host .cc-design-dock[data-studio="true"] {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+  }
+  .cc-design-dock-host .cc-design-dock[data-studio="true"] .cc-design-dock__body {
+    max-height: min(260px, 40vh);
+  }
+}
+
+/* A tablet has a short course pane above the dock host. Keep operating
+   commands on one row there, with figures available through the overview. */
+@media (max-width: 980px) {
+  .cc-main:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-controls {
+    box-sizing: border-box;
+    width: calc(100% - 24px);
+    max-width: none !important;
+    flex-wrap: nowrap !important;
+    justify-content: flex-start !important;
+    gap: 6px !important;
+    padding: 5px 9px !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+  }
+  .cc-main:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-controls > * { flex: none; }
+  .cc-main:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-totals { display: none !important; }
 }

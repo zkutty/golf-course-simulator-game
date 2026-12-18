@@ -98,8 +98,8 @@ test("ZK-688 Classic keeps the ordinary management loop visible and makes back-o
   await expect(live.getByRole("tab", { name: "Pace" })).toHaveCount(0);
   await live.getByRole("button", { name: "Close live overview" }).click();
 
-  await page.getByRole("button", { name: "Architect", exact: true }).click();
-  await page.getByRole("button", { name: "Upgrades", exact: true }).click();
+  await page.locator(".cc-hud").getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Club management", exact: true }).click();
   await expect(page.getByTestId("green-program-presets")).toBeVisible();
   await expect(page.getByTestId("green-program-targetSpeedFeet")).toHaveCount(0);
   await expect(page.getByText("Bridge loan", { exact: false })).toBeVisible();
@@ -209,9 +209,10 @@ for (const target of ["pricing", "maintenance"] as const) {
     const control = page.getByTestId(`management-${target}-target`);
     await expect(control).toBeFocused();
     await expect(page.locator(".cc-hud")).not.toHaveAttribute("data-management-focus");
-    await page.getByRole("button", { name: "Architect", exact: true }).click();
-    await page.getByRole("button", { name: "Editor", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Hole Wizard", exact: true })).toBeVisible();
+    await expect(page.locator(".cc-hud").getByRole("button", { name: "Details", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await page.getByRole("button", { name: "Hole details", exact: true }).click();
+    await expect(page.getByTestId("design-hole-status")).toBeVisible();
+    await expect(page.locator('[data-tutorial-target="hole-wizard"]')).toBeVisible();
   });
 }
 
@@ -238,7 +239,7 @@ test("ZK-688 explicit HUD navigation cancels a pending focus without poisoning r
   await enterClassicFixture(page);
   await recordManagementFocusEvents(page);
   await page.evaluate(() => window.__coursecraftTest!.showZk688AdvisorMessage("pricing"));
-  await page.getByRole("button", { name: "Architect", exact: true }).click();
+  await page.locator(".cc-hud").getByRole("button", { name: "Details", exact: true }).click();
 
   await page.evaluate(async () => {
     const review = document.querySelector<HTMLButtonElement>('[data-testid="advisor-open-management"]');
@@ -246,9 +247,9 @@ test("ZK-688 explicit HUD navigation cancels a pending focus without poisoning r
     review.click();
     await new Promise<void>((resolve, reject) => queueMicrotask(() => {
       const editor = [...document.querySelectorAll<HTMLButtonElement>("button")]
-        .find((button) => button.textContent?.trim() === "Editor");
+        .find((button) => button.textContent?.trim() === "Hole details");
       if (!editor) {
-        reject(new Error("HUD Editor tab is unavailable"));
+        reject(new Error("HUD Hole details action is unavailable"));
         return;
       }
       editor.click();
@@ -257,7 +258,7 @@ test("ZK-688 explicit HUD navigation cancels a pending focus without poisoning r
   });
 
   await expect(page.locator(".cc-hud")).not.toHaveAttribute("data-management-focus");
-  await expect(page.getByRole("button", { name: "Hole Wizard", exact: true })).toBeVisible();
+  await expect(page.getByTestId("design-hole-status")).toBeVisible();
   expect(await managementFocusEvents(page)).toEqual([]);
 
   await page.evaluate(() => window.__coursecraftTest!.showZk688AdvisorMessage("maintenance"));

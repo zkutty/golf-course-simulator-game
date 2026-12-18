@@ -1,3 +1,7 @@
+import { bladeGeometry, buildBladeAtlas, BLADE_WIDTH, BLADE_HEIGHT } from "./parklandBlades";
+import { buildGrassInks, GRASS_CUTS, GRASS_SIZE } from "./parklandGrass";
+import { groundProjector } from "./parklandGroundGeometry";
+import { buildLowTurfPixels, LOW_TURF_SIZE } from "./parklandLowTurf";
 import { fairwayUnderSand } from "./parklandBankFinish";
 import { destroySceneSubtree } from "./destroySceneSubtree";
 import * as PIXI from "pixi.js";
@@ -634,9 +638,9 @@ export function appendParklandComposableCues(
 
 /**
  * Gives every turf role a continuous world-periodic surface. Standard
- * High/Medium consume the opaque ZK-1203 material fields; Low and accessible
- * pattern modes retain the prior tinted-undercoat fallback. Both paths use the
- * same canonical UVs, so material phase cannot restart at cells/components.
+ * High/Medium consume the opaque ZK-1203 material fields; Standard Low uses
+ * compact baked grass grain, and accessible modes retain the recolored
+ * undercoat. All paths share canonical UVs across cells and components.
  */
 export function appendParklandSemanticFields(
   layer: PIXI.Container,
@@ -652,24 +656,28 @@ export function appendParklandSemanticFields(
   stageMesh?: (mesh: PIXI.Mesh) => void,
   reuseVertices: false | "within-cell" = false,
   surface?: FairwaySurface,
+  projectGround?: ReturnType<typeof groundProjector>,
+  lowTurf = false,
 ): readonly ParklandComposableSemantic[] {
   const drawn: ParklandComposableSemantic[] = [];
   for (const semantic of PARKLAND_COMPOSABLE_SEMANTICS) {
     const entries = components
       .filter((component) => component.terrain === semantic)
       .flatMap((component) => component.cells.map((cell) => ({ cell, component })));
-    const mesh = createParklandComposableMesh(
-      semanticFields?.[semantic] ?? undercoat,
-      entries,
-      courseWidth,
-      subdivisions,
-      (entry) => entry.cell,
+    if (!entries.length) continue;
+    const build = () => buildParklandComposableMeshGeometry(
+      entries, courseWidth, subdivisions, entry => entry.cell,
       (entry, x, y) => worldToIso(
         x, y, sampleLandscapeSurfaceHeight(heightfield, entry.component, x, y), rotation,
       ),
-      reuseVertices, surface,
+      reuseVertices, undefined, surface,
     );
-    if (!mesh) continue;
+    const data = projectGround
+      ? projectGround(semantic + ":" + reuseVertices, entries.map(entry => entry.cell), build) : build();
+    const mesh = new PIXI.Mesh({
+      geometry: new PIXI.MeshGeometry(data),
+      texture: semanticFields?.[semantic] ?? (lowTurf ? lowTurfTexture(semantic) : undercoat),
+    });
     mesh.eventMode = "none";
     mesh.label = semanticFields
       ? `parkland-authoritative-material-field:${semantic}`
@@ -680,6 +688,17 @@ export function appendParklandSemanticFields(
       // texture lifetime from the loader. The common undercoat beneath them is
       // retained solely as an atomic/fallback backing surface.
       mesh.tint = 0xffffff;
+      mesh.alpha = 1;
+      mesh.blendMode = "normal";
+    } else if (lowTurf) {
+      // Replace the existing translucent fallback field, retaining its exact
+      // Low geometry and draw count. The original motif and mowing passes
+      // continue above this opaque grain.
+      // Meadow grain multiplies the tint. Compensate for the missing warm
+      // undercoat so an Auto transition keeps the same daylight on the rough.
+      mesh.tint = semantic === "rough" || semantic === "deep_rough"
+        ? mixRgb(colors[semantic], 0xd3c891, semantic === "rough" ? .16 : .20)
+        : colors[semantic];
       mesh.alpha = 1;
       mesh.blendMode = "normal";
     } else {
@@ -724,6 +743,22 @@ export function parklandCueTint(
 // Tiny immutable, renderer-shared textures. Each is reused through all
 // terrain invalidations and atlas changes, just like the static asset sources.
 const fairwayFinishTextures = new Map<string, PIXI.Texture>();
+const lowTurfTextures = new Map<ParklandComposableSemantic, PIXI.Texture>();
+
+function lowTurfTexture(semantic: ParklandComposableSemantic): PIXI.Texture {
+  const cached = lowTurfTextures.get(semantic);
+  if (cached && !cached.destroyed) return cached;
+  const source = new PIXI.BufferImageSource({
+    resource: buildLowTurfPixels(semantic), width: LOW_TURF_SIZE, height: LOW_TURF_SIZE,
+    format: "rgba8unorm", alphaMode: "premultiplied-alpha", autoGenerateMipmaps: true,
+  });
+  source.style.addressMode = "repeat";
+  source.style.scaleMode = "linear";
+  source.style.mipmapFilter = "linear";
+  const texture = new PIXI.Texture({ source });
+  lowTurfTextures.set(semantic, texture);
+  return texture;
+}
 
 function fairwayFinishTexture(role: "mowing" | "collar" | "meadow" | "green-collar", standardColorVision: boolean): PIXI.Texture {
   const key = `${role}:${standardColorVision}`;
@@ -755,6 +790,36 @@ function fairwayFinishTexture(role: "mowing" | "collar" | "meadow" | "green-coll
 
 let meadowFinishTexture: PIXI.Texture | null = null;
 let meadowPreparation: Promise<void> | null = null;
+type MeadowPixels = { pixels: Uint8Array; blades: Uint8Array; inks: ReturnType<typeof buildGrassInks> };
+let grassInks: MeadowPixels["inks"] | undefined;
+const texturedCuts = new WeakMap<PIXI.Texture, PIXI.Texture>();
+
+/** Composite the fine grain once on atlas load. Reuse the exact existing mesh,
+ * including the backing revealed on either side of a curved path. */
+export function prepareGrassCue(source: PIXI.Texture, role: ParklandComposableSemantic, quality: AtlasQuality) {
+  if (!grassInks || role === "green" || quality === "low" || typeof document === "undefined"
+    || !motifMetricsByTexture.has(source)) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = GRASS_SIZE;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const image = ctx.createImageData(GRASS_SIZE, GRASS_SIZE);
+  image.data.set(grassInks[role]);
+  ctx.putImageData(image, 0, 0);
+  ctx.drawImage(source.source.resource as CanvasImageSource, 0, 0, GRASS_SIZE, GRASS_SIZE);
+  const texture = new PIXI.Texture({ source: new PIXI.CanvasSource({
+    resource: canvas, addressMode: "repeat", scaleMode: "linear", autoGenerateMipmaps: true,
+  }) });
+  texture.source.style.mipmapFilter = "linear";
+  texturedCuts.set(source, texture);
+  source.once("destroy", () => texture.destroy(true));
+}
+
+function grassCues(cues: Record<ParklandComposableSemantic, PIXI.Texture>) {
+  const result = { ...cues };
+  for (const cut of GRASS_CUTS) result[cut] = texturedCuts.get(cues[cut]) ?? cues[cut];
+  return result;
+}
 
 function createMeadowFinishTexture(resource: Uint8Array, size = PARKLAND_MEADOW_TEXTURE_SIZE): PIXI.Texture {
   const source = new PIXI.BufferImageSource({
@@ -771,8 +836,8 @@ function createMeadowFinishTexture(resource: Uint8Array, size = PARKLAND_MEADOW_
 
 /** Prepare the same static motif as atlas assets, off the interactive renderer. */
 export function prepareParklandMeadowTexture(): Promise<void> {
-  if (meadowFinishTexture && !meadowFinishTexture.destroyed) return Promise.resolve();
-  meadowPreparation ??= new Promise<Uint8Array>((resolve, reject) => {
+  if (grassInks && meadowFinishTexture && !meadowFinishTexture.destroyed) return Promise.resolve();
+  meadowPreparation ??= new Promise<MeadowPixels>((resolve, reject) => {
     const worker = new Worker(new URL("./parklandMeadow.worker.ts", import.meta.url), {
       type: "module", name: "coursecraft-parkland-meadow",
     });
@@ -786,7 +851,10 @@ export function prepareParklandMeadowTexture(): Promise<void> {
     }
     worker.onmessage = ({ data }) => {
       release();
-      if (data instanceof Uint8Array && data.length === PARKLAND_MEADOW_TEXTURE_SIZE ** 2 * 4) resolve(data);
+      if (data?.pixels instanceof Uint8Array && data.pixels.length === PARKLAND_MEADOW_TEXTURE_SIZE ** 2 * 4
+        && data.blades instanceof Uint8Array && data.blades.length === BLADE_WIDTH * BLADE_HEIGHT * 4
+        && GRASS_CUTS.every(cut => data.inks?.[cut] instanceof Uint8ClampedArray
+          && data.inks[cut].length === GRASS_SIZE ** 2 * 4)) resolve(data);
       else reject(new Error("Parkland meadow worker returned invalid pixels"));
     };
     const fail = (error: Event) => {
@@ -797,12 +865,32 @@ export function prepareParklandMeadowTexture(): Promise<void> {
     worker.onerror = fail;
     worker.onmessageerror = fail;
     worker.postMessage({ kind: "meadow" });
-  }).catch(() => buildParklandMeadowPixels()).then((pixels) => {
+  }).catch(() => ({
+    pixels: buildParklandMeadowPixels(), inks: buildGrassInks(), blades: buildBladeAtlas(0),
+  })).then(({ pixels, inks, blades }) => {
+    grassInks = inks;
+    bladeTexture(0, blades);
     if (!meadowFinishTexture || meadowFinishTexture.destroyed) {
       meadowFinishTexture = createMeadowFinishTexture(pixels);
     }
   }).finally(() => { meadowPreparation = null; });
   return meadowPreparation;
+}
+
+const bladeTextures = new Map<IsoRotation, PIXI.Texture>();
+
+function bladeTexture(rotation: IsoRotation, prepared?: Uint8Array) {
+  const cached = bladeTextures.get(rotation);
+  if (cached && !cached.destroyed) return cached;
+  const source = new PIXI.BufferImageSource({
+    resource: prepared ?? buildBladeAtlas(rotation), width: BLADE_WIDTH, height: BLADE_HEIGHT,
+    format: "rgba8unorm", alphaMode: "premultiplied-alpha", autoGenerateMipmaps: true,
+  });
+  source.style.scaleMode = "linear";
+  source.style.mipmapFilter = "linear";
+  const texture = new PIXI.Texture({ source });
+  bladeTextures.set(rotation, texture);
+  return texture;
 }
 
 function appendParklandMeadowFinish(
@@ -813,6 +901,7 @@ function appendParklandMeadowFinish(
   heightfield: VisualHeightfield,
   rotation: IsoRotation,
   surface?: FairwaySurface,
+  projectGround?: ReturnType<typeof groundProjector>,
 ) {
   const cells = components.filter(({ terrain }) =>
     terrain === "rough" || terrain === "deep_rough" || terrain === "water" || terrain === "wetland" || terrain === "sand" || terrain === "waste_area"
@@ -821,9 +910,10 @@ function appendParklandMeadowFinish(
   if (!meadowFinishTexture || meadowFinishTexture.destroyed) {
     meadowFinishTexture = createMeadowFinishTexture(buildParklandMeadowPixels());
   }
-  const geometry = buildParklandComposableMeshGeometry(cells, width, subdivisions, (cell) => cell,
+  const build = () => buildParklandComposableMeshGeometry(cells, width, subdivisions, (cell) => cell,
     (_cell, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation),
     true, (_cell, x, y) => parklandMeadowUv(x, y), surface);
+  const geometry = projectGround ? projectGround("meadow", cells, build) : build();
   const mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture: meadowFinishTexture });
   mesh.label = "parkland-meadow-finish:patches-and-blades";
   mesh.eventMode = "none";
@@ -906,6 +996,9 @@ export function appendParklandComposablePresentation(
   // may have a grass backing, so consult the actual lie at every junction.
   const curve = components.some(component => component.terrain === "fairway")
     ? buildFairwayCurve(components, authoritativeTiles, course.width, course.height) : undefined;
+  const projectGround = sources.quality === "low" ? undefined : groundProjector(
+    layer, authoritativeTiles, presentationTiles, heightfield, rotation, subdivisions, curve?.surface,
+  );
   const appendUndercoat = () => {
     if (appendParklandComposableUndercoat(
       presentationLayer,
@@ -974,6 +1067,8 @@ export function appendParklandComposablePresentation(
         },
         reuseWithinCell ? "within-cell" : false,
         curve?.surface,
+        projectGround,
+        sources.quality === "low" && standardColorVision,
       );
     } catch (error) {
       if (reuseWithinCell) {
@@ -1009,7 +1104,7 @@ export function appendParklandComposablePresentation(
   const orderedCues: PIXI.Mesh[] | null = reuseWithinCell && registerOrdered ? [] : null;
   for (const semantic of appendParklandComposableCues(
     presentationLayer,
-    sources.cues,
+    standardColorVision && semanticFields ? grassCues(sources.cues) : sources.cues,
     components,
     course.width,
     subdivisions,
@@ -1110,19 +1205,32 @@ export function appendParklandComposablePresentation(
         true, (_, x, y) => [meadowEdgeWeight(presentationTiles, course.width, x, y), .5], curve?.surface);
       const edge = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture: fairwayFinishTexture("meadow", true) });
       edge.eventMode = "none";
+      // Leave individual stems visible through the change in cut.
+      if (semanticFields) edge.alpha = .46;
       edge.label = "parkland-rough-transition";
       presentationLayer.addChild(edge);
     }
-    appendParklandMeadowFinish(presentationLayer, components.filter(c => !sandCuts.has(c)), course.width, subdivisions, heightfield, rotation, curve?.surface);
+    appendParklandMeadowFinish(presentationLayer, components.filter(c => !sandCuts.has(c)), course.width, subdivisions, heightfield, rotation, curve?.surface, projectGround);
   }
   if (curve) appendParklandFairwayFinish(presentationLayer, components, course, authoritativeTiles, subdivisions, heightfield, rotation, standardColorVision, curve, inset);
   const greenCollar = parklandGreenCollar(components, authoritativeTiles, course.width, course.height,
-    ({ x, y }) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation));
+    ({ x, y }) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation),
+    standardColorVision && !!semanticFields);
   if (greenCollar.indices.length) {
     const finish = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(greenCollar), texture: fairwayFinishTexture("green-collar", standardColorVision) });
     finish.eventMode = "none";
     finish.label = "parkland-green-finish:collar";
     presentationLayer.addChild(finish);
+  }
+  if (standardColorVision && semanticFields && sources.quality !== "low") {
+    const blades = bladeGeometry(authoritativeTiles, course.width,
+      (x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation));
+    if (blades.indices.length) {
+      const grass = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(blades), texture: bladeTexture(rotation) });
+      grass.eventMode = "none";
+      grass.label = "parkland-standing-grass";
+      presentationLayer.addChild(grass);
+    }
   }
   if (orderedCues?.length === PARKLAND_COMPOSABLE_SEMANTICS.length) {
     const meshes: ParklandOrderedMesh[] = [];

@@ -154,7 +154,7 @@ describe("hole marker scene ownership", () => {
       const activeCup = (decals.children as ReturnType<typeof graphics>[]).find((marker) => marker.fill.mock.calls
         .some(([fill]) => typeof fill === "object" && fill.color === 0x1c2b1c && fill.alpha === 1));
       expect(activeCup).toBeDefined();
-      expect(activeCup!.ellipse).toHaveBeenCalledWith(center.x, center.y, 4.5, 2.2);
+      expect(activeCup!.ellipse).toHaveBeenCalledWith(center.x, center.y, 3.2, 1.6);
       const frame = deriveCourseSceneCamera({
         course,
         composition,
@@ -179,7 +179,7 @@ describe("hole marker scene ownership", () => {
     } }));
     const flag = objects.children[0] as ReturnType<typeof graphics>;
     scene.tick(120);
-    expect(flag.circle).toHaveBeenCalledTimes(2);
+    expect(flag.ellipse).not.toHaveBeenCalled();
     expect(flag.poly).not.toHaveBeenCalled();
     scene.update?.(snapshot());
     expect(flag.poly).toHaveBeenCalled();
@@ -196,7 +196,7 @@ describe("hole marker scene ownership", () => {
     flag.poly.mockClear();
     neighbor.poly.mockClear();
     scene.tick(10, [], HOLE.id);
-    expect(flag.ellipse).toHaveBeenCalledWith(0, 0, 4.5, 2.2);
+    expect(flag.ellipse).not.toHaveBeenCalled();
     expect(flag.poly).not.toHaveBeenCalled();
     expect(neighbor.poly).toHaveBeenCalled();
     scene.tick(20, []);
@@ -216,7 +216,7 @@ describe("hole marker scene ownership", () => {
     scene.tick(10, [golfer]);
     scene.tick(20, [{ ...golfer, x: 9 }]);
     expect(flag.poly).not.toHaveBeenCalled();
-    expect(flag.circle).toHaveBeenCalledTimes(3);
+    expect(flag.ellipse).not.toHaveBeenCalled();
     scene.tick(30, [{ ...golfer, currentHoleId: "other" }]);
     expect(flag.poly).toHaveBeenCalled();
     flag.poly.mockClear();
@@ -236,7 +236,7 @@ describe("hole marker scene ownership", () => {
     flag.poly.mockClear();
     scene.tick(10, [behind]);
     expect(flag.poly).not.toHaveBeenCalled();
-    expect(flag.circle).toHaveBeenCalledTimes(2);
+    expect(flag.ellipse).not.toHaveBeenCalled();
     scene.tick(20, [{ ...behind, currentHoleId: "other" }]);
     expect(flag.poly).toHaveBeenCalled();
     flag.poly.mockClear();
@@ -302,10 +302,15 @@ describe("hole marker scene ownership", () => {
     );
 
     scene.create?.(snapshot({ showMarkers: false, animationsEnabled: false }));
-    expect(scene.markerCount()).toBe(0);
+    expect(scene.markerCount()).toBe(1);
+    expect(decals.children).toHaveLength(1);
+    const cup = decals.children[0] as ReturnType<typeof graphics>;
+    expect(cup.ellipse).toHaveBeenCalledWith(expect.any(Number), expect.any(Number), 3.2, 1.6);
+    expect(cup.stroke).toHaveBeenCalledWith({ width: .65, color: 0xe9efe4, alpha: .6 });
     expect(scene.flagCount()).toBe(1);
     const flag = created.at(-1)!;
-    expect(flag.circle).toHaveBeenCalledWith(0, 0, 4.5);
+    expect(flag.ellipse).not.toHaveBeenCalled();
+    expect(flag.circle).not.toHaveBeenCalled();
     expect(flag.lineTo).toHaveBeenCalledWith(0, -46);
     expect(flag.poly).toHaveBeenCalledWith(expect.arrayContaining([18, expect.any(Number), 22]));
     scene.tick(2_000);

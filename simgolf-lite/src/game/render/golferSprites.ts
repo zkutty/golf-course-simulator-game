@@ -20,7 +20,7 @@ export const GOLFER_FRAME_W = 48;
 export const GOLFER_FRAME_H = 72;
 /** Feet line inside the frame (ground anchor pairs with anchor 0.5, this/H). */
 export const GOLFER_FEET_Y = 69;
-/** On-screen sprite width at zoom 1 (~0.55 tiles — chibi, under tree height). */
+/** On-screen sprite width at zoom 1 (~0.55 tiles, including club clearance). */
 export const GOLFER_DISPLAY_W = 26;
 
 export const GOLFER_VARIANTS = 3;
@@ -28,8 +28,8 @@ export const GOLFER_VARIANTS = 3;
 export type GolferAnim = "walk" | "step" | "idle" | "swing" | "putt" | "cheer" | "mad" | "lean" | "read" | "sight" | "ack" | "miss";
 
 export const GOLFER_ANIM_COLS: Record<GolferAnim, number> = {
-  walk: 6,
-  step: 4,
+  walk: 8,
+  step: 6,
   idle: 2,
   swing: 10,
   putt: 4,

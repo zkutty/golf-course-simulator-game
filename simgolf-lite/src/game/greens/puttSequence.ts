@@ -14,6 +14,8 @@ import {
 import { normalizeGreenProgram } from "./greenSurface";
 
 export type PuttOwner = { shotId: string; shotNumber: number };
+/** A public golfer picks up here. No contact, ball travel or cup event occurred. */
+export type Gimme = { from: Point; yardsPerTile: number };
 export type PuttFallback = "stroke_limit" | "invalid_surface";
 
 const MAX_ATTEMPTS = 6;
@@ -24,7 +26,16 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const attemptSeed = (seed: number, attempt: number) => (seed + Math.imul(attempt, 0x9e3779b9)) >>> 0;
 const unplayable = (terrain: string) => ["water", "wetland", "out_of_bounds", "out_of_play"].includes(terrain);
 
+const GIMME_YARDS = 6 / 3;
+function withinGimme(from: Point, pin: Point, yardsPerTile: number) {
+  // Compare world coordinates before rounding the displayed leave. Allow only
+  // subtraction error at a tile boundary such as 50.2 - 50.
+  const tolerance = Number.EPSILON * Math.max(1, Math.abs(from.x), Math.abs(from.y), Math.abs(pin.x), Math.abs(pin.y)) * 2;
+  return yardsPerTile > 0 && Number.isFinite(yardsPerTile) && distance(from, pin) <= GIMME_YARDS / yardsPerTile + tolerance;
+}
+
 interface SequenceInput {
+  allowPublicGimme?: boolean;
   owner: PuttOwner;
   snapshot: PlayerRoundCourseSnapshot;
   holeId: string;
@@ -207,8 +218,14 @@ export function resolvePuttSequence(args: SequenceInput) {
   const start = green.at(args.rest);
   const strokes: RetainedShotMotionV1[] = [];
   let fallback: PuttFallback | undefined;
+  let gimme: Gimme | undefined;
   let from = args.rest;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    if (args.allowPublicGimme && (strokes.at(-1)?.groundRestTerrain ?? start.terrain) === "green"
+      && withinGimme(from, green.pin, green.yardsPerTile)) {
+      gimme = { from: { ...from }, yardsPerTile: green.yardsPerTile };
+      break;
+    }
     const stroke = playPutt(green, args, from, attempt);
     strokes.push(stroke);
     if (stroke.events.at(-1)?.kind === "hole_out") break;
@@ -220,18 +237,21 @@ export function resolvePuttSequence(args: SequenceInput) {
     from = stroke.physicalRest.point;
   }
   return {
-    pinGradient: green.pinGradient, strokes, putts: strokes.length, cup: { x: green.pin.x, y: green.pin.y }, ...(fallback ? { fallback } : {}),
+    pinGradient: green.pinGradient, strokes, putts: strokes.length + (gimme ? 1 : 0),
+    cup: { x: green.pin.x, y: green.pin.y }, ...(fallback ? { fallback } : {}), ...(gimme ? { gimme } : {}),
     realizedSpeedFeet: start.condition.speed, effectiveMoisture: start.condition.moisture, wear: start.wear,
   };
 }
 
 export function validPuttSequence(
-  strokes: unknown, cup: Point | undefined, seed: number, putts: number, fallback: PuttFallback | undefined,
+  strokes: unknown, cup: Point | undefined, seed: number, putts: number, fallback: PuttFallback | undefined, gimme?: Gimme,
 ): strokes is RetainedShotMotionV1[] {
-  if (!Array.isArray(strokes) || strokes.length !== putts || putts < 1 || putts > MAX_ATTEMPTS
+  if (!Array.isArray(strokes) || strokes.length + (gimme ? 1 : 0) !== putts || putts < 1 || putts > MAX_ATTEMPTS
     || !cup || Array.isArray(cup) || Object.keys(cup).length !== 2 || !Number.isFinite(cup.x) || !Number.isFinite(cup.y)
     || (fallback !== undefined && fallback !== "stroke_limit" && fallback !== "invalid_surface")
     || (fallback === "stroke_limit" && putts !== MAX_ATTEMPTS)) return false;
+  if (gimme !== undefined && (!gimme || fallback || !gimme.from || !Number.isFinite(gimme.from.x)
+    || !Number.isFinite(gimme.from.y) || !withinGimme(gimme.from, cup, gimme.yardsPerTile))) return false;
   let previous: RetainedShotMotionV1 | undefined;
   let ownerId = "";
   for (const [index, stroke] of strokes.entries()) {
@@ -255,5 +275,6 @@ export function validPuttSequence(
       || distance(previous.physicalRest.point, stroke.from.point) !== 0)) return false;
     previous = stroke;
   }
-  return true;
+  return !gimme || !previous || (previous.groundRestTerrain === "green"
+    && previous.units.yardsPerTile === gimme.yardsPerTile && distance(previous.physicalRest.point, gimme.from) === 0);
 }

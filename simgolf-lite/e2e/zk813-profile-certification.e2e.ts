@@ -250,7 +250,8 @@ test("ZK-813 keyboard launch and pointer first-hole workflow stay localized and 
   await overlay.getByRole("button", { name: "Continue" }).click();
   await expect(overlay).toHaveAttribute("data-step-id", "place-hole");
   await canvas.click({ position: { x: from.x - (await canvas.boundingBox())!.x, y: from.y - (await canvas.boundingBox())!.y } });
-  await expect(page.getByText("Click to place green", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("design-hole-status")).toHaveText("Hole 1 · Place flag");
+  await expect(page.locator(".cc-hud").getByText("Hole Wizard", { exact: true })).toHaveCount(0);
   await canvas.click({ position: { x: to.x - (await canvas.boundingBox())!.x, y: to.y - (await canvas.boundingBox())!.y } });
   await expect(overlay.getByRole("button", { name: "Continue" })).toBeEnabled();
   await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}").editor.activeHole)).toBe(1);
@@ -264,7 +265,7 @@ test("ZK-813 keyboard launch and pointer first-hole workflow stay localized and 
   await expect(page.locator("html")).toHaveAttribute("data-locale", "pseudo");
   const pseudoOverlay = page.getByTestId("tutorial-overlay");
   await expect(pseudoOverlay).toBeVisible();
-  await expect(pseudoOverlay).toContainText(/Sët thë tëë áñd grëëñ/);
+  await expect(pseudoOverlay).toContainText(/Sët thë tëë áñd flág/);
   await expect(pseudoOverlay.getByRole("button", { name: /Çôñtïñüë/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const overlayBounds = await pseudoOverlay.boundingBox();

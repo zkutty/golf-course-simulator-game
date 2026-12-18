@@ -92,7 +92,9 @@ describe("reducer property tests", () => {
         }
         if (op.kind === "sculpt") {
           const previous = before.course.elevations[idx];
-          const applied = clampElevation(previous + op.delta) - previous;
+          const onFacility = before.course.property?.assets.some(a => op.x >= a.x && op.x < a.x + a.width && op.y >= a.y && op.y < a.y + a.height);
+          const applied = onFacility ? 0 : clampElevation(previous + op.delta) - previous;
+          expect(next.course.elevations[idx]).toBe(previous + applied);
           const expected = computeElevationChangeCost(applied, terrainCostMult(economicPressureForWorld(before.world))).net;
           expect(next.world.cash).toBeCloseTo(before.world.cash - expected, 8);
         }

@@ -34,6 +34,7 @@ export interface BuiltRound {
 // Dijkstra shot-planner to decide where each shot lands. Starts from the entry
 // point and walks off to the same exit at the end.
 export function buildGolferRound(args: {
+  allowPublicGimme?: boolean;
   course: Course;
   profile: GolferProfile;
   entry: Point;

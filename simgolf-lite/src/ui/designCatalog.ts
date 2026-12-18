@@ -122,7 +122,7 @@ interface ResolvedDesignCatalogInput {
   t: Translator;
 }
 
-const TERRAIN_LABEL_KEYS: Record<Terrain, MessageKey> = {
+export const TERRAIN_LABEL_KEYS: Record<Terrain, MessageKey> = {
   fairway: "designDock.terrain.fairway",
   rough: "designDock.terrain.rough",
   deep_rough: "designDock.terrain.deepRough",
@@ -135,7 +135,7 @@ const TERRAIN_LABEL_KEYS: Record<Terrain, MessageKey> = {
   path: "designDock.terrain.path",
 };
 
-const PLANT_LABEL_KEYS: Record<PlantId, MessageKey> = {
+export const PLANT_LABEL_KEYS: Record<PlantId, MessageKey> = {
   "parkland-oak": "designDock.plant.parklandOak",
   "parkland-white-pine": "designDock.plant.parklandWhitePine",
   "parkland-wild-shrub": "designDock.plant.parklandWildShrub",
@@ -154,7 +154,7 @@ const PLANT_LABEL_KEYS: Record<PlantId, MessageKey> = {
   "desert-sculptural-cactus": "designDock.plant.desertSculpturalCactus",
 };
 
-const DECOR_LABEL_KEYS: Record<DecorationKind, MessageKey> = {
+export const DECOR_LABEL_KEYS: Record<DecorationKind, MessageKey> = {
   fence: "designDock.decor.fence",
   bench: "designDock.decor.bench",
   tee_sign: "designDock.decor.teeSign",
@@ -382,7 +382,7 @@ function terrainItems(input: ResolvedDesignCatalogInput): DesignCatalogItem[] {
       id: `terrain:${terrain}`,
       category: "terrain",
       label,
-      shortLabel: label,
+      shortLabel: terrain === "sand" ? input.t("designDock.bunkerShort") : label,
       terrain,
       visualKind: "terrain",
       atlasFrame: getTerrainMaterial(biome.key, terrain).baseFrames[0].frame,

@@ -1,0 +1,65 @@
+# CourseCraft grounds and removal review
+
+This change follows [the fairway tree study](FAIRWAY_TREES.md) at `d95947d2`. The comparison uses disposable Stone Meadows saves. The test plot deliberately includes some older placements that the current editor would reject. The original SimGolf observations inform the appearance of edges and entrances. Prices, ball lies and walking distances below come from CourseCraft.
+
+## What to check in the editor
+
+| Area | Expected result |
+| --- | --- |
+| [Entrance and property](https://linear.app/zkutty/issue/ZK-1705) | Close the road and review the arrival warning. Reopening keeps the purchased tier. Removing a component and buying a replacement creates a connected entrance at the purchased capacity. **Reconnect entrance** repairs an existing disconnected starter layout and quotes only missing components. |
+| [Shops and grading](https://linear.app/zkutty/issue/ZK-1706) | Select a concession in Shops. Compare the outlined walls and surrounding cuts and fills. Keep the level pad for a replacement or pay to restore eligible cells. Escape cancels. Undo restores the structure, heights and cash. |
+| [Moving and removing](https://linear.app/zkutty/issue/ZK-1707) | Choose **Move or remove** in Design. Select the installed object, review what will remain and move it to a valid site or take the removal quote. A second click commits a move. Escape leaves it in place. Test both keyboard and toolbar history. |
+| [Visible edges](https://linear.app/zkutty/issue/ZK-1708) | Rotate the same fairway at normal and close zoom. Look for joined tree and shrub edges, gravel at rocks, furniture pads, fence ends, dry approaches, door aprons and property frontages. Repeat on low graphics. |
+
+Trees and shrubs on fairway use rough inside their visible beds. Care counts the occupied cells as rough once. Rocks, furniture and ornamental planting retain the underlying lie. Their bases add no grounds bill. Removing an object exposes the latest paint immediately. Native clearing charges, protected trees, property relocation fees and resident buybacks still apply. Player-installed course plants and decorations can move for free.
+
+A water stroke that would strand a site or break a crossing is rejected as a whole. Move or remove the obstruction first. Natural obstacles still use the existing clearing rules. Bridge and boardwalk review measures the walk between the original approaches using the live eight-direction pathfinder. It warns about losing the link. It does not guarantee a route for every golfer elsewhere on the course.
+
+A moved or retired tee can expose rough or restore a recorded surface at the quoted cost. Moving a pin leaves its old green in place. Legacy tees without a recorded surface retain ordinary rough on retirement. A legacy building lacking original heights offers a labeled estimate when a blend is available. Later edits, other owners and occupied shoulders are protected. Save records for grade and tee paint are optional.
+
+## Results from the study fixtures
+
+- All 17 course object types and all 16 named plants passed place, remove, ground comparison, save/load and Undo/Redo checks. The same-anchor placement matrix accepted no second occupant. A bench cost $119. The rejected oak and the bench move both left $499,881. Removal returned $59.50, shown as $60.
+- All 340 crossing removal targets passed across both deck types, every supported span and four rotations. In the original plot six eastbound layouts reached the driveway. Those six placements were rejected before removal, accounting for 49 unavailable targets. Repeating the eastbound trials four cells west covered every target. The recorded local detour was four steps to ten. A separate bank-to-bank channel had no alternative walk.
+- All 29 property asset types left their original terrain and heights after removal. Twenty-seven could move directly. The two occupied residential phases required buybacks before removal.
+- All 48 fresh entrance replacements restored access. The Stone Meadows daily plan went from 41 golfers to one with a missing component. Rebuilding the road produced 22 and rebuilding parking produced 25. Both repairs survived reload. Tier-one replacement preserves the value of upgrades. Closing and reopening retained full prior capacity.
+- The snack bar changed eight elevations, six outside the walls. Keeping the pad credited $1,629. Restoring all eight cost $408 and credited $1,221 net. A separate tee test offered $45 back for rough or $75 to restore the fairway. These are fixture prices.
+
+## Timing and iteration
+
+Chromium used a 1360 × 840 viewport with high graphics. The steady scene samples covered three warm 3.7-second windows with recording disabled. Timings come from the Pixi ticker and rendered ball positions. Video encoding has its own frame rate.
+
+| Check | Earlier run | Final run |
+| --- | ---: | ---: |
+| Dense planting, average frames per second | 60.01 | 60.02 |
+| Dense planting, 95th percentile frame interval | 18.1 ms | 18.4 ms |
+| Watched 1× 7-iron, airborne time | 3.999 s | 3.994 s |
+| Distinct airborne positions / samples | 240 / 240 | 240 / 240 |
+| Watched shot, 95th percentile interval | 24.1 ms | 25.0 ms |
+| Watched shot, longest interval | 25.7 ms | 26.8 ms |
+
+The mixed prop scene also averaged 60.02 fps. An intermediate shot had a 35.9 ms interval and 239 distinct positions. These short samples cannot establish smooth playback on other hardware. No shot clock, visitor pacing or green fee changed.
+
+The dense editor probe removed two trees to leave the bench sites clear. These are the **longest** intervals around each action in successive local implementations. The first column already included the new object rules.
+
+| Action | First pass | Reuse shot inputs and habitat | Also reuse minimap and camera work |
+| --- | ---: | ---: | ---: |
+| Place | 191.6 ms | 96.5 ms | 42.9 ms |
+| Remove | 175.5 ms | 98.3 ms | 38.0 ms |
+| Undo | 153.6 ms | 85.4 ms | 40.9 ms |
+| Redo | 158.5 ms | 94.3 ms | 34.8 ms |
+
+The final edit sample still exceeds a single 60 Hz frame. The optimization applies to decoration changes. Planting, earthwork, marker changes and property construction can invalidate more of the scene. Walking and site checks always read the current course.
+
+## Repeat the repository checks
+
+Run from `simgolf-lite`. The cold rating projection exceeded the default five-second timeout during this study. Allow extra time on the command line while retaining its exact score and solver-count assertions.
+
+```sh
+./node_modules/.bin/vitest run --maxWorkers=3 --testTimeout=15000
+npm run lint
+npm run build
+git diff --check
+```
+
+The focused tests live in `game/editor`, `game/models/buildingRemoval.test.ts`, `game/property`, `game/render` and `ui/renderer/scenes/propGround.test.ts` under `src`. The local recording bundle is separate from the game. Promote this commit after the fairway tree commit.

@@ -1,3 +1,4 @@
+import { recordTeeGround } from "./teeGround";
 import { isOwnedTile } from "../estate/estate";
 import { buildingAtTile } from "../models/buildings";
 import { decorationAtTile } from "../models/decorations";
@@ -40,7 +41,7 @@ export function holePlacement(course: Course, index: number, tee: Point, green: 
     + computeTerrainChangeCost(course.tiles[b], "green", multiplier, course.theme).net;
   if (cost > cash) return { error: "Need $" + Math.ceil(cost).toLocaleString() + " for both markers." } as const;
   const holes = course.holes.slice(), tiles = course.tiles.slice();
-  holes[index] = hole;
+  holes[index] = current.tee ? hole : recordTeeGround(course, hole, "member", tee);
   tiles[a] = "tee";
   tiles[b] = "green";
   return { error: null, cost, course: { ...course, holes, tiles } } as const;

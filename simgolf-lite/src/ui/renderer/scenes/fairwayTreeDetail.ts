@@ -23,17 +23,17 @@ export function drawFairwayTreeDetail(
   const density = Math.min(1, 48 / beds.size);
   const soilCount = Math.floor((low ? 7 : high ? 78 : 36) * density);
   const tufts = Math.floor((low ? 0 : high ? 23 : 11) * density);
-  const roots = Math.floor((low ? 3 : 6) * density);
+  const roots = bed.shrub ? 0 : Math.floor((low ? 3 : 6) * density);
   const shadows = Math.max(1, Math.floor((low ? 1 : 9) * density));
   const soil = pine ? [0x946137, 0x75512c, 0x6e5329] : [0x725431, 0x846035, 0x846838];
   graphic.position.set(foot.x, foot.y);
   graphic.eventMode = "none";
   if (soilCount < 20) {
-    graphic.ellipse(0, 0, pine ? 13 : 11, pine ? 6 : 5);
+    graphic.ellipse(0, 0, bed.shrub ? 8 : pine ? 13 : 11, bed.shrub ? 3 : pine ? 6 : 5);
     graphic.fill({ color: soil[1], alpha: .52 });
   }
   for (let i = 0; i < soilCount; i++) {
-    const t = random() * Math.PI * 2, r = Math.sqrt(random()) * (pine ? .382 : .348);
+    const t = random() * Math.PI * 2, r = Math.sqrt(random()) * (bed.shrub ? .243 : pine ? .382 : .348);
     const p = project(cx + r * Math.cos(t), cy + r * Math.sin(t));
     graphic.ellipse(p.x - foot.x, p.y - foot.y, 2.1 + random() * 2.6, 1.5 + random() * .57);
     graphic.fill({ color: soil[i % 3], alpha: Math.min(.64, (high ? .29 : .47) / density) });
@@ -76,9 +76,46 @@ export function drawFairwayTreeDetail(
   }
   for (let i = 0; i < shadows; i++) {
     const a = i * 2.4;
-    graphic.ellipse(-6 + 6 * Math.cos(a), 1 + 3 * Math.sin(a), 10, 4.5);
+    const k = bed.shrub ? .62 : 1;
+    graphic.ellipse((-6 + 6 * Math.cos(a)) * k, 1 + 3 * k * Math.sin(a), 10 * k, 4.5 * k);
     graphic.fill({ color: 0x1d3014, alpha: Math.min(.29, .873 / shadows) });
   }
   graphic.ellipse(0, 0, 6.4, 2);
   graphic.fill({ color: 0x161e10, alpha: .63 });
+}
+
+
+/** Keep grit and chips below a placed rock, on its own grass cell. The
+ * billboard cannot drag its stones to the opposite bank when the camera turns. */
+export function drawStoneContact(graphic: PIXI.Graphics, snapshot: RenderSnapshot, x: number, y: number) {
+  const project = (u: number, v: number) => worldToIso(u, v, snapshot.surfaceHeightAt(u,v), snapshot.rotation);
+  const foot = project(x+.5, y+.5);
+  const count = snapshot.graphicsQuality === "low" ? 4 : snapshot.graphicsQuality === "high" ? 22 : 12;
+  const sandy = snapshot.course.theme === "desert";
+  let seed = x*37 + y*91;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const phase = random() * Math.PI * 2;
+  graphic.position.set(foot.x, foot.y);
+  // A broken soil lip with a few clusters of chips instead of a necklace of
+  // equally spaced pebbles. Each tangent stays fixed across camera turns.
+  for (let i = 0; i < (count === 4 ? 3 : 10); i++) {
+    const a = phase + i*2.4, r = .15 + random()*.13;
+    const p = project(x+.5+r*Math.cos(a), y+.5+r*Math.sin(a));
+    graphic.ellipse(p.x-foot.x, p.y-foot.y, 6 + random()*2, 2.4 + random()*1.1);
+    graphic.fill({color: sandy ? 0x90714c : i%3 ? 0x625231 : 0x67652d, alpha: .48});
+  }
+  for (let i = 0; i < count; i++) {
+    const a = phase + (i%3)*2.28 + random()*.94, r = .275 + random()*.155;
+    const p = project(x+.5+r*Math.cos(a), y+.5+r*Math.sin(a));
+    const u = p.x-foot.x, v = p.y-foot.y, size = i < 3 ? 1.9 + .48*random() : .49+random()*.92;
+    graphic.ellipse(u, v, size*1.23, size*.71);
+    graphic.fill({color: 0x372f25, alpha: .72});
+    graphic.ellipse(u-.35, v-.58, size, size*.61);
+    graphic.fill({color: sandy ? 0xc19a6e : i%3 === 0 ? 0x978463 : 0xa3a091, alpha: .97});
+    if (i < 3 && count > 4) {
+      graphic.moveTo(u-1, v-.95);
+      graphic.lineTo(u+.42, v-1.32);
+      graphic.stroke({ color: 0xe5d6af, width: .75, alpha: .9 });
+    }
+  }
 }

@@ -17,7 +17,7 @@ export function LocalHoleControls({ session, index, admission, onOpen, onClose, 
   admission: { canOpen: boolean; blockers: string[]; advice: string[] };
   onOpen: () => void;
   onClose: () => void;
-  onBuild: () => void;
+  onBuild?: () => void;
 }) {
   const here = session?.holeIndex === index;
   const busy = !!session?.playing && !here;
@@ -32,12 +32,13 @@ export function LocalHoleControls({ session, index, admission, onOpen, onClose, 
     <div>
       {open ? <button onClick={onClose}>{t("localHole.close")}</button>
         : <button disabled={busy || !admission.canOpen} onClick={onOpen}>{t("localHole.open")}</button>}
-      <button onClick={onBuild}>{t("localHole.build")}</button>
+      {onBuild && <button onClick={onBuild}>{t("localHole.build")}</button>}
     </div>
   </div>;
 }
 
-export function LocalScore({ session, onClose, onReview, onInvite }: {
+export function LocalScore({ session, onClose, onReview, onInvite, publicProgress, onNext }: {
+  publicProgress?: string; onNext?: () => void;
   session: LocalStatus; onClose: () => void; onReview: () => void; onInvite?: () => void;
 }) {
   const label = session.playingNames?.join(" · ") || session.lastScores.map(s => `${s.name} ${s.strokes}`).join(" · ");
@@ -45,6 +46,10 @@ export function LocalScore({ session, onClose, onReview, onInvite }: {
     <button onClick={onReview}>{t("localHole.number", { hole: session.holeIndex + 1, status: t(session.open ? "localHole.free" : session.playing ? "localHole.finishing" : "localHole.closed") })}</button>
     {session.reason || label ? <small>{session.reason || label}</small> : null}
     {session.open && <button onClick={onClose}>{t("localHole.close")}</button>}
+    {publicProgress && <div className="cc-practice-progress" data-testid="practice-progress">
+      <span>{publicProgress}</span>
+      {onNext && <button type="button" onClick={onNext}>{t("flag.next")}</button>}
+    </div>}
     {onInvite && !session.playing && !session.open && <button onClick={onInvite}>{t("tutorial.preview.invite.action")}</button>}
   </aside>;
 }

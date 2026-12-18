@@ -6,7 +6,7 @@ const MAX_WIDTH = 0.34;
 const NATURAL_TURF = new Set<Terrain>(["fairway", "tee", "rough"]);
 
 /**
- * A finish over the existing single-cell green seam, never a new green mask.
+ * Follow the perimeter of each green, leaving adjacent green cells seamless.
  * Sample the accepted contour densely enough to follow grade and let its
  * gently varying apron blend into the approach at ordinary playing zoom.
  */
@@ -16,26 +16,30 @@ export function parklandGreenCollar(
   width: number,
   height: number,
   project: (point: Point) => Point,
+  joined = false,
 ) {
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
   for (const component of components) {
-    if (component.terrain !== "green" || component.cells.length !== 1) continue;
-    const cell = component.cells[0];
-    if (tiles[cell] !== "green") continue;
-    const cx = cell % width, cy = Math.floor(cell / width);
-    if (![[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]].some(([x, y]) => (
-      x >= 0 && x < width && y >= 0 && y < height && NATURAL_TURF.has(tiles[y * width + x])
-    ))) continue;
-    const protectedCells: Point[] = [];
-    for (let y = Math.max(0, cy - 2); y <= Math.min(height - 1, cy + 2); y++) {
-      for (let x = Math.max(0, cx - 2); x <= Math.min(width - 1, cx + 2); x++) {
-        if (y * width + x !== cell && !NATURAL_TURF.has(tiles[y * width + x])) protectedCells.push({ x, y });
-      }
-    }
+    const single = component.cells.length === 1;
+    if (component.terrain !== "green" || (!single && !joined)) continue;
+    const owned = new Set(component.cells);
+    if (component.cells.some(cell => tiles[cell] !== "green")) continue;
+    const cx = component.cells[0] % width, cy = Math.floor(component.cells[0] / width);
+    if (!component.cells.some(i => {
+      const x = i % width;
+      return (x > 0 && NATURAL_TURF.has(tiles[i - 1])) || (x < width - 1 && NATURAL_TURF.has(tiles[i + 1]))
+        || NATURAL_TURF.has(tiles[i - width]) || NATURAL_TURF.has(tiles[i + width]);
+    })) continue;
     const clearanceAt = (point: Point) => {
       let clearance = Math.min(MAX_WIDTH, point.x, point.y, width - point.x, height - point.y);
-      for (const { x, y } of protectedCells) {
-        clearance = Math.min(clearance, Math.max(0, x - point.x, point.x - x - 1, y - point.y, point.y - y - 1));
+      // The strip is narrower than one cell. Look locally even on large greens.
+      const col = Math.floor(point.x), row = Math.floor(point.y);
+      for (let y = Math.max(0, row - 1); y <= Math.min(height - 1, row + 1); y++) {
+        for (let x = Math.max(0, col - 1); x <= Math.min(width - 1, col + 1); x++) {
+          const cell = y * width + x;
+          if (owned.has(cell) || NATURAL_TURF.has(tiles[cell])) continue;
+          clearance = Math.min(clearance, Math.max(0, x - point.x, point.x - x - 1, y - point.y, point.y - y - 1));
+        }
       }
       // Reserve a whole sampling interval: triangles between the samples must
       // clear a third material too, even at diagonal sand/path junctions.
@@ -55,8 +59,9 @@ export function parklandGreenCollar(
       const firstVertex = positions.length / 2;
       for (let i = 0; i <= points.length; i++) {
         const point = points[i % points.length];
-        const previous = points[(i + points.length - 1) % points.length];
-        const next = points[(i + 1) % points.length];
+        const reach = single ? 1 : Math.max(1, Math.min(6, Math.floor(points.length / 4)));
+        const previous = points[(i + points.length - reach) % points.length];
+        const next = points[(i + reach) % points.length];
         const dx = next.x - previous.x, dy = next.y - previous.y;
         const length = Math.hypot(dx, dy) || 1;
         const clearance = clearanceAt(point);
@@ -70,7 +75,10 @@ export function parklandGreenCollar(
         const ox = point.x - cx - 0.5, oy = point.y - cy - 0.5;
         const radius = Math.hypot(ox, oy);
         const corner = radius > 0 ? 2 * Math.abs(ox * oy) / (radius * radius) : 0;
-        const inside = Math.min(clearance, 0.075 + 0.23 * corner ** 4, Math.max(0, radius - 0.34));
+        const bend = Math.hypot(2 * point.x - previous.x - next.x, 2 * point.y - previous.y - next.y);
+        const inside = single
+          ? Math.min(clearance, 0.075 + 0.23 * corner ** 4, Math.max(0, radius - 0.34))
+          : Math.min(clearance, .105 + .55 * bend);
         const outer = project({ x: point.x + dy / length * outside, y: point.y - dx / length * outside });
         const inner = project({ x: point.x - dy / length * inside, y: point.y + dx / length * inside });
         positions.push(outer.x, outer.y, inner.x, inner.y);

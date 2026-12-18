@@ -58,3 +58,29 @@
 .cc-watched-controls button { flex: 1; min-height: 2.125rem; border: 1px solid #8b9b8e; background: #334438; }
 .cc-watched-controls button[aria-pressed="true"] { color: #bbf7d0; border-color: #86efac; }
 .cc-watched-controls button:disabled { opacity: .55; }
+
+.cc-golfer-more, .cc-golfer-summary { display: none; }
+@media (max-width: 768px) {
+  .cc-golfer-inspector[data-first-group="true"] {
+    width: calc(100% - 28px);
+    top: 66px;
+    max-height: calc(100% - 66px - var(--cc-live-controls-clearance, 110px));
+    padding: 5px 7px;
+    scrollbar-gutter: auto;
+  }
+  .cc-golfer-more {
+    display: block;
+    min-height: 44px;
+    background: #334438;
+    border: 1px solid #8b9b8e;
+    padding: 0 8px;
+  }
+  .cc-golfer-inspector[data-compact="true"] > :not(.cc-golfer-header),
+  .cc-golfer-inspector[data-compact="true"] .cc-golfer-secondary { display: none; }
+  .cc-golfer-inspector[data-compact="true"] .cc-golfer-summary {
+    display: block;
+    font-size: .75rem;
+    color: #d6e6ce;
+  }
+  .cc-golfer-inspector[data-compact="true"] .cc-golfer-header { align-items: center; }
+}

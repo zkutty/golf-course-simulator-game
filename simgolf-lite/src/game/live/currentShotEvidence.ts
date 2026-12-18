@@ -15,7 +15,7 @@ export type CurrentShotEvidence =
 
 type CursorCarrier = Pick<Golfer, "segments" | "segIndex" | "segElapsed" | "scoredHoles" | "holeIds" | "shotOutcomes" | "holeReactions">;
 /**
- * Capture detached inputs when the game text hook is registered. Preserve JSON
+ * Capture detached inputs when the game text report is read. Preserve JSON
  * normalization and all golfer IDs, then resolve evidence when text is read.
  */
 export function captureCurrentShotEvidenceInputs(golfers: readonly Golfer[]): ReadonlyMap<number, CursorCarrier> {
@@ -48,7 +48,7 @@ function validOutcome(s: LiveShotOutcome): boolean {
     && (s.sharedOutcome == null || isValidSharedShotOutcome(s.sharedOutcome))
     && (s.greenRollout == null || isValidGreenRollout(s.greenRollout))
     && (s.greenPutting == null || isValidGreenPuttingForShot(s.greenPutting, { shotId: s.id, shotNumber: s.shotNumber,
-      holeId: s.holeId, rest: s.rest, seed: s.seed, yardsPerTile: s.sharedOutcome?.motion?.units.yardsPerTile }));
+      holeId: s.holeId, rest: s.rest, seed: s.seed, publicLieAfter: s.lieAfter, yardsPerTile: s.sharedOutcome?.motion?.units.yardsPerTile }));
 }
 
 /**

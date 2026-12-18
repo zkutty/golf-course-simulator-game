@@ -14,6 +14,17 @@ function grain(x: number, y: number) {
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
 
+// Interpolate seeded anchors in world coordinates. Neighboring atlas cells
+// meet at identical samples and the gravel has no regularly spaced bands.
+function scree(x: number, y: number) {
+  const i = Math.floor(x), j = Math.floor(y);
+  const u = x - i, v = y - j;
+  const a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v);
+  const top = grain(i, j) * (1 - a) + grain(i + 1, j) * a;
+  const bottom = grain(i, j + 1) * (1 - a) + grain(i + 1, j + 1) * a;
+  return 2 * (top * (1 - b) + bottom * b) - 1;
+}
+
 function wasteAtlasUv(resolution: number, width: number, height: number) {
   return ({ x: sx, y: sy, ox, oy }: WasteAreaSample, x: number, y: number): readonly [number, number] => [
     (ox + 0.5 + (x - sx) * resolution) / width, (oy + 0.5 + (y - sy) * resolution) / height,
@@ -35,16 +46,17 @@ export function createWasteAreaFieldCache() {
     quality: WasteQuality;
     color: number;
     stripes: boolean;
+    natural: boolean;
     field: NonNullable<ReturnType<typeof buildWasteField>>;
   } | null = null;
-  return (tiles: readonly Terrain[], width: number, quality: WasteQuality, color: number, stripes: boolean) => {
+  return (tiles: readonly Terrain[], width: number, quality: WasteQuality, color: number, stripes: boolean, natural = true) => {
     const cells = wasteCells(tiles);
     const prior = previous;
-    if (prior && width === prior.width && quality === prior.quality
+    if (prior && prior.natural === natural && width === prior.width && quality === prior.quality
       && color === prior.color && stripes === prior.stripes && cells.length === prior.cells.length
       && cells.every((cell, index) => cell === prior.cells[index])) return prior.field;
-    const field = buildWasteField(cells, tiles, width, quality, color, stripes);
-    previous = field ? { cells, width, quality, color, stripes, field } : null;
+    const field = buildWasteField(cells, tiles, width, quality, color, stripes, natural);
+    previous = field ? { cells, width, quality, color, stripes, natural, field } : null;
     return field;
   };
 }
@@ -57,8 +69,9 @@ export function buildWasteAreaField(
   quality: WasteQuality,
   color: number,
   stripes: boolean,
+  natural = true,
 ) {
-  return buildWasteField(wasteCells(tiles), tiles, width, quality, color, stripes);
+  return buildWasteField(wasteCells(tiles), tiles, width, quality, color, stripes, natural);
 }
 
 /**
@@ -73,6 +86,7 @@ function buildWasteField(
   quality: WasteQuality,
   color: number,
   stripes: boolean,
+  natural = true,
 ) {
   if (!cells.length) return null;
   const columns = Math.ceil(Math.sqrt(cells.length));
@@ -83,6 +97,7 @@ function buildWasteField(
   const h = stride * Math.ceil(cells.length / columns);
   const pixels = new Uint8Array(w * h * 4);
   const owned = (x: number, y: number) => x >= 0 && x < width && tiles[y * width + x] === "waste_area";
+  const clustered = natural && !stripes && quality !== "low";
   const entries = cells.map((cell, index) => ({
     cell, x: cell % width, y: Math.floor(cell / width),
     ox: (index % columns) * stride, oy: Math.floor(index / columns) * stride,
@@ -104,9 +119,13 @@ function buildWasteField(
       const ripple = Math.sin(wx * 10 + wy * 4) * Math.sin(wy * 12 - wx * 3);
       const density = Math.min(1, Math.max(0, (distance + 0.072 * ripple + 0.085 * (fleck - 0.5) - 0.025) / 0.21));
       const alpha = Math.round(255 * density * density * (3 - 2 * density));
-      const pebble = fleck > 0.975 ? 55 : grain(px - 1, py) > 0.975 ? -46 : 0;
+      // Wind-scoured bands of open grit alternate with pockets of scree.
+      const pockets = clustered
+        ? scree(wx * 1.6 + .43 * wy, wy * 1.7 - .37 * wx) : 0;
+      const threshold = .975 - .024 * pockets;
+      const pebble = fleck > threshold ? 55 : grain(px - 1, py) > threshold ? -46 : 0;
       const stripe = stripes && Math.cos((wx + wy) * Math.PI * 6) > 0.6 ? 47 : 0;
-      const light = 9 + 12 * ripple + (fleck - 0.5) * 44 + pebble + stripe;
+      const light = 9 - pockets * 21 + (clustered ? 6 : 12) * ripple + (fleck - 0.5) * (44 + 22 * pockets) + pebble + stripe;
       const offset = ((oy + row) * w + ox + col) * 4;
       for (let c = 0; c < 3; c++) {
         const base = (color >>> (16 - 8 * c)) & 255;

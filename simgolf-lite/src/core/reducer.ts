@@ -1,3 +1,7 @@
+import { markerObstruction, objectSiteOccupied } from "../game/editor/objectSite";
+import { planGroundMove } from "../game/editor/groundEdits";
+import { propertyAt } from "../game/models/siteOccupancy";
+import { quoteTeeGround, recordTeeGround } from "../game/editor/teeGround";
 import { holePlacement } from "../game/editor/holePlacement";
 import type { GameState } from "../game/gameState";
 import type { Action } from "./actions";
@@ -15,6 +19,7 @@ import {
   isConcessionType,
   quoteBuildingPlacement,
   quoteBuildingSiteRepair,
+  quoteBuildingRemoval,
 } from "../game/models/buildings";
 import { planBuildingSiteGrade } from "../game/models/buildingSiteGrade";
 import { getEffectiveBalance } from "../game/balance/experience";
@@ -30,7 +35,6 @@ import {
 import {
   getPinPosition,
   getTeeBox,
-  isSetupPointUsedByAnotherTee,
   samePoint,
   validateHoleCourseSetup,
   withNormalizedHoleSetup,
@@ -157,6 +161,12 @@ export function applyAction(state: GameState, action: Action): GameState {
 
   // Difficulty-scaled build economics (ZKU-165).
   const costMult = terrainCostMult(economicPressureForWorld(state.world));
+
+  if (action.type === "PLACE_TEE" || action.type === "MOVE_TEE" || action.type === "PLACE_GREEN"
+    || action.type === "MOVE_GREEN" || action.type === "SET_TEE_BOX" || action.type === "SET_PIN_POSITION") {
+    const p = action.position;
+    if (markerObstruction(state.course, p) || isWaterHazard(state.course.tiles[p.y * state.course.width + p.x])) return state;
+  }
 
   // Clone state for mutation
   let newState: GameState = { ...state };
@@ -409,7 +419,7 @@ export function applyAction(state: GameState, action: Action): GameState {
         if (x < 0 || y < 0 || x >= state.course.width || y >= state.course.height) continue;
         if (!isOwnedTile(state.course, x, y)) continue;
         const idx = y * state.course.width + x;
-        if (protectedFootprint.has(idx)) continue;
+        if (protectedFootprint.has(idx) || propertyAt(state.course, x, y)) continue;
         const prev = newElevations[idx] ?? 0;
         const next = clampElevation(prev + delta);
         if (next === prev) continue;
@@ -427,13 +437,20 @@ export function applyAction(state: GameState, action: Action): GameState {
         const plan = planBuildingSiteGrade(workingCourse, building, { costMult });
         if (!plan.transitionRing.some((cell) => changed.has(cell.index))) continue;
         for (const mutation of plan.transitionRing) {
-          if (mutation.delta === 0 || protectedFootprint.has(mutation.index)) continue;
+          if (mutation.delta === 0 || protectedFootprint.has(mutation.index) || propertyAt(state.course, mutation.x, mutation.y)) continue;
           newElevations[mutation.index] = mutation.after;
           changed.add(mutation.index);
         }
         workingCourse = { ...workingCourse, elevations: newElevations };
       }
 
+      for (const deck of state.course.decorations ?? []) {
+        if (deck.kind !== "bridge" && deck.kind !== "boardwalk") continue;
+        const ends = decorationTiles(deck);
+        const first = ends[0], last = ends[ends.length - 1];
+        const a = first.y * state.course.width + first.x, b = last.y * state.course.width + last.x;
+        if ((changed.has(a) || changed.has(b)) && Math.abs(newElevations[a] - newElevations[b]) > 1) return state;
+      }
       const appliedSteps = [...changed].reduce((total, index) => (
         total + Math.abs((newElevations[index] ?? 0) - (prevElev[index] ?? 0))
       ), 0);
@@ -493,87 +510,43 @@ export function applyAction(state: GameState, action: Action): GameState {
       break;
     }
 
-    case "PLACE_TEE": {
-      const hole = state.course.holes[action.holeIndex];
+    case "PLACE_TEE":
+    case "MOVE_TEE":
+    case "SET_TEE_BOX":
+    case "REMOVE_TEE_BOX": {
+      const index = action.holeIndex;
+      const hole = state.course.holes[index];
       if (!hole) break;
-      if (!isOwnedTile(state.course, action.position.x, action.position.y)) break;
+      const set = "teeSet" in action ? action.teeSet : "member";
+      const old = getTeeBox(hole, set);
+      const point = action.type === "REMOVE_TEE_BOX" ? null : action.position;
+      if ((action.type === "PLACE_TEE" && old) || (!point && !old)) break;
+      if (action.type === "MOVE_TEE" && !samePoint(old, action.oldPosition)) break;
+      if (point && !isOwnedTile(state.course, point.x, point.y)) break;
 
-      const idx = action.position.y * state.course.width + action.position.x;
-      if (idx < 0 || idx >= state.course.tiles.length) break;
-
-      const prevTerrain = state.course.tiles[idx];
-      const cost = computeTerrainChangeCost(prevTerrain, "tee", costMult, state.course.theme);
-      
-      const newTiles = state.course.tiles.slice();
-      newTiles[idx] = "tee";
-
-      const newHoles = state.course.holes.slice();
-      newHoles[action.holeIndex] = withNormalizedHoleSetup({
+      const prospective = withNormalizedHoleSetup({
         ...hole,
-        tee: action.position,
-        teeBoxes: { ...hole.teeBoxes, member: action.position },
+        teeBoxes: { ...hole.teeBoxes, [set]: point },
+        ...(set === "member" ? { tee: point } : {}),
       });
+      if (point && validateHoleCourseSetup(state.course, prospective).some((issue) => issue.code === "TEE_ORDER" || issue.code === "DUPLICATE")) break;
+      const quote = quoteTeeGround(state.course, index, set, point, costMult);
+      const restore = "restoreTeeGround" in action ? action.restoreTeeGround : undefined;
+      const quoted = "quotedNet" in action ? action.quotedNet : undefined;
+      if (restore !== undefined && (restore !== quote.restore?.terrain || quoted === undefined)) break;
+      const cost = restore !== undefined ? quote.restore!.net : quote.net;
+      if ((quoted !== undefined && quoted !== cost) || (cost > 0 && cost > state.world.cash)) break;
 
+      const tiles = state.course.tiles.slice();
+      if (quote.retired !== undefined) tiles[quote.retired] = restore ?? "rough";
+      if (point) tiles[point.y * state.course.width + point.x] = "tee";
+      const holes = state.course.holes.slice();
+      holes[index] = recordTeeGround(state.course, prospective, set, point);
+      const cash = state.world.cash - cost;
       newState = {
         ...newState,
-        course: {
-          ...state.course,
-          tiles: newTiles,
-          holes: newHoles,
-        },
-        world: {
-          ...state.world,
-          cash: state.world.cash - cost.net,
-          isBankrupt: state.world.isBankrupt || hitsLiquidityTrap(state.world.cash - cost.net),
-        },
-      };
-      terrainVersion++;
-      markersVersion++;
-      economyVersion++;
-      break;
-    }
-
-    case "MOVE_TEE": {
-      const hole = state.course.holes[action.holeIndex];
-      if (!hole || !hole.tee) break;
-      if (!isOwnedTile(state.course, action.position.x, action.position.y)) break;
-
-      const oldIdx = action.oldPosition.y * state.course.width + action.oldPosition.x;
-      const newIdx = action.position.y * state.course.width + action.position.x;
-      if (oldIdx < 0 || oldIdx >= state.course.tiles.length || newIdx < 0 || newIdx >= state.course.tiles.length) break;
-
-      const oldTerrain = state.course.tiles[oldIdx];
-      const newTerrain = state.course.tiles[newIdx];
-      
-      // Remove old marker (revert to rough)
-      const removeCost = computeTerrainChangeCost(oldTerrain, "rough", costMult, state.course.theme);
-      // Place new marker
-      const placeCost = computeTerrainChangeCost(newTerrain, "tee", costMult, state.course.theme);
-      const totalCost = removeCost.net + placeCost.net;
-
-      const newTiles = state.course.tiles.slice();
-      newTiles[oldIdx] = "rough";
-      newTiles[newIdx] = "tee";
-
-      const newHoles = state.course.holes.slice();
-      newHoles[action.holeIndex] = withNormalizedHoleSetup({
-        ...hole,
-        tee: action.position,
-        teeBoxes: { ...hole.teeBoxes, member: action.position },
-      });
-
-      newState = {
-        ...newState,
-        course: {
-          ...state.course,
-          tiles: newTiles,
-          holes: newHoles,
-        },
-        world: {
-          ...state.world,
-          cash: state.world.cash - totalCost,
-          isBankrupt: state.world.isBankrupt || hitsLiquidityTrap(state.world.cash - totalCost),
-        },
+        course: { ...state.course, tiles, holes },
+        world: { ...state.world, cash, isBankrupt: state.world.isBankrupt || hitsLiquidityTrap(cash) },
       };
       terrainVersion++;
       markersVersion++;
@@ -664,73 +637,6 @@ export function applyAction(state: GameState, action: Action): GameState {
       break;
     }
 
-    case "SET_TEE_BOX": {
-      const hole = state.course.holes[action.holeIndex];
-      if (!hole) break;
-      const { x, y } = action.position;
-      if (!isOwnedTile(state.course, x, y)) break;
-      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= state.course.width || y >= state.course.height) break;
-      if (getTeeBox(hole, action.teeSet) && samePoint(getTeeBox(hole, action.teeSet), action.position)) break;
-      if (isSetupPointUsedByAnotherTee(hole, action.teeSet, action.position)) break;
-
-      const oldPosition = getTeeBox(hole, action.teeSet);
-      const prospective = withNormalizedHoleSetup({
-        ...hole,
-        teeBoxes: { ...hole.teeBoxes, [action.teeSet]: action.position },
-        ...(action.teeSet === "member" ? { tee: action.position } : {}),
-      });
-      if (validateHoleCourseSetup(state.course, prospective).some((issue) => issue.code === "TEE_ORDER" || issue.code === "DUPLICATE")) break;
-
-      const newTiles = state.course.tiles.slice();
-      let cashDelta = 0;
-      if (oldPosition && !isSetupPointUsedByAnotherTee(hole, action.teeSet, oldPosition)) {
-        const oldIdx = oldPosition.y * state.course.width + oldPosition.x;
-        cashDelta += computeTerrainChangeCost(newTiles[oldIdx], "rough", costMult, state.course.theme).net;
-        newTiles[oldIdx] = "rough";
-      }
-      const idx = y * state.course.width + x;
-      cashDelta += computeTerrainChangeCost(newTiles[idx], "tee", costMult, state.course.theme).net;
-      if (cashDelta > state.world.cash) break;
-      newTiles[idx] = "tee";
-      const holes = state.course.holes.slice();
-      holes[action.holeIndex] = prospective;
-      const cash = state.world.cash - cashDelta;
-      newState = {
-        ...newState,
-        course: { ...state.course, tiles: newTiles, holes },
-        world: { ...state.world, cash, isBankrupt: state.world.isBankrupt || hitsLiquidityTrap(cash) },
-      };
-      terrainVersion++;
-      markersVersion++;
-      economyVersion++;
-      break;
-    }
-
-    case "REMOVE_TEE_BOX": {
-      const hole = state.course.holes[action.holeIndex];
-      const oldPosition = hole ? getTeeBox(hole, action.teeSet) : null;
-      if (!hole || !oldPosition) break;
-      const newTiles = state.course.tiles.slice();
-      let cashDelta = 0;
-      if (!isSetupPointUsedByAnotherTee(hole, action.teeSet, oldPosition)) {
-        const idx = oldPosition.y * state.course.width + oldPosition.x;
-        cashDelta = computeTerrainChangeCost(newTiles[idx], "rough", costMult, state.course.theme).net;
-        newTiles[idx] = "rough";
-      }
-      const holes = state.course.holes.slice();
-      holes[action.holeIndex] = withNormalizedHoleSetup({
-        ...hole,
-        teeBoxes: { ...hole.teeBoxes, [action.teeSet]: null },
-        ...(action.teeSet === "member" ? { tee: null } : {}),
-      });
-      const cash = state.world.cash - cashDelta;
-      newState = { ...newState, course: { ...state.course, tiles: newTiles, holes }, world: { ...state.world, cash } };
-      terrainVersion++;
-      markersVersion++;
-      economyVersion++;
-      break;
-    }
-
     case "SET_PIN_POSITION": {
       const hole = state.course.holes[action.holeIndex];
       if (!hole) break;
@@ -771,7 +677,19 @@ export function applyAction(state: GameState, action: Action): GameState {
       break;
     }
 
+    case "MOVE_GROUND_OBJECT": {
+      if (action.kind === "nature" && state.world.constraints?.protectedTrees
+        && state.course.obstacles.some(o => o.type === "tree" && o.x === action.from.x && o.y === action.from.y)) return state;
+      const course = planGroundMove(state.course, action);
+      if (!course) return state;
+      newState = { ...state, course };
+      if (action.kind === "nature") obstaclesVersion++;
+      else terrainVersion++;
+      break;
+    }
     case "PLACE_OBSTACLE": {
+      if (!Number.isInteger(action.x) || !Number.isInteger(action.y) || action.x < 0 || action.y < 0
+        || action.x >= state.course.width || action.y >= state.course.height || objectSiteOccupied(state.course, action)) return state;
       if (!isOwnedTile(state.course, action.x, action.y)) break;
       const terrain = state.course.tiles[action.y * state.course.width + action.x];
       if (isWaterHazard(terrain)) break;
@@ -873,7 +791,7 @@ export function applyAction(state: GameState, action: Action): GameState {
         type: action.buildingType,
         x: action.x,
         y: action.y,
-        siteGrade: buildingSiteGradeRecord(quote),
+        siteGrade: buildingSiteGradeRecord(quote, state.course),
         ...(isConcessionType(action.buildingType)
           ? { tier: 1 as const, price: spec.defaultPrice }
           : {}),
@@ -902,8 +820,11 @@ export function applyAction(state: GameState, action: Action): GameState {
       if (action.quotedTotal !== undefined && action.quotedTotal !== quote.totalCost) break;
       if (state.world.cash < quote.totalCost) break;
       const gradedCourse = applyBuildingSiteGrade(state.course, quote.grade);
+      const siteGrade = buildingSiteGradeRecord(quote)!;
+      // Support work must never redefine the original terrain as the damaged pad.
+      if (target.siteGrade?.originalGrade) siteGrade.originalGrade = target.siteGrade.originalGrade;
       const buildings = state.course.buildings.map((building) => building === target
-        ? { ...building, siteGrade: buildingSiteGradeRecord(quote) }
+        ? { ...building, siteGrade }
         : building);
       const cash = state.world.cash - quote.totalCost;
       newState = {
@@ -923,15 +844,22 @@ export function applyAction(state: GameState, action: Action): GameState {
     case "REMOVE_BUILDING": {
       const target = buildingAtTile(state.course, action.x, action.y);
       if (!target || target.type === "clubhouse") break;
-      if (buildingTiles(target).some((tile) => !isOwnedTile(state.course, tile.x, tile.y))) break;
-      const salvage = Math.round((BUILDING_SPECS[target.type].buildCost + (target.siteGrade?.foundationCost ?? 0)) * 0.35);
+      const quote = quoteBuildingRemoval(state.course, target, costMult);
+      if (!quote.allowed || (action.quoteKey !== undefined && action.quoteKey !== quote.quoteKey)) break;
+      const regrade = action.site !== undefined && action.site !== "keep";
+      if (regrade && (action.site !== quote.mode || !quote.changes.length || !action.quoteKey)) break;
+      const cash = state.world.cash + quote.salvage - (regrade ? quote.earthwork : 0);
+      if (regrade && cash < 0) break;
+      const elevations = regrade ? state.course.elevations.slice() : state.course.elevations;
+      if (regrade) for (const cell of quote.changes) elevations[cell.index] = cell.target;
       newState = {
         ...newState,
         course: {
           ...state.course,
+          elevations,
           buildings: state.course.buildings.filter((b) => b !== target),
         },
-        world: { ...state.world, cash: state.world.cash + salvage },
+        world: { ...state.world, cash, isBankrupt: state.world.isBankrupt || (cash < state.world.cash && hitsLiquidityTrap(cash)) },
       };
       terrainVersion++;
       economyVersion++;

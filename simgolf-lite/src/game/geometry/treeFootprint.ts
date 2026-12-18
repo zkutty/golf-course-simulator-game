@@ -10,6 +10,7 @@ export interface TreeGround<T extends string = string> {
 }
 
 export interface TreeBed {
+  shrub: boolean;
   /** Tile coordinates. The trunk in world space is at (x + .5, y + .5). */
   x: number;
   y: number;
@@ -43,10 +44,12 @@ function buildField(course: TreeGround, obstacles: readonly TreeSource[]): Field
   const floor = new Map<number, TreeBed>();
   const byCell = new Map<number, TreeBed[]>();
   const trees = new Set<number>();
+  const shrubs = new Set<number>();
   for (const o of obstacles) {
-    if (o.type !== "tree" || !Number.isInteger(o.x) || !Number.isInteger(o.y)
+    if ((o.type !== "tree" && o.type !== "bush") || !Number.isInteger(o.x) || !Number.isInteger(o.y)
       || o.x < 0 || o.x >= width || o.y < 0 || o.y >= height) continue;
     const cell = o.y * width + o.x;
+    if (o.type === "bush") shrubs.add(cell);
     if (tiles[cell] === "fairway" || tiles[cell] === "rough") trees.add(cell);
   }
   // Include only the first row of an adjoining stand. A whole forest must
@@ -91,13 +94,14 @@ function buildField(course: TreeGround, obstacles: readonly TreeSource[]): Field
         offsets.push({ x: dx / length, y: dy / length });
       }
     }
+    const shrub = shrubs.has(cell);
     const seed = x * 79 + y * 67;
     const ring = directions.map(({ t, u, v }) => {
-      let r = .638 + .043 * Math.sin(3 * t + seed) + .035 * Math.cos(5 * t - seed) + .021 * Math.sin(11 * t + seed);
+      let r = (shrub ? .43 : .638) + .043 * Math.sin(3 * t + seed) + .035 * Math.cos(5 * t - seed) + .021 * Math.sin(11 * t + seed);
       for (const d of offsets) {
         // Widen only toward the adjoining trunk, enough for diagonal joins.
         const turn = 1 - (u * d.x + v * d.y);
-        r = Math.max(r, .91 - 1.45 * turn * turn);
+        r = Math.max(r, (shrub ? .81 : .91) - 1.45 * turn * turn);
       }
       // A diagonal hazard cuts only its own corner, leaving the two adjacent
       // sides free to meet a neighboring tree on the same mowing line.
@@ -110,7 +114,7 @@ function buildField(course: TreeGround, obstacles: readonly TreeSource[]): Field
         y: y + .5 + Math.max(top, Math.min(bottom, v * r)),
       };
     });
-    const bed = { x, y, ring, neighbors };
+    const bed = { x, y, ring, neighbors, shrub };
     floor.set(cell, bed);
     if (tiles[cell] === "fairway") beds.set(cell, bed);
     for (const n of near) {

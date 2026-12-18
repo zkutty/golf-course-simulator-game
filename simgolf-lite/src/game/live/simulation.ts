@@ -282,7 +282,10 @@ function classifyReaction(g: Golfer): { promoter: boolean; detractor: boolean; w
   };
 }
 
-function spawnGolfer(state: LiveState, course: Course, arrival: Arrival): Golfer {
+export type ArrivalPlanningState = Pick<LiveState, "seed" | "nextGolferId" | "dayMinute" | "walkCache"
+  | "economicPressure" | "weather" | "greenDrainageLevel" | "operationsByCourse" | "tournament">;
+
+export function spawnGolfer(state: ArrivalPlanningState, course: Course, arrival: Arrival): Golfer {
   const id = state.nextGolferId++;
   const arch = ARCHETYPES[arrival.archetype];
   const rng = mulberry32(state.seed + id * 131);
@@ -324,6 +327,7 @@ function spawnGolfer(state: LiveState, course: Course, arrival: Arrival): Golfer
     : "member");
   const pinRotation = arrival.tournament?.pinRotation ?? roundCourse.activePinRotation ?? "A";
   const round = buildGolferRound({
+    allowPublicGimme: !arrival.tournament && !state.tournament,
     course: roundCourse,
     profile,
     entry,
@@ -478,6 +482,7 @@ export function stepLive(
   course: Course,
   dtMin: number,
   world?: World,
+  prepared?: import("./arrivalPlanner").ArrivalPlanner,
 ): StepEvents {
   if (state.dayOver || dtMin <= 0) return { cashDelta: 0, finishedThisStep: 0, completedRounds: [] };
 
@@ -514,7 +519,10 @@ export function stepLive(
       if (group) group.finishedAt = state.dayMinute;
       continue;
     }
-    const golfers = batch.map((arrival) => spawnGolfer(state, course, { ...arrival, groupId }));
+    // Only the planning work is speculative. Time, fees, group turns and
+    // mobility remain owned by this exact admission step, including on reload.
+    const golfers = prepared?.take(state, course, firstIndex, batch)
+      ?? batch.map((arrival) => spawnGolfer(state, course, { ...arrival, groupId }));
     const mobility = reserveGroupMobility(state, course, golfers);
     stageGroupTurns(golfers);
     confirmJointStart(batch, golfers);
@@ -1138,6 +1146,7 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
     const from: Point = { x: g.pos.x, y: g.pos.y };
     const replanned = g.capabilities
       ? buildStrategicGolferRound({
+          allowPublicGimme: !g.tournamentId && !g.tournamentEntrantId && !state.tournament,
           course: routing,
           entry: from,
           exit,

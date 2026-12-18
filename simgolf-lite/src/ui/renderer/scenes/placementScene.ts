@@ -9,9 +9,10 @@ import { getPropFrame } from "../../../render/atlas";
 import { terrainColor } from "../../../accessibility/terrainPalettes";
 import { treeBeds } from "../../../game/geometry/treeFootprint";
 import { frontCorner, placeObject } from "../../../game/render/objectPlacement";
-import { placementFeedback, type PlacementFeedback } from "../../../game/render/placementFeedback";
+import { placementFeedback, placementRewardTiles, placementRewardFrame, type PlacementFeedback } from "../../../game/render/placementFeedback";
 import { TILE_W, tileCenterIso, tileDiamondCorners, worldToIso } from "../../../game/render/iso";
 import type { Point } from "../../../game/models/types";
+import { decorationLift, naturalFootLip } from "./propGround";
 import { firstFairwayPropScale } from "./firstFairwayProps";
 import type { OverlaysDiagnosticsLayers, OverlayTickInput } from "./overlaysDiagnosticsScene";
 
@@ -33,20 +34,26 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
   let quote: PlacementFeedback | null = null;
   let wizard: { label: string; valid: boolean } | null = null;
   let treeLie = false;
+  let shrubLie = false;
   let previousPlacement: OverlayTickInput["placement"];
   const redraw = (input: OverlayTickInput, tile: Point | null) => {
     footprint.clear();
     deck.clear();
     wizard = null;
-    treeLie = Boolean(tile && input.course.tiles[tile.y * input.course.width + tile.x] === "fairway"
-      && treeBeds(input.course).has(tile.y * input.course.width + tile.x));
+    const bed = tile && treeBeds(input.course).get(tile.y * input.course.width + tile.x);
+    treeLie = !!bed;
+    shrubLie = !!bed?.shrub;
     if (tile && input.placement?.tool.kind === "hole") {
       const { tool, multiplier, cash } = input.placement;
       const { x, y } = tile;
       const course = input.course;
       const site = markerSiteIssue(course, tile);
       if (site) wizard = { label: site, valid: false };
-      else if (tool.tee) {
+      else if (tool.tee && x === tool.tee.x && y === tool.tee.y) {
+        // The pointer is still resting on the just-placed tee. Prompt the
+        // next action here. A second click still runs the normal validation.
+        wizard = { label: t("designStudio.aim"), valid: true };
+      } else if (tool.tee) {
         const plan = holePlacement(course, tool.index, tool.tee, tile, multiplier, cash);
         const yards = Math.round(Math.hypot(x - tool.tee.x, y - tool.tee.y) * course.yardsPerTile);
         if (plan.error !== null) wizard = { label: plan.error, valid: false };
@@ -63,7 +70,7 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
       const height = input.surfaceHeightAt(x + .5, y + .5);
       const ring = tileDiamondCorners(x, y, height, input.rotation);
       footprint.poly(ring.flatMap(p => [p.x, p.y])).fill({ color, alpha: .65 }).stroke({ color, width: 2 });
-      if (tool.tee) {
+      if (tool.tee && (tool.tee.x !== x || tool.tee.y !== y)) {
         const c = tileCenterIso(x, y, height, input.rotation);
         footprint.moveTo(c.x, c.y).lineTo(c.x, c.y - 25).stroke({ width: 2, color: 0xffffff });
         footprint.poly([c.x, c.y - 25, c.x + 14, c.y - 21, c.x, c.y - 16]).fill({ color: 0xd54633 });
@@ -76,7 +83,10 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
     const tool = input.placement.tool;
     const color = valid ? 0xf7e7a2 : 0xff907b;
     const corner = frontCorner(fp, input.rotation);
-    const location = quote.treeBed
+    const site = input.course.tiles[fp.y * input.course.width + fp.x];
+    const stone = tool.kind === "nature" && tool.item.type === "rock"
+      && (site === "fairway" || site === "rough" || site === "deep_rough");
+    const location = quote.treeBed || stone
       ? tileCenterIso(fp.x, fp.y, input.surfaceHeightAt(fp.x + .5, fp.y + .5), input.rotation)
       : placeObject(fp, quote.grade ?? input.surfaceHeightAt(corner.x, corner.y), input.rotation).position;
     if (quote.treeBed) {
@@ -119,12 +129,17 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
     const scale = width * TILE_W / texture.width * (tree ? firstFairwayPropScale(tool.item.type) : 1);
     prop.scale.set((flip ? -1 : 1) * scale, scale);
     prop.anchor.set(anchor[0], anchor[1]);
-    prop.position.set(location.x, location.y);
+    const lift = tool.kind === "decor" ? decorationLift(tool.item.kind) : 0;
+    const lip = quote.treeBed?.shrub || stone ? naturalFootLip(texture.width * scale) : 0;
+    prop.position.set(location.x, location.y + lip - lift);
     prop.tint = valid ? 0xffffff : 0xff8875;
     prop.alpha = valid ? .7 : .48;
     prop.visible = true;
   };
-  let lastReceipt = -1;
+  let lastReceipt: OverlayTickInput["placed"];
+  let rewardTiles: readonly Point[] = [];
+  let rewardVisible = false;
+  puff.label = "placement-ground-reward";
   return {
     tick(input: OverlayTickInput, tile: Point | null, dirty: boolean) {
       if (dirty || previousPlacement !== input.placement) {
@@ -135,7 +150,7 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
       const age = receipt ? performance.now() - receipt.at : Infinity;
       const settled = receipt && age >= 0 && age < 940 ? receipt : null;
       const stillOnItem = !tile || (tile.x === settled?.x && tile.y === settled?.y);
-      const paid = settled && (stillOnItem || !quote) ? settled : null;
+      const paid = settled && settled.kind !== "markers" && (stillOnItem || !quote) ? settled : null;
       const hover = input.paintHover;
       const brush = input.terrainStrokePreview ?? (hover && tile && hover.tile.x === tile.x && hover.tile.y === tile.y
         && hover.preview.changedCount > 0 ? hover.preview : null);
@@ -152,7 +167,7 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
         const priceWithDistance = near
           ? priceText + " · " + t("treeSiting.distance", { yards: near.yards, hole: near.holeNumber })
           : priceText;
-        const text = wizard ? wizard.label : inspectLie ? t("treeSiting.roughLie")
+        const text = wizard ? wizard.label : inspectLie ? t(shrubLie ? "treeSiting.shrubLie" : "treeSiting.roughLie")
           : !paid && quote?.treeBed ? `${priceWithDistance}\n${t("treeSiting.roughPreview")}` : priceWithDistance;
         if (label.text !== text) label.text = text;
         label.tint = valid ? 0xffffff : 0xff9990;
@@ -166,19 +181,53 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
         label.position.set(x, y - rise);
       }
       label.visible = !!point;
-      if (settled && age < 430 && !input.reducedMotion && input.animationsEnabled) {
-        const center = tileCenterIso(settled.x, settled.y, input.surfaceHeightAt(settled.x+.5, settled.y+.5), input.rotation);
-        const t = age/430;
-        puff.clear();
-        puff.ellipse(center.x, center.y, 15 + t*21, 7 + t*10).stroke({ width: 2.4*(1-t), color: 0xffefbb, alpha: .9*(1-t) });
-        for (let i = 0; i < 7; i++) {
-          const a = i*2*Math.PI/7;
-          const radius = 12 + (14+i%3*3)*t;
-          puff.circle(center.x+Math.cos(a)*radius, center.y+Math.sin(a)*radius*.45-30*t*(1-t), 2.4*(1-t))
-            .fill({ color: i%2 ? 0xffe7a8 : 0xe8efb8, alpha: 1-t });
+      if (receipt !== lastReceipt) {
+        rewardTiles = receipt ? placementRewardTiles(receipt) : [];
+        lastReceipt = receipt;
+      }
+      const animated = !input.reducedMotion && input.animationsEnabled !== false;
+      const reward = receipt && placementRewardFrame(age, animated);
+      if (reward || rewardVisible) puff.clear();
+      rewardVisible = !!reward;
+      if (reward) {
+        const { progress, alpha } = reward;
+        // Settle light into the actual changed ground, including the whole drag.
+        // Sampling is bounded and cached; this never reads pricing or modifies land.
+        for (let i = 0; i < rewardTiles.length; i++) {
+          const tile = rewardTiles[i];
+          const height = input.surfaceHeightAt(tile.x + .5, tile.y + .5);
+          const ring = tileDiamondCorners(tile.x, tile.y, height, input.rotation);
+          puff.poly(ring.flatMap(p => [p.x, p.y]))
+            .fill({ color: 0xe4f4ba, alpha })
+            .stroke({ color: 0xf6e6ad, width: 1.2, alpha: alpha * 1.7 });
+          if (animated && i % 3 === 0) {
+            const center = tileCenterIso(tile.x, tile.y, height, input.rotation);
+            const phase = i * 2.39996;
+            const spread = 5 + progress * 15;
+            // Seed-like flecks lift briefly then settle, without obscuring the prop.
+            const lift = 14 * Math.sin(progress * Math.PI);
+            puff.ellipse(center.x + Math.cos(phase) * spread,
+              center.y + Math.sin(phase) * spread * .45 - lift,
+              2 * (1 - progress) + .5, 1.1)
+              .fill({ color: i % 2 ? 0xf4df9b : 0xe5edbd, alpha: alpha * 2 });
+          }
         }
-        lastReceipt = settled.at;
-      } else if (lastReceipt >= 0) { puff.clear(); lastReceipt = -1; }
+        if (animated && receipt && receipt.kind === "landscape") {
+          const center = tileCenterIso(receipt.x, receipt.y,
+            input.surfaceHeightAt(receipt.x + .5, receipt.y + .5), input.rotation);
+          // The back of a full ring cuts across the trunk. Keep the glint
+          // on the near ground, open around the newly planted object.
+          const radius = 15 + progress * 21;
+          for (let step = 0; step <= 16; step++) {
+            const angle = Math.PI * (step / 12 - 1 / 6);
+            const x = center.x + Math.cos(angle) * radius;
+            const y = center.y + Math.sin(angle) * radius * .48;
+            if (!step) puff.moveTo(x, y);
+            else puff.lineTo(x, y);
+          }
+          puff.stroke({ width: 2 * (1 - progress), color: 0xffefbb, alpha: alpha * 2 });
+        }
+      }
     },
     destroy() { root.destroy({ children: true }); label.destroy(); },
   };

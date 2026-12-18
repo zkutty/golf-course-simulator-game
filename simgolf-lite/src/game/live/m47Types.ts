@@ -127,6 +127,8 @@ export interface HoleReaction {
   holeId: string;
   expectedScore: number;
   actualScore: number;
+  /** The last stroke was conceded in ordinary public play. */
+  gimme?: true;
   satisfaction: number;
   outcome: "delighted" | "pleased" | "neutral" | "frustrated" | "unfair";
   facts: StrategyFact[];

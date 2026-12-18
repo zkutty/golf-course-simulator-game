@@ -4,6 +4,7 @@ import type { Golfer, GolferRenderData, Segment } from "./types";
 import { findWalkPath, walkPathAuthority } from "./walkPath";
 import { ISO_ROTATIONS, worldToIso } from "../render/iso";
 import { GOLFER_DISPLAY_W, GOLFER_FRAME_H, GOLFER_FRAME_W } from "../render/golferSprites";
+import { needsCompanyQueue } from "./pathCompany";
 import { separateSharedWalkers } from "./sharedWalkers";
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -57,6 +58,15 @@ function fixture(kind: "bridge" | "winding" | "open" | "diagonal", holeIndex = 0
 }
 
 describe("continuous walking company", () => {
+  it("rechecks a shared opening walk when the party size or the bank changes", () => {
+    const { course, golfers } = fixture("open");
+    expect(needsCompanyQueue(course, golfers[0], 4)).toBe(false);
+    expect(needsCompanyQueue(course, golfers[1], 4)).toBe(false);
+    course.tiles = course.tiles.map((tile, i) => i === 13 * course.width + 13 ? "water" : tile);
+    expect(needsCompanyQueue(course, golfers[2], 4)).toBe(true);
+    expect(needsCompanyQueue(course, golfers[3], 2)).toBe(false);
+    expect(needsCompanyQueue(course, golfers[0], 4)).toBe(true);
+  });
   it.each([0, -1])("crosses an actual routed bridge single file, including gate walks (%s)", hole => {
     const f = fixture("bridge", hole);
     const rows = f.sample(10);

@@ -206,6 +206,8 @@ export interface Hole {
   /** Authoritative M23 marker collections. Legacy tee/green aliases remain
    * mirrored to Member/A while older fixtures and integrations transition. */
   teeBoxes?: Partial<Record<TeeSet, Point | null>>;
+  /** Ground displaced by each tee, scoped to the exact position where it was built. */
+  teeGround?: Partial<Record<TeeSet, Point & { terrain: Terrain }>>;
   pinPositions?: Partial<Record<PinRotation, Point | null>>;
   tee: Point | null;
   green: Point | null;
@@ -348,6 +350,8 @@ export interface BuildingSiteGradeRecordV1 {
   earthworkCost: number;
   foundationCost: number;
   totalSiteCost: number;
+  /** Relative offsets survive a course resize. Missing on pre-restoration saves. */
+  originalGrade?: Array<{ dx: number; dy: number; before: number; after: number; terrain: Terrain }>;
 }
 
 // Multi-tile structure anchored at its top-left footprint tile; footprint

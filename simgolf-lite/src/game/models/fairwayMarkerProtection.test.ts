@@ -99,7 +99,16 @@ describe("fairway marker protection", () => {
     expect(applyAction(before, { type: "PAINT_TILES", tiles: [pin, tee].map((point) => ({ ...point, terrain: "fairway" })) })).toEqual(before);
   });
 
-  it.each<Terrain>(["rough", "green", "tee", "sand", "water"])("preserves explicit %s terrain replacement semantics", (terrain) => {
+  it.each<Terrain>(["water", "wetland"])("rejects the whole %s stroke across a marker", terrain => {
+    const before = fixture();
+    const points = [{ x: 54, y: 36 }, pin, tee];
+    expect(previewTerrainStroke(before.course, points, terrain, before.world.cash, 1, 100).blockedBySite).toBe(true);
+    const after = applyAction(before, { type: "PAINT_TILES", tiles: points.map(point => ({ ...point, terrain })) });
+    expect(after.course).toBe(before.course);
+    expect(after.world.cash).toBe(before.world.cash);
+  });
+
+  it.each<Terrain>(["rough", "green", "tee", "sand"])("preserves explicit %s terrain replacement semantics", (terrain) => {
     const before = fixture();
     const quote = previewTerrainStroke(before.course, [pin, tee], terrain, before.world.cash, 1, 100);
     expect(quote.excluded.protected).toBe(0);

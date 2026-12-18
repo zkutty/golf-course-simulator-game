@@ -1,5 +1,6 @@
 import type { indexGolferOcclusion } from "../../../game/render/golferOcclusion";
 import { drawFlowerBed, flowerBedArt, type BedArt } from "../../../game/render/flowerBedArt";
+import { decorationLift, propGround } from "./propGround";
 import { drawCrossing } from "./timberCrossing";
 import * as PIXI from "pixi.js";
 import { getBiomeDefinition } from "../../../game/models/biomes";
@@ -125,6 +126,7 @@ export function createStructuresPropsSceneSystem(
     clear();
     try {
       const course = snapshot.course;
+      const ground = propGround(snapshot);
       const theme = getBiomeDefinition(course.theme).key;
       const firstFairway = snapshot.firstFairway && theme === "parkland";
       for (const building of course.buildings ?? []) {
@@ -147,34 +149,45 @@ export function createStructuresPropsSceneSystem(
         sprite.zIndex = presentation.zIndex;
         sprite.eventMode = "none";
 
-        if (firstFairway) {
-          // Project the existing foundation under fixed NW light. A generic
-          // oval leaves a detached dark crescent below the clubhouse steps.
-          for (const offset of [9, 4]) {
-            shadow.poly(presentation.lower.flatMap((point) => [point.x + offset, point.y + offset * 0.56]));
-            shadow.fill({ color: 0x1c291f, alpha: offset === 9 ? 0.21 : 0.3 });
-          }
-        } else {
-          shadow.ellipse(0, 0, spec.w * TILE_W * 0.38, spec.d * TILE_H * 0.42);
-          shadow.fill({ color: 0x000000, alpha: presentation.palette.shadowAlpha });
-          shadow.position.set(presentation.anchor.x + 4, presentation.anchor.y - TILE_H / 2 + 3);
+        // Cast from the plinth itself. An ellipse below a tall billboard
+        // leaves a dark crescent floating out in front of the entry walk.
+        for (const offset of [9, 4]) {
+          shadow.poly(presentation.lower.flatMap((point) => [point.x + offset, point.y + offset * .56]));
+          shadow.fill({ color: 0x1c291f, alpha: presentation.palette.shadowAlpha * (offset === 9 ? .9 : 1.35) });
         }
         shadow.eventMode = "none";
         terrainDecals.addChild(shadow);
 
         const polygon = (points: readonly { x: number; y: number }[]) => points.flatMap((point) => [point.x, point.y]);
-        foundation.poly(polygon([...presentation.top, ...presentation.lower.slice().reverse()]));
-        foundation.fill({ color: presentation.palette.plinth, alpha: snapshot.graphicsQuality === "low" ? 0.82 : 0.95 });
-        foundation.poly(polygon(presentation.top));
-        foundation.stroke({ color: presentation.palette.edge, width: snapshot.graphicsQuality === "high" ? 2 : 1, alpha: 0.92 });
+        const { top, lower, palette } = presentation;
+        for (const [i, start] of top.entries()) {
+          const j = (i + 1) % top.length;
+          const end = top[j];
+          if (end.x > start.x) continue;
+          foundation.poly(polygon([start, end, lower[j], lower[i]]));
+          foundation.fill({ color: end.y > start.y ? palette.edge : palette.plinth, alpha: .98 });
+        }
+        foundation.poly(polygon(top));
+        foundation.fill({ color: palette.entrance, alpha: .95 });
+        foundation.stroke({ color: palette.edge, width: 1.25, alpha: .86 });
+        if (snapshot.graphicsQuality !== "low") {
+          for (let step = .37; step < spec.w; step += .38) {
+            for (const [a,b] of [[0,1],[1,2]]) {
+              const v = top[(b+1)%4];
+              const x = top[a].x + (top[b].x-top[a].x)*step/spec.w;
+              const y = top[a].y + (top[b].y-top[a].y)*step/spec.w;
+              foundation.moveTo(x,y);
+              foundation.lineTo(x + v.x-top[b].x, y + v.y-top[b].y);
+              foundation.stroke({ color: palette.edge, width: .7, alpha: .54 });
+            }
+          }
+        }
         for (const edge of presentation.retaining) {
           foundation.moveTo(edge.from.x, edge.from.y);
           foundation.lineTo(edge.to.x, edge.to.y);
           foundation.stroke({ color: edge.kind === "fill" ? presentation.palette.edge : 0x4f463d, width: Math.min(4, 1 + edge.magnitude / 2), alpha: 0.9 });
         }
-        const entranceSize = snapshot.graphicsQuality === "high" ? 5 : 4;
-        foundation.rect(presentation.entrance.x - entranceSize / 2, presentation.entrance.y - entranceSize / 3, entranceSize, entranceSize / 1.5);
-        foundation.fill({ color: presentation.palette.entrance, alpha: 0.95 });
+        ground.entrance(foundation, building, presentation.supportElevation);
         foundation.eventMode = "none";
         terrainDecals.addChild(foundation);
         objects.addChild(sprite);
@@ -220,10 +233,24 @@ export function createStructuresPropsSceneSystem(
           entries.push(entry);
           const shadow = entry.shadow = createGraphics();
           deck.eventMode = shadow.eventMode = "none";
+          ground.banks(shadow, tiles, decoration.kind === "boardwalk");
           drawCrossing(deck, decoration.kind, footprint, snapshot.rotation, snapshot.surfaceHeightAt, shadow);
           objects.addChild(deck);
           terrainDecals.addChild(shadow);
           continue;
+        }
+        if (decoration.kind === "fence") {
+          const links = ground.adjacent(decoration, "fence");
+          if (links.length) {
+            const rail = createGraphics();
+            const entry: StructuresPropsEntry = { sprite: rail, shadow: null, foundation: null };
+            entries.push(entry);
+            const contact = entry.shadow = createGraphics();
+            ground.fence(rail, contact, decoration, links);
+            objects.addChild(rail);
+            terrainDecals.addChild(contact);
+            continue;
+          }
         }
         const art = decoration.kind === "flower_bed"
           ? flowerBedArt(decoration.plantId, seasonalClimate, seasonal?.bloomAccent ?? 0)
@@ -243,7 +270,8 @@ export function createStructuresPropsSceneSystem(
         const shadow = createGraphics();
         entry.shadow = shadow;
         sprite.anchor.set(visual.anchor[0], visual.anchor[1]);
-        sprite.position.set(placement.position.x, placement.position.y);
+        const lift = decorationLift(decoration.kind);
+        sprite.position.set(placement.position.x, placement.position.y - lift);
         const logicalWidth = TILE_W * visual.scale;
         sprite.width = logicalWidth * (seasonal?.scaleX ?? 1);
         sprite.height = logicalWidth * texture.height / texture.width * (seasonal?.scaleY ?? 1);
@@ -255,6 +283,11 @@ export function createStructuresPropsSceneSystem(
         sprite.eventMode = "none";
         objects.addChild(sprite);
 
+        // The small furniture shadows follow the feet of the lifted billboards.
+        const inset = decoration.kind === "lamp" ? lift + 3 : decoration.kind === "bench" ? lift + 5
+          : firstFairway && !lift ? 8 : TILE_H / 2 - 2;
+        const origin = { x: placement.position.x + 3, y: placement.position.y - inset };
+        ground.furnish(shadow, decoration, origin);
         shadow.ellipse(
           0,
           0,
@@ -268,10 +301,7 @@ export function createStructuresPropsSceneSystem(
           shadow.ellipse(-3, 1, radius, radius * 0.36);
           shadow.fill({ color: 0x243025, alpha: 0.3 });
         }
-        // Keep the contact shadow under the feet of compact furniture.
-        const inset = decoration.kind === "lamp" ? 3 : decoration.kind === "bench" ? 5
-          : firstFairway ? 8 : TILE_H / 2 - 2;
-        shadow.position.set(placement.position.x + 3, placement.position.y - inset);
+        shadow.position.set(origin.x, origin.y);
         shadow.eventMode = "none";
         terrainDecals.addChild(shadow);
       }

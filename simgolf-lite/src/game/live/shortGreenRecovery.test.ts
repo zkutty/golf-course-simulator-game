@@ -525,3 +525,47 @@ it("compares softer deep-rough landings when nominal low chips hold but their sp
   expect(arrivals).toBeGreaterThanOrEqual(130);
   expect(arrivals).toBeGreaterThan(lowArrivals + 100);
 });
+
+describe("independent short-green decision trials", () => {
+  it("compares identical lies across skills without using future swing seeds", () => {
+    let held = 0, trials = 0;
+    for (const cross of [false, true]) for (const skill of [.25, .55, .85]) for (const lie of ["fairway", "rough"] as const) {
+      const args = fixture(lie);
+      if (cross) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        args.course.tiles[(10 + dy) * args.course.width + 16 + dx] = "green";
+      }
+      const capabilities = createGolferCapabilities({ personality: { ...personality, skill, consistency: skill }, seed: 551 });
+      const snapshot = liveCourseSnapshot({ ...args, capabilities, teeSet: "member", pinRotation: "A", modernShotModel: true });
+      const starts = cross
+        ? [{ x: 16.44, y: 8.8 }, { x: 18.2, y: 10.4 }, { x: 14.8, y: 10.3 }, { x: 16.3, y: 12.4 }, { x: 15.95, y: 9.8 }]
+        : [{ x: 16.44, y: 8.8 }, { x: 17.2, y: 10.4 }, { x: 14.8, y: 10.3 }, { x: 16.3, y: 11.4 }, { x: 16.356852, y: 9.940326 }];
+      for (const from of starts) {
+        expect(args.course.tiles[Math.floor(from.y) * args.course.width + Math.floor(from.x)]).toBe(lie);
+        const input = { ...args, capabilities, snapshot, from };
+        const selected = followUpIntent(input);
+        expect(selected.club).toBe("Chip");
+        const identity = followUpIntent({ ...input, capabilities: { ...capabilities, seed: 733 } });
+        expect(identity.target).toEqual(selected.target);
+        expect(identity.power).toBe(selected.power);
+        for (let seed = 8100; seed < 8140; seed++) {
+          const shotArgs = { ...input, holeId: args.hole.id!, seed };
+          const current = resolveLiveShot({ ...shotArgs, intent: selected });
+          held += Number(current.lieAfter === "green" || current.holed);
+          trials++;
+          expect(current.penaltyStrokes).toBe(0);
+        }
+      }
+    }
+    expect(trials).toBe(2400);
+    expect(held).toBeGreaterThanOrEqual(trials * .94);
+  });
+});
+
+it.each([100, 120])("uses a proportionate club for an open modern %i-yard rough approach", (yards) => {
+  const args = fixture("rough");
+  const from = { x: 16 - yards / 10, y: 10 };
+  const candidates = generateRecoveryCandidates({ ...args, from, sampleCount: 1 });
+  const direct = candidates.filter(candidate => Math.hypot(candidate.target.x - args.hole.green!.x, candidate.target.y - args.hole.green!.y) < .01);
+  expect(direct.length).toBeGreaterThan(0);
+  expect(direct.every(candidate => !["Driver", "3 Wood"].includes(candidate.club))).toBe(true);
+});
