@@ -17,6 +17,8 @@ test("ZK-687 recovery remains cozy, inspectable, and offers only evidenced takeo
   await page.getByRole("button", { name: "Quick Start" }).click();
   await expect.poll(() => page.evaluate(() => window.__coursecraftTest?.state().screen)).toBe("game");
   await skipTutorialIfOffered(page);
+  // Marker placement holds ordinary advice until the player leaves that tool.
+  await page.getByTestId("design-card-terrain-fairway").click();
   await page.evaluate(() => window.__coursecraftTest!.setZk687RecoveryFixture());
 
   const panel = page.getByTestId("seasons-legacy-panel");
