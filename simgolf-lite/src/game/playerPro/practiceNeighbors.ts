@@ -2,7 +2,7 @@ import { advanceExcursion, advanceVendors, beginExcursion, initializeVendors, ty
 import { drinkStroke, type NeighborService } from "./neighborLife";
 import { groupTimeParMinutes } from "../live/pace";
 import { normalizeOperations } from "../models/courseOperations";
-import { GAP, MAX_VISITS, validNeighbor } from "./neighborCursor";
+import { GAP, INVITATION_MS, MAX_VISITS, validNeighbor } from "./neighborCursor";
 import { legacyNeighborRoster, neighborRoster, type NeighborIdentity } from "./neighborRoster";
 import { stableGolferSeed } from "../live/capabilities";
 import type { RegularGolfer } from "../livingClub/types";
@@ -183,7 +183,10 @@ function advanceTurn(group: NeighborGroup, dt: number, groups: NeighborGroup[]) 
     const progress = trip.progress + dt / duration;
     if (progress >= 1) delete c.transferProgress;
     else c.transferProgress = progress;
-  } else if (c.waitMs > 0) c.waitMs = Math.max(0, c.waitMs - dt);
+  } else if (c.waitMs > 0) {
+    c.waitMs = Math.max(0, c.waitMs - dt);
+    if (c.waitMs <= GAP - INVITATION_MS) delete c.invitation;
+  }
   else if (c.turn === group.plan.shots.length) return;
   else if (c.phase >= 1) {
     const current = group.plan.shots[c.turn]!;

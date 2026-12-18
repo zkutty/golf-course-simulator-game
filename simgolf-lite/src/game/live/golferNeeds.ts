@@ -1,4 +1,5 @@
 import { mulberry32 } from "../../utils/rng";
+import { refreshmentDemand } from "./refreshmentDemand";
 import type { CourseOperations } from "../models/types";
 import type { Golfer, LiveState } from "./types";
 
@@ -82,14 +83,13 @@ function demand(needs: GolferNeeds, item: "snack" | "beer" | "refreshment") {
 
 /** Willingness to pay is independent of the remaining cash in a public wallet. */
 export function serviceBudget(needs: GolferNeeds, spendPropensity: number, item: "snack" | "beer" | "refreshment") {
-  // At a modest need, price-conscious guests often wait for the next stop.
+  if (item !== "snack") return refreshmentDemand(needs, spendPropensity, { seed: 0, beer: item === "beer" }).budget;
   return 3 + 12 * spendPropensity + demand(needs, item) / 20;
 }
 
 export function wantsRefreshment(needs: GolferNeeds, spendPropensity: number, beer = false, repeat = false): boolean {
-  // A previous drink should last beyond the next tee. A hot, slow round
-  // can still make a second stop worthwhile.
-  return demand(needs, beer ? "beer" : "refreshment") >= (repeat ? 54 : 38) - 16 * spendPropensity;
+  return refreshmentDemand(needs, spendPropensity, { seed: 0, beer,
+    ...(repeat && { minutesSinceDrink: 60 }) }).wants;
 }
 
 export function wantsSnack(needs: GolferNeeds, spendPropensity: number): boolean {

@@ -2,6 +2,7 @@ import { MAX_ESTATE_HOLES } from "../models/courseLayouts";
 import type { NeighborCursor } from "../models/playerProTypes";
 
 export const GAP = 5200;
+export const INVITATION_MS = 4000;
 export const MAX_VISITS = 100000;
 
 const fraction = (v: number) => Number.isFinite(v) && v >= 0 && v <= 1;
@@ -27,6 +28,10 @@ export function validNeighbor(cursor: NeighborCursor) {
       && (r.seat === 0 || r.seat === 1) && validClock(r.minute) && (r.item === "refreshment" || r.item === "beer")
       && (r.vendorName === undefined || validId(r.vendorName)))
     || new Set(cursor.drinks.map(r => `${r.leg}:${r.turn}:${r.seat}`)).size !== cursor.drinks.length)) return false;
+  const invite = cursor.invitation;
+  if (invite !== undefined && (!invite || !validId(invite.vendorId) || (invite.seat !== 0 && invite.seat !== 1)
+    || !["satisfied", "cost", "limit"].includes(invite.result) || detour !== undefined || slot === undefined
+    || transferProgress !== undefined || !cursor.turn || cursor.phase || !card?.length || cursor.waitMs <= GAP - INVITATION_MS)) return false;
   if (detour !== undefined) {
     if (!detour || !validClock(detour.elapsed) || detour.elapsed > 60000
       || (detour.vendorId !== undefined && !validId(detour.vendorId))

@@ -171,10 +171,10 @@ export function releaseVendor(state: LiveState, guestId: number) {
   for (const vendor of state.vendors ?? []) if (vendor.guestId === guestId) delete vendor.guestId;
 }
 
-export function reserveVendor(state: LiveState, course: Course, g: Golfer) {
+export function reserveVendor(state: LiveState, course: Course, g: Golfer, radius = SERVICE_RADIUS) {
   if (g.finished || g.tournamentId || vendorWaiting(state, g.id)) return;
   const nearby = state.vendors?.filter(v => v.courseId === g.courseId && v.guestId === undefined
-    && distance(v.pos, g.pos) <= SERVICE_RADIUS).sort((a, b) => distance(a.pos, g.pos) - distance(b.pos, g.pos));
+    && distance(v.pos, g.pos) <= Math.min(SERVICE_RADIUS, radius)).sort((a, b) => distance(a.pos, g.pos) - distance(b.pos, g.pos));
   if (!nearby?.length) return;
   const { isWalkable } = walkPathAuthority(course);
   for (const v of nearby) {
@@ -205,7 +205,8 @@ export function validVendors(state: Omit<LiveState, "walkCache">) {
     if (v.guestId !== undefined) {
       if (!Number.isSafeInteger(v.guestId) || guests.has(v.guestId)
         || !state.golfers.some(g => g.id === v.guestId && !g.finished && g.courseId === v.courseId
-          && g.detour?.kind === "cart" && g.detour.phase !== "return" && g.detour.vendorId === v.id)) return false;
+          && (g.detour?.kind === "cart" && g.detour.phase !== "return" && g.detour.vendorId === v.id
+            || g.vendorOffer?.vendorId === v.id))) return false;
       guests.add(v.guestId);
     }
   }

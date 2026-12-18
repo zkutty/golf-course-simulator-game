@@ -68,6 +68,7 @@ export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> 
 
 export interface SelectedGolferDetail {
   serviceHint?: ReturnType<typeof serviceHint>;
+  exchange?: { vendorId: string; name?: string; phase: "offer" | "reply" | "service" | "reaction" };
   trip?: import("../ui/courseEncounterNotes").ServiceTrip;
   needs?: import("../game/live/golferNeeds").GolferNeeds;
   snack?: import("../game/live/golferNeeds").SnackStop;
@@ -205,6 +206,12 @@ function buildSelected(
   if (live == null || id == null) return null;
   const g = live.golfers.find((x) => x.id === id);
   if (!g) return null;
+  const vendor = g.vendorOffer || g.detour?.kind === "cart" ? live.vendors?.find(v => v.guestId === g.id) : undefined;
+  const exchange = vendor && (g.vendorOffer || g.detour?.phase === "service") ? {
+    vendorId: vendor.id, name: vendor.name,
+    phase: g.vendorOffer ? g.refreshment?.hole === g.vendorOffer.hole ? "reply" : "offer"
+      : g.detour?.refused ? "reply" : g.detour && g.detour.elapsed >= g.detour.pause / 2 ? "reaction" : "service",
+  } as const : undefined;
   return {
     id: g.id,
     personId: g.personId,
@@ -217,12 +224,13 @@ function buildSelected(
     mood: g.mood,
     thought: g.thought,
     needs: g.needs,
+    exchange,
     trip: g.detour && { kind: g.detour.kind, phase: g.detour.phase, midHole: !!g.detour.midHole,
-      attendant: live.vendors?.find(v => v.guestId === g.id)?.name },
+      attendant: vendor?.name },
     serviceHint: !g.finished && !g.tournamentId && g.courseId ? serviceHint(g.needs,
       live.operationsByCourse?.[g.courseId]?.beverage,
       (live.beverageCoverageByCourse?.[g.courseId] ?? 0) > 0,
-      g.refreshment?.hole === g.scoredHoles && (g.refreshment.result === "cost" || g.refreshment.result === "limit")
+      g.refreshment && (g.refreshment.hole === g.scoredHoles || g.refreshment.shotNumber && g.refreshment.hole === g.scoredHoles + 1) && (g.refreshment.result === "cost" || g.refreshment.result === "limit")
         && (g.lastRefreshmentAt ?? -1) < g.refreshment.minute ? g.refreshment.result : undefined) : undefined,
     snack: g.snack,
     remark: courseRemark(g, live.dayMinute),

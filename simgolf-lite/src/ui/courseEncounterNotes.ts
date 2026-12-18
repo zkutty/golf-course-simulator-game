@@ -1,3 +1,4 @@
+import { vendorStyle } from "../game/live/vendorRapport";
 import type { Translator } from "../i18n/context";
 import { translateCurrent as t } from "../i18n/core";
 import { formatCurrency } from "../i18n/format";
@@ -11,11 +12,16 @@ export function refreshmentNote(stop: Refreshment): string {
   const receipt = t(`live.cart.${stop.result}`, {
     guest: stop.guest, hole: stop.hole, item: t(`live.cart.${stop.item}`), amount: formatCurrency(stop.amount),
   });
-  if (stop.result !== "served") return receipt;
+  if (stop.result !== "served") return stop.vendorName
+    ? t("golfer.vendor.passed", { note: receipt, name: stop.vendorName }) : receipt;
   const detail = stop.shotNumber == null ? receipt
     : [stop.guest, t("practice.people.event", { hole: stop.hole, shot: stop.shotNumber }),
       t(`live.cart.${stop.item}`), formatCurrency(stop.amount)].join(" · ");
-  return stop.vendorName ? t("golfer.vendor.memory", { note: detail, name: stop.vendorName }) : detail;
+  const name = stop.vendorName || t("golfer.vendor.role");
+  const lines = [stop.vendorName ? t("golfer.vendor.memory", { note: detail, name }) : detail];
+  if (stop.tip) lines.push(t("golfer.vendor.tip", { amount: formatCurrency(stop.tip), name }));
+  if (stop.reaction) lines.push("“" + t(`golfer.vendor.${stop.reaction}`) + "”");
+  return lines.join(" · ");
 }
 
 /** A passing employee never speaks for an unrelated golfer. Only a reserved
@@ -25,6 +31,28 @@ export function vendorSpeech(name: string | undefined, guest: string, phase: "ou
   const offer = (["golfer.vendor.cold", "golfer.vendor.water", "golfer.vendor.break"] as const)[sequence % 3]!;
   return { name: name?.trim() || translate("golfer.vendor.role"),
     text: phase === "service" ? translate("golfer.vendor.hand", { guest }) : translate(offer) };
+}
+
+export function vendorExchange(id: string, name: string | undefined, guest: string, sequence: number,
+  phase: "offer" | "reply" | "service" | "reaction", translate: Translator,
+  receipt?: Pick<Refreshment, "reaction" | "result" | "tip">) {
+  const veteran = vendorStyle(id) === "oldTimer";
+  if (phase === "reply") {
+    const reason = receipt?.result;
+    const joke = veteran && !!receipt?.reaction;
+    const key = reason === "cost" ? (joke ? "dryCost" : "cost")
+      : reason === "limit" ? (joke ? "dryLimit" : "limit") : joke ? "dryPass" : "satisfied";
+    return { name: guest, text: translate(`golfer.vendor.${key}`) };
+  }
+  if (phase === "reaction") {
+    return { name: guest, text: receipt?.reaction ? translate(`golfer.vendor.${receipt.reaction}`)
+      : translate(receipt?.tip ? "golfer.vendor.cool" : "practice.life.refreshment") };
+  }
+  const line = vendorSpeech(name, guest, phase === "service" ? "service" : "outbound", sequence, translate);
+  if (!veteran) return line;
+  if (phase === "service" && receipt?.reaction === "doubleTake") return { ...line, text: translate("golfer.vendor.dry") };
+  const keys = phase === "offer" ? ["ice", "knees", "retire"] as const : ["dry", "vintage", "caddie"] as const;
+  return { ...line, text: translate(`golfer.vendor.${keys[sequence % keys.length]!}`) };
 }
 
 export function sharedShotNote(shot: SharedShot): string {

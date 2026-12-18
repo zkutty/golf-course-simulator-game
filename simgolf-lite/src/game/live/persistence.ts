@@ -1,5 +1,5 @@
 import { validVendors } from "./vendorPatrol";
-import { validDetour } from "./refreshmentDetour";
+import { validDetour, validVendorOffer } from "./refreshmentDetour";
 import { initialNeeds, validNeeds, validSnackStop } from "./golferNeeds";
 import { validSharedShot, validRefreshment, validReturningPersonality } from "./courseEncounters";
 import { validVisitReceipts } from "./visitReceipts";
@@ -354,7 +354,7 @@ export function snapshotLiveSimulation(args: {
 /** A paid memory must have its own guest's sale, even after the short list of
  * recent service offers has rolled over. The transaction log spans the day. */
 function validServiceEvidence(g: Golfer, state: Omit<LiveState, "walkCache">) {
-  if (!validDetour(g, state)) return false;
+  if (!validDetour(g, state) || !validVendorOffer(g, state)) return false;
   if ((g.needsUpdatedAt ?? 0) > state.dayMinute || (g.needRemark?.minute ?? 0) > state.dayMinute) return false;
   const sales = state.concessionTransactions;
   for (const stop of [g.snack, g.lastDrink]) {

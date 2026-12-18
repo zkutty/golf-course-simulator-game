@@ -1,8 +1,9 @@
 import { buildingEntranceCandidates } from "../models/buildings";
 import type { Building, Point } from "../models/types";
+import { cartPassDue } from "../live/golferNeeds";
 import { isStaffOnDuty } from "../live/pace";
 import { patrolLength, patrolRoute, samplePatrol } from "../live/vendorPatrol";
-import { findWalkPath, walkPathAuthority } from "../live/walkPath";
+import { findWalkPath, findWalkPathCells, walkPathAuthority } from "../live/walkPath";
 import type { NeighborScore, NeighborServiceWalk } from "../models/playerProTypes";
 import { openingStrokeTiming, projectOpeningTurn } from "../onboarding/openingDemo";
 import { stationFeet } from "../render/openingGolfers";
@@ -88,6 +89,15 @@ export function initializeVendors(groups: NeighborGroup[]) {
     }
   }
   if (cursor.patrol) service.patrolMinute = cursor.patrol.elapsed / STAFF_MINUTE;
+  for (const group of groups) {
+    const invite = group.cursor.invitation;
+    if (!invite) continue;
+    const row = group.cursor.card!.at(-1)!;
+    const vendor = practiceVendors(groups).find(v => v.id === invite.vendorId);
+    if (!vendor || groups.some(g => g.excursion?.vendorId === invite.vendorId
+      || g !== group && g.cursor.invitation?.vendorId === invite.vendorId)
+      || !row.stops || declineAtGreen(group, vendor, row.stops, invite.seat) !== invite.result) return false;
+  }
   return true;
 }
 
@@ -149,7 +159,7 @@ export function advanceVendors(groups: NeighborGroup[], dt: number) {
   first.service.patrolMinute = elapsed / STAFF_MINUTE;
   first.cursor.patrol = { elapsed, walkers: old.walkers.map((w, i) => {
     if (!isStaffOnDuty(first.service.attendants[i]!, elapsed / STAFF_MINUTE)
-      || groups.some(g => g.excursion?.vendorId === w.id)) return w;
+      || groups.some(g => g.excursion?.vendorId === w.id || g.cursor.invitation?.vendorId === w.id)) return w;
     return { id: w.id, distance: w.distance + dt * VENDOR_SPEED };
   }) };
 }
@@ -161,7 +171,7 @@ export function practiceVendors(groups: NeighborGroup[]): PracticeVendor[] {
   if (!first || !state || !path) return [];
   return state.walkers.flatMap((w, i) => {
     const staff = first.service.attendants[i]!;
-    const order = groups.find(g => g.excursion?.vendorId === w.id);
+    const order = groups.find(g => g.excursion?.vendorId === w.id || g.cursor.invitation?.vendorId === w.id);
     if (!order && !isStaffOnDuty(staff, first.service.patrolMinute ?? state.elapsed / STAFF_MINUTE)) return [];
     const pos = samplePatrol(path, w.distance);
     if (!pos) return [];
@@ -216,6 +226,29 @@ function routeTo(group: NeighborGroup, from: Point, target: Point, counter: Buil
   }
 }
 
+/** No extra pause or invented receipt. The employee must be close enough to
+ * speak to this particular golfer and have an unobstructed short approach. */
+function declineAtGreen(group: NeighborGroup, vendor: PracticeVendor, stops: Seats, seat: number) {
+  const c = group.cursor, pair = group.plan.shots.at(-1)?.pair;
+  const menu = group.service.operations.beverage;
+  if (!pair || c.turn !== group.plan.shots.length || menu.menu === "off"
+    || !cartPassDue(c.card!.length, group.route.length, menu.passes)
+    || stops.some(stop => stop === "snack" || stop === "beer" || stop === "refreshment")
+    || c.drinks?.some(r => r.holeId === c.holeId && r.seat === seat)) return;
+  const feet = stationFeet(pair.end, pair.pin, { rotation: 0, surfaceHeightAt: () => 0,
+    walkable: walkPathAuthority(group.course).isWalkable });
+  const from = feet[seat]!;
+  if (distance(vendor, from) > 3) return;
+  const path = findWalkPathCells(group.course, from, vendor, 32);
+  if (!path || path.length > 5) return;
+  const stop = stops[seat];
+  // A price complaint about the nearby snack bar is not a cart refusal.
+  if (stop === "expensive" && group.course.buildings?.some(b => b.type === "snack_bar"
+    && distance({ x: b.x + .5, y: b.y + .5 }, pair.pin) <= 5)) return;
+  if (stop === "thirsty" || stop === "hungry") return;
+  return stop === "expensive" ? "cost" : stop === "limit" ? "limit" : "satisfied";
+}
+
 /** Commit the walk only at a settled break. A guest can skip a visit
  * independently, and a missed or blocked patrol gives neither a sip nor relief. */
 export function beginExcursion(group: NeighborGroup, groups: NeighborGroup[], midHole = false) {
@@ -226,7 +259,18 @@ export function beginExcursion(group: NeighborGroup, groups: NeighborGroup[], mi
     ? [neighborDrinkChoice(group, 0, marker) ?? null, neighborDrinkChoice(group, 1, marker) ?? null]
     : [neighborChoice(group, 0) ?? null, neighborChoice(group, 1) ?? null];
   if (!options.some(m => m === "snack" || m === "refreshment" || m === "beer")) {
-    if (!midHole && !saved && group.service.patrolMinute !== undefined) record(group, options);
+    if (!midHole && !saved && group.service.patrolMinute !== undefined) {
+      record(group, options);
+      for (const vendor of practiceVendors(groups).filter(v => v.moving)) {
+        for (const seat of [0, 1]) {
+          const result = declineAtGreen(group, vendor, options, seat);
+          if (result) {
+            c.invitation = { vendorId: vendor.id, seat, result };
+            return false;
+          }
+        }
+      }
+    }
     return false;
   }
   const pair = (midHole ? group.plan.shots[c.turn] : group.plan.shots.at(-1))?.pair;

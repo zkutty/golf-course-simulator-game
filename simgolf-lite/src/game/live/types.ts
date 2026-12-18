@@ -71,6 +71,7 @@ export type GolferArchetypeName =
 
 export interface Golfer {
   detour?: import("./refreshmentDetour").RefreshmentDetour;
+  vendorOffer?: import("./refreshmentDetour").VendorOffer;
   /** A partner may finish the current hole and walk on before waiting at the tee. */
   serviceWait?: { hole: number; remaining: number };
   needs?: import("./golferNeeds").GolferNeeds;
@@ -315,6 +316,13 @@ export interface RoundReactions {
 // Minimal per-golfer data the renderer needs each frame. Read from a ref so
 // the canvas never triggers React re-renders.
 export interface GolferRenderData {
+  vendorOffer?: {
+    phase: "offer" | "reply";
+    progress: number;
+    result?: "satisfied" | "cost" | "limit";
+    vendorName?: string;
+  };
+  refreshment?: import("./courseEncounters").Refreshment;
   detour?: "outbound" | "service" | "return";
   detourKind?: "cart" | "snack";
   vendorId?: string;

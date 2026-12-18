@@ -1,12 +1,13 @@
+import { refreshmentDemand } from "../live/refreshmentDemand";
 import { stableGolferSeed } from "../live/capabilities";
-import { advanceNeeds, cartPassDue, initialNeeds, relieveNeeds, serviceBudget, serviceHint, wantsRefreshment, wantsSnack } from "../live/golferNeeds";
+import { advanceNeeds, cartPassDue, initialNeeds, relieveNeeds, serviceBudget, serviceHint, wantsSnack } from "../live/golferNeeds";
 import { groupTimeParMinutes, isStaffOnDuty } from "../live/pace";
 import type { CourseOperations, StaffMember } from "../models/types";
 import { BUILDING_SPECS } from "../models/buildings";
 import type { OpeningPlaybackFrame, OpeningShotMarker } from "../onboarding/openingDemo";
 import type { NeighborStop } from "../models/playerProTypes";
 import type { NeighborGroup } from "./practiceNeighbors";
-import { GAP } from "./neighborCursor";
+import { GAP, INVITATION_MS } from "./neighborCursor";
 
 export interface NeighborService {
   courseId: string;
@@ -71,10 +72,12 @@ export function neighborDrinkChoice(group: NeighborGroup, seat: number, frame: O
   const { beverage: cart } = group.service.operations;
   const guest = group.roster[seat]!;
   const beer = cart.menu === "beer_wine" && guest.archetype !== "junior";
+  const demand = refreshmentDemand(needs, guest.personality.spendPropensity, {
+    seed: stableGolferSeed(guest.id, group.route[0]!.seed), minutesSinceDrink: minute - lastDrink, beer,
+  });
   if (cart.menu === "off" || !cartPassDue(group.cursor.card!.length + 1, group.route.length, cart.passes)
-    || minute - lastDrink < 28 || !wantsRefreshment(needs, guest.personality.spendPropensity, beer, Number.isFinite(lastDrink))) return;
+    || !demand.wants || cart.price > demand.budget || (beer && drinks >= cart.alcoholLimit)) return;
   const item = beer ? "beer" : "refreshment";
-  if (cart.price > serviceBudget(needs, guest.personality.spendPropensity, item) || (beer && drinks >= cart.alcoholLimit)) return;
   return item;
 }
 
@@ -86,7 +89,8 @@ function readNeeds(group: NeighborGroup, seat: number, frame?: OpeningPlaybackFr
   const minutePerHole = groupTimeParMinutes(route.length, 2, operations) / route.length;
   const cart = operations.beverage;
   const stops: Moment[] = [];
-  let needs = initialNeeds(stableGolferSeed(guest.id, route[0]!.seed));
+  const seed = stableGolferSeed(guest.id, route[0]!.seed);
+  let needs = initialNeeds(seed);
   let drinks = 0, lastDrink = -Infinity;
   const card = cursor.card ?? [];
   let greenChoice: Stop | undefined;
@@ -111,16 +115,17 @@ function readNeeds(group: NeighborGroup, seat: number, frame?: OpeningPlaybackFr
     const counter = group.course.buildings?.find(b => b.type === "snack_bar"
       && Math.hypot(b.x + .5 - pin.x, b.y + .5 - pin.y) <= 5);
     const beer = cart.menu === "beer_wine" && guest.archetype !== "junior";
+    const demand = refreshmentDemand(needs, spend, { seed, minutesSinceDrink: minute - lastDrink, beer });
     let kind: Stop | undefined;
     if (counter && wantsSnack(needs, spend)) {
       kind = (counter.price ?? BUILDING_SPECS.snack_bar.defaultPrice!) <= serviceBudget(needs, spend, "snack") ? "snack" : "expensive";
     } else if (cart.menu !== "off" && cartPassDue(leg, route.length, cart.passes)
-      && minute - lastDrink >= 28 && wantsRefreshment(needs, spend, beer, Number.isFinite(lastDrink))) {
+      && demand.wants) {
       // Legacy cards predate receipts. Only a new order needs the patrol's
       // actual shift clock, which runs across visits and both practice groups.
       const orderMinute = !frame && leg === card.length ? service.patrolMinute ?? minute : minute;
       if (!attendants.some(a => isStaffOnDuty(a, orderMinute))) kind = "thirsty";
-      else if (cart.price > serviceBudget(needs, spend, beer ? "beer" : "refreshment")) kind = "expensive";
+      else if (cart.price > demand.budget) kind = "expensive";
       else if (beer && drinks >= cart.alcoholLimit) kind = "limit";
       else kind = beer ? "beer" : "refreshment";
     } else if (needs.thirst >= 50 || needs.hunger >= 50) {
@@ -172,6 +177,7 @@ export function lifePhase(group: NeighborGroup, frame: OpeningPlaybackFrame) {
       return "returning";
     }
     const elapsed = GAP - group.cursor.waitMs;
+    if (group.cursor.invitation && elapsed < INVITATION_MS) return elapsed < 1850 ? "invite" : "decline";
     return elapsed < 2350 ? "first" : elapsed < 4700 ? "second" : "quiet";
   }
   if (frame.progress !== 1) return "playing";

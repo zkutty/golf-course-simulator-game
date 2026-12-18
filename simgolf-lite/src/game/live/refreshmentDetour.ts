@@ -1,7 +1,7 @@
 import { buildingEntranceCandidates, BUILDING_SPECS } from "../models/buildings";
 import type { Building, Course, CourseOperations, Point } from "../models/types";
 import { noticeNeeds, relieveNeeds, serviceBudget, wantsSnack } from "./golferNeeds";
-import { offerRefreshment, refreshmentChoice } from "./courseEncounters";
+import { offerRefreshment, recordVendorRefusal, refreshmentChoice } from "./courseEncounters";
 import { LIVE } from "./liveConfig";
 import type { Golfer, GolferRenderData, LiveState } from "./types";
 import { releaseVendor, reserveVendor } from "./vendorPatrol";
@@ -17,9 +17,30 @@ export type RefreshmentDetour = {
   walk: number;
   pause: number;
   hole: number;
+  /** A purchase can be declined after the guest reaches the attendant. */
+  refused?: true;
   /** Freeze the next address cursor, retaining the completed shot as evidence. */
   midHole?: { segmentIndex: number; shotSegmentIndex: number; shotNumber: number };
 } & ({ kind: "cart"; vendorId: string } | { kind: "snack"; buildingId?: string; x: number; y: number });
+
+/** A short conversation at the current safe boundary. A guest declining a
+ * passing attendant never has to leave their ball or walk over to buy nothing. */
+export interface VendorOffer {
+  vendorId: string;
+  origin: Point;
+  hole: number;
+  holeId: string;
+  elapsed: number;
+  result: "satisfied" | "cost" | "limit";
+  item: "refreshment" | "beer";
+  midHole?: { segmentIndex: number; shotSegmentIndex: number; shotNumber: number };
+}
+
+const OFFER_RADIUS = 3;
+// At 1x the clock advances 2.8 game minutes per second. Give both lines
+// enough screen time; these constants only apply to newly created stops.
+const OFFER_DURATION = 5.6;
+const OFFER_REPLY_AT = 2.6;
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const maxWalk = 12;
@@ -97,15 +118,34 @@ function midHoleBreak(g: Golfer) {
       .filter(s => s.kind === "flight" && s.holeIndex === next.holeIndex).length };
 }
 
-/** Attempt once at the walk/next-address boundary. A missed or declined
- * encounter leaves the existing walk-off opportunity available. */
+function startVendorRefusal(state: LiveState, course: Course, g: Golfer,
+  choice: NonNullable<ReturnType<typeof refreshmentChoice>>, midHole?: VendorOffer["midHole"]) {
+  if (choice.result === "served" || choice.result === "unavailable") return false;
+  const vendor = reserveVendor(state, course, g, OFFER_RADIUS);
+  if (!vendor) return false;
+  // Proximity across a pond, closed bridge or shop wall is not an encounter.
+  const connection = route(course, g.pos, vendor.pos, !!midHole);
+  if (!connection || pathLength(connection.path) > OFFER_RADIUS + 1.5) {
+    releaseVendor(state, g.id);
+    return false;
+  }
+  g.vendorOffer = { vendorId: vendor.id, origin: { ...g.pos }, hole: choice.hole, holeId: choice.holeId,
+    elapsed: 0, result: choice.result, item: choice.beer ? "beer" : "refreshment", midHole };
+  return true;
+}
+
+/** Attempt at the walk/next-address boundary. A missed encounter leaves the
+ * walk-off opportunity available; a real reply consumes this hole's pass. */
 export function startMidHoleDetour(state: LiveState, course: Course, g: Golfer, menu: Menu): boolean {
-  if (g.finished || g.tournamentId || g.tournamentEntrantId || g.detour || !g.courseId) return false;
+  if (g.finished || g.tournamentId || g.tournamentEntrantId || g.detour || g.vendorOffer || !g.courseId) return false;
   const opportunity = midHoleBreak(g);
   if (!opportunity || distance(g.pos, g.segments[g.segIndex].from) > 1e-6) return false;
   const x = Math.round(g.pos.x), y = Math.round(g.pos.y);
   if (["green", "tee"].includes(course.tiles[y * course.width + x])) return false;
-  if (refreshmentChoice(state, g, menu, opportunity.hole)?.result !== "served") return false;
+  const choice = refreshmentChoice(state, g, menu, opportunity.hole);
+  if (!choice) return false;
+  const { hole, ...midHole } = opportunity;
+  if (choice.result !== "served") return startVendorRefusal(state, course, g, choice, midHole);
   const vendor = reserveVendor(state, course, g);
   if (!vendor) return false;
   const journey = route(course, g.pos, vendor.rendezvous, true);
@@ -113,14 +153,13 @@ export function startMidHoleDetour(state: LiveState, course: Course, g: Golfer, 
     releaseVendor(state, g.id);
     return false;
   }
-  const { hole, ...midHole } = opportunity;
   g.detour = { ...journey, kind: "cart", vendorId: vendor.id, hole, midHole,
-    phase: "outbound", elapsed: 0, pause: Math.max(.9, 2 - 2 * journey.walk) };
+    phase: "outbound", elapsed: 0, pause: OFFER_DURATION };
   return true;
 }
 
 export function startDetour(state: LiveState, course: Course, g: Golfer, menu: Menu) {
-  if (g.finished || g.tournamentId || g.tournamentEntrantId || g.detour || !g.courseId || !g.holeIds?.[g.scoredHoles - 1]
+  if (g.finished || g.tournamentId || g.tournamentEntrantId || g.detour || g.vendorOffer || !g.courseId || !g.holeIds?.[g.scoredHoles - 1]
     || g.ball || g.segments[g.segIndex]?.kind !== "walk") return;
   const choice = refreshmentChoice(state, g, menu);
   const food = snackRoute(state, course, g);
@@ -134,16 +173,75 @@ export function startDetour(state: LiveState, course: Course, g: Golfer, menu: M
       const journey = route(course, g.pos, vendor.rendezvous);
       if (journey) {
         g.detour = { ...journey, kind: "cart", vendorId: vendor.id, hole: g.scoredHoles,
-          phase: "outbound", elapsed: 0, pause: Math.max(.9, 2 - 2 * journey.walk) };
+          phase: "outbound", elapsed: 0, pause: OFFER_DURATION };
         return;
       }
       releaseVendor(state, g.id);
     }
     if (food) g.detour = food;
   } else if (choice) {
-    // Only the refusal is recorded here. A sale requires the rendezvous.
-    offerRefreshment(state, g, menu);
+    startVendorRefusal(state, course, g, choice);
   }
+}
+
+export function cancelVendorOffer(state: LiveState, g: Golfer) {
+  if (!g.vendorOffer) return;
+  releaseVendor(state, g.id);
+  delete g.vendorOffer;
+}
+
+/** An unattended invitation disappears silently. Never manufacture a refusal
+ * after an attendant leaves, nor collect money during this conversation. */
+export function stepVendorOffer(state: LiveState, g: Golfer, dt: number) {
+  const offer = g.vendorOffer!;
+  const vendor = state.vendors?.find(v => v.id === offer.vendorId && v.guestId === g.id && v.courseId === g.courseId);
+  if (!vendor || distance(g.pos, vendor.pos) > OFFER_RADIUS || g.ball) {
+    cancelVendorOffer(state, g);
+    return;
+  }
+  const before = offer.elapsed;
+  offer.elapsed = Math.min(OFFER_DURATION, offer.elapsed + dt);
+  if (before < OFFER_REPLY_AT && offer.elapsed >= OFFER_REPLY_AT) recordVendorRefusal(state, g, offer, vendor.name);
+  if (offer.elapsed >= OFFER_DURATION) cancelVendorOffer(state, g);
+}
+
+export function renderVendorOffer(g: Golfer, data: GolferRenderData, state: LiveState) {
+  const offer = g.vendorOffer;
+  const vendor = offer && state.vendors?.find(v => v.id === offer.vendorId && v.guestId === g.id);
+  if (!offer || !vendor) return;
+  const length = distance(g.pos, vendor.pos) || 1;
+  Object.assign(data, { x: g.pos.x, y: g.pos.y, dirX: (vendor.pos.x - g.pos.x) / length, dirY: (vendor.pos.y - g.pos.y) / length,
+    segKind: "pause", segDurationMinutes: OFFER_DURATION, segT: offer.elapsed / OFFER_DURATION, vendorId: vendor.id,
+    vendorOffer: { phase: offer.elapsed < OFFER_REPLY_AT ? "offer" : "reply",
+      progress: offer.elapsed < OFFER_REPLY_AT ? offer.elapsed / OFFER_REPLY_AT
+        : (offer.elapsed - OFFER_REPLY_AT) / (OFFER_DURATION - OFFER_REPLY_AT),
+      result: offer.result, vendorName: vendor.name }, shot: null, heldForGroup: false, leavingCourse: false,
+    socialPose: "ack", socialProgress: offer.elapsed / OFFER_DURATION, socialPartnerId: undefined,
+    preShotPose: undefined, addressingPutt: undefined, compactSwing: undefined,
+    greenExit: undefined, bridgeWaiting: undefined, teeCompany: undefined, groupAttention: undefined,
+    mobilityTravelMode: "walk", mobilityUnitX: undefined, mobilityUnitY: undefined });
+}
+
+export function validVendorOffer(g: Golfer, state: Pick<LiveState, "vendors">) {
+  const o = g.vendorOffer;
+  if (o === undefined) return true;
+  if (!o || g.detour || g.finished || g.tournamentId || g.tournamentEntrantId || g.ball
+    || !Number.isFinite(o.elapsed) || o.elapsed < 0 || o.elapsed >= OFFER_DURATION
+    || !["satisfied", "cost", "limit"].includes(o.result) || !["refreshment", "beer"].includes(o.item)
+    || !o.origin || ![o.origin.x, o.origin.y].every(n => Number.isFinite(n) && n >= 0)
+    || distance(o.origin, g.pos) > 1e-6 || !Number.isSafeInteger(o.hole) || o.hole < 1
+    || typeof o.holeId !== "string" || !o.holeId.length
+    || o.hole !== g.scoredHoles + (o.midHole ? 1 : 0) || o.holeId !== g.holeIds?.[o.hole - 1]) return false;
+  if (o.midHole) {
+    const boundary = midHoleBreak(g);
+    if (!boundary || boundary.segmentIndex !== o.midHole.segmentIndex
+      || boundary.shotSegmentIndex !== o.midHole.shotSegmentIndex || boundary.shotNumber !== o.midHole.shotNumber) return false;
+  } else if (g.segments[g.segIndex]?.kind !== "walk") return false;
+  const v = state.vendors?.find(v => v.id === o.vendorId && v.guestId === g.id && v.courseId === g.courseId);
+  if (!v || distance(v.pos, g.pos) > OFFER_RADIUS) return false;
+  return o.elapsed < OFFER_REPLY_AT ? g.refreshment?.hole !== o.hole : g.refreshment?.hole === o.hole
+    && g.refreshment.vendorId === o.vendorId && g.refreshment.result === o.result
+    && g.refreshment.holeId === o.holeId && g.refreshment.amount === 0;
 }
 
 function sellSnack(state: LiveState, course: Course, g: Golfer, stop: Extract<RefreshmentDetour, { kind: "snack" }>) {
@@ -225,8 +323,12 @@ export function stepDetour(state: LiveState, course: Course, g: Golfer, menu: Me
       else paid = offerRefreshment(state, g, menu, stop.midHole && { hole: stop.hole, shotNumber: stop.midHole.shotNumber });
       noticeNeeds(g, state.dayMinute);
       if (paid === 0) {
-        if (stop.kind === "cart") releaseVendor(state, g.id);
-        stop.phase = "return";
+        if (stop.kind === "cart" && g.refreshment?.hole === stop.hole && g.refreshment.vendorId === stop.vendorId
+          && ["satisfied", "cost", "limit"].includes(g.refreshment.result)) stop.refused = true;
+        else {
+          if (stop.kind === "cart") releaseVendor(state, g.id);
+          stop.phase = "return";
+        }
       }
     } else if (stop.phase === "service") {
       if (stop.kind === "cart") releaseVendor(state, g.id);
@@ -256,10 +358,16 @@ export function renderDetour(g: Golfer, data: GolferRenderData, state: LiveState
       heading.dirY = (target.y - heading.y) / length;
     }
   }
+  const vendor = stop.kind === "cart" ? state.vendors?.find(v => v.id === stop.vendorId && v.guestId === g.id) : undefined;
+  const reply = stop.refused && g.refreshment && g.refreshment.result !== "served" && g.refreshment.result !== "unavailable"
+    ? g.refreshment.result : undefined;
   Object.assign(data, {
     ...heading, segKind: paused ? "pause" : "walk", segDurationMinutes: duration, segT: stop.elapsed / duration,
     detour: stop.phase, detourKind: stop.kind, vendorId: stop.kind === "cart" ? stop.vendorId : undefined,
-    handoffProgress: paused && stop.kind === "cart" ? stop.elapsed / duration : undefined,
+    handoffProgress: paused && stop.kind === "cart" && !stop.refused ? stop.elapsed / duration : undefined,
+    vendorOffer: vendor && stop.phase === "outbound" && distance(g.pos, vendor.pos) <= OFFER_RADIUS
+      ? { phase: "offer", progress: stop.elapsed / duration, vendorName: vendor.name }
+      : vendor && paused && reply ? { phase: "reply", progress: stop.elapsed / duration, result: reply, vendorName: vendor.name } : undefined,
     heldForGroup: false, leavingCourse: false, shortWalk: false, shot: null, ballX: stop.midHole ? stop.path[0].x : null, ballY: stop.midHole ? stop.path[0].y : null,
     greenExit: undefined, bridgeWaiting: undefined, teeCompany: undefined, groupAttention: undefined,
     socialPose: paused ? "ack" : undefined, socialProgress: paused ? stop.elapsed / duration : undefined, socialPartnerId: undefined, preShotPose: undefined,
@@ -285,14 +393,17 @@ export function validDetour(g: Golfer, state: Pick<LiveState, "vendors">) {
       && (i === 0 || Number.isInteger(p.x) && Number.isInteger(p.y)
         && Math.abs(p.x - d.path[i - 1].x) <= 1 && Math.abs(p.y - d.path[i - 1].y) <= 1))
     || !["outbound", "service", "return"].includes(d.phase)
-    || !positive(d.walk) || !positive(d.pause) || d.pause > 4 || pathLength(d.path) > maxWalk
+    || d.refused !== undefined && (d.refused !== true || d.kind !== "cart" || d.phase === "outbound"
+      || g.refreshment?.hole !== d.hole || g.refreshment.vendorId !== d.vendorId
+      || !["satisfied", "cost", "limit"].includes(g.refreshment.result))
+    || !positive(d.walk) || !positive(d.pause) || d.pause > (d.kind === "cart" ? OFFER_DURATION : 4) || pathLength(d.path) > maxWalk
     || Math.abs(Math.max(.05, pathLength(d.path) * LIVE.pace.walkPerTile) - d.walk) > 1e-6
     || !Number.isFinite(d.elapsed) || d.elapsed < 0 || d.elapsed >= (d.phase === "service" ? d.pause : d.walk)
     || distance(g.pos, pose(d)) > 1e-5) return false;
   if (d.kind === "cart") return typeof d.vendorId === "string" && d.vendorId.length > 0 && d.vendorId.length <= 1024
     && (d.phase === "return" || hasRendezvous(state, g, d))
     && (d.phase !== "outbound" || g.lastDrink?.hole !== d.hole)
-    && (d.phase !== "service" || g.lastDrink?.hole === d.hole);
+    && (d.phase !== "service" || d.refused || g.lastDrink?.hole === d.hole);
   return d.kind === "snack" && Number.isInteger(d.x) && Number.isInteger(d.y)
     && (d.buildingId === undefined || typeof d.buildingId === "string" && d.buildingId.length <= 512)
     && (d.phase !== "outbound" || !g.snack)

@@ -1,5 +1,6 @@
 import { createVendorLabels } from "./vendorLabels";
-import { vendorSpeech } from "../../courseEncounterNotes";
+import { vendorExchange } from "../../courseEncounterNotes";
+import { drawGolferRefreshment, golferRefreshmentPose, handoffStep } from "./golferRefreshment";
 import { createVendorScene } from "./refreshmentHandoff";
 import { ballTerrainAt } from "../../../game/render/bunkerContact";
 import { translateCurrent } from "../../../i18n/core";
@@ -105,6 +106,7 @@ interface GolferEntry {
     reactionUntil: number;
     lastScored: number;
   } | null;
+  refreshment: { ink: PIXI.Graphics; pose: string } | null;
   dot: {
     body: PIXI.Graphics;
     lastColor: string;
@@ -428,12 +430,20 @@ export function createLiveEntitiesSceneSystem(
       ? input.renderGolfers === false ? [] : population.golfers
       : input.golfers;
     // A shift continues between tee times, even with an empty golfer pool.
-    const frames = input.renderGolfers === false ? [] : population?.vendors ?? [];
-    vendors.tick(frames.map(frame => {
+    const staff = input.renderGolfers === false ? [] : population?.vendors ?? [];
+    const stationary = authority.reducedMotion || !input.animationsEnabled;
+    const frames = staff.map(frame => {
       const guest = frame.guestId == null ? undefined : golfers.find(g => g.id === frame.guestId);
-      return guest ? { ...frame, dx: guest.x - frame.x, dy: guest.y - frame.y,
-        handoffProgress: guest.handoffProgress, moving: false } : frame;
-    }), authority.rotation, authority.deckHeightAt, authority.reducedMotion || !input.animationsEnabled, input.cullBounds);
+      if (!guest) return frame;
+      const progress = guest.handoffProgress;
+      const foot = progress == null ? frame : handoffStep(frame, guest, authority!.rotation, stationary ? .5 : progress);
+      const vendorFoot = groundedGolferFrame(foot.x, foot.y, authority!.rotation, authority!.deckHeightAt).screen;
+      const guestFoot = groundedGolferFrame(guest.x, guest.y, authority!.rotation, authority!.deckHeightAt).screen;
+      return { ...frame, x: foot.x, y: foot.y, dx: guest.x - foot.x, dy: guest.y - foot.y,
+        handoffProgress: guest.handoffProgress, moving: false,
+        contact: { x: (guestFoot.x - vendorFoot.x) / 2, y: (guestFoot.y - vendorFoot.y) / 2 - 19 } };
+    });
+    vendors.tick(frames, authority.rotation, authority.deckHeightAt, stationary, input.cullBounds);
     if (frames.length && input.viewportWidth && input.viewportHeight) {
       const project = (p: { x: number; y: number }) =>
         input.worldPointToScreen(p.x + .5, p.y + .5, authority!.deckHeightAt(p.x + .5, p.y + .5));
@@ -519,6 +529,7 @@ export function createLiveEntitiesSceneSystem(
             stillSinceMs: nowMs,
           },
           sprite: null,
+          refreshment: null,
           dot: null,
         };
         if (atlasReady()) {
@@ -607,8 +618,18 @@ export function createLiveEntitiesSceneSystem(
       entry.holder.position.set(center.x, center.y);
       const offscreen = center.x < cullBounds.left || center.x > cullBounds.right || center.y < cullBounds.top || center.y > cullBounds.bottom;
       entry.holder.visible = !offscreen;
+      if (entry.refreshment) entry.refreshment.ink.visible = false;
+      const serviceHost = golfer.detourKind === "cart" && golfer.detour === "service"
+        && golfer.handoffProgress != null && golfer.refreshment?.result === "served"
+        && (!golfer.refreshment.vendorId || golfer.refreshment.vendorId === golfer.vendorId)
+        && !golfer.shot && golfer.segKind === "pause"
+        ? staff.find(v => v.guestId === golfer.id && v.id === golfer.vendorId) : undefined;
+      const replyReaction = golfer.vendorOffer?.phase === "reply" && golfer.refreshment?.result !== "served"
+        && (golfer.refreshment?.reaction === "doubleTake" || golfer.refreshment?.reaction === "chuckle");
+      const gestureHost = serviceHost ?? (replyReaction && !golfer.shot && golfer.segKind === "pause"
+        ? staff.find(v => v.guestId === golfer.id && v.id === golfer.vendorId) : undefined);
       if (!offscreen && !golfer.shot && (!speaker || selected || (speaker.id !== selectedGolferId && !attendant))) {
-        const host = golfer.detourKind === "cart" && (golfer.detour === "outbound" || golfer.detour === "service")
+        const host = golfer.vendorOffer || serviceHost
           ? staff.find(v => v.guestId === golfer.id && v.id === golfer.vendorId) : undefined;
         if (host || (!speaker || selected) && golfer.courseRemark) {
           speaker = golfer;
@@ -884,6 +905,35 @@ export function createLiveEntitiesSceneSystem(
         entry.ball.visible = false;
         entry.ballShadow.visible = false;
       }
+      if (!offscreen && gestureHost && !seated.has(golfer.id)) {
+        if (!entry.refreshment) {
+          const ink = createGraphics();
+          ink.label = "golfer-refreshment-" + golfer.id;
+          ink.eventMode = "none";
+          entry.holder.addChild(ink);
+          entry.refreshment = { ink, pose: "" };
+        }
+        const hostFoot = groundedGolferFrame(gestureHost.x, gestureHost.y, rotation, deckHeightAt).screen;
+        const dx = hostFoot.x - center.x;
+        const facing = dx < 0 ? -1 : 1;
+        const contact = { x: Math.abs(dx) / 2, y: (hostFoot.y - center.y) / 2 - 19 };
+        const reaction = golfer.refreshment?.reaction;
+        const replyProgress = golfer.vendorOffer?.progress ?? 0;
+        const progress = Math.round((serviceHost ? golfer.handoffProgress! : .88 + .12 * replyProgress) * 48) / 48;
+        const pose = golferRefreshmentPose(progress, golfer.id, reducedMotion || !animationsEnabled, reaction, contact);
+        if (!serviceHost) pose.ownsCup = false;
+        const away = hostFoot.y < center.y;
+        const key = JSON.stringify([pose, away]);
+        if (entry.refreshment.pose !== key) {
+          drawGolferRefreshment(entry.refreshment.ink, pose, entry.sprite?.variant ?? golferVariant(golfer.archetype, golfer.id),
+            entry.sprite?.tint ?? golferTint(golfer.color, golfer.id), away);
+          entry.refreshment.pose = key;
+        }
+        entry.refreshment.ink.scale.set(facing, 1);
+        entry.refreshment.ink.visible = true;
+        if (entry.sprite) entry.sprite.base.visible = entry.sprite.tintLayer.visible = false;
+        if (entry.dot) entry.dot.body.visible = false;
+      }
       // Keep the finishing green in view during the compressed walk to the gate.
       if (followSelected && selectedGolferId === golfer.id && !golfer.leavingCourse) {
         if (followLanding?.id !== golfer.id || followLanding.holeId !== golfer.currentHoleId) followLanding = null;
@@ -949,15 +999,18 @@ export function createLiveEntitiesSceneSystem(
     if (caption) caption.visible = false;
     if (speaker && (speaker.courseRemark || attendant)) {
       const world = (g: { x: number; y: number }) => worldPointToScreen(g.x + .5, g.y + .5, surfaceHeightAt(g.x + .5, g.y + .5));
-      const at = attendant
-        ? worldPointToScreen(attendant.x + .5, attendant.y + .5, deckHeightAt(attendant.x + .5, attendant.y + .5))
-        : world(speaker);
+      const guestSpeaking = speaker.vendorOffer?.phase === "reply" || (speaker.handoffProgress ?? 0) >= .5;
+      const person = world(speaker);
+      const host = attendant && worldPointToScreen(attendant.x + .5, attendant.y + .5,
+        deckHeightAt(attendant.x + .5, attendant.y + .5));
+      const at = host && !guestSpeaking ? host : person;
       // Keep the line clear of the 19rem inspector and the viewport edges.
       const right = (input.viewportWidth ?? Infinity) - 104;
       const left = selectedGolferId != null && right >= 430 ? 430 : 104;
       const labelX = Math.max(left, Math.min(right, at.x));
       const ownResult = scheduler.active.some(e => e.golferId === speaker.id);
-      const y = at.y - Math.max(32, Math.min(80, 42 * layers.objects.parent!.scale.x + 14)) - (ownResult ? 30 : 0);
+      const above = host ? Math.min(host.y, person.y) : person.y;
+      const y = above - Math.max(36, 36 * layers.objects.parent!.scale.x + 14) - (ownResult ? 30 : 0);
       const crowded = scheduler.active.some(e => {
         if (e.golferId === speaker.id) return false;
         const actor = golferById.get(e.golferId);
@@ -977,12 +1030,14 @@ export function createLiveEntitiesSceneSystem(
             fill: 0xfff9d9, stroke: { color: 0x18392d, width: 4, join: "round" },
           } });
           caption.label = "course-encounter";
+          caption.eventMode = "none";
           caption.anchor.set(.5, 1);
           layers.screenOverlay.addChild(caption);
         }
         if (attendant) {
-          const call = vendorSpeech(attendant.name, speaker.speaker ?? "", speaker.detour === "service" ? "service" : "outbound",
-            speaker.id + speaker.scoredHoles, translateCurrent);
+          const phase = speaker.vendorOffer?.phase ?? ((speaker.handoffProgress ?? 0) >= .5 ? "reaction" : "service");
+          const call = vendorExchange(attendant.id, attendant.name, speaker.speaker ?? "",
+            speaker.id + speaker.scoredHoles, phase, translateCurrent, speaker.refreshment);
           caption.text = call.name + " · " + call.text;
         } else if (speaker.courseRemark) {
           const line = translateCurrent(`live.remark.${speaker.courseRemark}`, { guest: speaker.speaker ?? "" });

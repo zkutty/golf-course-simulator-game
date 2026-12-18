@@ -106,6 +106,11 @@ function golfer(id = 7, patch: Partial<GolferRenderData> = {}): GolferRenderData
   };
 }
 
+function receipt(): NonNullable<GolferRenderData["refreshment"]> {
+  return { id: "cup-7", guestId: 7, guest: "Quinn", courseId: "main", holeId: "h1", hole: 1,
+    minute: 1, result: "served", item: "refreshment", amount: 4, vendorId: "a", vendorName: "Robin" };
+}
+
 function snapshot(revision = 1, patch: Partial<RenderSnapshot> = {}): RenderSnapshot {
   return {
     course: DEFAULT_COURSE,
@@ -207,8 +212,9 @@ function tick(scene: ReturnType<typeof fixture>, golfers: readonly GolferRenderD
 
 describe("live golfer, ball, emote, and transient scene ownership", () => {
   it("anchors the offer to the reserved employee and turns off the voice on release", () => {
-    const guest = golfer(7, { x: 3, y: 4, speaker: "Quinn", detour: "outbound", detourKind: "cart", vendorId: "a" });
-    const vendor = { id: "a", name: "Robin", courseId: "main", x: 6, y: 3, dx: 1, dy: 0, distance: 0, guestId: 7 };
+    const guest = golfer(7, { x: 3, y: 4, speaker: "Quinn", detour: "outbound", detourKind: "cart", vendorId: "a",
+      vendorOffer: { phase: "offer", progress: .2, result: "satisfied" } });
+    const vendor = { id: "a", name: "Robin", courseId: "main", x: 4, y: 4, dx: 1, dy: 0, distance: 0, guestId: 7 };
     const population = { generation: Symbol(), golfers: [guest], vendors: [vendor] };
     const scene = fixture({ readPopulation: () => population });
     new SceneSystemHost([scene.system]).sync(snapshot(1));
@@ -219,11 +225,24 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
     });
     draw();
     const line = scene.screenOverlay.children.find(c => c.label === "course-encounter") as FakeText;
-    expect(line.position.x).toBe(416);
+    expect(line.position.x).toBe(288);
     expect(line.text).toMatch(/^Robin · .+\?$/);
     guest.detour = "service";
+    guest.vendorOffer = undefined;
+    guest.segKind = "pause";
+    guest.handoffProgress = .1;
+    guest.refreshment = receipt();
     draw();
     expect(line.text).toBe("Robin · Here you go, Quinn!");
+    guest.handoffProgress = .49;
+    draw();
+    expect(line.text).toBe("Robin · Here you go, Quinn!");
+    // The speaker steps in with the cup, moving the caption with them.
+    expect(line.position.x).toBe(259);
+    guest.handoffProgress = .5;
+    draw();
+    expect(line.text).toMatch(/^Quinn · /);
+    expect(line.position.x).toBe(224);
     vendor.guestId = 8;
     draw();
     expect(line.visible).toBe(false);
@@ -231,6 +250,69 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
     population.vendors.length = 0;
     draw();
     expect(scene.screenOverlay.children.every(c => c.label !== "beverage-staff-label" || !c.visible)).toBe(true);
+  });
+
+  it("anchors timed refusals and late service replies to the actual guest and retires their captions", () => {
+    const guest = golfer(7, { x: 3, y: 4, speaker: "Quinn", segKind: "pause", vendorId: "a",
+      vendorOffer: { phase: "reply", progress: .7, result: "cost" },
+      refreshment: { ...receipt(), result: "cost", amount: 0, reaction: "doubleTake" } });
+    const population = { generation: Symbol(), golfers: [guest], vendors: [
+      { id: "a", name: "Robin", courseId: "main", x: 5, y: 4, dx: -1, dy: 0, distance: 0, guestId: 7 },
+    ] };
+    const scene = fixture({ atlasReady: true, readPopulation: () => population });
+    scene.system.create!(snapshot());
+    scene.system.tickEntities({ viewportWidth: 720, viewportHeight: 600, nowMs: 1000, animationsEnabled: true,
+      golfers: [], cullBounds: unbounded, worldPointToScreen: (x, y) => ({ x: x * 64, y: y * 64 }),
+      followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() });
+    const line = scene.screenOverlay.children.find(c => c.label === "course-encounter") as FakeText;
+    expect(line.position.x).toBe(224);
+    expect(line.text).toMatch(/^Quinn · /);
+    expect(line.text).not.toContain("Here you go");
+    const replyActor = scene.graphics.find(g => g.label === "golfer-refreshment-7")!;
+    expect(replyActor.visible).toBe(true);
+    // The refusal is body language only; cup graphics are never painted.
+    expect(replyActor.poly).toHaveBeenCalledTimes(1);
+    guest.vendorOffer = undefined;
+    tick(scene, []);
+    expect(line.visible).toBe(false);
+    expect(replyActor.visible).toBe(false);
+  });
+
+  it("renders a grounded owned cup only at committed service and restores the golfer on departure", () => {
+    const guest = golfer(7, { x: 3, y: 4, segKind: "pause", detour: "service", detourKind: "cart",
+      handoffProgress: .64, vendorId: "a", refreshment: receipt() });
+    const population = { generation: Symbol(), golfers: [guest], vendors: [
+      { id: "a", courseId: "main", x: 4, y: 4, dx: -1, dy: 0, distance: 0, guestId: 7 },
+    ] };
+    const scene = fixture({ atlasReady: true, readPopulation: () => population });
+    scene.system.create!(snapshot());
+    tick(scene, []);
+    const cupActor = scene.graphics.find(g => g.label === "golfer-refreshment-7")!;
+    const vendor = scene.graphics.find(g => g.label === "beverage-vendor-a")!;
+    expect(cupActor.visible).toBe(true);
+    expect(scene.sprites.every(s => !s.visible)).toBe(true);
+    expect(scene.system.golferGrounding(7, [guest])!.holder).toMatchObject({ visible: true });
+    const drawn = cupActor.clear.mock.calls.length;
+    tick(scene, []);
+    expect(cupActor.clear).toHaveBeenCalledTimes(drawn);
+    expect(vendor.clear).toHaveBeenCalledOnce();
+    guest.handoffProgress = .82;
+    tick(scene, []);
+    expect(cupActor.clear).toHaveBeenCalledTimes(drawn + 1);
+    guest.detour = "return";
+    tick(scene, []);
+    expect(cupActor.visible).toBe(false);
+    expect(scene.sprites.every(s => s.visible)).toBe(true);
+    guest.detour = "service";
+    guest.shot = "swing";
+    tick(scene, []);
+    expect(cupActor.visible).toBe(false);
+    guest.shot = null;
+    population.vendors.length = 0;
+    tick(scene, []);
+    expect(cupActor.visible).toBe(false);
+    scene.system.destroy!();
+    expect(cupActor.destroy).toHaveBeenCalledOnce();
   });
 
   it("keeps one roaming vendor between tee times and retires the actor when the shift ends", () => {

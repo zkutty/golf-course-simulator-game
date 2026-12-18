@@ -4,14 +4,16 @@ import type { OpeningPlaybackFrame, OpeningShotMarker } from "../../game/onboard
 import { exchange, lifePhase, neighborNeeds, settledCount } from "../../game/playerPro/neighborLife";
 import type { NeighborGroup } from "../../game/playerPro/practiceNeighbors";
 import type { Translator } from "../../i18n/context";
-import { golferMemoryLines, serviceTripLabel, vendorSpeech } from "../courseEncounterNotes";
+import { golferMemoryLines, serviceTripLabel, vendorExchange } from "../courseEncounterNotes";
 
 export function practiceLife(group: NeighborGroup, frame: OpeningPlaybackFrame, t: Translator,
   walks = practiceDetours(group), vendors: PracticeVendor[] = []) {
   const { roster, previous, index, plan } = group;
   const phase = lifePhase(group, frame);
   const spoken: string[] = [];
-  const attendant = vendors.find(v => v.id === group.excursion?.vendorId);
+  const invitation = group.cursor.invitation;
+  const attendant = vendors.find(v => v.id === (group.excursion?.vendorId ?? invitation?.vendorId));
+  const sequence = index + group.slot + group.cursor.visit;
   const events: string[] = [];
   const heard = new Set<string>();
   function recall(entry: OpeningShotMarker, hole: number, replying: boolean) {
@@ -58,12 +60,20 @@ export function practiceLife(group: NeighborGroup, frame: OpeningPlaybackFrame, 
       : walks.length ? t("golfer.trip.group", { name: roster[1 - i]!.name }) : undefined;
     return { needs, memories, current, served, hint, trip };
   });
+  if (invitation && attendant && (phase === "invite" || phase === "decline")) {
+    const guest = roster[invitation.seat]!;
+    const asking = phase === "invite";
+    const call = vendorExchange(attendant.id, attendant.name, guest.name, sequence, asking ? "offer" : "reply",
+      t, { result: invitation.result, reaction: sequence % 2 ? "chuckle" : undefined });
+    members[invitation.seat]!.trip = call.name + " · " + call.text;
+    return { members, speech: { id: asking ? attendant.id : guest.id, vendor: asking, ...call } };
+  }
   if (phase === "detour") {
     const visitor = walks[0];
     if (visitor && visitor.item !== "snack" && attendant) {
       const guest = roster.find(p => p.id === visitor.id)!;
       return { members, speech: { id: attendant.id, vendor: true,
-        ...vendorSpeech(attendant.name, guest.name, "outbound", index + group.slot + group.cursor.visit, t) } };
+        ...vendorExchange(attendant.id, attendant.name, guest.name, sequence, "offer", t) } };
     }
     if (visitor) spoken[Number(visitor.id === roster[1].id)] = t(visitor.item === "snack" ? "golfer.trip.break" : "golfer.trip.order");
   }

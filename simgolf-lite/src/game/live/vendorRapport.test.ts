@@ -1,0 +1,62 @@
+import { expect, it } from "vitest";
+import { refreshmentNote, vendorExchange } from "../../ui/courseEncounterNotes";
+import { translateCurrent as t } from "../../i18n/core";
+import { validRefreshment, type Refreshment } from "./courseEncounters";
+import type { LiveState, Golfer } from "./types";
+import { applyVendorRapport, vendorStyle } from "./vendorRapport";
+
+function meet(person: number, vendor: string, archetype: Golfer["archetype"] = "casual", wallet = 20, served = true) {
+  const vendorId = "main/" + vendor;
+  const g = { id: person, personId: "member-" + person, courseId: "main", name: "Rae",
+    personality: { spendPropensity: .5 }, archetype, wallet, spent: 8, strokes: 2 } as Golfer;
+  const state = { vendors: [{ id: vendorId, courseId: "main", guestId: g.id }], concessionCollected: 8 } as LiveState;
+  const receipt: Refreshment = { id: "order-" + person, courseId: "main", holeId: "first", hole: 1, minute: 25,
+    vendorId, vendorName: "Kit", guestId: person, guest: g.name, result: served ? "served" : "cost",
+    amount: served ? 8 : 0, item: "refreshment" };
+  applyVendorRapport(state, g, receipt);
+  return { g, state, receipt };
+}
+
+it("gives compatible adults occasional comic flourishes and larger staff tips, independently of the till", () => {
+  const guests = Array.from({ length: 200 }, (_, i) => meet(i, "legacy-staff-2"));
+  const smitten = guests.filter(v => v.receipt.reaction);
+  expect(smitten.length).toBeGreaterThan(10);
+  expect(smitten.length).toBeLessThan(80);
+  const total = (orders: typeof guests) => orders.reduce((sum, o) => sum + (o.receipt.tip ?? 0), 0);
+  expect(total(smitten) / smitten.length).toBeGreaterThan(total(guests) / guests.length);
+  for (const { state, g, receipt } of guests) {
+    expect(validRefreshment(receipt)).toBe(true);
+    expect(meet(g.id, "legacy-staff-2").receipt).toEqual(receipt);
+    applyVendorRapport(state, g, receipt);
+    expect(g.wallet).toBe(20 - (receipt.tip ?? 0));
+    expect(g.spent).toBe(8 + (receipt.tip ?? 0));
+    expect(state.concessionCollected).toBe(8);
+    expect(g.strokes).toBe(2);
+    const broke = meet(g.id, "legacy-staff-2", "casual", .5);
+    expect(broke.receipt.tip).toBeUndefined();
+    expect(broke.g.wallet).toBe(.5);
+    const junior = meet(g.id, "legacy-staff-2", "junior");
+    expect(junior.receipt.reaction).toBeUndefined();
+    expect(junior.receipt.tip).toBeUndefined();
+    expect(meet(g.id, "legacy-staff-2", "casual", 20, false).receipt.reaction).toBeUndefined();
+  }
+  const order = smitten.find(o => o.receipt.tip === 2)!.receipt;
+  expect(refreshmentNote(order)).toContain("tip for Kit");
+  expect(refreshmentNote(order)).toContain(t(`golfer.vendor.${order.reaction!}`));
+});
+
+it("keeps a veteran's identity across modes and gives customers a dry comeback without charging a refusal", () => {
+  expect(vendorStyle("main/helper-3")).toBe("oldTimer");
+  expect(vendorStyle("helper-3")).toBe("oldTimer");
+  const guests = Array.from({ length: 64 }, (_, i) => meet(i, "helper-3", "senior", 12, false));
+  const scene = guests.find(o => o.receipt.reaction === "doubleTake")!;
+  expect(guests.some(o => !o.receipt.reaction)).toBe(true);
+  expect(guests.some(o => o.receipt.reaction === "chuckle")).toBe(true);
+  const say = (phase: "offer" | "reply") => vendorExchange("main/helper-3", "Kit", "Rae", 0, phase, t, scene.receipt);
+  expect(say("offer").name).toBe("Kit");
+  expect(say("reply")).toEqual({ name: "Rae", text: t("golfer.vendor.dryCost") });
+  expect(guests.every(o => o.g.wallet === 12 && !o.receipt.tip && validRefreshment(o.receipt))).toBe(true);
+  expect(validRefreshment({ ...scene.receipt, tip: 1 })).toBe(false);
+  expect(validRefreshment({ ...scene.receipt, reaction: "salute" })).toBe(false);
+  expect(refreshmentNote(scene.receipt)).toContain("Offered by Kit");
+});

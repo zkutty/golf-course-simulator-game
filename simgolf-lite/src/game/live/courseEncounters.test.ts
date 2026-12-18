@@ -26,6 +26,9 @@ function pair() {
   live.arrivals = ["a", "b"].map(personId => ({ personId, name: "Lee K.", groupId: "pair", atMinute: 0, archetype: "casual" as const }));
   live.nextArrivalIdx = live.nextTeeFreeAt = 0;
   stepLive(live, course, .05);
+  // This fixture tests service mechanics with willing $8 buyers, retaining
+  // the original deterministic shot plans from run seed 1142.
+  live.seed = 1240;
   const [a, b] = live.golfers;
   return { live, course, world, a, b };
 }
@@ -267,6 +270,9 @@ describe("individual appetite and paid service", () => {
     live.operationsByCourse![a.courseId!].beverage = beverage;
     for (let n = 0; n < 500 && a.scoredHoles < 2; n++) stepLive(live, course, .25);
     expect(a.lastDrink).toMatchObject({ result: "served", hole: 1 });
+    // A live decline now needs a nearby attendant and its visible reply. This
+    // receipt-retention unit supplies that later offer directly.
+    offerRefreshment(live, a, beverage);
     expect(a.refreshment?.result).not.toBe("served");
     const saved = snapshotLiveSimulation({ state: live, selectedGolferId: a.id, speed: "paused", pendingCash: 0 });
     const restored = restoreLiveSimulation(saved)!.state;

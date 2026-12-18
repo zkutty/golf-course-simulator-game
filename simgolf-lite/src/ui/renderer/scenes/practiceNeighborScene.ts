@@ -130,7 +130,7 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
         // Stack captions above both heads at close zoom. A pin can sit well
         // below the golfer, especially when the green slopes toward camera.
         const heads = actors?.map(a => screen.toLocal(a.head, layer)) ?? [];
-        const host = staff.find(v => v.id === group.excursion?.vendorId);
+        const host = staff.find(v => v.id === (group.excursion?.vendorId ?? group.cursor.invitation?.vendorId));
         if (host) heads.push(vendorPoint(host, 38));
         const top = Math.min(...heads.map(p => p.y));
         const panelEdge = (y: number) => gallery?.panel && y < gallery.panel.bottom ? gallery.panel.right + 8 : 8;

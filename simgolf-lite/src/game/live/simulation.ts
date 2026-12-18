@@ -1,7 +1,7 @@
 import { initialNeeds, noticeNeeds, relieveNeeds, serviceBudget, updateNeeds, wantsSnack } from "./golferNeeds";
 import { tickVendors } from "./vendorPatrol";
 import { buildingEntranceCandidates } from "../models/buildings";
-import { cancelDetour, renderDetour, snackPrice, startDetour, startMidHoleDetour, stepDetour } from "./refreshmentDetour";
+import { cancelDetour, cancelVendorOffer, renderDetour, renderVendorOffer, snackPrice, startDetour, startMidHoleDetour, stepDetour, stepVendorOffer } from "./refreshmentDetour";
 import { courseRemark, witnessDrive } from "./courseEncounters";
 import { recordFacilityVisit, recordFirstFee } from "./visitReceipts";
 import { stageGroupTurns } from "./groupTurns";
@@ -590,11 +590,11 @@ export function stepLive(
   // Only the individual shopper leaves their itinerary. Companions keep
   // playing and accrue overlapping service time just once at the next tee.
   for (const golfers of activeByGroup.values()) {
-    const shopper = golfers.find(g => g.detour && !g.finished && g.scoredHoles < g.holePar.length);
+    const shopper = golfers.find(g => (g.detour || g.vendorOffer) && !g.finished && g.scoredHoles < g.holePar.length);
     if (!shopper || (shopper.groupId && blockedGroups.has(shopper.groupId))) continue;
     for (const other of golfers) {
-      if (other.detour || other.finished || other.scoredHoles >= other.holePar.length) continue;
-      other.serviceWait ??= { hole: shopper.detour!.hole, remaining: 0 };
+      if (other.detour || other.vendorOffer || other.finished || other.scoredHoles >= other.holePar.length) continue;
+      other.serviceWait ??= { hole: (shopper.detour ?? shopper.vendorOffer)!.hole, remaining: 0 };
       other.serviceWait.remaining += dtMin;
     }
   }
@@ -645,9 +645,10 @@ export function stepLive(
     const partners = activeByGroup.get(golfer.groupId ?? "") ?? [];
     const holeId = golfer.segments[golfer.segIndex]?.holeId;
     if (!holeId || !partners.some(other => other.detour?.midHole && other.holeIds?.[other.detour.hole - 1] === holeId
+      || other.vendorOffer?.midHole && other.vendorOffer.holeId === holeId
       || other.serviceWait && other.holeIds?.[other.serviceWait.hole - 1] === holeId)) return true;
     const busy = partners.some(other => {
-      if (other === golfer || other.finished || other.detour) return false;
+      if (other === golfer || other.finished || other.detour || other.vendorOffer) return false;
       const segment = other.segments[other.segIndex];
       return segment?.holeId === holeId && (segment.kind === "flight"
         || segment.kind === "pause" && other.segElapsed > 0 && other.segments[other.segIndex + 1]?.kind === "flight");
@@ -677,7 +678,9 @@ export function stepLive(
       g.thoughtUntil = state.dayMinute + 25;
     }
     let beverageSale = 0;
-    if (g.detour && !g.finished) {
+    if (g.vendorOffer && !g.finished) {
+      stepVendorOffer(state, g, dtMin);
+    } else if (g.detour && !g.finished) {
       const cart = g.detour.kind === "cart";
       const amount = stepDetour(state, course, g, operations.beverage, dtMin);
       if (cart) beverageSale = amount;
@@ -800,6 +803,7 @@ export function stepLive(
       }
     }
     if (g.finished) {
+      if (g.vendorOffer) cancelVendorOffer(state, g);
       if (g.detour) cancelDetour(state, g);
       finishedForMobility.push(g);
       applyGolferMobilityReaction(state, g);
@@ -1093,6 +1097,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
       thought: g.thought,
       courseRemark: courseRemark(g, state.dayMinute),
       handoffProgress: undefined, detour: undefined, detourKind: undefined, vendorId: undefined,
+      vendorOffer: undefined, refreshment: g.refreshment,
       speaker: g.name,
       archetype: g.archetype,
       teeSet: g.teeSet ?? preferredTeeForArchetype(g.archetype),
@@ -1133,7 +1138,8 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
   applyPartnerMoments(state, out, course);
   // Poses and shared-walk offsets describe the normal itinerary only.
   for (const [index, g] of state.golfers.entries()) {
-    if (g.detour) renderDetour(g, out[index], state);
+    if (g.vendorOffer) renderVendorOffer(g, out[index], state);
+    else if (g.detour) renderDetour(g, out[index], state);
     else if (g.serviceWait && g.scoredHoles >= g.serviceWait.hole && out[index].segKind === "pause") {
       out[index].shot = null;
       out[index].heldForGroup = true;
@@ -1189,6 +1195,7 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
   for (const g of state.golfers) {
     if (g.finished) continue;
     delete g.serviceWait;
+    if (g.vendorOffer) cancelVendorOffer(state, g);
     if (g.detour) cancelDetour(state, g);
     // The hole to resume on is the next one not yet folded into the score.
     const routing = g.holeIds?.length ? courseForHoleIds(course, g.holeIds, g.courseId) : course;

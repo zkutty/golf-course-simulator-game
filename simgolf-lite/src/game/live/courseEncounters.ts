@@ -1,5 +1,8 @@
 import { sameEncounter } from "../livingClub/golferMemories";
-import { cartPassDue, relieveNeeds, serviceBudget, updateNeeds, wantsRefreshment } from "./golferNeeds";
+import { cartPassDue, relieveNeeds, updateNeeds } from "./golferNeeds";
+import { refreshmentDemand } from "./refreshmentDemand";
+import { applyVendorRapport } from "./vendorRapport";
+import type { VendorOffer } from "./refreshmentDetour";
 import type { Course, CourseOperations, Terrain } from "../models/types";
 import type { Arrival, Golfer, LiveState, Segment } from "./types";
 
@@ -19,6 +22,9 @@ export interface Refreshment {
   /** Completed swing that prompted an on-course stop; absent for the walk off. */
   shotNumber?: number;
   vendorName?: string;
+  vendorId?: string;
+  tip?: number;
+  reaction?: "flourish" | "salute" | "doubleTake" | "chuckle";
 }
 
 export interface SharedShot {
@@ -52,6 +58,11 @@ export function validRefreshment(value: unknown): value is Refreshment {
   const r = value as Refreshment;
   return !!r && [r.id, r.courseId, r.holeId, r.guest].every(text) && (r.personId === undefined || text(r.personId))
     && (r.vendorName === undefined || text(r.vendorName))
+    && (r.vendorId === undefined || typeof r.vendorId === "string" && r.vendorId.length > 0 && r.vendorId.length <= 1024)
+    && (r.tip === undefined || r.result === "served" && Number.isInteger(r.tip) && r.tip > 0 && r.tip <= 5)
+    && (r.reaction === undefined || r.reaction === "doubleTake" || r.reaction === "chuckle"
+      || r.result === "served" && (r.reaction === "salute" || r.reaction === "flourish"))
+    && (r.tip === undefined && r.reaction === undefined || r.vendorId !== undefined)
     && (r.shotNumber === undefined || Number.isSafeInteger(r.shotNumber) && r.shotNumber > 0)
     && Number.isInteger(r.guestId) && Number.isInteger(r.hole) && r.hole > 0 && Number.isFinite(r.minute)
     && (r.item === "refreshment" || r.item === "beer") && Number.isFinite(r.amount)
@@ -118,13 +129,13 @@ export function refreshmentChoice(state: LiveState, g: Golfer, policy: CourseOpe
   if (!cartPassDue(hole, total, policy.passes)) return;
   const needs = updateNeeds(state, g);
   const covered = (state.beverageCoverageByCourse?.[g.courseId] ?? 0) > 0;
-  const recent = state.dayMinute - (g.lastRefreshmentAt ?? -Infinity) < 28;
   const price = policy.price;
   const beer = policy.menu === "beer_wine" && g.archetype !== "junior";
-  const budget = serviceBudget(needs, g.personality.spendPropensity, beer ? "beer" : "refreshment");
-  const result: ServiceResult = recent || !wantsRefreshment(needs, g.personality.spendPropensity, beer, g.lastRefreshmentAt !== undefined) ? "satisfied"
+  const desire = refreshmentDemand(needs, g.personality.spendPropensity, { seed: state.seed ^ g.id,
+    minutesSinceDrink: state.dayMinute - (g.lastRefreshmentAt ?? -Infinity), beer });
+  const result: ServiceResult = !desire.wants ? "satisfied"
     : !covered ? "unavailable"
-      : !Number.isFinite(g.wallet) || price > g.wallet || price > budget ? "cost"
+      : !Number.isFinite(g.wallet) || price > g.wallet || price > desire.budget ? "cost"
         : beer && (g.alcoholUnits ?? 0) >= policy.alcoholLimit ? "limit" : "served";
   // Someone who did not want a drink cannot have declined a non-existent cart.
   if (!covered && result === "satisfied") return;
@@ -142,11 +153,12 @@ export function offerRefreshment(state: LiveState, g: Golfer, policy: CourseOper
   const record: Refreshment = { id, guestId: g.id, guest: g.name, personId: g.personId, hole, holeId, courseId: g.courseId,
     minute: state.dayMinute, result, item: beer ? "beer" : "refreshment", amount: result === "served" ? price : 0,
     ...(opportunity && { shotNumber: opportunity.shotNumber }),
-    ...(result === "served" && vendorName && { vendorName }) };
+    ...(vendorId && { vendorId }), ...(vendorName && { vendorName }) };
   g.refreshment = record;
   state.refreshments = [record, ...(state.refreshments ?? [])].slice(0, 48);
   if (result !== "served") {
     if (result === "limit" && state.pace) state.pace.serviceRefusals++;
+    if (vendorId) applyVendorRapport(state, g, record);
     return 0;
   }
   g.lastRefreshmentAt = state.dayMinute;
@@ -167,7 +179,23 @@ export function offerRefreshment(state: LiveState, g: Golfer, policy: CourseOper
     courseId: g.courseId, holeId, item: beer ? "Beer & snack" : "Refreshment", amount: price, atMinute: state.dayMinute });
   state.concessionCollected += price;
   state.concessionByType.beverage_cart = (state.concessionByType.beverage_cart ?? 0) + price;
+  if (vendorId) applyVendorRapport(state, g, record);
   return price;
+}
+
+/** The reply belongs to a present, reserved attendant. It is evidence of an
+ * actual invitation, and cannot become a sale if needs change mid-sentence. */
+export function recordVendorRefusal(state: LiveState, g: Golfer, offer: VendorOffer, vendorName?: string) {
+  if (!g.courseId || g.refreshment?.hole === offer.hole || !state.vendors?.some(v => v.id === offer.vendorId
+    && v.guestId === g.id && v.courseId === g.courseId && Math.hypot(v.pos.x - g.pos.x, v.pos.y - g.pos.y) <= 3)) return;
+  const record: Refreshment = { id: [state.seed, state.bookingWeek ?? 0, state.dayIndex, g.id, "bev", offer.hole].join("-"),
+    guestId: g.id, guest: g.name, personId: g.personId, courseId: g.courseId, holeId: offer.holeId, hole: offer.hole,
+    minute: state.dayMinute, result: offer.result, item: offer.item, amount: 0, vendorId: offer.vendorId,
+    ...(vendorName && { vendorName }), ...(offer.midHole && { shotNumber: offer.midHole.shotNumber }) };
+  g.refreshment = record;
+  state.refreshments = [record, ...(state.refreshments ?? [])].slice(0, 48);
+  if (record.result === "limit" && state.pace) state.pace.serviceRefusals++;
+  applyVendorRapport(state, g, record);
 }
 
 export type CourseRemark = "welcome" | "again" | "fairway" | "sand" | "drive" | "thanks" | "drink" | "request" | "served" | "snack" | "hungry" | "thirsty";
@@ -178,11 +206,11 @@ export function courseRemark(g: Golfer, minute: number): CourseRemark | undefine
   if (g.finished || g.ball || g.segments[g.segIndex]?.kind === "flight") return;
   if (g.snack && minute >= g.snack.minute && minute < g.snack.minute + 3) return "snack";
   const drink = g.refreshment;
-  if (drink?.result === "served" && minute >= drink.minute && minute < drink.minute + 5) {
-    if (drink.vendorName) return g.detour?.kind === "cart"
+  if (drink?.result === "served" && minute >= drink.minute) {
+    if (drink.vendorName || drink.vendorId) return g.detour?.kind === "cart" && g.detour.hole === drink.hole
       ? g.detour.phase === "return" ? "thanks" : g.detour.phase === "service" ? "drink" : undefined
       : undefined;
-    return minute < drink.minute + 1.35 ? "drink" : "served";
+    if (minute < drink.minute + 5) return minute < drink.minute + 1.35 ? "drink" : "served";
   }
   if (drink?.result === "unavailable" && minute >= drink.minute && minute < drink.minute + 3) return "request";
   const need = g.needRemark;

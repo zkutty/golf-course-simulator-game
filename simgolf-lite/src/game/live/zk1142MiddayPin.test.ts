@@ -213,6 +213,10 @@ describe("individual strokes in the live itinerary", () => {
       stepLive(live, initial, step);
       const group = [...live.golfers];
       expect(group).toHaveLength(2);
+      // Select a willing buyer for this turn-order/receipt test without
+      // rebuilding its original shot fixture or broadening personal demand.
+      live.seed = 1240;
+      group[1].needs = { hunger: 5, thirst: 95 };
       const courseId = group[0].courseId!;
       const operations = live.operationsByCourse![courseId];
       operations.beverage = { menu: "refreshments", passes: 3, alcoholLimit: 1, price: 9 };
@@ -221,8 +225,11 @@ describe("individual strokes in the live itinerary", () => {
       group[1].wallet = operations.beverage.price;
       const overlaps: { hole: number; shots: number[] }[] = [];
       const teeTimes = new Map<string, number>();
+      let serviceMinutes = 0;
       while (!group.every(golfer => golfer.finished) && live.dayMinute < 240) {
         stepLive(live, initial, step);
+        const stop = group[1].detour;
+        if (stop?.kind === "cart" && !serviceMinutes) serviceMinutes = stop.walk * 2 + stop.pause;
         const flights = group.flatMap(golfer => {
           const segment = golfer.segments[golfer.segIndex];
           if (golfer.finished || !segment?.motion) return [];
@@ -241,6 +248,7 @@ describe("individual strokes in the live itinerary", () => {
       expect(group.every(golfer => golfer.finished)).toBe(true);
       return {
         overlaps,
+        serviceMinutes,
         teeTimes,
         transactions: live.concessionTransactions,
         scores: group.map(golfer => ({ strokes: golfer.strokes, receipts: golfer.shotOutcomes })),
@@ -257,7 +265,7 @@ describe("individual strokes in the live itinerary", () => {
     expect(serviced.scores).toEqual(ordinary.scores);
     expect(serviced.teeTimes.size).toBe(6);
     for (const [tee, time] of ordinary.teeTimes) {
-      expect(serviced.teeTimes.get(tee)! - time).toBeCloseTo(tee.endsWith("/0") ? 0 : 2, 1);
+      expect(serviced.teeTimes.get(tee)! - time).toBeCloseTo(tee.endsWith("/0") ? 0 : serviced.serviceMinutes, 1);
     }
   });
 });

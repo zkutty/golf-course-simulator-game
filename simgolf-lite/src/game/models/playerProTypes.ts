@@ -210,6 +210,8 @@ export interface NeighborCursor {
   patrol?: { elapsed: number; walkers: { id: string; distance: number }[] };
   /** Purchases are recorded once, at the physical handoff, independently of scores. */
   drinks?: NeighborDrinkReceipt[];
+  /** A nearby staff member can ask during the existing walk-off pause. */
+  invitation?: { vendorId: string; seat: number; result: "cost" | "satisfied" | "limit" };
   midBreakTurn?: number;
   detour?: { elapsed: number; vendorId?: string; vendorName?: string; midHole?: true;
     walks?: NeighborServiceWalk[]; duration?: number };

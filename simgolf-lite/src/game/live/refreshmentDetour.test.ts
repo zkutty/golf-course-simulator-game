@@ -4,7 +4,7 @@ import type { Course, Terrain } from "../models/types";
 import { buildingEntranceCandidates } from "../models/buildings";
 import { createLiveState, liveRenderData, stepLive } from "./simulation";
 import { restoreLiveSimulation, snapshotLiveSimulation } from "./persistence";
-import { startDetour, startMidHoleDetour, stepDetour } from "./refreshmentDetour";
+import { cancelVendorOffer, startDetour, startMidHoleDetour, stepDetour, stepVendorOffer } from "./refreshmentDetour";
 import { patrolLength, patrolRoute, samplePatrol, tickVendors } from "./vendorPatrol";
 import { courseRemark, refreshmentChoice } from "./courseEncounters";
 import type { LiveState } from "./types";
@@ -24,6 +24,9 @@ function setup(midHole = false) {
   state.arrivals = ["a", "b"].map(personId => ({ personId, name: "Lee K.", groupId: "pair", atMinute: 0, archetype: "casual" as const }));
   state.nextArrivalIdx = state.nextTeeFreeAt = 0;
   stepLive(state, course, .05);
+  // Retain the original shot fixture, but use willing drink buyers for these
+  // route/receipt tests. Appetite distribution has its own population tests.
+  state.seed = 1240;
   const [a, b] = state.golfers;
   const menu = { menu: "refreshments", passes: 3, price: 8, alcoholLimit: 1 } as const;
   state.operationsByCourse![a.courseId!].beverage = menu;
@@ -64,7 +67,8 @@ describe("independent service walks", () => {
         expect(frame.socialPose).toBe("ack");
         const dx = vendor.pos.x - a.pos.x, dy = vendor.pos.y - a.pos.y;
         expect(frame.dirX * dx + frame.dirY * dy).toBeCloseTo(Math.hypot(dx, dy));
-        expect(frame.handoffProgress).toBeGreaterThanOrEqual(0);
+        if (frame.vendorOffer) expect(frame.vendorOffer.phase).toBe("offer");
+        else expect(frame.handoffProgress).toBeGreaterThanOrEqual(0);
       }
       if (!seen.has(phase)) {
         const snapshot = save(state);
@@ -341,6 +345,40 @@ describe("public mid-hole vendor breaks", () => {
     expect(restoreLiveSimulation(save(state))).not.toBeNull();
   });
 
+  it("keeps a short legacy paid pause on reload without recharging or stretching its service", () => {
+    const { state, course, a } = midSetup();
+    stepLive(state, course, .01);
+    // Old days stored the actual pause length, which remains authoritative.
+    a.detour!.pause = .9;
+    for (let n = 0; a.detour?.phase === "outbound" && n < 100; n++) stepLive(state, course, .025);
+    expect(a.detour?.phase).toBe("service");
+    const restored = restoreLiveSimulation(save(state))!.state;
+    const guest = restored.golfers[0];
+    expect(guest.detour!.pause).toBe(.9);
+    expect(liveRenderData(restored, [], course)[0].handoffProgress).toBeCloseTo(guest.detour!.elapsed / .9);
+    for (let n = 0; guest.detour && n < 200; n++) stepLive(restored, course, .025);
+    expect(restored.concessionTransactions.filter(t => t.golferId === a.id)).toHaveLength(1);
+    expect(guest.wallet).toBe(0);
+    expect(guest.detour).toBeUndefined();
+  });
+
+  it("gives an arrival refusal real reply time, persists it, and never animates a handoff", () => {
+    const { state, course, a } = midSetup();
+    stepLive(state, course, .01);
+    a.wallet = 0;
+    for (let n = 0; a.detour?.phase === "outbound" && n < 100; n++) stepLive(state, course, .025);
+    expect(a.detour).toMatchObject({ phase: "service", refused: true, pause: 5.6 });
+    const frame = liveRenderData(state, [], course)[0];
+    expect(frame.vendorOffer).toMatchObject({ phase: "reply", result: "cost", vendorName: "Sam" });
+    expect(frame.handoffProgress).toBeUndefined();
+    const restored = restoreLiveSimulation(save(state));
+    expect(restored).not.toBeNull();
+    const copy = restored!.state;
+    for (let n = 0; copy.golfers[0].detour && n < 400; n++) stepLive(copy, course, .025);
+    expect(copy.concessionTransactions).toHaveLength(0);
+    expect(copy.golfers[0].refreshment).toMatchObject({ result: "cost", amount: 0 });
+  });
+
   it("returns continuously to the exact lie when the attendant's shift ends without losing a stroke", () => {
     const { state, course, a, addressIndex } = midSetup();
     stepLive(state, course, .01);
@@ -360,5 +398,87 @@ describe("public mid-hole vendor breaks", () => {
     expect(a.strokes).toBe(0);
     expect(a.wallet).toBe(8);
     expect(a.lastDrink).toBeUndefined();
+  });
+});
+
+describe("attendant invitations and courteous refusals", () => {
+  function opportunity(result: "satisfied" | "cost" | "limit") {
+    const f = midSetup();
+    const { a, state, addressIndex } = f;
+    a.segIndex = addressIndex;
+    a.segElapsed = 0;
+    a.pos = { ...a.segments[addressIndex].from };
+    // This fixture's independent patrol is several tiles away. Use a real
+    // local staff cursor for the stationary conversation, without moving the
+    // golfer, its retained ball or any itinerary points.
+    const vendor = state.vendors![0];
+    vendor.pos = { x: a.pos.x + 1.5, y: a.pos.y };
+    a.wallet = result === "cost" ? 0 : 50;
+    a.needs = { hunger: 5, thirst: result === "satisfied" ? 5 : 100 };
+    const menu = result === "limit" ? { ...f.menu, menu: "beer_wine" as const } : f.menu;
+    if (result === "limit") a.alcoholUnits = 1;
+    return { ...f, menu, vendor };
+  }
+
+  it.each(["satisfied", "cost", "limit"] as const)("shows an unsolicited %s exchange with present staff, saves both phases and never charges", result => {
+    const { a, state, course, menu, vendor, addressIndex } = opportunity(result);
+    const planned = structuredClone(a.segments), origin = { ...a.pos }, wallet = a.wallet;
+    expect(startMidHoleDetour(state, course, a, menu)).toBe(true);
+    expect(a.detour).toBeUndefined();
+    expect(a.refreshment).toBeUndefined();
+    expect(vendor.guestId).toBe(a.id);
+    expect(liveRenderData(state, [], course)[0]).toMatchObject({ vendorId: vendor.id, shot: null,
+      vendorOffer: { phase: "offer", result, vendorName: "Sam" } });
+    for (const elapsed of [2, 1]) {
+      state.dayMinute += elapsed;
+      stepVendorOffer(state, a, elapsed);
+      expect(restoreLiveSimulation(save(state))).not.toBeNull();
+      const bad = save(state);
+      bad.state.golfers[0].vendorOffer!.elapsed = 6;
+      expect(restoreLiveSimulation(bad)).toBeNull();
+    }
+    expect(a.refreshment).toMatchObject({ result, amount: 0, hole: 1, shotNumber: 1, vendorId: vendor.id, vendorName: "Sam" });
+    expect(liveRenderData(state, [], course)[0].vendorOffer?.phase).toBe("reply");
+    const copy = restoreLiveSimulation(save(state))!.state;
+    stepVendorOffer(copy, copy.golfers[0], 3);
+    expect(copy.refreshments).toHaveLength(1);
+    stepVendorOffer(state, a, 3);
+    expect(a.vendorOffer).toBeUndefined();
+    expect(vendor.guestId).toBeUndefined();
+    expect(a.wallet).toBe(wallet);
+    expect(a.pos).toEqual(origin);
+    expect(a.segIndex).toBe(addressIndex);
+    expect(a.segElapsed).toBe(0);
+    expect(a.segments).toEqual(planned);
+    expect(state.concessionTransactions).toEqual([]);
+    expect(startMidHoleDetour(state, course, a, menu)).toBe(false);
+  });
+
+  it.each(["distant", "busy", "missing", "water", "address", "flight", "tournament"] as const)("does not invent an exchange when staff or the pause is %s", reason => {
+    const { a, b, state, course, menu, vendor, flightIndex } = opportunity("cost");
+    if (reason === "distant") vendor.pos.x = a.pos.x + 4;
+    if (reason === "busy") vendor.guestId = b.id;
+    if (reason === "missing") state.vendors = [];
+    if (reason === "water") for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
+      if (dx || dy) course.tiles[(Math.round(a.pos.y) + dy) * course.width + Math.round(a.pos.x) + dx] = "water";
+    if (reason === "address") a.segElapsed = .01;
+    if (reason === "flight") { a.segIndex = flightIndex; a.ball = a.pos; }
+    if (reason === "tournament") a.tournamentEntrantId = "entrant";
+    expect(startMidHoleDetour(state, course, a, menu)).toBe(false);
+    expect(a.vendorOffer).toBeUndefined();
+    expect(a.refreshment).toBeUndefined();
+    expect(state.concessionCollected).toBe(0);
+  });
+
+  it("cancels before the reply when the attendant leaves, without a phantom refusal", () => {
+    const { a, state, course, menu } = opportunity("cost");
+    expect(startMidHoleDetour(state, course, a, menu)).toBe(true);
+    state.vendors = [];
+    stepVendorOffer(state, a, 1);
+    expect(a.vendorOffer).toBeUndefined();
+    expect(a.refreshment).toBeUndefined();
+    expect(state.refreshments ?? []).toEqual([]);
+    expect(restoreLiveSimulation(save(state))).not.toBeNull();
+    cancelVendorOffer(state, a);
   });
 });

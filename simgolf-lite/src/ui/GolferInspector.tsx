@@ -1,4 +1,4 @@
-import { vendorSpeech, golferMemoryLines, serviceTripLabel, refreshmentNote, sharedShotNote, snackNote } from "./courseEncounterNotes";
+import { vendorExchange, golferMemoryLines, serviceTripLabel, refreshmentNote, sharedShotNote, snackNote } from "./courseEncounterNotes";
 import { GolferNeedsDisplay, GolferMemories } from "./GolferLife";
 import type { SelectedGolferDetail } from "../hooks/useLiveSimulation";
 import type { RegularGolfer } from "../game/livingClub/types";
@@ -71,6 +71,8 @@ export function GolferInspector(props: {
   const holeText = selected.currentHole >= 0
     ? translateCurrent("live.hole", { hole: selected.currentHole + 1 }) : translateCurrent("live.clubhouse");
   const played = selected.scoredHoles;
+  const conversation = selected.exchange && vendorExchange(selected.exchange.vendorId, selected.exchange.name,
+    selected.name, selected.id + played, selected.exchange.phase, t, selected.refreshment);
   const capabilities = selected.capabilities;
   const evidence = selected.currentShotEvidence ?? { phase: "unavailable" as const, reason: "missing" as const };
   const emotes = recentEmotes(selected.id);
@@ -114,8 +116,7 @@ export function GolferInspector(props: {
       </div>
 
       <GolferNeedsDisplay needs={selected.needs} hint={selected.serviceHint}
-        activity={selected.trip?.kind === "cart" && selected.trip.phase === "service" && selected.trip.attendant
-          ? [selected.trip.attendant, vendorSpeech(selected.trip.attendant, selected.name, "service", 0, t).text].join(" · ")
+        activity={conversation ? [conversation.name, conversation.text].join(" · ")
           : selected.trip && (selected.trip.phase !== "service" || !selected.remark)
           ? serviceTripLabel(selected.trip, t) : selected.remark && t(`live.remark.${selected.remark}`, { guest: selected.name })} />
 

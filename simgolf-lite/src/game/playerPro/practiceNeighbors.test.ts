@@ -293,7 +293,8 @@ describe("neighbor service and conversation", () => {
     if (mode === "blocked") {
       for (let j = 0; j < course.height; j++) course.tiles[j * course.width + 33] = "water";
     }
-    const groups = startNeighbors(course, round, 995463, [], staff);
+    // This roster has a thirsty first customer under the personal demand curve.
+    const groups = startNeighbors(course, round, 995472, [], staff);
     const g = groups[0]!;
     if (solo) {
       g.service.operations.beverage.price = 10;
@@ -338,6 +339,37 @@ describe("neighbor service and conversation", () => {
     const snack = test("snack");
     expect(snack.result.stops[0]?.kind).toBe("snack");
     expect(snack.result.needs.hunger).toBeLessThan(snack.start.needs.hunger);
+  });
+
+  it("lets the vendor ask and the golfer decline without a walk, payment or extra wait", async () => {
+    const { practiceLife } = await import("../../ui/playerPro/practiceLife");
+    const { translateCurrent: t } = await import("../../i18n/core");
+    const { groups, g, course, round, marker, staff } = serviceRound("expensive");
+    const visit = g.cursor.invitation!;
+    expect(visit).toMatchObject({ seat: 0, result: "cost", vendorId: staff[1]!.id });
+    const vendors = practiceVendors(groups);
+    expect(vendors[0]?.moving).toBe(false);
+    expect(practiceLife(g, marker, t, [], vendors).speech?.id).toBe(visit.vendorId);
+    const needs = neighborNeeds(g, 0, marker).needs;
+    const score = structuredClone(g.cursor.card);
+    for (let i = 0; i < 20; i++) advanceNeighbors(groups, 100);
+    const saved = groups.map(group => structuredClone(group.cursor));
+    const loaded = startNeighbors(course, { ...round, neighbors: saved }, 995472, [], staff);
+    const guest = loaded[0]!;
+    expect(guest.cursor.invitation).toEqual(visit);
+    expect(practiceLife(guest, marker, t, [], practiceVendors(loaded)).speech).toMatchObject({
+      id: guest.roster[0].id, vendor: false, text: t("golfer.vendor.cost"),
+    });
+    expect(validNeighbor({ ...saved[0]!, invitation: { ...visit, seat: 2 } })).toBe(false);
+    expect(startNeighbors(course, { ...round, neighbors: saved }, 995472, [], [staff[0]!])[0]!.cursor.invitation).toBeUndefined();
+    for (let i = 0; i < 20; i++) advanceNeighbors(loaded, 100);
+    expect(guest.cursor.invitation).toBeUndefined();
+    expect(practiceVendors(loaded)[0]?.moving).toBe(true);
+    expect(guest.cursor.waitMs).toBe(1200);
+    expect(guest.cursor.card).toEqual(score);
+    expect(guest.cursor.drinks).toBeUndefined();
+    expect(guest.cursor.detour).toBeUndefined();
+    expect(neighborNeeds(guest, 0, marker).needs).toEqual(needs);
   });
 
   it("lets a single shopper leave their partner at the green and rejoin before the transfer", () => {
@@ -396,7 +428,7 @@ describe("neighbor service and conversation", () => {
           seen.add(phase);
           const rows = JSON.parse(JSON.stringify(groups.map(a => a.cursor)));
           expect(rows.every(validNeighbor)).toBe(true);
-          const restored = startNeighbors(course, { ...round, neighbors: rows.reverse() }, 995463, [], staff);
+          const restored = startNeighbors(course, { ...round, neighbors: rows.reverse() }, 995472, [], staff);
           expect(practiceDetours(restored[0]!)).toEqual(detours);
           expect(practiceVendors(restored)).toEqual(practiceVendors(groups));
           expect(neighborNeeds(restored[0]!, seat, marker).stops).toEqual(history);
@@ -433,7 +465,7 @@ describe("practice mid-hole drink breaks", () => {
     staff[1]!.name = "Robin";
     layout.operations = normalizeOperations();
     Object.assign(layout.operations.beverage, { price: 4, menu: "refreshments", passes: 2 });
-    const groups = startNeighbors(course, round, 995463, [], staff);
+    const groups = startNeighbors(course, round, 995466, [], staff);
     for (let n = 0; n < 12000; n++) {
       advanceNeighbors(groups, 80);
       const group = groups.find(g => g.cursor.detour?.midHole);
@@ -483,7 +515,7 @@ describe("practice mid-hole drink breaks", () => {
         observed.add(phaseKey);
         const saved = JSON.parse(JSON.stringify(groups.map(group => group.cursor)));
         expect(saved.every(validNeighbor)).toBe(true);
-        loaded = startNeighbors(course, { ...round, neighbors: saved.reverse() }, 995463, [], staff);
+        loaded = startNeighbors(course, { ...round, neighbors: saved.reverse() }, 995466, [], staff);
         expect(practiceDetours(loaded[g.slot]!)).toEqual(walks);
         expect(practiceVendors(loaded)).toEqual(practiceVendors(groups));
         for (const seat of [0, 1]) {
@@ -518,7 +550,7 @@ describe("practice mid-hole drink breaks", () => {
     expect(midHoleDrinkEligible(g, seat)).toBe(false);
     station.lie = oldLie;
     const saved = groups.map(group => structuredClone(group.cursor));
-    const restore = (rows = saved, workers = staff, ground = course) => startNeighbors(ground, { ...round, neighbors: rows }, 995463, [], workers);
+    const restore = (rows = saved, workers = staff, ground = course) => startNeighbors(ground, { ...round, neighbors: rows }, 995466, [], workers);
     expect(restore()[g.slot]!.cursor.detour).toEqual(g.cursor.detour);
     expect(restore(saved, [staff[0]!])[g.slot]!.cursor.detour).toBeUndefined();
     const closed = structuredClone(course);

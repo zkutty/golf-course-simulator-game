@@ -1,13 +1,18 @@
+import { vendorStyle } from "../../../game/live/vendorRapport";
 import type { Container, Graphics } from "pixi.js";
+import { CUP_TRANSFER_PROGRESS, handoffReach } from "./golferRefreshment";
 import { groundedGolferFrame } from "../../../game/render/golferGrounding";
 import { worldToIso, type IsoRotation } from "../../../game/render/iso";
 
 /** The cup passes to the golfer at full reach, before the return step.
  * Local coordinates face right. Mirror the entire pose for the other side. */
-function drawVendor(g: Graphics, step: number, away: boolean, progress?: number) {
-  const reach = progress === undefined ? 0 : Math.sin(Math.PI * progress);
+function drawVendor(g: Graphics, step: number, away: boolean, progress?: number, character: ReturnType<typeof vendorStyle> = "neighbor", contact?: { x: number; y: number }) {
+  const reach = progress === undefined ? 0 : handoffReach(progress);
   const stride = step * 1.65;
-  const ink = 0x1c3031, skin = 0xce895f, cap = 0xffedc0, polo = 0xe89b39;
+  const ink = 0x1c3031, skin = character === "charmer" ? 0x9d694b : 0xce895f;
+  const cap = character === "charmer" ? 0xfcece6 : 0xffedc0;
+  const polo = character === "oldTimer" ? 0x903f51 : character === "charmer" ? 0x447ca2 : 0xe89b39;
+  const hair = character === "oldTimer" ? 0xc9d1c5 : 0x563929;
   const line = (x: number, y: number, u: number, v: number, width: number, color: number) =>
     g.moveTo(x, y).lineTo(u, v).stroke({ width, color, cap: "round" });
   const limb = (x: number, y: number, u: number, v: number, width: number, color: number) => {
@@ -30,27 +35,33 @@ function drawVendor(g: Graphics, step: number, away: boolean, progress?: number)
     .fill(polo).stroke({ color: ink, width: .48, join: "round" });
   line(-1.9, -9.4, 2, -9.4, .8, ink);
   line(lean, -15.55, lean + 1.35, -14.4, .75, cap);
+  if (character === "charmer") g.ellipse(lean - 2, -17.1, 1, 2.1).fill(hair).stroke({ color: ink, width: .4 });
   g.circle(lean, -17.65, 2.05).fill(skin).stroke({ color: ink, width: .5 });
-  g.ellipse(lean - (away ? .32 : 1.3), -17.72, away ? 1.84 : .91, 1.43).fill(0x563929);
+  g.ellipse(lean - (away ? .32 : 1.3), -17.72, away ? 1.84 : .91, 1.43).fill(hair);
   if (!away) {
     g.circle(lean + 1.22, -17.87, .32).fill(ink);
+    if (character === "oldTimer") {
+      line(lean + .65, -18.4, lean + 1.75, -18.35, .45, hair);
+      line(lean + .8, -16.4, lean + 1.75, -16.55, .55, hair);
+    }
     line(lean + .9, -16.68, lean + 1.56, -16.82, .3, ink);
   }
-  g.ellipse(lean, -19.26, 2.26, 1.34).fill(cap).stroke({ color: ink, width: .5 });
+  if (character !== "charmer") g.ellipse(lean, -19.26, 2.26, 1.34).fill(cap).stroke({ color: ink, width: .5 });
+  else line(lean - 1.7, -18.8, lean + 1.8, -18.8, .7, cap);
   limb(lean - 1, -18.97, lean + 3.19, -18.88, .63, 0x497663);
   // The insulated satchel stays visible between customers.
   line(lean + .8, -15, -3.3, -10, .75, ink);
   const pack = -11.6 - .35 * Math.abs(step);
-  g.roundRect(-5.4, pack, 4.6, 4.05, .6).fill(0x327774).stroke({ color: ink, width: .55 });
+  g.roundRect(-5.4, pack, 4.6, 4.05, .6).fill(character === "oldTimer" ? 0x685047 : 0x327774).stroke({ color: ink, width: .55 });
   g.roundRect(-5.5, pack - .48, 4.8, 1.14, .28).fill(0xfff3cb).stroke({ color: ink, width: .35 });
   line(-3.8, pack + 1.54, -2.5, pack + 1.54, .66, cap);
-  const hand = progress === undefined ? 1 + stride : 3.25 + 4.5 * reach;
-  const high = progress === undefined ? -8.8 - Math.abs(stride) * .36 : -10.6 - 1.8 * reach;
+  const hand = progress === undefined ? 1 + stride : 3.25 + ((contact?.x ?? 7.75) - 3.25) * reach;
+  const high = progress === undefined ? -8.8 - Math.abs(stride) * .36 : -10.6 + ((contact?.y ?? -12.4) + 10.6) * reach;
   const elbow = -1.25 + 4.1 * reach + stride * .38;
   limb(lean - 1.25, -14.5, elbow, -10.6, 1.15, skin);
   limb(lean - 1.25, -14.5, (lean - 1.25 + elbow) / 2, -12.45, 1.85, polo);
   limb(elbow, -10.6, hand, high, 1.12, skin);
-  if (progress !== undefined && progress < .5) {
+  if (progress !== undefined && progress < CUP_TRANSFER_PROGRESS) {
     g.roundRect(hand - .77, high - 2, 1.67, 2.53, .26).fill(0x60cbe3).stroke({ color: ink, width: .4 });
     line(hand - .8, high - 2, hand + .8, high - 2, .48, cap);
   }
@@ -66,6 +77,8 @@ export interface VendorPose {
   distance: number;
   moving?: boolean;
   handoffProgress?: number;
+  /** Shared contact in course pixels relative to these planted feet. */
+  contact?: { x: number; y: number };
 }
 
 /** One world-space actor per on-duty staff ID. Walking animation follows
@@ -107,11 +120,15 @@ export function createVendorScene(layer: Container, createGraphics: () => Graphi
       }
       const { ink } = actor;
       const dir = worldToIso(f.dx, f.dy, 0, rotation);
-      const pass = f.handoffProgress == null ? undefined : reduced ? .46 : Math.round(f.handoffProgress * 24) / 24;
-      const step = reduced || pass !== undefined || f.moving === false ? 0 : Math.round(Math.sin(f.distance * Math.PI * 2 / .74) * 12) / 12;
-      const pose = step + "/" + (dir.y < 0) + "/" + pass;
+      const pass = f.handoffProgress == null ? undefined : reduced
+        ? f.handoffProgress < CUP_TRANSFER_PROGRESS ? 0 : 1 : Math.round(f.handoffProgress * 48) / 48;
+      const contact = f.contact && { x: f.contact.x / (dir.x < 0 ? -scale : scale), y: f.contact.y / scale };
+      const step = reduced ? 0 : pass !== undefined
+        ? Math.sin(Math.PI * Math.min(1, pass / .24)) - Math.sin(Math.PI * Math.min(1, (1 - pass) / .21))
+        : f.moving === false ? 0 : Math.round(Math.sin(f.distance * Math.PI * 2 / .74) * 12) / 12;
+      const pose = step + "/" + (dir.y < 0) + "/" + pass + "/" + contact?.x + "/" + contact?.y;
       if (actor.pose !== pose) {
-        drawVendor(ink, step, dir.y < 0, pass);
+        drawVendor(ink, step, dir.y < 0, pass, vendorStyle(f.id), contact);
         actor.pose = pose;
       }
       ink.scale.set(dir.x < 0 ? -scale : scale, scale);
