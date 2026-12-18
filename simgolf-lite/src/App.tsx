@@ -71,7 +71,7 @@ import { selectFlagAction } from "./ui/flagActionModel";
 import { acceptsPublicStarts } from "./game/sim/isCoursePlayable";
 import { LocalHoleControls, LocalScore } from "./ui/LocalHoleControls";
 import type { ObstacleType } from "./game/models/types";
-import { ORDINARY_ROUGH_ADVICE, scoreCourseHoles, scoreSelectedCourseHole } from "./game/sim/holes";
+import { scoreCourseHoles, scoreSelectedCourseHole } from "./game/sim/holes";
 import { qualifyingCourseRating, computeCourseRatingAndSlope, computeRatingForSetup, computeRatingsByTee } from "./game/sim/courseRating";
 import { releasePrivateRatingScoringOwner } from "./game/sim/privateRatingScoring";
 import { canTakeBridgeLoan, canTakeExpansionLoan } from "./game/sim/loanEligibility";
@@ -6529,9 +6529,9 @@ export default function App() {
   const flagKey = flagAction ? [activeLayout.id, activeHoleIndex, wizardHole.green?.x,
     wizardHole.green?.y, flagAction.kind].join("/") : null;
   const currentFlag = flagKey !== dismissedFlag ? flagAction : null;
-  const practiceIndex = live.localPlay?.holeIndex;
-  const needsFairway = practiceIndex != null && routeStatus && !routeStatus.open
-    && scoreCourseHoles(course, "overview").holes[practiceIndex]?.issues.includes(ORDINARY_ROUGH_ADVICE);
+  // The local admission check already evaluates today's tee and pin.
+  // Its only nonblocking exception is ordinary rough.
+  const needsFairway = live.localPlay?.holeIndex === activeHoleIndex && admission?.advice.length;
   const publicProgress = routeStatus
     ? routeStatus.open ? t("flag.publicOpen")
       : t(needsFairway ? "flag.mow" : "flag.progress", { valid: routeStatus.valid, target: earlyOpening ? 3 : 9 })
