@@ -41,21 +41,29 @@ export function followInterval(course: Course, id: number, before: Population, a
   const hold = reaction === "cheer" ? 860 : reaction ? 680 : 0;
   // Never bridge a camera cut, relief placement or change of player.
   const move = (walking(a) || walking(b)) && !b.shot
-    ? Math.max(0, publicStepMs(course, a, b) - tickMs) : 0;
-  if (!hold && !move) return;
+    ? Math.max(0, publicStepMs(course, a, b) / (b.gait?.speed ?? 1) - tickMs) : 0;
+  // The playing partner can take a turn between arrival and address.
+  // Cross into a real swing once, including after a wait at the same lie.
+  const arrived = a.segKind === "walk" ? !a.shortWalk :
+    a.segKind === "pause" && !a.shot && !a.greenAction && !a.socialPose && !a.vendorOffer && !a.teeCompany?.moving;
+  const choose = arrived && !a.detour && !a.heldForGroup
+    && a.mobilityUnitMode !== "riding_cart" && a.mobilityUnitMode !== "pushcart"
+    && b.segKind === "pause" && b.shot === "swing" && b.readyClub && !b.teeCompany?.moving
+    && !b.greenAction && !b.detour && !b.heldForGroup && !b.vendorOffer ? 940 : 0;
+  if (!hold && !move && !choose) return;
   const old = new Map(before.golfers.map(g => [g.id, g]));
   const golfers = after.golfers.slice();
   const movers = after.golfers.flatMap((g, i) => {
     const prior = old.get(g.id);
     if (!prior || prior.personId !== g.personId || distance(prior, g) > 1.5
-      || (!walking(g) && !walking(prior) && !(g.id === id && reaction))) return [];
+      || (!walking(g) && !walking(prior) && !(g.id === id && (reaction || choose)))) return [];
     const out = golfers[i] = { ...g };
     if (g.id === id) out.followStep = true;
     return [{ prior, out, g }];
   });
   const vendors = after.vendors.map(v => ({ ...v }));
   const hosts = new Map(before.vendors.map(v => [v.id, v]));
-  const duration = hold + move;
+  const duration = hold + move + choose;
   return {
     id, duration, after, elapsed: 0,
     sample(ms: number) {
@@ -63,6 +71,7 @@ export function followInterval(course: Course, id: number, before: Population, a
       for (const { prior, out, g } of movers) {
         out.x = prior.x + (g.x - prior.x) * t;
         out.y = prior.y + (g.y - prior.y) * t;
+        if (g.id === id && choose) out.clubProgress = Math.min(1, ms / choose);
         if (g.id === id && reaction) {
           out.followReaction = ms < hold ? { kind: reaction, progress: ms / hold } : undefined;
         }

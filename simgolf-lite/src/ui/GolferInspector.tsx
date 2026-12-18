@@ -116,6 +116,10 @@ export function GolferInspector(props: {
         {props.setupDifficulty != null ? ` · ${translateCurrent("courseSetup.difficultyDelta", { delta: props.setupDifficulty.toFixed(1) })}` : ""}
       </div>
 
+      {selected.gait && <div className="cc-golfer-section cc-golfer-secondary" data-testid="golfer-stride">
+        {translateCurrent("golfer.stride", { age: selected.gait.age,
+          pace: translateCurrent(`golfer.stride.${selected.gait.pace}`), fatigue: Math.round(selected.gait.fatigue * 100) })}
+      </div>}
       <GolferNeedsDisplay needs={selected.needs} hint={selected.serviceHint}
         activity={conversation ? [conversation.name, conversation.text].join(" · ")
           : selected.trip && (selected.trip.phase !== "service" || !selected.remark)

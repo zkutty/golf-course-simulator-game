@@ -206,6 +206,7 @@ function pinRotationsByHole(value: unknown, holeIds: unknown): boolean {
 function golfer(value: unknown): value is Golfer {
   if (!isRecord(value)) return false;
   if (!Number.isInteger(value.id) || typeof value.name !== "string" || typeof value.archetype !== "string") return false;
+  if (value.walkLoad !== undefined && (!finite(value.walkLoad) || value.walkLoad < 0 || value.walkLoad > 1)) return false;
   if (value.needs !== undefined && !validNeeds(value.needs)) return false;
   if (value.needsUpdatedAt !== undefined && (!finite(value.needsUpdatedAt) || value.needsUpdatedAt < 0)) return false;
   if (value.needRemark !== undefined && (!isRecord(value.needRemark)
@@ -442,6 +443,7 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
     holeReactions: Array.isArray(g.holeReactions) ? g.holeReactions.slice(-M47_MAX_REACTIONS) : [],
     // An old save starts tracking needs now. Do not simulate past purchases
     // again, or charge the golfer for time since a historic tee time.
+    walkLoad: g.walkLoad ?? 0,
     needs: g.needs ?? initialNeeds(stateSeed ^ g.id),
     needsUpdatedAt: g.needsUpdatedAt ?? serializable.dayMinute,
     lastDrink: g.lastDrink ?? (g.refreshment?.result === "served" ? g.refreshment : undefined),

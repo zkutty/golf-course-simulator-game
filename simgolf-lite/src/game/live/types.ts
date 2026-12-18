@@ -72,6 +72,8 @@ export type GolferArchetypeName =
   | "pro";
 
 export interface Golfer {
+  /** Cumulative effort on foot this visit, independent of idle and cart time. */
+  walkLoad?: number;
   detour?: import("./refreshmentDetour").RefreshmentDetour;
   vendorOffer?: import("./refreshmentDetour").VendorOffer;
   /** A partner may finish the current hole and walk on before waiting at the tee. */
@@ -332,6 +334,11 @@ export interface GolferRenderData {
   detourKind?: "cart" | "snack";
   vendorId?: string;
   handoffProgress?: number;
+  gait?: ReturnType<typeof import("./walkingStyle").walkingStyle>;
+  walkPartnerId?: number;
+  walkTalk?: boolean;
+  readyClub?: string;
+  clubProgress?: number;
   courseRemark?: import("./courseEncounters").CourseRemark;
   speaker?: string;
   id: number;
@@ -362,6 +369,7 @@ export interface GolferRenderData {
   greenExit?: {
     phase: "clearing" | "waiting" | "leaving";
     partnerId?: number;
+    departureTiles?: number;
     waitElapsed?: number;
     waitRemaining?: number;
   };

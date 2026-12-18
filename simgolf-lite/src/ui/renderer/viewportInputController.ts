@@ -647,7 +647,10 @@ export class ViewportInputController {
         (safe.right - safe.left) / (right - left + 64), (safe.bottom - safe.top) / (bottom - top + 64)));
       const { width, height } = this.viewport();
       const center = isoToWorld((left + right) / 2 - ((safe.left + safe.right) / 2 - width / 2) / zoom,
-        (top + bottom) / 2 - ((safe.top + safe.bottom) / 2 - height / 2) / zoom, this.rotation);
+        // Make room for both walkers above the lower-right map, including
+        // the player who overtakes the followed golfer on a diagonal.
+        (top + bottom) / 2 - ((safe.top + safe.bottom) / 2 - height / 2
+          - (options.walking ? (safe.bottom - safe.top) * .18 : 0)) / zoom, this.rotation);
       const next = this.clampCenter(center.x, center.y, zoom);
       this.camera.tcx = next.x;
       this.camera.tcy = next.y;

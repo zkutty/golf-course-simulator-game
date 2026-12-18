@@ -683,7 +683,7 @@ export function createLiveEntitiesSceneSystem(
           sprite.lastPos,
           golfer,
           riding || !animationsEnabled ? null : poseSegment,
-          WALK_STRIDES_PER_TILE,
+          WALK_STRIDES_PER_TILE / (golfer.gait?.stride ?? 1),
           nowMs - sprite.lastStrideMs,
         );
         // The simulation publishes at a fixed rate. Frames between updates
@@ -718,6 +718,9 @@ export function createLiveEntitiesSceneSystem(
           walkPhase: animationsEnabled ? sprite.walkPhase : 0,
           timeSec: animationsEnabled && !riding
             ? (golfer.presentationMinute ?? nowMs / 1000) + (golfer.id % 17) * .17 : 0,
+          easyStride: !!golfer.gait && (golfer.gait.speed < .94 || golfer.gait.fatigue >= .58),
+          talking: !reducedMotion && golfer.walkTalk,
+          clubProgress: animationsEnabled && !reducedMotion ? golfer.clubProgress : undefined,
           compactSwing: golfer.compactSwing,
           shortWalk: displayWalking || golfer.greenExit?.phase === "clearing" || golfer.shortWalk,
           watchingPartner: attention != null,
@@ -1033,7 +1036,10 @@ export function createLiveEntitiesSceneSystem(
         } else {
           followLanding = null;
           if (golfer.followStep) {
-            followCamera(golfer.x, golfer.y, { walking: true, elevation: deckHeightAt(golfer.x + .5, golfer.y + .5) });
+            const companion = golfer.walkPartnerId == null ? undefined : golfers.find(r => r.id === golfer.walkPartnerId);
+            followCamera(golfer.x, golfer.y, { walking: true, elevation: deckHeightAt(golfer.x + .5, golfer.y + .5),
+              ...(companion ? { context: [{ x: companion.x, y: companion.y,
+                elevation: deckHeightAt(companion.x + .5, companion.y + .5) }] } : {}) });
           } else followCamera(golfer.x, golfer.y);
         }
       }

@@ -1,3 +1,5 @@
+import { walkingCompany } from "./walkingCompany";
+import { walkingStyle } from "./walkingStyle";
 import { initialNeeds, noticeNeeds, relieveNeeds, serviceBudget, updateNeeds, wantsSnack } from "./golferNeeds";
 import { tickVendors } from "./vendorPatrol";
 import { buildingEntranceCandidates } from "../models/buildings";
@@ -352,6 +354,7 @@ function spawnGolfer(state: LiveState, course: Course, arrival: Arrival): Golfer
     id,
     personId: arrival.personId,
     lastSharedShot: arrival.lastSharedShot,
+    walkLoad: 0,
     needs: initialNeeds(state.seed ^ id),
     needsUpdatedAt: state.dayMinute,
     name: arrival.tournament?.name ?? arrival.name ?? golferName(rng(), rng()),
@@ -728,7 +731,7 @@ export function stepLive(
         }
         if (behind > tolerance) paceDt *= 1.2;
       }
-      advanceGolfer(g, paceDt, course.condition, golfer => startMidHoleDetour(state, course, golfer, operations.beverage), canAddressAfterService);
+      advanceGolfer(g, paceDt, course.condition, golfer => startMidHoleDetour(state, course, golfer, operations.beverage), canAddressAfterService, course.yardsPerTile);
     }
     if (state.tournament) updateTournamentStanding(state.tournament, g);
     for (let i = previousSegment; i <= Math.min(g.segIndex, g.segments.length - 1); i++) {
@@ -1096,6 +1099,9 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
       color: g.color,
       mood: g.mood,
       thought: g.thought,
+      gait: walkingStyle(g),
+      readyClub: shot === "swing" && segKind === "pause" ? stroke?.motion?.identity.club : undefined,
+      clubProgress: undefined,
       courseRemark: courseRemark(g, state.dayMinute),
       handoffProgress: undefined, detour: undefined, detourKind: undefined, vendorId: undefined,
       vendorOffer: undefined, refreshment: g.refreshment,
@@ -1147,6 +1153,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
     }
   }
   applyGreenHands(state.golfers, out, course);
+  walkingCompany(state.golfers, out);
   return out;
 }
 

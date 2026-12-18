@@ -235,6 +235,7 @@ export function applyGreenExit(state: LiveState, display: GolferRenderData[], co
       row.dirX = (ahead.x - point.x) / facing; row.dirY = (ahead.y - point.y) / facing;
       row.steppingAside = false; row.preShotPose = undefined;
       row.greenExit = { phase: clearing ? "clearing" : waiting ? "waiting" : "leaving",
+        departureTiles: Math.max(0, progress - (flowing ? 0 : batch.stop)) * leg.length,
         partnerId: batch.members[rank ^ 1]?.id,
         ...(waiting ? { waitElapsed: state.dayMinute - batch.waitStart,
           waitRemaining: batch.release - state.dayMinute } : {}) };

@@ -1,3 +1,4 @@
+import { walkExertion } from "./walkingStyle";
 import type { ConcessionType, Course, PinRotation, Point, TeeSet } from "../models/types";
 import type { GolferProfile } from "../sim/golferProfiles";
 import { solveShotsToGreen } from "../sim/shots/solveShotsToGreen";
@@ -208,7 +209,7 @@ function ballArc(segment: Segment, t: number): Point {
 // golfer (mutated in place for the caller's array).
 export function advanceGolfer(g: Golfer, dtMin: number, condition: number,
   onWalkArrival?: (golfer: Golfer) => boolean,
-  canAddress?: (golfer: Golfer, minutes: number) => boolean): void {
+  canAddress?: (golfer: Golfer, minutes: number) => boolean, yardsPerTile = 10): void {
   if (g.finished) return;
   let remaining = dtMin;
   let guard = 0;
@@ -245,6 +246,10 @@ export function advanceGolfer(g: Golfer, dtMin: number, condition: number,
     }
     const left = seg.dur - g.segElapsed;
 
+    if (seg.kind === "walk" && seg.dur > 0 && g.walkLoad != null) {
+      const fraction = Math.max(0, Math.min(remaining, left)) / seg.dur;
+      g.walkLoad = Math.min(1, g.walkLoad + walkExertion(seg, yardsPerTile) * fraction);
+    }
     if (remaining < left) {
       g.segElapsed += remaining;
       remaining = 0;

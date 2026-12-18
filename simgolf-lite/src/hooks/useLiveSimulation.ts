@@ -1,3 +1,4 @@
+import { walkingStyle } from "../game/live/walkingStyle";
 import { followInterval } from "../game/live/followWalking";
 import { vendorFrames, type VendorFrame } from "../game/live/vendorPatrol";
 import { serviceHint } from "../game/live/golferNeeds";
@@ -68,6 +69,7 @@ export function createLivePopulationPublisher() {
 export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> & { beverage?: Partial<CourseOperations["beverage"]> };
 
 export interface SelectedGolferDetail {
+  gait?: ReturnType<typeof walkingStyle>;
   serviceHint?: ReturnType<typeof serviceHint>;
   exchange?: { vendorId: string; name?: string; phase: "offer" | "reply" | "service" | "reaction" };
   trip?: import("../ui/courseEncounterNotes").ServiceTrip;
@@ -224,6 +226,7 @@ function buildSelected(
     scoreToPar: g.scoreToPar,
     mood: g.mood,
     thought: g.thought,
+    gait: walkingStyle(g),
     needs: g.needs,
     exchange,
     trip: g.detour && { kind: g.detour.kind, phase: g.detour.phase, midHole: !!g.detour.midHole,
@@ -489,6 +492,10 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
 
   const publishStatus = useCallback((live: LiveState) => {
     const selected = buildSelected(live, selectedIdRef.current);
+    if (selected) {
+      const view = golfersRef.current.find(g => g.id === selected.id);
+      if (view?.segKind === "walk") selected.remark = view.courseRemark;
+    }
     // The selected golfer finished/left the course — drop the selection.
     if (selectedIdRef.current != null && selected == null) {
       selectedIdRef.current = null;

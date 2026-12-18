@@ -3824,6 +3824,10 @@ export default function App() {
           x: Number(golfer.x.toFixed(2)),
           y: Number(golfer.y.toFixed(2)),
           segment: golfer.segKind,
+          gait: golfer.gait,
+          walkTalk: golfer.walkTalk ? golfer.courseRemark : undefined,
+          clubSelection: golfer.clubProgress == null ? undefined : { club: golfer.readyClub, progress: golfer.clubProgress },
+          greenExit: golfer.greenExit?.phase,
           segmentProgress: golfer.segT,
           ball: golfer.ballX != null && golfer.ballY != null ? { x: golfer.ballX, y: golfer.ballY } : null,
           ballMotion: golfer.ballMotion ? { identity: golfer.ballMotion.identity, pose: golfer.ballMotion.pose,
@@ -6685,6 +6689,7 @@ export default function App() {
                 architectureOverlay={architectureReview?.overlay ?? null}
                 onArchitectureHoleSelect={jumpToArchitectureHole}
                 paceBottlenecks={live.status.pace.bottlenecks}
+                animateFollow={followWalking && (live.speed === "1x" || live.speed === "paused")}
                 animationsEnabled={effectiveAnimations && resolvedGraphicsQuality !== "low"}
                 keepPracticeSelection={effectiveAnimations && appProfile.graphics.quality === "auto"}
                 graphicsQuality={resolvedGraphicsQuality}

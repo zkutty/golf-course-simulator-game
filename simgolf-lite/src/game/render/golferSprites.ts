@@ -25,9 +25,12 @@ export const GOLFER_DISPLAY_W = 26;
 
 export const GOLFER_VARIANTS = 3;
 
-export type GolferAnim = "patrol" | "serve" | "drink" | "walk" | "step" | "idle" | "swing" | "putt" | "cheer" | "mad" | "lean" | "read" | "sight" | "ack" | "miss";
+export type GolferAnim = "choose" | "stroll" | "chat" | "patrol" | "serve" | "drink" | "walk" | "step" | "idle" | "swing" | "putt" | "cheer" | "mad" | "lean" | "read" | "sight" | "ack" | "miss";
 
 export const GOLFER_ANIM_COLS: Record<GolferAnim, number> = {
+  choose: 6,
+  stroll: 8,
+  chat: 8,
   patrol: 8,
   serve: 9,
   drink: 19,
@@ -141,6 +144,9 @@ export interface GolferPoseInput {
   segDurationMinutes?: number;
   shot: "swing" | "putt" | null;
   compactSwing?: boolean;
+  easyStride?: boolean;
+  talking?: boolean;
+  clubProgress?: number;
   shortWalk?: boolean;
   /** Watching a real playing partner: mostly still, with a small weight shift. */
   watchingPartner?: boolean;
@@ -172,6 +178,11 @@ export interface GolferPose {
 /** Map live-entity state to a concrete atlas frame. One place, unit-tested. */
 export function golferPose(input: GolferPoseInput): GolferPose {
   const { segKind, segT, shot, facingOct, walkPhase, timeSec, reaction } = input;
+
+  if (input.clubProgress != null && segKind === "pause" && shot === "swing") {
+    const col = Math.min(5, Math.floor(Math.max(0, input.clubProgress) * 6));
+    return { anim: "choose", col, ...octantRow(facingOct) };
+  }
 
   if (input.socialPose && !shot && segKind !== "walk") {
     const progress = input.socialProgress ?? 0;
@@ -219,7 +230,7 @@ export function golferPose(input: GolferPoseInput): GolferPose {
 
   if (segKind === "walk") {
     const { row, mirror } = octantRow(facingOct);
-    const anim = input.shortWalk ? "step" : "walk";
+    const anim = input.shortWalk ? "step" : input.talking ? "chat" : input.easyStride ? "stroll" : "walk";
     const cols = GOLFER_ANIM_COLS[anim];
     const col = Math.floor(walkPhase * cols) % cols;
     return { anim, row, col, mirror };

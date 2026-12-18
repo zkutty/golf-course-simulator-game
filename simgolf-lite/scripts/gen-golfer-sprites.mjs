@@ -142,7 +142,8 @@ function drawGolfer(v, anim, row, col) {
   const paint = canvas(W, H);
   const { line, oval, stroke } = paint;
   const patrol = anim === "patrol", serving = anim === "drink" || anim === "serve";
-  const carry = anim === "walk", walk = carry || patrol || anim === "step", putt = anim === "putt";
+  const easy = anim === "stroll", talking = anim === "chat";
+  const carry = anim === "walk" || easy || talking, walk = carry || patrol || anim === "step", putt = anim === "putt";
   const shot = putt || anim === "swing";
   const cheer = anim === "cheer", sigh = anim === "mad";
   // Project a lateral axis and a forward axis. A stroke uses the target
@@ -160,7 +161,7 @@ function drawGolfer(v, anim, row, col) {
   // beside the cup. The bag lags the shoulders by part of a beat.
   const stride = Math.sin(phase);
   const weight = walk ? Math.cos(phase) : 0;
-  const reach = carry ? 8.4 : 5.8;
+  const reach = easy ? 6.7 : carry ? 8.4 : 5.8;
   // Column 5 remains contact. The extra release and wrap keys are
   // appended so chips can still use the low takeaway and low finish.
   const full = anim === "swing";
@@ -178,7 +179,7 @@ function drawGolfer(v, anim, row, col) {
   const center = 24 - turn * offset;
   const rock = putt ? [0, -1.4, 0, 1.65][col] : 0;
   const hip = [center + (pelvis + weight * .9) * side, 47 + bob + (crouch ? 2 : 0) - pivot];
-  const bend = crouch ? (putt ? 6 : 4.5) : carry ? 2.8 : walk ? 1.5 : 0;
+  const bend = crouch ? (putt ? 6 : 4.5) : easy ? 4.7 : carry ? 2.8 : walk ? 1.5 : 0;
   const chest = [center + turn * bend + (sway - weight * .65) * side,
     hip[1] - (crouch ? (putt ? 11 : 13) : 16)];
   const head = move(chest, crouch ? turn * 4 - side * sway * .65 + side * rock * .35 : turn * 1.2, crouch ? -8.6 - 2 * pivot : -10.5);
@@ -194,7 +195,7 @@ function drawGolfer(v, anim, row, col) {
   const order = recede < 0 ? [1, -1] : [-1, 1];
   for (const s of order) {
     const swing = s * stride;
-    const lift = walk ? Math.max(0, s * weight) * (carry ? 4.2 : 2.9)
+    const lift = walk ? Math.max(0, s * weight) * (easy ? 3.1 : carry ? 4.2 : 2.9)
       : anim === "serve" && ((col === 1 && s === -1) || (col === 7 && s === 1)) ? 2.8
       : s < 0 ? 3.5 * pivot : 0;
     const x = center + s * side * (shot ? (s < 0 ? 6 - 3 * pivot : 6) : 4.2) + turn * swing * reach;
@@ -207,6 +208,29 @@ function drawGolfer(v, anim, row, col) {
     leg(paint, v, root, knee, foot, toe, s === order[1] || Math.abs(recede) < .25);
   }
 
+  if (anim === "choose") {
+    // Lower the bag onto its heel, steady the lip, draw one club free
+    // and roll the grip into the palm. Both soles stay on the ground.
+    const s = bagSide;
+    const set = [0, .62, 1, 1, 1, 1][col];
+    const lean = [0, 2, 3, 1, 0, 0][col];
+    const top = move(chest, s * (10 + 3 * set), 2 + 7 * set);
+    const heel = move(hip, s * (9 + 6 * set), 9 + 9 * set);
+    const torso = move(chest, s * lean, lean);
+    const crown = move(head, s * lean * 1.25, lean + 1);
+    const hand = move(top, -s * [4, 2, 0, 0, 1, 9][col], [5, 0, -6, -14, -18, -5][col]);
+    const stop = move(top, -s * 2, 2);
+    polo(paint, v, hip, torso, turn, depth, shoulderWidth);
+    sleeve(paint, v, move(torso, -s * 5, 1), move(torso, -s * 3, 10), stop, false);
+    bag(paint, heel, top);
+    face(paint, v, crown, col < 5 ? s * .8 : turn, depth < -.2, "", false);
+    const shaftEnd = move(hand, s * [0, 0, 1, 2, 5, 13][col], [-12, -10, -6, -6, -6, -13][col]);
+    stroke(hand, shaftEnd, .85, steel);
+    stroke(shaftEnd, move(shaftEnd, -s * 3, -1), 1.35, navy);
+    if (col >= 3) line(hand, move(hand, col === 5 ? -s * 6 : -s, col === 5 ? 6 : 11), 1.25, navy);
+    sleeve(paint, v, move(torso, s * 5, 0), move(mix(torso, hand, .5), s * 7, 5), hand, true);
+    return paint.pixels;
+  }
   if (serving) {
     service(paint, v, anim === "serve", col, hip, chest, head);
     return paint.pixels;
@@ -253,8 +277,9 @@ function drawGolfer(v, anim, row, col) {
     const hand = shot ? handAt(s)
       : patrol && s === bagSide ? move(hip, bagSide * 8, -3)
       : carry && s === bagSide ? move(chest, bagSide * 6, 7)
+      : talking ? move(chest, s * (12 + weight * 1.8), 3 + stride * 2)
       : cheer && s === 1 ? move(chest, 11, [4, -2, -5, 2][col])
-      : move(hip, s * side * 9 - turn * stride * s * 8 + turn * 2, 3 - Math.abs(stride) * 3);
+      : move(hip, s * side * 9 - turn * stride * s * (easy ? 5 : 8) + turn * 2, 3 - Math.abs(stride) * 3);
     const slot = full && col === 4 && s < 0;
     const fold = slot ? .4 : backView ? 5.8 : shot && s === 1 ? .45 : 2.5;
     const elbow = move(mix(shoulder, hand, .52), s * side * fold - turn * 1.5, shot || cheer ? 2 : 0);
@@ -273,7 +298,7 @@ function drawGolfer(v, anim, row, col) {
   if (!backView) arm(order[1]);
   if (carry && depth <= 0) bag(paint, base, rim);
   if (patrol) cooler(paint, hip, chest, bagSide);
-  const look = finish ? side * .8 + turn * .3 : turn;
+  const look = talking ? turn * .55 - bagSide * .42 : finish ? side * .8 + turn * .3 : turn;
   const drawHead = () => face(paint, v, head, look, finish ? recede < -.2 : depth < -.2, sigh ? "sigh" : "", crouch);
   if (shot) {
     const hiddenGrip = backView && Math.abs(grip[0] - chest[0]) <= 5;
@@ -292,7 +317,7 @@ function drawGolfer(v, anim, row, col) {
   return paint.pixels;
 }
 
-const clips = { drink: 19, serve: 9, patrol: 8, walk: 8, step: 6, idle: 2, swing: 10, putt: 4, cheer: 4, mad: 4, lean: 1, read: 1, sight: 1, ack: 4, miss: 4 };
+const clips = { stroll: 8, chat: 8, choose: 6, drink: 19, serve: 9, patrol: 8, walk: 8, step: 6, idle: 2, swing: 10, putt: 4, cheer: 4, mad: 4, lean: 1, read: 1, sight: 1, ack: 4, miss: 4 };
 for (const [v, look] of looks.entries()) {
   for (const [anim, cols] of Object.entries(clips)) {
     const rows = anim === "serve" || anim === "drink" || anim === "cheer" || anim === "mad" ? 1 : anim === "swing" || anim === "putt" ? 8 : 5;

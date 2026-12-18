@@ -34,13 +34,13 @@
   },
   "core": {
     "golfers": {
-      "json": "core-golfers.d1e715c55b1d.json",
-      "image": "core-golfers.650faaf78f18.png",
-      "jsonBytes": 666125,
-      "imageBytes": 409517,
-      "frames": 1938,
-      "width": 2424,
-      "height": 2976,
+      "json": "core-golfers.14be4742dcb4.json",
+      "image": "core-golfers.5e6153ca82d6.png",
+      "jsonBytes": 893630,
+      "imageBytes": 556885,
+      "frames": 2598,
+      "width": 2426,
+      "height": 4062,
       "scale": "1",
       "mipDivisor": 1
     }

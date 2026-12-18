@@ -67,6 +67,22 @@ function historicalSnapshot(state: ReturnType<typeof midRound>["state"]) {
 }
 
 describe("live simulation persistence", () => {
+  it("preserves exertion without replaying a walk and safely starts older rounds", () => {
+    const { state, pendingCash } = midRound();
+    state.golfers[0].walkLoad = .56;
+    const snapshot = snapshotLiveSimulation({ state, pendingCash, speed: "paused", selectedGolferId: null });
+    const golfer = snapshot.state.golfers[0];
+    expect(restoreLiveSimulation(snapshot)?.state.golfers[0].walkLoad).toBe(.56);
+    for (const value of [-.01, 1.01, Number.NaN]) {
+      golfer.walkLoad = value;
+      expect(restoreLiveSimulation(snapshot)).toBeNull();
+    }
+    delete golfer.walkLoad;
+    const restored = restoreLiveSimulation(snapshot)!.state.golfers[0];
+    expect(restored.walkLoad).toBe(0);
+    expect(restored.segments).toEqual(golfer.segments);
+  });
+
   it("round-trips a mid-round golfer, clock, pending cash, speed, and selection", () => {
     const { state, pendingCash } = midRound();
     const selectedGolferId = state.golfers[0].id;
