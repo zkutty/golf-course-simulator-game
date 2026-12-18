@@ -1,11 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ComponentProps } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AudioReactContext, type AudioContextValue } from "../audio/audioContext";
 import { translate } from "../i18n/core";
 import { I18nContext } from "../i18n/context";
 import { DEFAULT_COURSE, DEFAULT_WORLD } from "../game/models/defaults";
 import type { Course, Hole, Terrain } from "../game/models/types";
+import * as scoring from "../game/sim/holes";
 import { scoreCourseHoles } from "../game/sim/holes";
 import { computeAutoPar, computeHoleDistanceTiles } from "../game/sim/holeMetrics";
 import { DEFAULT_LEGACY } from "../utils/legacy";
@@ -204,6 +205,21 @@ function retiredStraightDistanceDetail(course: Course) {
 function renderParDetails(course: Course, activeHoleIndex = 0) {
   return renderParLabels(course, activeHoleIndex, { tutorialTarget: "shot-plan" });
 }
+
+it("shows scored par and practice eligibility without solving the closed inspector", () => {
+  const selected = vi.spyOn(scoring, "scoreSelectedCourseHole");
+  try {
+    const course = courseWithFirstHole(firstHole());
+    const compact = renderParLabels(course, 0, { onPracticeHole: () => undefined });
+    expect(compact).toContain("342 yd · Par 4");
+    expect(compact).toContain('data-testid="design-play-hole"');
+    expect(selected).not.toHaveBeenCalled();
+    expect(renderParDetails(course)).toContain('data-testid="active-hole-summary-par"');
+    expect(selected).toHaveBeenCalledOnce();
+  } finally {
+    selected.mockRestore();
+  }
+});
 
 describe("ZK-1184 first-hole editor par authority", () => {
   it("keeps the 342-yard guided-hole regression fixture on the scored par, not the retired straight-distance threshold", () => {

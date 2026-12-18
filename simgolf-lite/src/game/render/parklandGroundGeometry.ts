@@ -4,7 +4,11 @@ import { sampleVisualHeight, type VisualHeightfield } from "./landscapeGeometry"
 import type { ParklandComposableMeshGeometry } from "./parklandComposable";
 import type { FairwaySurface } from "./parklandFairwayCurve";
 
+// Below 96 KiB of triangle indices, prefer rebuilding to retaining a stream.
+export const MIN_GROUND_INDICES = 24 * 1024;
+
 interface Stream {
+  curved: boolean;
   cells: readonly number[];
   geometry: ParklandComposableMeshGeometry;
 }
@@ -48,11 +52,11 @@ export function groundProjector(
       if (changed.size > 512) return undefined;
     }
   }
-  return (role: string, cells: readonly number[], build: () => ParklandComposableMeshGeometry) => {
-    if (cells.length < 1024) return build();
+  return (role: string, cells: readonly number[], build: () => ParklandComposableMeshGeometry, curved = true) => {
+    if (cells.length * subdivisions ** 2 * 6 < MIN_GROUND_INDICES) return build();
     const old = sameGrid && prior.streams.get(role);
     let geometry: ParklandComposableMeshGeometry;
-    if (!old || old.cells.length !== cells.length || cells.some((c, i) => c !== old.cells[i])) {
+    if (!old || old.curved !== curved || old.cells.length !== cells.length || cells.some((c, i) => c !== old.cells[i])) {
       geometry = build();
     } else {
       geometry = old.geometry;
@@ -72,7 +76,7 @@ export function groundProjector(
             const index = indices[quad * 6 + offset];
             let x = cell % width + (dx + cx) / subdivisions;
             let y = Math.floor(cell / width) + (dy + cy) / subdivisions;
-            const displaced = surface?.cells[cell] ? surface(x, y) : undefined;
+            const displaced = curved && surface?.cells[cell] ? surface(x, y) : undefined;
             if (displaced) { x = displaced.x; y = displaced.y; }
             const point = worldToIso(x, y, sampleVisualHeight(field, x, y), rotation);
             positions[index * 2] = point.x;
@@ -82,7 +86,7 @@ export function groundProjector(
       }
       if (positions) geometry = { ...geometry, positions };
     }
-    streams.set(role, { cells, geometry });
+    streams.set(role, { cells, geometry, curved });
     return geometry;
   };
 }

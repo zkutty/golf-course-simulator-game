@@ -1,7 +1,7 @@
 import { ArrivalPlanner } from "../game/live/arrivalPlanner";
-import { preservesItineraries } from "../game/live/objectEdits";
+import { affectedItineraries } from "../game/live/objectEdits";
 import { createDayAdvanceRequest, runDayAdvanceChunk, type DayAdvanceRequest } from "../game/live/dayAdvance";
-import { acquireFocusedShot, focusedShotAudioEvents, focusedShotMatches, projectFocusedShot, restoreFocusedShot, snapshotFocusedShot, type FocusedShotOwner } from "../game/live/focusedShot";
+import { acquireFocusedShot, focusedShotAudioEvents, focusedShotMatches, projectFocusedShot, retainFocusedShotAfterReconcile, restoreFocusedShot, snapshotFocusedShot, type FocusedShotOwner } from "../game/live/focusedShot";
 import { advanceShotPacingCursor, shotPacingFrame } from "../game/live/shotPacing";
 import { invitationStatus } from "../game/live/courseEncounters";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
@@ -479,7 +479,9 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     const prev = geomRef.current;
     const pinChanged = (prev.activePinRotation ?? "A") !== (course.activePinRotation ?? "A");
     const changed = pinChanged ||
-      prev.tiles !== course.tiles ||
+      prev.tiles !== course.tiles || prev.elevations !== course.elevations ||
+      prev.width !== course.width || prev.height !== course.height || prev.yardsPerTile !== course.yardsPerTile ||
+      prev.estate !== course.estate || prev.greenSurface !== course.greenSurface ||
       prev.holes !== course.holes ||
       prev.obstacles !== course.obstacles ||
       prev.buildings !== course.buildings || prev.decorations !== course.decorations;
@@ -499,16 +501,22 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     const skipGolferReconcile = skipNextReconcileRef.current;
     skipNextReconcileRef.current = false;
     if (skipGolferReconcile) return;
-    if (enabled && live && !pinChanged) {
-      live.walkCache.clear();
-      if (preservesItineraries(prev, course, live.golfers)) return;
-    }
+    const affected = enabled && live && !pinChanged ? affectedItineraries(prev, course, live.golfers) : null;
+    if (enabled && live) live.walkCache.clear();
+    if (affected?.size === 0) return;
     clearRequest();
-    clearFocus();
+    const retainedFocus = affected && focusRef.current && !affected.has(focusRef.current.golferId) ? focusRef.current : null;
+    if (!retainedFocus) clearFocus();
     if (enabled && live && live.golfers.length > 0) {
       statusDirtyRef.current = true;
-      reconcileGolfers(live, course, pinChanged ? "daily-pin" : "geometry");
-      publishRenderPopulation(live, buildRenderData(live));
+      reconcileGolfers(live, course, pinChanged ? "daily-pin" : "geometry", affected ?? undefined);
+      if (retainedFocus) {
+        focusRef.current = retainFocusedShotAfterReconcile(retainedFocus, live, worldRef.current);
+        if (!focusRef.current) clearFocus();
+      }
+      const render = buildRenderData(live);
+      if (focusRef.current) projectFocusedShot(focusRef.current, render);
+      publishRenderPopulation(live, render);
     }
   }, [buildRenderData, clearFocus, clearRequest, enabled, course, publicThreeHoleOperation, publishRenderPopulation]);
 

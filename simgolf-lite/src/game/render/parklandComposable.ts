@@ -1,6 +1,6 @@
 import { bladeGeometry, buildBladeAtlas, BLADE_WIDTH, BLADE_HEIGHT } from "./parklandBlades";
 import { buildGrassInks, GRASS_CUTS, GRASS_SIZE } from "./parklandGrass";
-import { groundProjector } from "./parklandGroundGeometry";
+import { groundProjector, MIN_GROUND_INDICES } from "./parklandGroundGeometry";
 import { buildLowTurfPixels, LOW_TURF_SIZE } from "./parklandLowTurf";
 import { fairwayUnderSand } from "./parklandBankFinish";
 import { destroySceneSubtree } from "./destroySceneSubtree";
@@ -586,6 +586,35 @@ export function appendParklandComposableUndercoat(
   return true;
 }
 
+// groundProjector keeps the index and UV arrays only for unchanged cell
+// order, shape and projection. Reuse the corresponding GPU buffers after
+// teardown. The material and its cue each need their own selectable index.
+const groundBuffers = new WeakMap<Uint32Array, Map<string, {
+  mesh: PIXI.Mesh; geometry: PIXI.MeshGeometry; positions: Float32Array;
+}>>();
+
+function groundMesh(data: ParklandComposableMeshGeometry, texture: PIXI.Texture, pass: string) {
+  if (data.indices.length < MIN_GROUND_INDICES) return new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(data), texture });
+  let passes = groundBuffers.get(data.indices);
+  if (!passes) groundBuffers.set(data.indices, passes = new Map());
+  const prior = passes.get(pass);
+  const cached = prior?.geometry;
+  // A live sibling, a retained selection, or a replaced buffer must be left alone.
+  let geometry: PIXI.MeshGeometry;
+  if (prior?.mesh.destroyed && cached?.indexBuffer && !cached.indexBuffer.destroyed
+    && cached.indices === data.indices && cached.uvs === data.uvs && cached.positions === prior.positions
+    && !cached.attributes.aPosition.buffer.destroyed && !cached.attributes.aUV.buffer.destroyed
+    && !cached.listenerCount("update")) {
+    geometry = cached;
+    if (geometry.positions !== data.positions) geometry.positions = data.positions;
+  } else {
+    geometry = new PIXI.MeshGeometry(data);
+  }
+  const mesh = new PIXI.Mesh({ geometry, texture });
+  passes.set(pass, { mesh, geometry, positions: data.positions });
+  return mesh;
+}
+
 export function appendParklandComposableCues(
   layer: PIXI.Container,
   cues: Readonly<Record<ParklandComposableSemantic, PIXI.Texture>>,
@@ -608,7 +637,7 @@ export function appendParklandComposableCues(
       // The field and cue use the same cells, projection and world UVs. Share
       // the source arrays while each mesh owns its buffers and selected view.
       const { positions, uvs, indices } = field;
-      mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry({ positions, uvs, indices }), texture: cues[semantic] });
+      mesh = groundMesh({ positions, uvs, indices }, cues[semantic], "cue");
     } else {
       const entries = components
         .filter((component) => component.terrain === semantic)
@@ -674,10 +703,7 @@ export function appendParklandSemanticFields(
     );
     const data = projectGround
       ? projectGround(semantic + ":" + reuseVertices, entries.map(entry => entry.cell), build) : build();
-    const mesh = new PIXI.Mesh({
-      geometry: new PIXI.MeshGeometry(data),
-      texture: semanticFields?.[semantic] ?? (lowTurf ? lowTurfTexture(semantic) : undercoat),
-    });
+    const mesh = groundMesh(data, semanticFields?.[semantic] ?? (lowTurf ? lowTurfTexture(semantic) : undercoat), "field");
     mesh.eventMode = "none";
     mesh.label = semanticFields
       ? `parkland-authoritative-material-field:${semantic}`
@@ -914,7 +940,7 @@ function appendParklandMeadowFinish(
     (_cell, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation),
     true, (_cell, x, y) => parklandMeadowUv(x, y), surface);
   const geometry = projectGround ? projectGround("meadow", cells, build) : build();
-  const mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture: meadowFinishTexture });
+  const mesh = groundMesh(geometry, meadowFinishTexture, "meadow");
   mesh.label = "parkland-meadow-finish:patches-and-blades";
   mesh.eventMode = "none";
   layer.addChild(mesh);
@@ -1154,15 +1180,16 @@ export function appendParklandComposablePresentation(
     }
     for (const [role, cells] of [["rough", backing], ["fairway", cut]] as const) {
       if (!cells.length) continue;
-      const turf = createParklandComposableMesh(
-        semanticFields?.[role] ?? sources.undercoat, cells, course.width, subdivisions, cell => cell,
+      // Hazard backing follows the original grid beneath the curved turf.
+      const build = () => buildParklandComposableMeshGeometry(
+        cells, course.width, subdivisions, cell => cell,
         (_, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation), false,
       );
-      if (turf) {
-        turf.eventMode = "none";
-        turf.label = "parkland-hazard-grass";
-        presentationLayer.addChild(turf);
-      }
+      const data = projectGround ? projectGround("hazard:" + role, cells, build, false) : build();
+      const turf = groundMesh(data, semanticFields?.[role] ?? sources.undercoat, "hazard");
+      turf.eventMode = "none";
+      turf.label = "parkland-hazard-grass";
+      presentationLayer.addChild(turf);
     }
   }
   if (standardColorVision && sources.quality !== "low") {
@@ -1191,19 +1218,22 @@ export function appendParklandComposablePresentation(
         texture = createMeadowFinishTexture(buildDeepWeave(), DEEP_WEAVE_SIZE);
         fairwayFinishTextures.set("deep-weave", texture);
       }
-      const geometry = buildParklandComposableMeshGeometry(unmown, course.width, subdivisions, i => i,
+      const build = () => buildParklandComposableMeshGeometry(unmown, course.width, subdivisions, i => i,
         (_, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation),
         true, (_, x, y) => [x / DEEP_WEAVE_TILES, y / DEEP_WEAVE_TILES], curve?.surface);
-      const stems = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture });
+      const data = projectGround ? projectGround("stems", unmown, build) : build();
+      const stems = groundMesh(data, texture, "stems");
       stems.eventMode = "none";
       stems.label = "parkland-unmown-stems";
       presentationLayer.addChild(stems);
     }
     if (fringe.size) {
-      const geometry = buildParklandComposableMeshGeometry([...fringe], course.width, subdivisions, i => i,
+      const cells = [...fringe];
+      const build = () => buildParklandComposableMeshGeometry(cells, course.width, subdivisions, i => i,
         (_, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation),
         true, (_, x, y) => [meadowEdgeWeight(presentationTiles, course.width, x, y), .5], curve?.surface);
-      const edge = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(geometry), texture: fairwayFinishTexture("meadow", true) });
+      const data = projectGround ? projectGround("fringe", cells, build) : build();
+      const edge = groundMesh(data, fairwayFinishTexture("meadow", true), "fringe");
       edge.eventMode = "none";
       // Leave individual stems visible through the change in cut.
       if (semanticFields) edge.alpha = .46;

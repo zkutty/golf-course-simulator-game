@@ -57,3 +57,18 @@ it("rebuilds for different cells, material inputs, camera orientation and broad 
   read(cells, tiles, 90, { ...field, vertices: new Float32Array(field.vertices.length) });
   expect(builds).toBe(6);
 });
+
+it("keeps hazard backing on the original grid beside a displaced fairway", () => {
+  const layer = {};
+  const build = (f: VisualHeightfield) => buildParklandComposableMeshGeometry(
+    cells, width, 4, cell => cell, (_, x, y) => worldToIso(x, y, sampleVisualHeight(f, x, y), 0), false,
+  );
+  const project = (f: VisualHeightfield) => groundProjector(layer, tiles, tiles, f, 0, 4, surface)!;
+  const initial = project(field)("hazard", cells, () => build(field), false);
+  for (const f of [padded, field]) {
+    const patched = project(f)("hazard", cells, () => { throw Error("unexpected rebuild"); }, false);
+    const fresh = build(f);
+    expect(patched.indices).toBe(initial.indices);
+    expect(patched.positions.every((value, i) => value === fresh.positions[i])).toBe(true);
+  }
+});

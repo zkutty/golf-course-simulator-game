@@ -590,20 +590,32 @@ export function scoreSelectedCourseHole(course: Course, holeIndex: number): Hole
   return scoreHole(effectiveCourse, hole, holeIndex, prepareShotSearchDomain(effectiveCourse));
 }
 
+function ratingProjection(course: Course, domain: ShotSearchDomain, options?: RatingProjectionOptions): RatingHoleSummary {
+  // Validate the complete course while scoring only the holes the rating uses.
+  const holes = course.holes.slice(0, options?.holeLimit);
+  return { holes: holes.map((hole, index) => (
+    scoreHole(course, hole, index, domain, "rating", options?.matchingSourceHoles?.[index])
+  )) };
+}
+
+export function scoreCourseHoles(course: Course, mode: "ordinary-rating", options: RatingProjectionOptions): RatingHoleSummary | undefined;
 export function scoreCourseHoles(course: Course, mode: "rating", options?: RatingProjectionOptions): RatingHoleSummary;
 export function scoreCourseHoles(course: Course, mode: "overview"): CourseHoleOverview;
 export function scoreCourseHoles(course: Course): CourseHoleSummary;
-export function scoreCourseHoles(course: Course, mode?: ScoreProjection, options?: RatingProjectionOptions): RatingHoleSummary | CourseHoleOverview {
+export function scoreCourseHoles(course: Course, mode?: ScoreProjection | "ordinary-rating", options?: RatingProjectionOptions): RatingHoleSummary | CourseHoleOverview | undefined {
+  // The private rating adapter needs a fresh proof of both owner and solver
+  // eligibility. Decline transformed or nonstandard grids before reading a
+  // cached result. No prepared domain escapes to a caller that could mutate it.
+  if (mode === "ordinary-rating") {
+    const domain = prepareShotSearchDomain(course, undefined, true);
+    return domain.eligible ? ratingProjection(course, domain, options) : undefined;
+  }
   const cached = summaryCache.get(course);
   if (cached && (cached.kind === "full" || mode) && shotSearchConfigUnchanged(cached.searchDomain, cached.everOptimized)) return cached.result;
   const effectiveCourse = courseWithEffectiveSurfaces(course);
   const searchDomain = prepareShotSearchDomain(effectiveCourse);
   if (mode === "rating" && searchDomain.eligible) {
-    // Validate the complete course while scoring only the holes the rating uses.
-    const holes = effectiveCourse.holes.slice(0, options?.holeLimit);
-    return { holes: holes.map((hole, index) => (
-      scoreHole(effectiveCourse, hole, index, searchDomain, "rating", options?.matchingSourceHoles?.[index])
-    )) };
+    return ratingProjection(effectiveCourse, searchDomain, options);
   }
   const everOptimized = !!cached?.everOptimized || searchDomain.config !== null;
   if (mode === "overview" && searchDomain.eligible) {

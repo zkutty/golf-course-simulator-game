@@ -1109,19 +1109,24 @@ function nthValidHoleIndex(course: Course, n: number): number {
   return -1;
 }
 
-// Re-plan every in-progress golfer against an edited course (ZKU-136).
+// Re-plan in-progress golfers against an edited course (ZKU-136).
 //
 // Holes already scored are kept as-is; the golfer restarts their current hole
 // on the new terrain, walking from wherever they stand to that hole's tee. This
 // freezes committed history but stops golfers from walking a stale itinerary
 // (e.g. flying over freshly-painted water) for the rest of the round.
-export function reconcileGolfers(state: LiveState, course: Course, reason: "geometry" | "daily-pin" = "geometry"): void {
+export function reconcileGolfers(state: LiveState, course: Course, reason: "geometry" | "daily-pin" = "geometry", affected?: ReadonlySet<number>): void {
+  // A selected member always brings the whole active party. Pin rotation is
+  // global and must never accidentally use an object-edit selection.
+  const affectedGroups = affected && new Set(state.golfers.filter(g => affected.has(g.id) && !g.finished).map(g => g.groupId).filter(Boolean));
+  const selected = (g: Golfer) => reason === "daily-pin" || !affected || affected.has(g.id) || !!(g.groupId && affectedGroups?.has(g.groupId));
+  if (affected && reason === "geometry" && !state.golfers.some(g => !g.finished && selected(g))) return;
   state.reconcileEpoch++;
   state.walkCache.clear(); // terrain changed → cached routes are stale
   const exit = entryPoint(course);
   const groups = new Map<string, Golfer[]>();
   for (const g of state.golfers) {
-    if (g.finished) continue;
+    if (g.finished || !selected(g)) continue;
     // The hole to resume on is the next one not yet folded into the score.
     const routing = g.holeIds?.length ? courseForHoleIds(course, g.holeIds, g.courseId) : course;
     const startHole = nthValidHoleIndex(routing, g.scoredHoles);

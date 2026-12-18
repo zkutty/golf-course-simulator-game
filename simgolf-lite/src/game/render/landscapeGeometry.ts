@@ -587,6 +587,15 @@ export function buildVisualHeightfield(
 
   for (let vy = 0; vy <= height; vy++) {
     for (let vx = 0; vx <= width; vx++) {
+      // Interior vertices have exactly four neighbors. Keep their original
+      // summation order and reserve the sorted median for actual cliffs.
+      if (vx > 0 && vy > 0 && vx < width && vy < height) {
+        const i = vy * width + vx;
+        const a = targets[i - width - 1], b = targets[i - width], c = targets[i - 1], d = targets[i];
+        vertices[vy * stride + vx] = Math.max(a, b, c, d) - Math.min(a, b, c, d) > 1.5
+          ? median([a, b, c, d]) : (a + b + c + d) / 4;
+        continue;
+      }
       const adjacent: number[] = [];
       for (let dy = -1; dy <= 0; dy++) for (let dx = -1; dx <= 0; dx++) {
         const x = vx + dx;
@@ -609,15 +618,10 @@ export function buildVisualHeightfield(
   for (let vy = 1; vy < height; vy++) {
     for (let vx = 1; vx < width; vx++) {
       const index = vy * stride + vx;
-      const neighborhood = [
-        vertices[index],
-        vertices[index - 1],
-        vertices[index + 1],
-        vertices[index - stride],
-        vertices[index + stride],
-      ];
-      if (Math.max(...neighborhood) - Math.min(...neighborhood) > 1.5) continue;
-      const average = neighborhood.reduce((sum, value) => sum + value, 0) / neighborhood.length;
+      const center = vertices[index], left = vertices[index - 1], right = vertices[index + 1];
+      const up = vertices[index - stride], down = vertices[index + stride];
+      if (Math.max(center, left, right, up, down) - Math.min(center, left, right, up, down) > 1.5) continue;
+      const average = (center + left + right + up + down) / 5;
       smoothed[index] = vertices[index] * (1 - smoothingStrength) + average * smoothingStrength;
     }
   }
@@ -630,14 +634,10 @@ export function buildVisualHeightfield(
     for (let vx = 0; vx <= width; vx++) {
       const index = vy * stride + vx;
       if (!supportsBiomeUndulation(course, vx, vy)) continue;
-      const neighborhood = [
-        vertices[index],
-        vx > 0 ? vertices[index - 1] : vertices[index],
-        vx < width ? vertices[index + 1] : vertices[index],
-        vy > 0 ? vertices[index - stride] : vertices[index],
-        vy < height ? vertices[index + stride] : vertices[index],
-      ];
-      if (Math.max(...neighborhood) - Math.min(...neighborhood) > 1.5) continue;
+      const center = vertices[index];
+      const left = vx > 0 ? vertices[index - 1] : center, right = vx < width ? vertices[index + 1] : center;
+      const up = vy > 0 ? vertices[index - stride] : center, down = vy < height ? vertices[index + stride] : center;
+      if (Math.max(center, left, right, up, down) - Math.min(center, left, right, up, down) > 1.5) continue;
       vertices[index] += biomeUndulation(materialOwner, vx, vy);
     }
   }

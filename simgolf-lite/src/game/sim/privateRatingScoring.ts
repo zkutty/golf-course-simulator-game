@@ -83,10 +83,14 @@ function ordinaryArray(values: unknown[], kind: "string" | "number" | "object"):
   return true;
 }
 
-function newOwner(source: Course, projected: Course): Owner | undefined {
+function ordinaryGrid(source: Course): boolean {
+  return ordinaryArray(source.tiles, "string") && ordinaryArray(source.elevations, "number");
+}
+
+function newOwner(source: Course, projected: Course, deferGrid = false): Owner | undefined {
   if (!dataSnapshot(source) || !dataSnapshot(projected) || source.holes.length > 36
     || source.holes.length !== projected.holes.length || !ordinaryArray(source.holes, "object")
-    || !ordinaryArray(source.tiles, "string") || !ordinaryArray(source.elevations, "number")
+    || (!deferGrid && !ordinaryGrid(source))
     || !ordinaryArray(source.obstacles, "object")) return;
   const obstacles: Owner["obstacles"] = [];
   for (const value of source.obstacles) {
@@ -127,7 +131,11 @@ export function scorePrivateRatingSetup(
   if (active) return fullScore(projected);
   active = true;
   try {
-    const candidate = newOwner(source, projected);
+    // The built-in rating path invokes no user callback between validation and
+    // scoring. Its domain validation also proves the owner's grid shape/types,
+    // so do that descriptor walk once instead of repeating it in both layers.
+    // Custom scorers retain the original entry and validation order.
+    const candidate = newOwner(source, projected, score === "rating");
     if (!candidate) {
       const result = fullScore(projected);
       owner = undefined;
@@ -151,9 +159,18 @@ export function scorePrivateRatingSetup(
       return selected.hole;
     });
     const scoringCourse = { ...projected, holes };
-    const result = score === "rating" && allEntriesAdmitted
-      ? scoreCourseHoles(scoringCourse, "rating", { holeLimit: ratingHoleLimit, matchingSourceHoles })
-      : fullScore(scoringCourse);
+    const options = { holeLimit: ratingHoleLimit, matchingSourceHoles };
+    const sharedGrid = source.tiles === scoringCourse.tiles && source.elevations === scoringCourse.elevations;
+    const rating = score === "rating" && allEntriesAdmitted && sharedGrid
+      ? scoreCourseHoles(scoringCourse, "ordinary-rating", options) : undefined;
+    if (score === "rating" && !rating && !ordinaryGrid(source)) {
+      const result = fullScore(projected);
+      owner = undefined;
+      return result;
+    }
+    const result = rating ?? (score === "rating" && allEntriesAdmitted
+      ? scoreCourseHoles(scoringCourse, "rating", options)
+      : fullScore(scoringCourse));
     // Failures and nested calls cannot publish a partially scored generation.
     owner = candidate;
     return result;
