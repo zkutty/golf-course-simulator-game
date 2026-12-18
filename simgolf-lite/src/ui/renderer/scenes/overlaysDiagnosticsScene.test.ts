@@ -490,6 +490,9 @@ describe("overlay and diagnostics scene ownership", () => {
     const rest = worldToIso(12.5, 6.5, 2, 0);
     const relief = worldToIso(2.5, 2.5, 2, 0);
     expect(graphics.circle).toHaveBeenCalledWith(rest.x, rest.y - 2, 3);
+    const physicalRestRing = graphics.circle.mock.invocationCallOrder[0]!;
+    const ringStroke = graphics.stroke.mock.invocationCallOrder.findIndex(order => order > physicalRestRing);
+    expect(graphics.stroke.mock.calls[ringStroke]?.[0]).toEqual({ width: 2, color: 0xc84a37 });
     expect(graphics.circle).toHaveBeenCalledWith(relief.x, relief.y - 2, 3);
     expect(graphics.circle).toHaveBeenCalledTimes(2);
     expect(graphics.fill.mock.calls.filter(([fill]) => fill === 0xffffff)).toHaveLength(1);

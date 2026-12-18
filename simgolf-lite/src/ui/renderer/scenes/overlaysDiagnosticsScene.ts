@@ -54,6 +54,8 @@ import { seasonalTerrainTreatment } from "../../../game/render/seasonalTerrainPr
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 
+const PENALTY_COLOR = 0xc84a37;
+
 const TERRAIN_COLORS: Record<Terrain, number> = {
   fairway: 0x4fa64f,
   rough: 0x2f7a36,
@@ -372,14 +374,16 @@ export function createOverlaysDiagnosticsSceneSystem(
       } else {
         graphics.lineTo(rest.x, rest.y - 5);
       }
-      graphics.stroke({ width: 2.5, color: trace.penaltyStrokes > 0 ? 0xc84a37 : 0xf7f0c2, alpha: 0.78 });
+      graphics.stroke({ width: 2.5, color: trace.penaltyStrokes > 0 ? PENALTY_COLOR : 0xf7f0c2, alpha: 0.78 });
     }
     // Keep the physical stop readable as a hollow mark after relief. Draw
     // the single playable ball on top of the trace and leave a holed cup clear.
     if (!moving && !trace?.holed && retained?.events.at(-1)?.kind !== "hole_out") {
       if (reliefPoint) {
         graphics.circle(ball.x, ball.y - 2, 3);
-        graphics.stroke({ width: 1, color: 0x253c2b, alpha: .65 });
+        graphics.stroke((trace?.penaltyStrokes ?? 0) > 0
+          ? { width: 2, color: PENALTY_COLOR }
+          : { width: 1, color: 0x253c2b, alpha: .65 });
       }
       const cover = round.course ? ballCover(ballTerrainAt(round.course, reliefPoint ?? ballPoint)) : null;
       graphics.ellipse(playableBall.x + .6, playableBall.y, 3.4, 1.5);
