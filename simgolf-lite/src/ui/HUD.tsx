@@ -289,10 +289,12 @@ export function HUD(props: {
     ? normalizeM51CourseMobilityState(course.m51, course).cartRentals
     : undefined, [course, editorMode, showEditor]);
   const shotView = useMemo(() => editorShotView(course), [course]);
-  // The full active-hole result also satisfies the overview's scoring request.
-  const activeHole = useMemo(() => showEditor ? scoreSelectedCourseHole(shotView, activeHoleIndex) : undefined,
-    [activeHoleIndex, shotView, showEditor]);
+  // The compact editor needs only the overview's par and eligibility. Defer
+  // the selected hole's bogey solve and grid validation until details open.
+  const activeHole = useMemo(() => showEditor && detailsVisible ? scoreSelectedCourseHole(shotView, activeHoleIndex) : undefined,
+    [activeHoleIndex, shotView, showEditor, detailsVisible]);
   const holeSummary = useMemo(() => scoreCourseHoles(shotView, "overview"), [shotView]);
+  const compactHole = holeSummary.holes[activeHoleIndex];
   const price = useMemo(() => showMetrics ? Math.round(priceAttractiveness(course) * 100) : 0, [course, showMetrics]);
   const liveDemand = useMemo(() => showMetrics ? demandBreakdown(course, world) : null, [course, showMetrics, world]);
   const greenKeeping = useMemo(() => showUpgrades ? greenKeepingOverview(course, world) : null, [course, showUpgrades, world]);
@@ -545,8 +547,8 @@ export function HUD(props: {
                 <strong data-testid="design-hole-status">
                   <T id="designStudio.holeStatus" params={{ hole: activeHoleIndex + 1, status: editorMode === "HOLE_WIZARD" && wizardStep !== "CONFIRM"
                     ? translateCurrent(wizardStep === "TEE" ? "designStudio.placeTee" : wizardStep === "MOVE_TEE" ? "designStudio.moveTee" : wizardStep === "MOVE_GREEN" ? "designStudio.moveFlag" : "designStudio.placeFlag")
-                    : holeDef?.tee && holeDef?.green && activeHole
-                      ? translateCurrent("designStudio.ready", { yards: Math.round((distanceTiles ?? 0) * course.yardsPerTile), par: activeHole.par })
+                    : holeDef?.tee && holeDef?.green && compactHole
+                      ? translateCurrent("designStudio.ready", { yards: Math.round((distanceTiles ?? 0) * course.yardsPerTile), par: compactHole.par })
                       : translateCurrent(holeDef?.tee || draftTee ? "designStudio.draft" : "localHole.empty") }} />
                 </strong>
                 <select aria-label={translateCurrent("designStudio.holeSelect")} value={activeHoleIndex} onChange={event => setActiveHoleIndex(Number(event.target.value))}>
@@ -561,7 +563,7 @@ export function HUD(props: {
               </div>
               {detailsVisible && props.onAdditionalTees && <button type="button" onClick={props.onAdditionalTees}><T id="courseSetup.offerAria" /></button>}
               {wizardActions && <div className="cc-studio-practice">{wizardActions}</div>}
-              {!wizardActions && onPracticeHole && activeHole?.isComplete && activeHole.isValid && <button type="button" data-testid="design-play-hole" onClick={onPracticeHole}><T id="practice.single" /></button>}
+              {!wizardActions && onPracticeHole && compactHole?.isComplete && compactHole.isValid && <button type="button" data-testid="design-play-hole" onClick={onPracticeHole}><T id="practice.single" /></button>}
             </section>
 
             <div style={{ marginBottom: 10 }}>

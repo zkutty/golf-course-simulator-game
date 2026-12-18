@@ -71,6 +71,18 @@ export function focusedShotMatches(owner: FocusedShotOwner, live: LiveState, wor
     && Object.entries(owner.plan.identity).every(([key, value]) => owner.motion.identity[key as keyof typeof owner.motion.identity] === value);
 }
 
+/** Rebind an unaffected retained flight after another party was replanned.
+ * Exact segment and motion identity checks still apply; only the global epoch
+ * may change. Carry presentation time to the new scoped key without replay. */
+export function retainFocusedShotAfterReconcile(owner: FocusedShotOwner, live: LiveState, world: Pick<World, "runSeed" | "week">): FocusedShotOwner | null {
+  const rebased = { ...owner, scope: { ...owner.scope, reconcileEpoch: live.reconcileEpoch } };
+  if (!focusedShotMatches(rebased, live, world, owner.golferId, owner.cursor.elapsedMs === owner.plan.durationMs)) return null;
+  const next = acquireFocusedShot(live, world, owner.golferId);
+  if (!next) return null;
+  next.cursor = createShotPacingCursor(next.plan, { ...owner.cursor, key: next.plan.key });
+  return next;
+}
+
 export function snapshotFocusedShot(owner: FocusedShotOwner): FocusedShotSnapshotV1 {
   const golfer = owner.live.golfers.find((item) => item.id === owner.golferId);
   return { version: 1, scope: { ...owner.scope }, golferId: owner.golferId, segmentIndex: owner.segmentIndex,

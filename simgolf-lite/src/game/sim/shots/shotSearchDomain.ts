@@ -116,7 +116,7 @@ export function shotSearchConfigUnchanged(domain: ShotSearchDomain, everOptimize
 }
 
 /** Inspect once before tracking wrappers; no terrain/elevation values retained. */
-export function prepareShotSearchDomain(course: Course, selectedHole?: Hole): ShotSearchDomain {
+export function prepareShotSearchDomain(course: Course, selectedHole?: Hole, requireOrdinaryGrid = false): ShotSearchDomain {
   const config = searchConfig();
   const declined: ShotSearchDomain = { eligible: false, config: null };
   if (!config || !dataRecord(course) || course.surfaceCare !== undefined
@@ -125,7 +125,8 @@ export function prepareShotSearchDomain(course: Course, selectedHole?: Hole): Sh
     || !finite(course.yardsPerTile) || course.yardsPerTile <= 0
     || (course.theme !== undefined && course.theme !== "parkland" && course.theme !== "links" && course.theme !== "desert")
     || !dataArray(course.tiles, (value) => terrains.includes(value as Terrain))
-    || !dataArray(course.elevations, finite)
+    // The private rating owner rejects negative zero in addition to non-finite heights.
+    || !dataArray(course.elevations, requireOrdinaryGrid ? value => finite(value) && !Object.is(value, -0) : finite)
     || course.tiles.length !== course.width * course.height || course.elevations.length !== course.tiles.length
     || !dataArray(course.obstacles, (value) => dataRecord(value) && finite(value.x) && finite(value.y)
       && (value.type === "tree" || value.type === "bush" || value.type === "rock"))) return declined;

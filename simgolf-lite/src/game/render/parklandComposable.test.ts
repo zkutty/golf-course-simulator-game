@@ -814,3 +814,47 @@ describe("direct terrain buffers", () => {
     expect(shared.indices[shared.indices.length - subdivisions ** 2 * 6]).toBe(0);
   });
 });
+
+it("reuses retired ground buffers through grading and removal without mutating selected views", () => {
+  const width = 33, height = 32;
+  const tiles: Terrain[] = Array(width * height).fill("rough");
+  const components = buildLandscapeComponents(tiles, width, height);
+  const layer = new Container();
+  const vertices = new Float32Array((width + 1) * (height + 1));
+  const pad = vertices.slice();
+  pad[50] = 2;
+  function render(values: Float32Array) {
+    appendParklandComposablePresentation(
+      layer, resolveParklandComposableSources("parkland", "high", () => Texture.WHITE)!,
+      resolveParklandSemanticFieldSources("high", true, false, () => Texture.WHITE), components,
+      { width, height, elevations: tiles.map(() => 0), buildings: [] }, tiles, tiles, 4,
+      { width, height, vertices: values }, 0, true, TEST_COLORS, createParklandComposableTrace("parkland", "high"), () => true,
+    );
+    const geometry = (label: string) => (layer.children.find(child => child.label === label) as Mesh).geometry;
+    return {
+      field: geometry("parkland-authoritative-material-field:rough"),
+      cue: geometry("parkland-common-phase:semantic:rough"),
+      meadow: geometry("parkland-meadow-finish:patches-and-blades"),
+    };
+  }
+  const clear = () => layer.removeChildren().forEach(child => child.destroy());
+  const first = render(vertices);
+  const original = first.field.positions.slice();
+  expect(first.field.indexBuffer).not.toBe(first.cue.indexBuffer);
+  clear();
+  const placed = render(pad);
+  expect(placed.field).toBe(first.field);
+  expect(placed.cue).toBe(first.cue);
+  expect(placed.meadow).toBe(first.meadow);
+  expect(placed.field.positions.some((v, i) => v !== original[i])).toBe(true);
+  const selection = placed.cue.indices.slice(0, 6);
+  placed.cue.indices = selection;
+  clear();
+  const restored = render(vertices);
+  expect(restored.field).toBe(first.field);
+  expect(restored.field.positions.every((v, i) => v === original[i])).toBe(true);
+  expect(restored.cue).not.toBe(first.cue);
+  expect(first.cue.indices).toBe(selection);
+  expect(restored.cue.indices.length).toBe(restored.field.indices.length);
+  clear();
+});

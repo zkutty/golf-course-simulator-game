@@ -50,6 +50,34 @@ The later runs have two separate delays. The first removal frames took 73 and 10
 2. The editor reuses scores across furniture and level building changes, avoids redrawing unchanged minimap terrain, shares the camera and scene plans, and delays diagnostics until someone reads them. Tree grouping and root-bed rendering work on nearby cells.
 3. Buildings still update their level pads. On a stable Parkland grid, the renderer reuses the previous turf and meadow mesh data and reprojects the changed area, including adjacent curved edges. Tests compare the resulting positions with a fresh build through placement and removal at all four rotations.
 
-## Remaining work
+## 18 December follow-up on the 18-hole course
 
-These edits can still miss several frames. Bench results are essentially unchanged. Sites that interfere with an upcoming shot, block a walk or eliminate an unpaid stop still use the full replanning path and can interrupt play. The figures above cover clear sites on one course. Test crowded courses and disruptive edits separately before extrapolating. Prioritize replanning only affected groups, then profile building mesh buffer uploads and rating work during repeated single edits. The clock, ball flight model, fees and construction rules are unchanged.
+The previous build for this pass was `62f4a8ee`. The test restored the same Stone Meadows 18 snapshot with 28 golfers, seven foursomes, High graphics, 1.45× zoom and 1× play. The watched golfer was Drew N. on hole 4. The test applied an oak edit on another hole after 25 airborne samples, then removed it. It used the game action dispatcher. Timings below measure the largest Pixi tick interval around each edit, excluding mouse input and video recording. Each busy case is a single local run.
+
+| Oak site and build | Golfers replanned on placement / removal | Placement / removal in ms | Watched shot |
+| --- | ---: | ---: | --- |
+| Off line at (91, 73), previous | 28 / 28 | 7,562 / 6,875 | Returned from shot two to shot one |
+| Same site, revised | 0 / 0 | 91 / 88 | Continued through shot two into shot three |
+| Near the route at (105, 73), revised | 4 / 0 | 1,427 / 85 | Stayed on shot two through both edits |
+
+The original rectangular bounds included a distant corner of a diagonal shot. The revised check also measures distance across the shot, including its curve, deflections, roll and a two-tile margin. When an edit intersects an upcoming route, only the affected party restarts its current hole. At (105, 73), golfers 25–28 received new itineraries. Those new routes cleared the removal site. The other 24 retained their plans. Broad grading, pin changes and edits to the hole layout still require full reconciliation. Regression tests cover turn order, completed scores, save and reload, and the playback position of the unaffected golfer.
+
+A separate 29-second Watch run without edits rose from 28 to 32 golfers. Entry averaged 60.0 FPS with a 26.1 ms longest frame. Subsequent play averaged 60.0 FPS, p95 20.9 ms, maximum 38.0 ms. All ten swing poses appeared and all 757 visible airborne positions were distinct. The separate video runs illustrate play. The unrecorded runs supply the timing data.
+
+### Repeated clear-site edits during a watched 7-iron
+
+Two fresh loads per build, same three sites and dispatch protocol as above. Each cell reports the range of the two longest frame intervals in milliseconds, rounded. These small samples show variability, especially on placement.
+
+| Edit | Placement before | Placement revised | Removal before | Removal revised |
+| --- | ---: | ---: | ---: | ---: |
+| Oak | 83–98 | 76–88 | 82–84 | 76–78 |
+| Snack bar | 137–146 | 143–156 | 120–123 | 113–117 |
+| 34 mixed objects | 158–165 | 157–183 | 145–150 | 125–138 |
+
+All six revised runs restored the original object counts. The ball remained visible with a distinct position at every airborne sample. Removal times improved in these trials. Building and mixed placement still hitch and showed no consistent gain. The final refinement to the shot bounds was checked separately on the 18-hole fixture.
+
+The compact editor now reads par and practice eligibility from the overview. Opening the details panel still solves the selected hole. Eligible rating projections check each shared grid descriptor once in the synchronous scoring call. The renderer keeps large unchanged ground buffers through teardown, updates graded positions and rejects retained selection views. Hazard backing stays on its original grid. A comparison of 84 heightfields across three biomes produced identical vertex bytes. Screenshot crops after removing an oak from rough and fairway and a snack bar from rough matched their originals exactly, including after panning away and switching Medium → High.
+
+### Remaining work
+
+The 1.43-second pause when a foursome really needs new routes is the largest remaining issue measured here. Move affected-party planning off the main thread, reject obsolete results after another edit and preserve turn order, payment history, the current shot and save/reload behavior. Verify pre-existing concession purchase indexes when itineraries are replaced. Profile single-building placement separately, especially the connected terrain redraw. Keep these timings separate from steady-state FPS. Clock speed, ball speed, fees and construction rules are unchanged.

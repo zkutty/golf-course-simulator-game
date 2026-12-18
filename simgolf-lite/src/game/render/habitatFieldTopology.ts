@@ -330,6 +330,9 @@ export const HABITAT_NORMALIZED_MASKS: readonly number[] = [...new Set(
   Array.from({ length: 256 }, (_, mask) => normalizeOccupancyMask(mask)),
 )].sort((left, right) => left - right);
 
+// Every cell uses one of the same small set of normalized eight-neighbor masks.
+const canonicalByMask = new Map(HABITAT_NORMALIZED_MASKS.map(mask => [mask, canonicalHabitatMaskTransform(mask)]));
+
 function transformCardinalDirection(
   direction: HabitatCardinalDirection,
   transform: HabitatD4Transform,
@@ -720,7 +723,7 @@ function resolveField(
 
   const placements = classified.map(({ tile, mask }) => {
     if (denseMaskFamily) {
-      const canonical = canonicalHabitatMaskTransform(mask.normalizedMask);
+      const canonical = canonicalByMask.get(mask.normalizedMask)!;
       const matches = index.byCanonicalMask.get(canonical.canonicalMask) as readonly ParklandHabitatAtlasFrame[];
       const frame = selectFrame(matches, request.seed, request.family, tile);
       return {
