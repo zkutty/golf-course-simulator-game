@@ -165,26 +165,6 @@
   gap: 6px !important;
   margin-top: 6px !important;
 }
-[data-quick-shot="true"] .cc-shot-choices {
-  display: grid;
-  gap: 7px;
-  grid-template-columns: minmax(0, 1.43fr) minmax(0, 1fr);
-  font-weight: 700;
-  font-size: .8125rem;
-}
-[data-quick-shot="true"] .cc-shot-choices select {
-  font-size: .8125rem;
-  letter-spacing: -.012em;
-  font-weight: 550;
-  background: #fffdf1;
-  color: #253e2e;
-  min-height: 39px;
-  padding: 5px 2px !important;
-  border-radius: 7px;
-  border: 1px solid #927d4d;
-  margin-top: 3px;
-}
-[data-quick-shot="true"] .cc-shot-choices option:disabled { display: none; }
 [data-quick-shot="true"] .cc-shot-loft {
   padding: 0 !important;
   border: 0 !important;
@@ -232,7 +212,7 @@
 [data-quick-shot="true"] .cc-shot-lie,
 .cc-shot-warning { display: block; font-size: .8125rem; padding: 4px 7px; }
 .cc-shot-warning { color: #773820; background: #ffefcb; border-radius: 5px; }
-[data-quick-shot="true"] > details, [data-quick-shot="true"] .cc-round-actions { margin-top: 0 !important; }
+[data-quick-shot="true"] .cc-shot-disclosures > details, [data-quick-shot="true"] .cc-round-actions { margin-top: 0 !important; }
 [data-quick-shot="true"] summary,
 [data-quick-shot="true"] .cc-round-actions button {
   font-weight: 650;
@@ -244,12 +224,115 @@
 [data-quick-shot="true"] .cc-round-actions button { border: none; background: transparent; text-decoration: underline; }
 .cc-shot-details[open] > * + * { margin: 6px 0; }
 .cc-shot-details small { display: block; }
-@container quick-shot (max-width: 18rem) {
-  [data-quick-shot="true"] .cc-shot-choices { grid-template-columns: 1fr; }
-}
 @media (max-width: 768px) {
   /* The explicitly opened scorecard needs more reading room than aiming. */
-  [data-testid="player-shot-hud"][data-quick-shot="true"]:has(> details[open]) {
+  [data-testid="player-shot-hud"][data-quick-shot="true"]:has(.cc-shot-disclosures > details[open]) {
     max-height: 80% !important;
+  }
+}
+
+/* One illustrated shot decision, with equipment and power kept within reach. */
+[data-quick-shot="true"] .cc-illustrated-picker { border: 0; margin: 0; padding: 0; }
+[data-quick-shot="true"] .cc-shot-illustrations {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+[data-quick-shot="true"] .cc-shot-illustrations button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 62px;
+  padding: 4px 3px 5px;
+  border: 1px solid #a4946c;
+  border-radius: 9px;
+  color: #31583e;
+  background: rgba(255,253,243,.72);
+  font-size: .75rem;
+  line-height: 1.1;
+  font-weight: 700;
+  cursor: pointer;
+}
+[data-quick-shot="true"] .cc-shot-illustrations button svg { width: 100%; max-width: 86px; height: 30px; }
+[data-quick-shot="true"] .cc-shot-illustrations button[aria-pressed="true"] {
+  color: #fffbe7;
+  border-color: #235238;
+  background: #2c5d42;
+  box-shadow: inset 0 0 0 1px #2c5d42;
+}
+[data-quick-shot="true"] .cc-shot-illustrations button[aria-disabled="true"] {
+  color: #675c40;
+  background: #eee6ce;
+  cursor: help;
+}
+[data-quick-shot="true"] .cc-shot-illustrations button small { font-size: .6875rem; line-height: 1.2; font-weight: 400; }
+[data-quick-shot="true"] .cc-shot-alternatives summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 28px;
+  padding: 3px 2px;
+  font-size: .75rem;
+  list-style: none;
+}
+[data-quick-shot="true"] .cc-shot-alternatives summary::-webkit-details-marker { display: none; }
+[data-quick-shot="true"] .cc-shot-alternatives[open] summary > span { transform: rotate(180deg); }
+[data-quick-shot="true"] .cc-shot-extra-options { margin: 3px 0 8px; }
+[data-quick-shot="true"] .cc-shot-current-hint { display: block; margin-top: 6px; font-size: .75rem; }
+[data-quick-shot="true"] .cc-shot-setup { display: flex; gap: 6px; align-items: stretch; }
+[data-quick-shot="true"] .cc-shot-club-label { flex: 1; }
+[data-quick-shot="true"] .cc-shot-club-label select,
+[data-quick-shot="true"] .cc-shot-power-toggle {
+  min-height: 38px;
+  border: 1px solid #a4946c;
+  border-radius: 7px;
+  background: #fffdf1;
+  color: #294c35;
+  font-size: .8125rem;
+  font-weight: 650;
+}
+[data-quick-shot="true"] .cc-shot-club-label select { width: 100%; padding: 4px; }
+[data-quick-shot="true"] .cc-shot-power-toggle { display: flex; align-items: center; justify-content: space-between; gap: 7px; padding: 5px 8px; cursor: pointer; }
+[data-quick-shot="true"] .cc-shot-power { padding: 3px 5px; border-radius: 6px; background: rgba(255,253,243,.5); font-size: .8125rem; }
+[data-quick-shot="true"] .cc-shot-form { gap: 4px !important; }
+[data-quick-shot="true"]:has(.cc-shot-alternatives[open]) { max-height: calc(100% - 150px); }
+@media (max-width: 768px) {
+  [data-testid="player-shot-hud"][data-quick-shot="true"]:has(.cc-shot-alternatives[open]) { max-height: 65% !important; }
+  [data-quick-shot="true"] .cc-shot-club-label select,
+  [data-quick-shot="true"] .cc-shot-power-toggle,
+  [data-quick-shot="true"] .cc-shot-alternatives summary { min-height: 44px; }
+}
+
+[data-quick-shot="true"] .cc-shot-disclosures:not(:has(details[open])) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 10px;
+}
+[data-quick-shot="true"] .cc-shot-disclosures:not(:has(details[open])) > details { flex: 1 0 auto; }
+/* Narrow handsets need the action above the fold, even on a fresh tee. */
+@media (max-width: 375px) {
+  [data-testid="player-shot-hud"][data-quick-shot="true"] {
+    width: calc(100% - 8px) !important;
+    right: 4px !important;
+    padding: 7px !important;
+    max-height: 50% !important;
+  }
+  [data-quick-shot="true"] header h2 { font-size: .95rem !important; }
+  [data-quick-shot="true"] .cc-shot-illustrations button { min-height: 53px; }
+  [data-quick-shot="true"] .cc-shot-illustrations button svg { height: 23px; }
+  [data-quick-shot="true"] .cc-shot-power-toggle { padding: 4px; gap: 2px; }
+  [data-quick-shot="true"] .cc-shot-power-toggle span:first-child { max-width: 3.35rem; }
+  [data-quick-shot="true"] .cc-shot-club-label select { font-size: .8125rem; }
+}
+@container quick-shot (max-width: 17.75rem) {
+  [data-quick-shot="true"] .cc-shot-setup { flex-direction: column; }
+}
+/* Compact percentage labels fit beside the club on small phones at normal text size. */
+@media (max-width: 375px) {
+  @container quick-shot (min-width: 15rem) {
+    [data-quick-shot="true"] .cc-shot-setup { flex-direction: row; }
   }
 }

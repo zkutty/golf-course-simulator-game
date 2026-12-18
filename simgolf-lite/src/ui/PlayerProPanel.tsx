@@ -5,6 +5,7 @@ import { IconUi } from "../assets/icons";
 import "./PlayerProPanel.css";
 import "./PlayerShotHud.css";
 import { clubForLanding } from "./playerPro/landingClub";
+import { IllustratedShotPicker } from "./playerPro/IllustratedShotPicker";
 import { createCaddieGuidanceSelector } from "./playerPro/caddieGuidanceSelector";
 import type { Course, PinRotation, TeeSet, World } from "../game/models/types";
 import {
@@ -817,6 +818,8 @@ export function PlayerShotHud(props: {
   const [manualClub, setClub] = useState(caddie.selection.club);
   const [manualPower, setPower] = useState(caddie.selection.power);
   const [manual, setManual] = useState(false);
+  const [powerOpen, setPowerOpen] = useState(false);
+  const moreShots = useRef<HTMLDetailsElement>(null);
   const [initialAim] = useState(props.aim);
   const [technique, setTechnique] = useState<PlayerShotTechnique>("normal");
   const [flightProfile, setFlightProfile] = useState<ShotFlightProfile>(() => flightProfileForTechnique(caddie.selection.technique, caddie.selection.flightProfile));
@@ -905,6 +908,8 @@ export function PlayerShotHud(props: {
 
   const useCaddie = () => {
     setManual(false);
+    setPowerOpen(false);
+    if (moreShots.current) moreShots.current.open = false;
     const next = caddie.selection;
     setClub(next.club);
     setStyleChoice({ club: next.club, style: next.style ?? shotStyleForTechnique(dispersionClubIdForLabel(next.club) ?? "pitching_wedge", next.technique) });
@@ -916,6 +921,7 @@ export function PlayerShotHud(props: {
   };
 
   const chooseTechnique = (next: PlayerShotTechnique) => {
+    keepSetup();
     setTechnique(next);
     const forced = constrainedFlight(next);
     if (forced) {
@@ -955,6 +961,7 @@ export function PlayerShotHud(props: {
   };
 
   const compact = aiming && newModel;
+  const scorecard = <details style={{ marginTop: 10 }}><summary>{t("playerPro.scorecard")}</summary>{compact && <SnapshotScorecard round={props.round} />}<ol style={{ paddingLeft: 22 }}>{props.round.scorecard.map((row) => <li key={row.holeId}>{row.name}: {row.strokes}+{row.penalties} / {row.par}{row.complete ? " ✓" : ""}</li>)}</ol><strong>{t("playerPro.scorecard.total", { strokes: props.round.strokes, penalties: props.round.penalties })}</strong></details>;
   const obstructed = centerline && centerline.collision.kind !== "none";
   const closeUpControl = props.onPuttCloseUpChange && (aiming || props.round.phase === "flight") &&
     <label className="cc-putt-close-up" title={t("settings.puttCloseUpHint")}>
@@ -965,6 +972,25 @@ export function PlayerShotHud(props: {
   const previousShot = latestShot && props.round.phase !== "flight" &&
     <PlayerShotResult shot={latestShot} nextLieYards={aiming && latestShot.holeId === hole.id ? yards : null} />;
   const showFlightStrip = props.round.phase === "flight" && (isPractice || Boolean(props.onSkipShot || (props.puttCloseUp && props.onPuttCloseUpChange)));
+  const flightControls = (
+        <fieldset className="cc-shot-loft" style={{ margin: 0, padding: 8, border: "1px solid rgba(73,55,23,.28)", borderRadius: 8 }}>
+          <legend style={{ fontSize: 12, fontWeight: 800 }}>{t(newModel ? "playerPro.shot.loft" : "playerPro.shot.flight")}</legend>
+          <div role="group" aria-label={t("playerPro.shot.flightProfile")} style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 5 }}>
+            {FLIGHT_PROFILES.map((profile) => {
+              const blocked = requiredFlight !== null && profile !== requiredFlight;
+              return <button key={profile} type="button" data-testid={`player-shot-flight-${profile}`} aria-pressed={selectedFlight === profile} aria-disabled={newModel && blocked ? true : undefined} aria-describedby={blocked ? "player-shot-flight-constraint" : undefined} onClick={() => chooseFlight(profile)} style={{ padding: "6px 3px", borderRadius: 6, border: selectedFlight === profile ? "2px solid #426143" : "1px solid rgba(73,55,23,.28)", background: blocked ? "rgba(73,55,23,.08)" : selectedFlight === profile ? "#dcebd5" : "#fff9e7", opacity: blocked ? .64 : 1, textTransform: "capitalize" }}>
+                {newModel && <svg viewBox="0 0 46 18" width="46" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                  <path d={profile === "high" ? "M2 15 Q20 -11 36 15" : profile === "low" ? "M2 15 Q14 6 25 15" : "M2 15 Q17 -2 31 15"} />
+                  <path strokeDasharray="1 3" d={profile === "high" ? "M36 15h5" : profile === "low" ? "M25 15h17" : "M31 15h11"} />
+                  <circle cx="43" cy="15" r="1.1" fill="currentColor" />
+                </svg>}
+                {newModel ? t(`playerPro.shot.loft.${profile}` as MessageKey) : profile}
+              </button>;
+            })}
+          </div>
+          <small id="player-shot-flight-constraint" hidden={newModel && !flightNotice} role="status" style={{ display: "block", marginTop: 5 }}>{flightNotice ?? (requiredFlight ? t("playerPro.shot.flightLocked", { technique: newModel ? t(styleKey(selectedStyle)) : t(techniqueKey(technique)), flight: requiredFlight }) : t("playerPro.shot.flightHint"))}</small>
+        </fieldset>
+  );
   return (
     <section role="region" aria-label={t("playerPro.shot.title")} data-testid="player-shot-hud" data-shot-aiming={aiming || undefined} data-quick-shot={compact || undefined} data-tooltip-skip={compact || undefined} data-practice-flight={showFlightStrip || undefined} style={{ position: "absolute", zIndex: 215, right: 14, bottom: 78, width: "min(370px,calc(100% - 28px))", maxHeight: "calc(100% - 150px)", overflow: "auto", border: "2px solid #755824", borderRadius: 13, background: "linear-gradient(150deg,#fff9e7,#e9cd8c)", color: "#302819", boxShadow: "0 16px 38px rgba(0,0,0,.4)", padding: 12, boxSizing: "border-box", overflowWrap: "anywhere" }}>
       {!showFlightStrip && <header style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
@@ -988,39 +1014,42 @@ export function PlayerShotHud(props: {
           <small data-testid="player-shot-lie-effects" className="cc-shot-lie" data-penalized="true">
             {t("playerPro.shot.lieCarryLoss", { loss: carryLoss })} · {t("playerPro.shot.lieSpinRetained", { spin: Math.round(sourceLieSpin * 100) })}
           </small>}
-        <div className="cc-shot-choices">
-          <div>
-            <label>{t(suggestion ? "playerPro.shot.suggestedClub" : "playerPro.shot.club")}<select data-testid="player-shot-club" aria-describedby={restrictedClubs.length > 0 ? "player-shot-club-restrictions" : undefined} value={selectedClub} onChange={(event) => chooseClub(event.target.value)} style={{ display: "block", width: "100%", maxWidth: "100%", minWidth: 0, padding: 8 }}>{clubs.map((candidate) => <option key={candidate.name} value={candidate.name}>{t("playerPro.shot.clubOption", { club: candidate.name, yards: Math.round(candidate.carryYards) })}</option>)}</select></label>
+        {newModel ? <>
+          <IllustratedShotPicker options={styleOptions.map(option => ({ id: option.id, reason: option.reason,
+            label: t(styleKey(option.id)), hint: t(`playerPro.shot.style.${option.id}Hint` as MessageKey) }))}
+            club={clubId} selected={selectedStyle} label={t("playerPro.shot.style.label")}
+            moreLabel={t("playerPro.shot.moreShots")} selectedLabel={t(`playerPro.shot.style.${selectedStyle}Hint` as MessageKey)}
+            onSelect={chooseStyle} moreRef={moreShots}>
+            {flightControls}
+          </IllustratedShotPicker>
+          <div className="cc-shot-setup">
+            <label className="cc-shot-club-label">
+              <select data-testid="player-shot-club" aria-label={t("playerPro.shot.club")} aria-describedby={restrictedClubs.length > 0 ? "player-shot-club-restrictions" : undefined}
+                value={selectedClub} onChange={(event) => chooseClub(event.target.value)}>
+                {clubs.map(candidate => <option key={candidate.name} value={candidate.name}>{t("playerPro.shot.clubOption", { club: candidate.name, yards: Math.round(candidate.carryYards) })}</option>)}
+              </select>
+            </label>
+            <button type="button" className="cc-shot-power-toggle" data-testid="player-shot-power-toggle"
+              aria-label={t(manual ? "playerPro.shot.manualPower" : "playerPro.shot.autoPower", { power: Math.round(power * 100) })}
+              aria-expanded={powerOpen} aria-controls="player-shot-manual-power" onClick={() => setPowerOpen(!powerOpen)}>
+              <span>{t("playerPro.shot.power", { power: Math.round(power * 100) })}</span><span aria-hidden="true">{powerOpen ? "⌃" : "⌄"}</span>
+            </button>
           </div>
-          {newModel ? <div data-testid="player-shot-style-controls" style={{ minWidth: 0 }}>
-            <label>{t("playerPro.shot.style.label")}<select data-testid="player-shot-style" aria-describedby="player-shot-style-hint" value={selectedStyle} onChange={(event) => chooseStyle(event.target.value as ShotStyleId)} style={{ display: "block", width: "100%", minWidth: 0, padding: 8 }}>
-              {styleOptions.map((style) => <option key={style.id} value={style.id} disabled={Boolean(style.reason)}>{t(styleKey(style.id))}{style.reason ? ` · ${style.reason}` : ""}</option>)}
-            </select></label>
-          </div> : <label>{t("playerPro.shot.technique")}<select value={technique} onChange={(event) => chooseTechnique(event.target.value as PlayerShotTechnique)} style={{ display: "block", width: "100%", padding: 8 }}>{techniques.map((item) => <option key={item.technique} value={item.technique} disabled={!item.unlocked}>{t(techniqueKey(item.technique))}{item.requirement ? ` · ${item.requirement}` : ""}</option>)}</select></label>}
-        </div>
-        <fieldset className="cc-shot-loft" style={{ margin: 0, padding: 8, border: "1px solid rgba(73,55,23,.28)", borderRadius: 8 }}>
-          <legend style={{ fontSize: 12, fontWeight: 800 }}>{t(newModel ? "playerPro.shot.loft" : "playerPro.shot.flight")}</legend>
-          <div role="group" aria-label={t("playerPro.shot.flightProfile")} style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 5 }}>
-            {FLIGHT_PROFILES.map((profile) => {
-              const blocked = requiredFlight !== null && profile !== requiredFlight;
-              return <button key={profile} type="button" data-testid={`player-shot-flight-${profile}`} aria-pressed={selectedFlight === profile} aria-disabled={newModel && blocked ? true : undefined} aria-describedby={blocked ? "player-shot-flight-constraint" : undefined} onClick={() => chooseFlight(profile)} style={{ padding: "6px 3px", borderRadius: 6, border: selectedFlight === profile ? "2px solid #426143" : "1px solid rgba(73,55,23,.28)", background: blocked ? "rgba(73,55,23,.08)" : selectedFlight === profile ? "#dcebd5" : "#fff9e7", opacity: blocked ? .64 : 1, textTransform: "capitalize" }}>
-                {newModel && <svg viewBox="0 0 46 18" width="46" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                  <path d={profile === "high" ? "M2 15 Q20 -11 36 15" : profile === "low" ? "M2 15 Q14 6 25 15" : "M2 15 Q17 -2 31 15"} />
-                  <path strokeDasharray="1 3" d={profile === "high" ? "M36 15h5" : profile === "low" ? "M25 15h17" : "M31 15h11"} />
-                  <circle cx="43" cy="15" r="1.1" fill="currentColor" />
-                </svg>}
-                {newModel ? t(`playerPro.shot.loft.${profile}` as MessageKey) : profile}
-              </button>;
-            })}
+          {powerOpen && <label id="player-shot-manual-power" className="cc-shot-power"><span>{t("playerPro.shot.power", { power: Math.round(power * 100) })}</span><input data-testid="player-shot-power" type="range" min={25} max={115} value={Math.round(power * 100)} onChange={(event) => { keepSetup(); setPower(Number(event.target.value) / 100); }} style={{ width: "100%" }} /></label>}
+        </> : <>
+          <div className="cc-shot-choices">
+            <label>{t("playerPro.shot.club")}<select data-testid="player-shot-club" value={selectedClub} onChange={(event) => chooseClub(event.target.value)}>{clubs.map(candidate => <option key={candidate.name} value={candidate.name}>{t("playerPro.shot.clubOption", { club: candidate.name, yards: Math.round(candidate.carryYards) })}</option>)}</select></label>
+            <label>{t("playerPro.shot.technique")}<select value={technique} onChange={(event) => chooseTechnique(event.target.value as PlayerShotTechnique)}>{techniques.map(item => <option key={item.technique} value={item.technique} disabled={!item.unlocked}>{t(techniqueKey(item.technique))}{item.requirement ? ` · ${item.requirement}` : ""}</option>)}</select></label>
           </div>
-          <small id="player-shot-flight-constraint" hidden={newModel && !flightNotice} role="status" style={{ display: "block", marginTop: 5 }}>{flightNotice ?? (requiredFlight ? t("playerPro.shot.flightLocked", { technique: newModel ? t(styleKey(selectedStyle)) : t(techniqueKey(technique)), flight: requiredFlight }) : t("playerPro.shot.flightHint"))}</small>
-        </fieldset>
-        <label className="cc-shot-power"><span>{t("playerPro.shot.power", { power: Math.round(power * 100) })}</span><input data-testid="player-shot-power" type="range" min={25} max={115} value={Math.round(power * 100)} onChange={(event) => { keepSetup(); setPower(Number(event.target.value) / 100); }} style={{ width: "100%" }} /></label>
+          {flightControls}
+          <label className="cc-shot-power"><span>{t("playerPro.shot.power", { power: Math.round(power * 100) })}</span><input data-testid="player-shot-power" type="range" min={25} max={115} value={Math.round(power * 100)} onChange={(event) => { keepSetup(); setPower(Number(event.target.value) / 100); }} style={{ width: "100%" }} /></label>
+        </>}
         {obstructed && <strong role="status" className="cc-shot-warning">{centerlineLabel(centerline, yardsPerTile, t)}</strong>}
         {newModel && !obstructed && preview.available && ["water", "wetland", "out_of_play"].includes(preview.landingTerrain) &&
           <strong role="status" className="cc-shot-warning">{t("playerPro.shot.expectedLanding", { lie: expectedLie, yards: expectedLandingYards })}</strong>}
           {preview.blocker && <div role="alert">{t("playerPro.shot.blocked", { reason: newModel ? styleOptions.find((style) => style.id === selectedStyle)?.reason ?? preview.blocker : preview.blocker })}</div>}
         <div className="cc-shot-actions" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}><button onClick={useCaddie}>{t("playerPro.shot.caddie")}</button><button data-testid="commit-player-shot" disabled={!preview.available} onClick={() => props.onCommit(selection)} style={{ flex: 1, background: "#426143", color: "white", fontWeight: 900 }}>{t("playerPro.shot.confirm")}</button></div>
+        <div className="cc-shot-disclosures">
         <details data-testid="player-shot-details" className="cc-shot-details" open={!compact || undefined}>
           <summary>{t("playerPro.shot.more")}</summary>
           <small>{t("playerPro.round.editLocked")}</small>
@@ -1101,6 +1130,8 @@ export function PlayerShotHud(props: {
             <small>{t("playerPro.shot.caddieGuidance.risk", { penalty: caddie.preview.expectedPenalty.toFixed(2) })}</small>
           </section>
         </details>
+        {compact && scorecard}
+        </div>
       </div>}
       {props.round.phase === "flight" && <div role="status" data-testid="player-shot-playback" data-shot-id={pendingStroke && "shotId" in pendingStroke ? pendingStroke.shotId : pendingShot?.id} style={{ marginTop: 10, padding: 12, borderRadius: 8, background: "#dcebd5" }}>
         {props.round.practicePartner?.status === "playing" && props.round.opponent &&
@@ -1112,7 +1143,7 @@ export function PlayerShotHud(props: {
       {props.round.phase === "hole_complete" && <button data-testid="next-player-hole" onClick={props.onAdvance} style={{ width: "100%", marginTop: 10 }}>{t(isPractice ? "practice.finish" : "playerPro.shot.next")}</button>}
       {(props.round.phase === "round_complete" || props.round.phase === "conceded") && <div style={{ marginTop: 10, display: "grid", gap: 7 }}><strong>{t("playerPro.round.complete")}</strong><small>{t(isPractice ? "practice.done" : "playerPro.round.settled")}</small><button data-testid="return-to-design" onClick={props.onReturnToDesign}>{t("playerPro.shot.returnDesign")}</button></div>}
       {!showFlightStrip && <>{!compact && <SnapshotScorecard round={props.round} />}
-      <details style={{ marginTop: 10 }}><summary>{t("playerPro.scorecard")}</summary>{compact && <SnapshotScorecard round={props.round} />}<ol style={{ paddingLeft: 22 }}>{props.round.scorecard.map((row) => <li key={row.holeId}>{row.name}: {row.strokes}+{row.penalties} / {row.par}{row.complete ? " ✓" : ""}</li>)}</ol><strong>{t("playerPro.scorecard.total", { strokes: props.round.strokes, penalties: props.round.penalties })}</strong></details>
+      {!compact && scorecard}
       {props.round.phase !== "round_complete" && props.round.phase !== "conceded" && <div className="cc-round-actions" style={{ display: "flex", gap: 6, marginTop: 10 }}><button onClick={props.onAutoFinish}>{t("playerPro.shot.auto")}</button><button onClick={props.onConcede}>{t("playerPro.shot.concede")}</button></div>}</>}
     </section>
   );

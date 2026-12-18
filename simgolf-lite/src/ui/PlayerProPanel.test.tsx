@@ -101,6 +101,17 @@ describe("Player shot styles and expected preview surface", () => {
     expect(markup).toContain("overflow-wrap:anywhere");
   });
 
+  it("starts with automatic power and one illustrated shot group, with extra controls on demand", () => {
+    const { markup } = renderHud();
+    expect(markup).toMatch(/data-testid="player-shot-power-toggle"[^>]*aria-expanded="false"/);
+    expect(markup).toContain('aria-label="Automatic power 100%"');
+    expect(markup).toContain("Power 100%");
+    expect(markup).not.toContain('data-testid="player-shot-power"');
+    expect(markup).not.toContain('<select data-testid="player-shot-style"');
+    expect(markup).toContain('data-testid="player-shot-more-shots"><summary>More shots &amp; loft');
+    expect(markup.match(/data-testid="player-shot-style-straight_run"/g)).toHaveLength(1);
+  });
+
   it("makes the active shot, loft choices and authoritative impact values explicit", () => {
     const { markup } = renderHud({ style: "high_spin" });
     expect(markup).toContain('data-testid="player-shot-selected">7 Iron · High Spin · 100%');
@@ -130,7 +141,7 @@ describe("Player shot styles and expected preview surface", () => {
     expect(markup).toContain("Uses the Punch skill unlock");
     expect(markup).toMatch(/data-testid="player-shot-flight-low" aria-pressed="true"/);
     vi.restoreAllMocks();
-    expect(renderHud({ club: "Sand Wedge" }).markup).toMatch(/<option value="stinger" disabled="">Stinger/);
+    expect(renderHud({ club: "Sand Wedge" }).markup).toContain("Stinger: Unavailable with Sand Wedge");
   });
 
   it("keeps the historical technique and seeded preview surface for legacy rounds", () => {
@@ -165,7 +176,7 @@ describe("Player shot styles and expected preview surface", () => {
   it.each([["Putter", "putt", "standard"], ["Chip", "chip", "low"]] as const)("defaults %s to its contextual style", (club, style, flightProfile) => {
     const { markup, previewSpy } = renderHud({ club });
     expect(previewSpy.mock.calls[0][2]).toMatchObject({ club, style, technique: "normal", flightProfile });
-    expect(markup).toContain(`<option value="${style}" selected="">`);
+    expect(markup).toMatch(new RegExp(`data-testid="player-shot-style-${style}"[^>]*aria-pressed="true"`));
   });
 
   it("explains Pitch as a partial wedge and preserves the requested power for shared authority", () => {
@@ -174,10 +185,12 @@ describe("Player shot styles and expected preview surface", () => {
     expect(previewSpy.mock.calls[0][2]).toMatchObject({ club: "Pitching Wedge", style: "pitch", technique: "normal", flightProfile: "standard", power: 1 });
   });
 
-  it("explains incompatible and skill-locked options in native keyboard controls", () => {
+  it("explains incompatible and skill-locked options in the availability details", () => {
     const { markup } = renderHud({ locked: true });
-    expect(markup).toMatch(/<option value="high_spin" disabled="">High Spin · Requires Irons 62/);
-    expect(markup).toMatch(/<option value="pitch" disabled="">Pitch · Unavailable with 7 Iron from Fairway/);
+    expect(markup).not.toContain('data-testid="player-shot-style-high_spin"');
+    expect(markup).toContain("Requires Irons 62");
+    expect(markup).not.toContain('data-testid="player-shot-style-pitch"');
+    expect(markup).toContain("Unavailable with 7 Iron from Fairway");
     expect(markup).toContain('id="player-shot-style-hint" role="status"');
   });
 

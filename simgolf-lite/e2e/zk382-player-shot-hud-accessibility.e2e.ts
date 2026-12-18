@@ -1,3 +1,4 @@
+import { manualPower, showShotOptions } from "./player-shot-controls";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 const fixture = "/e2e/fixtures/zk382-player-shot-hud.html";
@@ -126,7 +127,7 @@ for (const locale of ["en", "pseudo"]) for (const scale of [100, 130]) {
     await page.addInitScript(value => localStorage.setItem("coursecraft_locale", value), locale); await page.goto(fixture);
     await page.evaluate(value => document.documentElement.style.fontSize = `${value}%`, scale);
     const hud = page.getByTestId("player-shot-hud"), club = page.getByTestId("player-shot-club"), power = page.getByTestId("player-shot-power");
-    await club.focus(); await page.keyboard.press("Shift+Tab"); await expect(page.getByTestId("outside-before")).toBeFocused();
+    await hud.getByTestId("player-shot-style").getByRole("button").first().focus(); await page.keyboard.press("Shift+Tab"); await expect(page.getByTestId("outside-before")).toBeFocused();
     await page.keyboard.press("Enter"); await page.keyboard.press("KeyW"); await expect(page.getByTestId("background")).toHaveText("2");
     await hud.getByRole("button").last().focus(); await page.keyboard.press("Tab"); await expect(page.getByTestId("outside-after")).toBeFocused();
     await page.keyboard.press("Enter"); await expect(page.getByTestId("background")).toHaveText("3");
@@ -134,8 +135,15 @@ for (const locale of ["en", "pseudo"]) for (const scale of [100, 130]) {
     const guidance = JSON.parse((await page.getByTestId("guidance").textContent())!); await expect(page.getByTestId("aim")).toHaveText(JSON.stringify(guidance.aim));
     const initialClub = await club.inputValue(), alternateClub = await club.locator("option").nth(1).getAttribute("value");
     await club.focus(); await nativeOptionText(page, (await club.locator("option").nth(1).textContent())!); await page.keyboard.press("Enter"); await expect(club).toHaveValue(alternateClub!); expect(await club.inputValue()).not.toBe(initialClub);
+    const toggle = page.getByTestId("player-shot-power-toggle");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.focus(); await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await power.focus(); await page.keyboard.press("ArrowRight");
-    const style = hud.getByTestId("player-shot-style"); await style.focus(); await page.keyboard.press("Home"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Tab"); await expect(style).toHaveValue("straight_run");
+    const style = hud.getByTestId("player-shot-style-straight_run");
+    await style.focus(); await page.keyboard.press("Enter"); await expect(style).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("player-shot-more-shots").locator("summary").focus();
+    await page.keyboard.press("Enter");
     await page.getByTestId("player-shot-flight-high").focus(); await page.keyboard.press("Enter"); await expect(page.getByTestId("player-shot-flight-high")).toHaveAttribute("aria-pressed", "true");
     const expected = { club: await club.inputValue(), aim: guidance.aim, power: Number(await power.inputValue()) / 100, technique: "normal", flightProfile: "high", style: "straight_run" };
     await page.getByTestId("commit-player-shot").focus(); await page.keyboard.press("Enter");
@@ -159,12 +167,15 @@ for (const locale of ["en", "pseudo"]) test(`genuine trained Punch flight state 
   const training = JSON.parse((await page.getByTestId("training-output").textContent())!) as { week: number; day: number; cost: number; available: boolean; recovery: number }[];
   expect(training.length).toBe(18); expect(training.at(-1)!.recovery).toBe(46); expect(training.every(record => record.available && record.day >= 0 && record.day <= 6 && record.cost === 60)).toBe(true);
   const dates = training.map(record => `${record.week}/${record.day}`); expect(Math.max(...dates.map(date => dates.filter(value => value === date).length))).toBe(2);
-  const hud = page.getByTestId("player-shot-hud"), style = hud.getByTestId("player-shot-style"), low = page.getByTestId("player-shot-flight-low"), high = page.getByTestId("player-shot-flight-high");
+  const hud = page.getByTestId("player-shot-hud"), style = hud.getByTestId("player-shot-style-punch"), low = page.getByTestId("player-shot-flight-low"), high = page.getByTestId("player-shot-flight-high");
+  await manualPower(page);
+  await showShotOptions(page);
   await high.focus(); await page.keyboard.press("Enter"); await expect(high).toHaveAttribute("aria-pressed", "true");
   const normalHigh = await collect(page);
   await low.focus(); await page.keyboard.press("Enter"); await expect(low).toHaveAttribute("aria-pressed", "true");
   const normalLow = await collect(page);
-  await style.focus(); await nativeOptionText(page, (await style.locator("option[value=punch]").textContent())!); await page.keyboard.press("Enter"); await expect(style).toHaveValue("punch");
+  await style.focus(); await page.keyboard.press("Enter"); await expect(style).toHaveAttribute("aria-pressed", "true");
+  await showShotOptions(page);
   const unfocusedBlockedOpacity = await high.evaluate(node => getComputedStyle(node).opacity); expect(unfocusedBlockedOpacity).toBe("0.64");
   await high.focus(); await page.keyboard.press("Enter"); await expect(high).toHaveAttribute("aria-pressed", "false"); await expect(low).toHaveAttribute("aria-pressed", "true");
   const blocked = await collect(page), flightSamples = [...normalHigh, ...normalLow, ...blocked].filter(sample => sample.id.startsWith("player-shot-flight-"));

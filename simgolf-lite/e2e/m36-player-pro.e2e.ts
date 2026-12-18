@@ -1,3 +1,4 @@
+import { showShotOptions } from "./player-shot-controls";
 import { expect, test } from "@playwright/test";
 
 test("M36-M37 Player Pro aims, resolves, progresses, and returns to design", async ({ page }, testInfo) => {
@@ -36,12 +37,16 @@ test("M36-M37 Player Pro aims, resolves, progresses, and returns to design", asy
 
   const hud = page.getByRole("region", { name: "Shot decision" });
   await expect(hud).toBeVisible();
-  await expect(hud).toContainText("Hole 1 of 3");
+  await expect(hud).toContainText("Hole 1");
+  await showShotOptions(page);
+  await page.getByTestId("player-shot-details").locator("summary").first().click();
   const lowFlight = page.getByTestId("player-shot-flight-low");
   await lowFlight.focus();
   await page.keyboard.press("Enter");
   await expect(lowFlight).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("player-shot-preview")).toContainText("Effective lie:");
+  await expect(hud).toContainText("Tee turf");
+  await expect(page.getByTestId("player-shot-lie-effects")).toContainText("Spin retained");
+  await page.getByText("Flight and stopping details", { exact: true }).click();
   await expect(page.getByTestId("player-shot-caddie-guidance")).toContainText("Caddie read");
   await expect(page.getByTestId("player-shot-caddie-guidance")).toContainText("Plays");
   await expect(page.getByTestId("player-shot-caddie-guidance")).toContainText("Expected penalty:");

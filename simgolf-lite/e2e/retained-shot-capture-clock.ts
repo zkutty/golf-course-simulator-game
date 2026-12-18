@@ -163,7 +163,6 @@ export class RetainedShotCaptureClock {
 
   async nativePause() {
     await this.page.keyboard.press("Escape");
-    await expect(this.page.getByTestId("pause-overlay")).toBeVisible();
     const deadline = performance.now() + 5000;
     this.freezeDeadline = deadline;
     const checkDeadline = () => { if (performance.now() >= deadline) throw new Error("Original 5000ms paused readiness/freeze deadline exceeded"); };
@@ -171,6 +170,16 @@ export class RetainedShotCaptureClock {
     expect(paused.screenBase).toBe("in-game"); expect(paused.modal).toBeNull(); expect(paused.paused).toBe(true);
     const driver = paused.playerPro.activeRound?.presentation;
     if (!driver) throw new Error("Paused flight has no genuine public driver");
+    // On cold load and after reload, React defers publication of the lazy
+    // dialog. Run the normal scheduler only after proving gameplay is paused.
+    const overlay = this.page.getByTestId("pause-overlay");
+    for (let step = 0; step < 24 && !await overlay.isVisible(); step++) {
+      await this.run(16, "publish lazy pause dialog with gameplay frozen");
+      checkDeadline();
+      same((await publicState(this.page)).playerPro.activeRound?.presentation, driver,
+        "Loading the pause dialog must not advance the shot");
+    }
+    expect(await overlay.isVisible()).toBe(true);
     // Exactly 32ms of normal RAFs while the application is actually paused.
     // First frame may catch the renderer up; neither frame may move the driver.
     await this.run(16, "native paused renderer readiness"); checkDeadline();

@@ -1,3 +1,4 @@
+import { manualPower, selectIllustratedShot } from "./player-shot-controls";
 import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { PlayerShotRenderDiagnostics } from "../src/ui/renderer/scenes/overlaysDiagnosticsScene";
@@ -38,12 +39,13 @@ test("selected retained shot stays within renderer work budget with 100 backgrou
   await page.getByTestId("start-player-round").click();
   await expect(page.getByTestId("player-shot-hud")).toBeVisible();
   await page.getByTestId("player-shot-club").selectOption("Driver");
-  await page.getByTestId("player-shot-style").selectOption("straight_run");
+  await selectIllustratedShot(page, "straight_run");
+  await manualPower(page);
   await expect(page.getByTestId("commit-player-shot")).toBeEnabled();
   const before = await page.evaluate(() => JSON.parse(window.render_game_to_text!()).playerPro.activeRound);
   const input = await page.getByTestId("player-shot-hud").evaluate((element) => ({
     club: (element.querySelector('[data-testid="player-shot-club"]') as HTMLSelectElement).value,
-    style: (element.querySelector('[data-testid="player-shot-style"]') as HTMLSelectElement).value,
+    style: element.querySelector('[data-shot-style][aria-pressed="true"]')?.getAttribute("data-shot-style"),
     power: (element.querySelector('[data-testid="player-shot-power"]') as HTMLInputElement).value,
   }));
   await page.getByTestId("commit-player-shot").click();
