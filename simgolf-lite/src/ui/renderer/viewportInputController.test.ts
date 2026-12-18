@@ -852,6 +852,21 @@ describe("ViewportInputController", () => {
     controller.destroy();
   });
 
+  it("publishes the final smoothed camera position even between ambient reports", () => {
+    const { config, controller, advance } = harness({ cameraSmoothing: true });
+    const views = vi.mocked(config.onViewChange!);
+    controller.initializeDefault();
+    controller.jump({ x: 18, y: 10 });
+    for (let i = 0; i < 80; i++) advance(16);
+    const camera = controller.snapshot().camera;
+    expect(camera.center).toEqual({ x: 18, y: 10 });
+    expect(views.mock.lastCall![0].center).toEqual(camera.center);
+    const count = views.mock.calls.length;
+    for (let i = 0; i < 20; i++) advance(16);
+    expect(views).toHaveBeenCalledTimes(count);
+    controller.destroy();
+  });
+
   it("deduplicates identical camera fits and delivers the view to a replacement subscriber", () => {
     const { config, controller } = harness();
     const viewChange = vi.mocked(config.onViewChange!);

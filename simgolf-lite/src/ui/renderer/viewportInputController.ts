@@ -1031,7 +1031,8 @@ export class ViewportInputController {
     const nextX = snap(camera.cx, camera.tcx);
     const nextY = snap(camera.cy, camera.tcy);
     const nextZoom = snap(camera.zoom, camera.tzoom);
-    if (nextX !== camera.cx || nextY !== camera.cy || nextZoom !== camera.zoom) {
+    const cameraChanged = nextX !== camera.cx || nextY !== camera.cy || nextZoom !== camera.zoom;
+    if (cameraChanged) {
       camera.cx = nextX;
       camera.cy = nextY;
       camera.zoom = nextZoom;
@@ -1078,12 +1079,14 @@ export class ViewportInputController {
     if (moved) {
       this.applyCamera();
       this.invalidateOverlay();
-      // A completed bearing is observable even if ambient reporting was recent.
-      if (rotationCommitted) this.reportView();
+      // Publish the last frame even if no further movement will trigger the
+      // next ambient report. The minimap and text view share this snapshot.
+      const settled = this.config.cameraSmoothing && cameraChanged && camera.cx === camera.tcx && camera.cy === camera.tcy && camera.zoom === camera.tzoom;
+      if (rotationCommitted || settled) this.reportView();
       if (at - this.lastAmbientReportAt >= 250) {
         this.lastAmbientReportAt = at;
         this.reportCameraCenter(camera.tcx, camera.tcy);
-        if (!rotationCommitted) this.reportView();
+        if (!rotationCommitted && !settled) this.reportView();
       }
     }
   }

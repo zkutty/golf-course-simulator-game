@@ -177,7 +177,12 @@ for (const viewport of viewports) {
 
 
 
-    await waitForCamera(page);
+    // Check the final published frame, after the easing cursor snaps to
+    // its target. During motion the minimap samples at 250 ms intervals.
+    await expect.poll(async () => {
+      const { camera } = await inputState(page);
+      return [camera.center.x - camera.targetCenter.x, camera.center.y - camera.targetCenter.y, camera.zoom - camera.targetZoom];
+    }, { timeout: 15_000 }).toEqual([0, 0, 0]);
     const finalState = await inputState(page);
     const textState = await page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? "{}"));
     expect(textState.camera.rotation).toBe(finalState.rotation.committed);
