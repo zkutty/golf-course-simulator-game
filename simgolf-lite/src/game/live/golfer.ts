@@ -262,7 +262,7 @@ export function advanceGolfer(g: Golfer, dtMin: number, condition: number,
       }
       // A service opportunity is evaluated at the exact lie, before any of
       // the next address pause is consumed, even if this tick spans many legs.
-      if (seg.kind === "walk" && next?.kind === "pause" && onWalkArrival) {
+      if (seg.kind === "walk" && next?.kind === "pause" && next.greenTask !== "collect" && onWalkArrival) {
         g.pos = { ...next.from };
         g.ball = null;
         if (onWalkArrival(g)) return;

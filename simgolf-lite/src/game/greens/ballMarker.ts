@@ -16,3 +16,17 @@ export function crossesPuttingLine(ball: Point, motion?: RetainedShotMotionV1) {
   }
   return false;
 }
+
+export type GreenAction = { kind: "pickup" | "mark" | "replace"; target: Point; progress: number };
+const clamp = (t: number) => Math.max(0, Math.min(1, t));
+const ease = (t: number) => clamp(t) ** 2 * (3 - 2 * clamp(t));
+
+/** The free hand owns the ball on precisely one side of ground contact. */
+export function greenHand(action: GreenAction) {
+  const u = action.progress;
+  return {
+    reach: ease(u / .43) * ease((1 - u) / .44),
+    ball: action.kind === "replace" ? u > .04 && u < .5 : u >= .5 && u < .96,
+    marked: action.kind === "mark" ? u >= .5 : action.kind === "replace" && u < .5,
+  };
+}

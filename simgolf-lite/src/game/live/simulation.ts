@@ -49,6 +49,7 @@ import { acceptsPublicStarts } from "../sim/isCoursePlayable";
 import { shotEnvironmentFromWeather } from "../rules/shotEnvironment";
 import { applyBridgeYield } from "./bridgeYield";
 import { applyRentalCompany, mobilityPresentation } from "./mixedCompany";
+import { applyGreenHands } from "./greenHands";
 import { applyGreenExit } from "./greenExit";
 import { applyPartnerMoments } from "./partnerMoments";
 import { applyPreShotPoses } from "./preShotPose";
@@ -1145,6 +1146,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
       out[index].heldForGroup = true;
     }
   }
+  applyGreenHands(state.golfers, out, course);
   return out;
 }
 

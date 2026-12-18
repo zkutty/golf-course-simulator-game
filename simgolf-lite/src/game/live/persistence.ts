@@ -98,6 +98,8 @@ function segment(value: unknown): value is Segment {
   if (!isRecord(value)) return false;
   return (
     (value.kind === "walk" || value.kind === "flight" || value.kind === "pause") &&
+    (value.greenTask === undefined || ((value.greenTask === "mark" || value.greenTask === "collect") &&
+      value.kind === "pause" && !value.concession && point(value.from) && point(value.to) && samePoint(value.from, value.to))) &&
     point(value.from) &&
     point(value.to) &&
     finite(value.dur) &&

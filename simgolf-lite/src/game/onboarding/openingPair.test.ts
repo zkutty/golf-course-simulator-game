@@ -199,11 +199,11 @@ describe("independent invited pair", () => {
       const frame = openingPlaybackFrame(visit, i, 1)!;
       const route = openingPairRoutes(frame, course, ground).get(turn.golferId)!;
       if (turn.shot.motion?.events.at(-1)?.kind !== "hole_out") {
-        expect(route.pickup).toBeUndefined();
+        expect(route.stop?.kind).not.toBe("pickup");
         continue;
       }
-      const stop = route.pickup!;
-      expect(stop).toBeDefined();
+      const stop = route.stop!;
+      expect(stop.kind).toBe("pickup");
       const time = (u: number) => route.start + (route.end - route.start) * (stop.arrive + (stop.leave - stop.arrive) * u);
       for (const rotation of ISO_ROTATIONS) {
         const pose = (u: number, reduced = false) => openingGolferPose({ ...frame, transferProgress: time(u) },
@@ -222,10 +222,10 @@ describe("independent invited pair", () => {
       }
       for (const other of [{ ...frame, index: -1 }, { ...frame, shot: { ...turn.shot, motion: undefined } },
         { ...frame, shot: { ...turn.shot, penaltyStrokes: 1 } }]) {
-        expect(openingPairRoutes(other, course, ground).get(turn.golferId)?.pickup).toBeUndefined();
+        expect(openingPairRoutes(other, course, ground).get(turn.golferId)?.stop).toBeUndefined();
       }
       const blocked = { ...ground, walkable: (x: number, y: number) => x !== pin.x || y !== pin.y };
-      expect(openingPairRoutes(frame, course, blocked).get(turn.golferId)?.pickup).toBeUndefined();
+      expect(openingPairRoutes(frame, course, blocked).get(turn.golferId)?.stop).toBeUndefined();
     }
   });
 
@@ -252,5 +252,65 @@ describe("independent invited pair", () => {
       const ball = tileCenterIso(lie.x, lie.y, 0, rotation);
       expect(Math.abs(ball.x - actor.center.x)).toBeGreaterThan(8);
     }
+  });
+
+  it("exchanges the ball and marker under the same hand in every view", () => {
+    const shots = openingShots(visit);
+    const seen = new Set();
+    for (const [i, shot] of shots.entries()) {
+      const frame = openingPlaybackFrame(visit, i, 1)!;
+      for (const [id, route] of openingPairRoutes(frame, course, ground)) {
+        const stop = route.stop;
+        if (!stop || stop.kind === "pickup") continue;
+        seen.add(stop.kind);
+        const role = id === shot.golferId ? "striker" : "partner";
+        for (const rotation of ISO_ROTATIONS) {
+          const pose = (u: number) => openingGolferPose({ ...frame, transferProgress: route.start + (route.end - route.start) *
+            (stop.arrive + (stop.leave - stop.arrive) * u) }, { ...ground, rotation }, role, false, 4, null, route);
+          const at = tileCenterIso(stop.target.x, stop.target.y, 0, rotation);
+          for (const u of [.47, .53]) {
+            const actor = pose(u);
+            expect(actor.arms[0].hand.x).toBeCloseTo(at.x);
+            expect(actor.arms[0].hand.y + 4.8).toBeCloseTo(at.y);
+            expect(actor.marked).toBe(stop.kind === "mark" ? u > .5 : u < .5);
+            expect(actor.recoveredBall).toBe(actor.marked);
+          }
+        }
+      }
+    }
+    expect(seen).toEqual(new Set(["mark", "replace"]));
+  });
+
+  it("trades a gesture and nod without moving feet or looping after departure", () => {
+    const end = openingPlaybackFrame(visit, openingShots(visit).length, 0)!;
+    const routes = openingPairRoutes(end, course, ground);
+    const pose = (farewell: number, role: "striker" | "partner", reduced = false) =>
+      openingGolferPose({ ...end, farewell }, ground, role, reduced, 4, null,
+        routes.get(role === "striker" ? end.golferId : end.partner!.golferId));
+    expect(pose(.22, "striker").arms[1].hand).not.toEqual(pose(0, "striker").arms[1].hand);
+    expect(pose(.345, "partner").head).not.toEqual(pose(0, "partner").head);
+    expect(pose(.62, "partner").foot).toEqual(pose(0, "partner").foot);
+    expect(pose(.4, "partner", true)).toEqual(pose(0, "partner", true));
+    expect(pose(1, "striker")).toEqual(pose(0, "striker"));
+  });
+
+  it("keeps the returning marker owner out of the pickup lane", () => {
+    const start = { x: pin.x - 1.53, y: pin.y + .15 }, wait = { x: pin.x - .62, y: pin.y + .06 };
+    const evidence = { ...visit, group: [golfer("A", [start], [pin]), golfer("B", [wait], [pin])] };
+    const frame = openingPlaybackFrame(evidence, 2, 1)!;
+    const routes = openingPairRoutes(frame, course, ground);
+    expect(routes.get("B")?.stop?.kind).toBe("replace");
+    let nearest = Infinity, gap = Infinity;
+    for (let i = 0; i <= 100; i++) {
+      const f = { ...frame, transferProgress: i / 100 };
+      const a = openingGolferPose(f, ground, "striker", false, 4, null, routes.get("A")).foot;
+      const b = openingGolferPose(f, ground, "partner", false, 4, null, routes.get("B")).foot;
+      const x = Math.abs(a.x - b.x), y = Math.abs(a.y - b.y);
+      expect(Math.hypot(b.x - wait.x, b.y - wait.y)).toBeGreaterThan(.22);
+      nearest = Math.min(nearest, Math.hypot(x, y));
+      if ((x + y) * 16 < 32) gap = Math.min(gap, Math.abs(x - y) * 32);
+    }
+    expect(nearest).toBeGreaterThan(.7);
+    expect(gap).toBeGreaterThan(14);
   });
 });

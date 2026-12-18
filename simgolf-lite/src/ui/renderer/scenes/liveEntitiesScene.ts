@@ -1,3 +1,4 @@
+import { practiceFigure } from "./practiceGolferInk";
 import { flagBounds, greenLabel, silhouette, type Box } from "./greenLayout";
 import { getPinPosition } from "../../../game/models/courseSetup";
 import { createVendorLabels } from "./vendorLabels";
@@ -108,6 +109,7 @@ interface GolferEntry {
     reactionUntil: number;
     lastScored: number;
   } | null;
+  green?: { ink: PIXI.Graphics; figure: ReturnType<typeof practiceFigure> };
   refreshment: { ink: PIXI.Graphics; pose: string } | null;
   dot: {
     body: PIXI.Graphics;
@@ -323,6 +325,7 @@ export function createLiveEntitiesSceneSystem(
     entry.holder.parent?.removeChild(entry.holder);
     entry.ball.parent?.removeChild(entry.ball);
     entry.ballShadow.parent?.removeChild(entry.ballShadow);
+    entry.green?.figure.destroy();
     destroySceneSubtree(entry.holder);
     entry.ball.destroy();
     entry.ballShadow.destroy();
@@ -623,6 +626,7 @@ export function createLiveEntitiesSceneSystem(
       const offscreen = center.x < cullBounds.left || center.x > cullBounds.right || center.y < cullBounds.top || center.y > cullBounds.bottom;
       entry.holder.visible = !offscreen;
       if (entry.refreshment) entry.refreshment.ink.visible = false;
+      if (entry.green) entry.green.ink.visible = false;
       const serviceHost = golfer.detourKind === "cart" && golfer.detour === "service"
         && golfer.handoffProgress != null && golfer.refreshment?.result === "served"
         && (!golfer.refreshment.vendorId || golfer.refreshment.vendorId === golfer.vendorId)
@@ -956,6 +960,20 @@ export function createLiveEntitiesSceneSystem(
         entry.refreshment.ink.visible = true;
         if (entry.sprite) entry.sprite.base.visible = entry.sprite.tintLayer.visible = false;
         if (entry.dot) entry.dot.body.visible = false;
+      }
+      if (!offscreen && entry.sprite && golfer.greenAction && animationsEnabled && !reducedMotion && !gestureHost && !seated.has(golfer.id)) {
+        if (!entry.green) {
+          const ink = entry.holder.addChild(createGraphics());
+          ink.label = "golfer-green-" + golfer.id;
+          ink.eventMode = "none";
+          entry.green = { ink, figure: practiceFigure() };
+        }
+        const { target } = golfer.greenAction;
+        const at = groundedGolferFrame(target.x, target.y, rotation, deckHeightAt).screen;
+        entry.green.figure.drawGreen(entry.green.ink, golfer.greenAction,
+          { x: at.x - center.x, y: at.y - center.y }, entry.sprite.variant, entry.sprite.tint);
+        entry.green.ink.visible = true;
+        entry.sprite.base.visible = entry.sprite.tintLayer.visible = false;
       }
       // Keep the finishing green in view during the compressed walk to the gate.
       if (followSelected && selectedGolferId === golfer.id && !golfer.leavingCourse) {

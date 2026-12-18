@@ -31,6 +31,8 @@ export interface Segment {
   from: Point;
   to: Point;
   dur: number; // game-minutes
+  /** Optional staged pause at a retained lie. Older rounds omit it. */
+  greenTask?: "collect" | "mark";
   holeIndex: number; // hole this segment belongs to (-1 for arrival/exit)
   holeId?: string;
   // Render-facing only (ZKU-153): which stroke a "flight" represents, so the
@@ -344,6 +346,7 @@ export interface GolferRenderData {
   ballMotion?: LiveBallMotionV1 | null;
   addressingPutt?: boolean;
   ballMarked?: boolean;
+  greenAction?: import("../greens/ballMarker").GreenAction;
   /** Upcoming / active retained chip, independent of the previous ball at rest. */
   compactSwing?: boolean;
   /** Walk without a carry bag near the cup or alongside a push cart. */

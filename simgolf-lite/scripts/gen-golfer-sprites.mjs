@@ -2,19 +2,13 @@
 // Run with node scripts/gen-golfer-sprites.mjs, then npm run build:atlas.
 // Poses share the same feet, cup contact point, direction rows and layer names
 // as golferSprites.ts. Positive inks are RGB, negative inks are tint values.
-import { bag, canvas, cream, cup, face, gold, leg, mix, move, navy, polo, sleeve, steel, white } from "../src/game/render/golferInk.mjs";
+import { golferLooks as looks, bag, canvas, cream, cup, face, gold, leg, mix, move, navy, polo, sleeve, steel, white } from "../src/game/render/golferInk.mjs";
 import { PNG } from "pngjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const out = new URL("../src/assets/sprites/golfers/", import.meta.url);
 mkdirSync(out, { recursive: true });
 const W = 48, H = 72;
-const looks = [
-  { hat: "cap", hair: 0x492a25, skin: 0xf6ac69, shade: 0xba6745, pants: 0xe3c393, seam: 0x977153, trim: navy },
-  { hat: "visor", hair: 0x33202a, skin: 0xbf754c, shade: 0x844236, pants: 0x527093, seam: 0x34445d, trim: 0x803a39 },
-  { hat: "bucket", hair: 0xd8caba, skin: 0xf2af83, shade: 0xbf7156, pants: 0x6a7752, seam: 0x414e3c, trim: 0x753f2e },
-];
-
 // Original stationary silhouettes. Their planted soles use the live rig's
 // feet anchor; the low reading pose is authored, never a scaled idle frame.
 function drawPreShotGolfer(v, pose, row, col = 0) {

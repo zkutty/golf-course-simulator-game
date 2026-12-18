@@ -202,3 +202,9 @@ function cup(paint, v, hand, tilt) {
 }
 
 export { bag, canvas, cream, cup, face, gold, ink, leg, mix, move, navy, polo, sleeve, steel, white };
+
+export const golferLooks = [
+  { hat: "cap", hair: 0x492a25, skin: 0xf6ac69, shade: 0xba6745, pants: 0xe3c393, seam: 0x977153, trim: navy },
+  { hat: "visor", hair: 0x33202a, skin: 0xbf754c, shade: 0x844236, pants: 0x527093, seam: 0x34445d, trim: 0x803a39 },
+  { hat: "bucket", hair: 0xd8caba, skin: 0xf2af83, shade: 0xbf7156, pants: 0x6a7752, seam: 0x414e3c, trim: 0x753f2e },
+];

@@ -115,6 +115,12 @@ describe("neighboring practice groups", () => {
     for (let i = 0; i < 55; i++) advanceNeighbors(groups, 100);
     expect(first!.cursor.holeId).toBe(four);
     expect(first!.cursor.transferProgress).toBeGreaterThan(0);
+    const trip = advanceNeighbors(groups, 0)[0]!.transfer!;
+    const direct = Math.hypot(trip.from.x - trip.to.x, trip.from.y - trip.to.y);
+    expect(trip.durationMs).toBeGreaterThanOrEqual(640 + direct * 425 - .001);
+    const saved = structuredClone(groups.map(g => g.cursor));
+    const restored = startNeighbors(course, { ...round, neighbors: saved }, 21);
+    expect(advanceNeighbors(restored, 0)[0]?.transfer).toEqual(trip);
     expect(second!.cursor.holeId).toBe(three);
     expect(second!.cursor.card).toEqual([]);
     for (let i = 0; i < 2300; i++) {

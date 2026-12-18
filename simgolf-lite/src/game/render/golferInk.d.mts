@@ -21,3 +21,4 @@ export function polo(p: Painter, v: Portrait, hip: Pixel, chest: Pixel, turn: nu
 export function sleeve(p: Painter, v: Portrait, shoulder: Pixel, elbow: Pixel, hand: Pixel, glove: boolean): void;
 export function bag(p: Painter, base: Pixel, rim: Pixel): void;
 export function cup(p: Painter, v: Portrait, hand: Pixel, tilt: number): void;
+export const golferLooks: readonly Portrait[];

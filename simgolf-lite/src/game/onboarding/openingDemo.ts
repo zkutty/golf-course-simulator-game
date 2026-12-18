@@ -93,6 +93,7 @@ export interface OpeningPlaybackFrame extends OpeningShotMarker {
   progress: number;
   addressProgress?: number;
   readProgress?: number;
+  farewell?: number;
   pose?: RetainedPreviewPose;
   walkTo?: Point;
   walkAim?: Point;
@@ -154,7 +155,8 @@ export function openingStrokeTiming(shots: OpeningShotMarker[], index: number) {
     // when the second drive was short. Tiny putts still get a change of stance.
     const walkMs = Math.min(5800, 1150 + pairTravel(pair) * 365);
     const pickupMs = !shot.penaltyStrokes && shot.motion?.events.at(-1)?.kind === "hole_out" ? 1050 : 0;
-    return { strokeMs, readMs, totalMs: readMs + strokeMs + walkMs + pickupMs, walkTo: undefined };
+    const markerMs = pair.end.some((p, i) => !!p.marked !== !!pair.start[i]?.marked) ? 950 : 0;
+    return { strokeMs, readMs, totalMs: readMs + strokeMs + walkMs + pickupMs + markerMs, walkTo: undefined };
   }
   // Keep walking out of the swing/flight clock. Stepping the cursor still
   // traverses exactly one receipt, including on legacy and reduced motion.

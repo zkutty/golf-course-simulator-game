@@ -1,5 +1,7 @@
 import { BufferImageSource, Texture, type Graphics } from "pixi.js";
-import { bag, canvas, cup, face, leg, mix, move, navy, polo, sleeve, steel, white,
+import { greenHand, type GreenAction } from "../../../game/greens/ballMarker";
+import { GOLFER_DISPLAY_W, GOLFER_FRAME_W } from "../../../game/render/golferSprites";
+import { golferLooks, bag, canvas, cup, face, leg, mix, move, navy, polo, sleeve, steel, white,
   type Painter, type Pixel, type Portrait } from "../../../game/render/golferInk.mjs";
 import type { OpeningGolferPose } from "../../../game/render/openingGolfers";
 import type { Point } from "../../../game/models/types";
@@ -97,6 +99,16 @@ export function practiceFigure() {
   const texture = new Texture({ source });
   // Compare the actual projected joints, including a partner's independent
   // gesture. Reusing an unchanged pose avoids repainting during a pause.
+  const upload = (shirt: number) => {
+    for (let i = 0; i < paint.pixels.length; i++) {
+      const ink = paint.pixels[i], rgb = ink < 0 ? shade(shirt, -ink / 255) : ink;
+      pixels[i * 4] = rgb >> 16;
+      pixels[i * 4 + 1] = rgb >> 8;
+      pixels[i * 4 + 2] = rgb;
+      pixels[i * 4 + 3] = ink ? 255 : 0;
+    }
+    source.update();
+  };
   let previous: number[] = [];
   return {
     draw(g: Graphics, actor: OpeningGolferPose, kit: Kit, sip: number, contact: Contact | undefined, hasCup: boolean) {
@@ -114,19 +126,53 @@ export function practiceFigure() {
       if (contact) add(contact);
       if (previous.length !== key.length || key.some((value, i) => value !== previous[i])) {
         paintPracticeGolfer(paint, actor, kit, sip, contact, hasCup);
-        for (let i = 0; i < paint.pixels.length; i++) {
-          const ink = paint.pixels[i], rgb = ink < 0 ? shade(kit.shirt, -ink / 255) : ink;
-          pixels[i * 4] = rgb >> 16;
-          pixels[i * 4 + 1] = rgb >> 8;
-          pixels[i * 4 + 2] = rgb;
-          pixels[i * 4 + 3] = ink ? 255 : 0;
-        }
-        source.update();
+        upload(kit.shirt);
         previous = key;
       }
       g.setFillStyle({ alpha: actor.opacity });
       g.texture(texture, 0xffffff, center.x - cx * scale, center.y - cy * scale, width * scale, height * scale);
     },
+    drawGreen(g: Graphics, action: GreenAction, target: Point, variant: number, shirt: number) {
+      const unit = GOLFER_DISPLAY_W / GOLFER_FRAME_W;
+      const key = [variant, shirt, target.x, target.y, action.progress, Number(action.kind === "replace")];
+      if (previous.length === key.length && key.every((v, i) => v === previous[i])) return;
+      paintGreenHands(paint, action, [cx + target.x / unit, cy + target.y / unit], variant);
+      upload(shirt);
+      previous = key;
+      g.clear().texture(texture, 0xffffff, -cx * unit, -cy * unit, width * unit, height * unit);
+    },
     destroy() { texture.destroy(true); },
   };
+}
+
+// Use the public sprite palette and its original foot line. A continuous
+// target keeps the hand on the real cup even on fractional, sloping lies.
+export function paintGreenHands(p: Painter, action: GreenAction, target: Pixel, variant: number) {
+  const v = golferLooks[variant];
+  const { reach, ball } = greenHand(action);
+  const dx = target[0] - cx, dy = target[1] - cy;
+  const length = Math.hypot(dx, dy * 2) || 1;
+  const turn = dx / length, depth = dy * 2 / length;
+  const side = turn < 0 ? -1 : 1;
+  const hip: Pixel = [cx - 2 * turn * reach, cy - 24 + 8 * reach];
+  const chest: Pixel = [cx + turn * reach * 13, cy - 40 + (16 + depth * 5) * reach];
+  const head = move(chest, turn * (1 + 5 * reach), -11 + 4 * reach);
+  p.pixels.fill(0);
+  for (const sign of [-1, 1]) {
+    const ankle: Pixel = [cx + sign * (4 + 2 * Math.abs(depth)), cy - 3 - sign * turn * 1.8];
+    const knee = move(mix(ankle, hip, .48), turn * 7 * reach, 0);
+    leg(p, v, move(hip, sign * 3, 0), knee, ankle, move(ankle, 4 * turn + sign, 1), sign * turn <= 0);
+  }
+  const grip = move(hip, -side * 10, -3 - reach * 5);
+  const tip: Pixel = [cx - side * 14, cy - 2];
+  p.stroke(grip, tip, .85, steel);
+  p.stroke(tip, move(tip, -side * 4, 0), 1.4, navy);
+  sleeve(p, v, move(chest, -side * 5, 0), move(grip, -side * 2, -6), grip, true);
+  polo(p, v, hip, chest, turn, depth, 8);
+  const hand = mix(move(hip, side * 8, 1), target, reach);
+  const shoulder = move(chest, side * 4, 0);
+  sleeve(p, v, shoulder, move(mix(shoulder, hand, .52), -side * 3, 1), hand, false);
+  face(p, v, head, turn, depth < -.2, "", reach > .3);
+  if (ball) p.oval(hand, 3.4, 3.4, white, navy);
+  return hand;
 }

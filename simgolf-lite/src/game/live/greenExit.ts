@@ -18,6 +18,7 @@ function route(g: Golfer): Route {
     const s = g.segments[i];
     if (s.kind !== "walk" || i === 0) continue;
     let previous = i - 1;
+    if (g.segments[previous].greenTask === "collect") previous--;
     while (previous >= 0 && g.segments[previous].kind === "walk") previous--;
     const stroke = g.segments[previous];
     if (stroke?.kind !== "flight" || stroke.holeIndex < 0 || stroke.holeIndex === s.holeIndex) continue;

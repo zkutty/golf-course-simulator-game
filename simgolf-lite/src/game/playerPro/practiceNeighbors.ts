@@ -1,3 +1,4 @@
+import { findWalkPath } from "../live/walkPath";
 import { advanceExcursion, advanceVendors, beginExcursion, initializeVendors, type PracticeExcursion } from "./neighborDetours";
 import { drinkStroke, type NeighborService } from "./neighborLife";
 import { groupTimeParMinutes } from "../live/pace";
@@ -167,13 +168,23 @@ export function startNeighbors(course: Course, round: PlayerPlayableRound, runSe
   return playing;
 }
 
+// Routing is stable for the snapshotted visit. A dogleg or bridge needs
+// its actual walking time even when the next tee is close across water.
+const tripTimes = new WeakMap<NeighborGroup, { to: Point; durationMs: number }>();
 function transfer(group: NeighborGroup) {
   const { cursor, route } = group;
   const progress = cursor.transferProgress;
   if (progress === undefined) return;
   const i = cursor.card!.length;
   const from = route[i - 1]!.pin, to = route[i]!.tee;
-  const durationMs = Math.max(1600, distance(from, to) * (220 + group.slot * 18));
+  let trip = tripTimes.get(group);
+  if (trip?.to !== to) {
+    const points = [from, ...(findWalkPath(group.course, from, to, 8192) ?? []), to];
+    const length = points.slice(1).reduce((sum, p, j) => sum + distance(points[j], p), 0);
+    trip = { to, durationMs: Math.max(2400, 640 + length * (425 + group.slot * 18)) };
+    tripTimes.set(group, trip);
+  }
+  const { durationMs } = trip;
   return { from, to, durationMs, progress, stations: group.previous?.shots.at(-1)?.pair?.end };
 }
 
@@ -244,6 +255,7 @@ function frame(group: NeighborGroup) {
   const marker = projectOpeningTurn(evidence, shots, c.turn, c.phase);
   if (!marker) return;
   if (marker.transferDurationMs) marker.transferDurationMs /= NEIGHBOR_PLAYBACK_RATE;
+  if (marker.complete && !group.excursion && !c.invitation) marker.farewell = 1 - c.waitMs / GAP;
   const leaving = marker.complete && c.card!.length === group.route.length;
   return { marker, transfer: transfer(group), scores: marker.complete ? scores : undefined,
     alpha: leaving ? Math.min(1, c.waitMs / 800) : 1 };
