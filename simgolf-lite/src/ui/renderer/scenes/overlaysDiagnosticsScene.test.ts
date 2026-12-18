@@ -49,6 +49,8 @@ function playerShot() {
 }
 
 class FakeGraphics extends FakeDisplay {
+  setFillStyle = vi.fn();
+  texture = vi.fn();
   clear = vi.fn();
   circle = vi.fn();
   ellipse = vi.fn();

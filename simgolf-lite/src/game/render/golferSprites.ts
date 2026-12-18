@@ -57,6 +57,7 @@ export const PUTT_HOLD_FRAME = 3;
 
 /** Walk stride cycles per tile of ground covered. */
 export const WALK_STRIDES_PER_TILE = 1.35;
+export const MAX_WALK_CYCLES_PER_SECOND = 1.8;
 export const IDLE_FPS = 1.6;
 /** How long a hole-out reaction plays, in real seconds. */
 export const REACTION_SEC = .6;

@@ -134,6 +134,7 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
         // of the walk. A distinct route key keeps this separate from shot one.
         const moving = transfer && marker.pair ? {
           ...marker, index: -1, progress: 1, transferProgress: .2 + .8 * transfer.progress,
+          transferDurationMs: transfer.durationMs / .8,
           walkTo: undefined, walkAim: undefined, resultReaction: undefined,
           pair: { pin: marker.pair.pin, startPin: transfer.from, end: marker.pair.start,
             start: transfer.stations ?? marker.pair.start.map(player => ({ golferId: player.golferId, lie: transfer.from, finished: true })) },
@@ -141,7 +142,7 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
         const actors = display.players.draw(ink, {
           course: group.course, effectiveTiles: group.course.tiles, openingMarker: moving,
           surfaceHeightAt: deck, rotation: snapshot.rotation, reducedMotion: snapshot.reducedMotion,
-        }, 4, group.cursor.golferIds, detours[i], contacts);
+        }, 4, group.cursor.golferIds, detours[i], contacts, gallery?.selected ?? undefined);
         // Stack captions above both heads at close zoom. A pin can sit well
         // below the golfer, especially when the green slopes toward camera.
         const heads = actors?.map(a => screen.toLocal(a.head, layer)) ?? [];
@@ -189,10 +190,6 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
           const target = { id, serviceContext, foot: actor.foot, head: screen.toLocal(actor.head, layer), base: screen.toLocal(actor.center, layer),
             ball: visible && marker.golferId === id && marker.progress > 0 && !atRest ? visible : undefined };
           gallery.targets.push(target);
-          if (id === gallery.selected) {
-            ink.ellipse(actor.center.x, actor.center.y + 1, 10, 5).stroke({ color: 0x18382d, width: 3 });
-            ink.ellipse(actor.center.x, actor.center.y + 1, 10, 5).stroke({ color: 0xffe792, width: 1.5 });
-          }
         }
         for (const [p, height] of [[!transfer && marker.partner?.ball, 0], [visible, lift]] as const) {
           if (!p) continue;

@@ -2,6 +2,7 @@ import type { Course, Point } from "../models/types";
 import { findWalkPathCells } from "../live/walkPath";
 import type { OpeningStation } from "../onboarding/openingPair";
 import type { OpeningPlaybackFrame } from "../onboarding/openingDemo";
+import { MAX_WALK_CYCLES_PER_SECOND } from "./golferSprites";
 import { tileCenterIso, worldToIso, type IsoRotation } from "./iso";
 
 /** Presentation only. All timing comes from this one retained playback frame.
@@ -196,7 +197,7 @@ function walkPosition(route: OpeningWalk, u: number) {
   return { index, leg, point, distance };
 }
 
-function walkSample(route: OpeningWalk, transfer: number, startForward: Point) {
+function walkSample(route: OpeningWalk, transfer: number, startForward: Point, durationMs?: number) {
   const u = clamp((transfer - .2) / .8);
   const { index, leg, point, distance } = walkPosition(route, u);
   const arrival = ease((u - .85) / .15);
@@ -205,9 +206,10 @@ function walkSample(route: OpeningWalk, transfer: number, startForward: Point) {
   const turnIn = ease((distance - leg.start) / Math.min(.28, leg.end - leg.start));
   const tangent = index ? faceBetween(route.legs[index - 1].direction, leg.direction, turnIn) : leg.direction;
   const forward = faceBetween(faceBetween(startForward, tangent, departure), route.nextForward, arrival);
-  // Distance, never ticker time, owns the gait. Long compressed transfers
-  // have a bounded cycle count instead of trying to replay every step.
-  const cycles = Math.min(7, route.length / .68);
+  // Only the moving interval counts. walkPosition accelerates and brakes
+  // over its outer tenths, so peak ground speed is mean speed divided by .9.
+  const budget = durationMs == null ? 7 : .9 * durationMs * MAX_WALK_CYCLES_PER_SECOND / 1000;
+  const cycles = Math.min(budget, route.length / .68);
   const phase = distance / route.length * cycles;
   return { point, forward, amount, phase, arrival, departure };
 }
@@ -352,22 +354,30 @@ export function openingGolferPose(
   const progress = marker.progress;
   const transfer = progress >= 1 && !reduced ? clamp(marker.transferProgress ?? 0) : 0;
   const leg = paired ? clamp((transfer - paired.start) / (paired.end - paired.start)) : 0;
+  const walkMs = marker.transferDurationMs == null ? undefined
+    : marker.transferDurationMs * (paired ? paired.end - paired.start : .8);
   const walk = excursion ? {
     point: excursion.point, forward: excursion.forward, departure: 1, arrival: 0,
-    amount: Number(excursion.moving && !reduced), phase: excursion.distance / .68,
+    // The quickest service walk is 520 ms per tile. Keep a full
+    // left/right cycle below the public walkers' 1.8 Hz cadence.
+    amount: Number(excursion.moving && !reduced), phase: excursion.distance / 1.1,
   } : paired?.route && leg > 0
-    ? walkSample(paired.route, .2 + .8 * leg, waiting ? bearing(plant, shot.from) : turn(target))
-    : !waiting && marker.walkTo && route && transfer > .2 ? walkSample(route, transfer, turn(target)) : null;
+    ? walkSample(paired.route, .2 + .8 * leg, waiting ? bearing(plant, shot.from) : turn(target), walkMs)
+    : !waiting && marker.walkTo && route && transfer > .2 ? walkSample(route, transfer, turn(target), walkMs) : null;
   // No walkable connection (for example, an island with no bridge).
   // Dissolve between supported stances, never stride across the water.
   const disconnected = !excursion && paired && !paired.route && Math.hypot(paired.to.x - plant.x, paired.to.y - plant.y) > 1e-6;
   const opacity = disconnected ? ease((Math.abs(leg - .5) - .1) / .4) : 1;
   const foot = walk?.point ?? (disconnected && leg > .5 ? paired.to : plant);
   const gait = walk?.amount ?? 0;
-  const backswing = reduced || waiting || progress > 0 ? 0 :
+  // A board frozen on the previous shot must not leave the walking
+  // player swinging a club, celebrating, or reaching for a distant ball.
+  const carrying = !!excursion || (gait > .5 && stroke !== "putt");
+  const handsFree = waiting || carrying;
+  const backswing = reduced || handsFree || progress > 0 ? 0 :
     ease((address - .29) / .43) * (1 - ease((address - .74) / .26));
-  const follow = waiting || reduced ? 0 : ease(progress / (stroke === "putt" ? .12 : .095)) * (1 - (walk?.departure ?? 0));
-  const watch = waiting ? 1 : reduced ? Number(progress > 0) :
+  const follow = handsFree || reduced ? 0 : ease(progress / (stroke === "putt" ? .12 : .095)) * (1 - (walk?.departure ?? 0));
+  const watch = handsFree ? 1 : reduced ? Number(progress > 0) :
     ease((progress - (stroke === "putt" ? .26 : .2)) / .23) * (marker.walkAim ? 1 - (walk?.arrival ?? 0) : 1);
   // A physical sink owns the acknowledgement, including a chip-in. Automatic
   // putts in a score receipt must never manufacture a celebration.
@@ -377,7 +387,7 @@ export function openingGolferPose(
   // The partner saves the bigger gesture for a green found or a real miss;
   // routine fairway shots retain their quiet ball-following pose.
   const shared = observed === "disappointed" || holed || (stroke !== "putt" && shot.lieAfter === "green");
-  const reaction = !transfer || marker.complete || (waiting && !shared) ? null : observed ?? null;
+  const reaction = excursion || !transfer || marker.complete || (waiting && !shared) ? null : observed ?? null;
   const reactionEnd = waiting ? Math.min(paired?.start ?? .4, .4) : marker.walkTo || paired ? .2 : .54;
   const responseTime = transfer / reactionEnd;
   // A short held gesture reads at normal zoom without a repeated wave cycle.
@@ -389,7 +399,7 @@ export function openingGolferPose(
   const partnerTurn = faceBetween(partnerAddress, partnerWatch, reduced ? 0 : ease((progress - .04) / .32));
   const forward = walk?.forward ?? (waiting ? faceBetween(partnerTurn, partnerAddress, pulse) : turn(target));
   const stepTo = move(move(foot, target, .19), forward, .13);
-  const step = waiting || paired || marker.walkTo || shot.penaltyStrokes || !transfer ||
+  const step = handsFree || paired || marker.walkTo || shot.penaltyStrokes || !transfer ||
     !supported(ground, foot, stepTo, .14) ? 0 : ease((transfer - .54) / .46);
   const base = move(move(foot, target, .095 * step), forward, .065 * step);
   const side = { x: forward.y, y: -forward.x };
@@ -407,23 +417,23 @@ export function openingGolferPose(
   const wind = (follow - backswing) * angle;
   // The lower body changes direction before the shoulders unwind. Use
   // the shot cursor for both turns so pause, replay and contact stay exact.
-  const full = stroke === "full" && !reduced && !waiting;
+  const full = stroke === "full" && !reduced && !handsFree;
   const hipLead = full ? ease(((progress > 0 ? 1 : address) - .66) / .26) * (1 - gait) : 0;
   const release = full ? ease(progress / .13) * (1 - gait) : 0;
   const load = full ? backswing * (1 - hipLead) : 0;
   const weight = .04 * hipLead + .035 * release - .018 * load;
-  const bend = waiting ? 0 : (stroke === "putt" ? .155 : .12) * (1 - watch) * (1 - Math.abs(wind) * .62);
+  const bend = handsFree ? 0 : (stroke === "putt" ? .155 : .12) * (1 - watch) * (1 - Math.abs(wind) * .62);
   const stride = Math.sin((walk?.phase ?? 0) * Math.PI * 2) * gait;
-  const twist = waiting ? 0 : mix(wind * .72, .78, watch) * (1 - gait) + stride * .16;
+  const twist = (handsFree ? 0 : mix(wind * .72, .78, watch) * (1 - gait)) + stride * .16;
   const shoulderHeight = 30 - bend * 13 - drop * 1.5 + Math.abs(stride) * .64;
-  const bag = waiting ? {
+  const bag = handsFree ? {
     base: joint(-.15, -.108, 8), rim: joint(-.178, -.08, 23.8),
     strap: joint(.08, -.03, shoulderHeight),
   } : null;
   const waist = joint(.02 * wind + weight, 0, 18.6);
   const chest = joint(.032 * wind + .04 * release, bend, shoulderHeight);
   const head = joint(.035 * wind, bend * 1.3 + .026, shoulderHeight + 4.7 - drop * 1.9 - (holed && !waiting ? pulse * 1.5 : 0));
-  const look = worldToIso(mix(forward.x, facing.x, waiting ? 1 : watch), mix(forward.y, facing.y, waiting ? 1 : watch), 0, ground.rotation);
+  const look = worldToIso(mix(forward.x, facing.x, handsFree ? 1 : watch), mix(forward.y, facing.y, handsFree ? 1 : watch), 0, ground.rotation);
   const feet = [-1, 1].map(sign => {
     const trail = sign < 0;
     const spread = sign * (waiting ? .071 : .096);
@@ -453,7 +463,7 @@ export function openingGolferPose(
   const lag = full && progress === 0 ? ease((address - .72) / .15) * (1 - ease((address - .87) / .13)) : 0;
   const radians = wind * (full ? 2.75 : 2.27) - lag * .65;
   const shaftArc = Math.sin(radians) * .39;
-  const club = waiting ? null : {
+  const club = handsFree ? null : {
     x: mix(grip.x + (home.x - baseGrip.x) * Math.cos(radians) + direction.x * shaftArc, grip.x + direction.x * .05, watch),
     y: mix(grip.y + (home.y - baseGrip.y) * Math.cos(radians) + direction.y * shaftArc, grip.y + 15.5, watch),
   };
@@ -475,7 +485,7 @@ export function openingGolferPose(
     const relaxed = joint(sign * mix(.135, waiting && !drop ? .22 : .045, gesture),
       .05 + lift * .08 + sign * stride * .102,
       mix(18.2 + (waiting ? 0 : lift * 7) + (sign < 0 ? step * .9 : 0), waiting && !drop ? 38 : 34, gesture));
-    const release = waiting ? 1 : sign < 0 ? watch : 0;
+    const release = handsFree ? 1 : sign < 0 ? watch : 0;
     const hand = {
       x: mix(grip.x - sign * .86 * shaftX / shaftLength, relaxed.x, release),
       y: mix(grip.y - sign * .86 * shaftY / shaftLength, relaxed.y, release),

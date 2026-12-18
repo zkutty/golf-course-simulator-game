@@ -14,6 +14,7 @@ import { localHoleEligibility } from "../onboarding/localHole";
 import { advanceOpeningPlaybackPhase, openingShots, projectOpeningTurn } from "../onboarding/openingDemo";
 
 const TEE_INTERVAL_MS = 2700;
+const NEIGHBOR_PLAYBACK_RATE = 1.22;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 type Roster = [NeighborIdentity, NeighborIdentity];
 type Stop = { id: string; index: number; par: number; tee: Point; pin: Point; seed: number };
@@ -171,7 +172,9 @@ function transfer(group: NeighborGroup) {
   const progress = cursor.transferProgress;
   if (progress === undefined) return;
   const i = cursor.card!.length;
-  return { from: route[i - 1]!.pin, to: route[i]!.tee, progress, stations: group.previous?.shots.at(-1)?.pair?.end };
+  const from = route[i - 1]!.pin, to = route[i]!.tee;
+  const durationMs = Math.max(1600, distance(from, to) * (220 + group.slot * 18));
+  return { from, to, durationMs, progress, stations: group.previous?.shots.at(-1)?.pair?.end };
 }
 
 function advanceTurn(group: NeighborGroup, dt: number, groups: NeighborGroup[]) {
@@ -179,8 +182,7 @@ function advanceTurn(group: NeighborGroup, dt: number, groups: NeighborGroup[]) 
   const c = group.cursor;
   const trip = transfer(group);
   if (trip) {
-    const duration = Math.max(1600, distance(trip.from, trip.to) * (220 + group.slot * 18));
-    const progress = trip.progress + dt / duration;
+    const progress = trip.progress + dt / trip.durationMs;
     if (progress >= 1) delete c.transferProgress;
     else c.transferProgress = progress;
   } else if (c.waitMs > 0) {
@@ -203,7 +205,7 @@ function advanceTurn(group: NeighborGroup, dt: number, groups: NeighborGroup[]) 
       c.waitMs = GAP;
       beginExcursion(group, groups);
     }
-  } else c.phase = advanceOpeningPlaybackPhase(group.plan.shots, c.turn, c.phase, dt, 1.22);
+  } else c.phase = advanceOpeningPlaybackPhase(group.plan.shots, c.turn, c.phase, dt, NEIGHBOR_PLAYBACK_RATE);
 }
 
 function changeHole(group: NeighborGroup) {
@@ -241,6 +243,7 @@ function frame(group: NeighborGroup) {
   const { evidence, shots, scores } = group.plan;
   const marker = projectOpeningTurn(evidence, shots, c.turn, c.phase);
   if (!marker) return;
+  if (marker.transferDurationMs) marker.transferDurationMs /= NEIGHBOR_PLAYBACK_RATE;
   const leaving = marker.complete && c.card!.length === group.route.length;
   return { marker, transfer: transfer(group), scores: marker.complete ? scores : undefined,
     alpha: leaving ? Math.min(1, c.waitMs / 800) : 1 };

@@ -237,6 +237,31 @@ describe("opening transfers on the shared walk router", () => {
     expect(Math.abs(other.center.x - waiting.center.x)).toBeGreaterThan(30);
   });
 
+  it("paces each member's stride from their own time in motion without changing the route", () => {
+    const { course, surface } = bank("deep_rough");
+    const route = openingWalkRoute(transfer, course, surface)!;
+    const pair = { from: route.legs[0].from, to: transfer.walkTo!, route, start: .36, end: .84 };
+    // One second in motion, with one tenth at each end for acceleration.
+    const frame = { ...transfer, transferDurationMs: 1000 / (pair.end - pair.start) };
+    const at = (u: number, duration = frame.transferDurationMs) =>
+      openingGolferPose({ ...frame, transferProgress: pair.start + u * (pair.end - pair.start),
+        transferDurationMs: duration }, surface, "striker", false, 4, null, pair);
+    let crossings = 0, wasUp = false;
+    for (let i = 0; i <= 100; i++) {
+      const a = at(i / 100);
+      expect(a.foot).toEqual(at(i / 100, frame.transferDurationMs * 2).foot);
+      const ankle = a.feet[0].ankle;
+      const up = ankle.y < a.center.y + ankle.depth - .01;
+      if (up && !wasUp) crossings++;
+      wasUp = up;
+    }
+    expect(crossings).toBe(2);
+    expect(at(.42)).toEqual(at(.42));
+    expect(at(.42).feet).not.toEqual(at(.42, frame.transferDurationMs * 2).feet);
+    expect(at(.42).bag).not.toBeNull();
+    expect(at(1).club).not.toBeNull();
+  });
+
   it("caches the current path or failure across frames, and retires it on replacement or disposal", () => {
     const search = vi.spyOn(walkPath, "findWalkPathCells");
     const art = createOpeningGolfers();

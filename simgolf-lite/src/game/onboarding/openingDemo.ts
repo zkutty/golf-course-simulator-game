@@ -96,6 +96,8 @@ export interface OpeningPlaybackFrame extends OpeningShotMarker {
   walkTo?: Point;
   walkAim?: Point;
   transferProgress?: number;
+  /** Presentation time for the whole post-shot interval, before individual starts. */
+  transferDurationMs?: number;
   resultReaction?: "pleased" | "disappointed";
   partner?: { golferId: string; position: Point; ball?: Point; finished?: boolean };
   golfer: Point;
@@ -205,6 +207,7 @@ export function projectOpeningTurn(evidence: InvitedPreviewEvidence | null, shot
   const elapsed = complete ? 1 : clamp01(phase);
   const { strokeMs, totalMs, walkTo } = openingStrokeTiming(shots, index);
   const strokeTime = elapsed * totalMs / strokeMs;
+  const transferDurationMs = totalMs - strokeMs * (ADDRESS_FRACTION + MOTION_FRACTION);
   // Event poses use exact retained times. Restore that time when the clock
   // stopped at a checkpoint to avoid a floating-point round trip at contact.
   const exact = marker.shot.motion?.events.find(({ time }) => elapsed === openingTurnPhase(time, strokeMs, totalMs));
@@ -221,7 +224,8 @@ export function projectOpeningTurn(evidence: InvitedPreviewEvidence | null, shot
     golfer: progress >= 1 ? { ...marker.shot.rest } : { ...marker.shot.from },
     ball: pose.ball, pose, walkTo,
     walkAim: walkTo && !last ? (shots[index + 1].shot.club === "Putter" ? shots[index + 1].shot.rest : shots[index + 1].shot.landing) : undefined,
-    transferProgress: clamp01((elapsed * totalMs - strokeMs * (ADDRESS_FRACTION + MOTION_FRACTION)) / (totalMs - strokeMs * (ADDRESS_FRACTION + MOTION_FRACTION))),
+    transferDurationMs,
+    transferProgress: clamp01((elapsed * totalMs - strokeMs * (ADDRESS_FRACTION + MOTION_FRACTION)) / transferDurationMs),
     ...(waiting ? { partner: { golferId: waiting.golferId, finished: waiting.finished, position: waiting.lie, ball: waiting.ball } }
       : partner ? { partner: { golferId: partner.id, finished: !!previous, position: { ...(previous?.shot.rest ?? partner.shots[0].from) } } } : {}),
     resultReaction: reaction === "neutral" ? undefined
