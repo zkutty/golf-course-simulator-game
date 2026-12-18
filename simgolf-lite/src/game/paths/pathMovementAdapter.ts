@@ -579,6 +579,29 @@ interface WalkingPresentation {
 // clearing walkCache releases its presentation generations; returned clones do
 // not own these entries. No graph or timing authority is stored in this cache.
 const walkingPresentations = new WeakMap<Point[], WalkingPresentation>();
+// A worker gets the same cached corners as the live planner, including
+// fractional endpoints. WeakMap metadata does not survive structured clone.
+// Send the cell proof, never the derived centerline graph or its variants.
+export type WalkingCacheEntry = [string, Point[] | null, Point[] | null | undefined];
+export function exportWalkingCache(course: Course, cache: Map<string, Point[] | null>, skip = 0): WalkingCacheEntry[] {
+  const entries: WalkingCacheEntry[] = [];
+  const revision = terrainRevision(course);
+  for (const [key, points] of cache) {
+    if (skip-- > 0) continue;
+    const proof = points && walkingPresentations.get(points);
+    entries.push([key, points, proof?.tiles === course.tiles && proof.revision === revision ? proof.cells : undefined]);
+  }
+  return entries;
+}
+
+export function importWalkingCache(course: Course, cache: Map<string, Point[] | null>, entries: WalkingCacheEntry[]) {
+  const revision = terrainRevision(course);
+  for (const [key, points, cells] of entries) {
+    cache.set(key, points);
+    if (points && cells !== undefined) walkingPresentations.set(points, { tiles: course.tiles, revision, cells });
+  }
+}
+
 /** Bound once per live planning/reconcile snapshot; walkCache owns ORIGINAL routes. */
 export function createPathWalkingRouter(course: Course, cache: Map<string, Point[] | null>) {
   // Existing live reconciliation clears walkCache after terrain edits. Geometry

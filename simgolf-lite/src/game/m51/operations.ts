@@ -192,7 +192,19 @@ function composeCornerPresentations(records: readonly CornerEvidence[], course: 
   return output;
 }
 
-function travelEvidence(course: Course, state: LiveState, golfer: Golfer, mode: MobilityMode, geometryVersion: string): {
+// Walking already has its final route. Preserve the per-corner budgets and
+// symbol-backed route evidence without allocating virtual cart legs.
+function walkingEvidence(golfer: Golfer) {
+  let actualTravelMinutes = 0;
+  const segments = golfer.segments.map((segment): Segment => {
+    if (segment.kind !== "walk") return { ...segment };
+    actualTravelMinutes += segment.dur;
+    return { ...segment, mobility: { requestedMode: "walk", resolvedMode: "walk", minutesSaved: 0, offPathTiles: 0 } };
+  });
+  return { segments, actualTravelMinutes, walkingFallbackMinutes: 0, offPathTiles: 0 };
+}
+
+function travelEvidence(course: Course, state: LiveState, golfer: Golfer, mode: Exclude<MobilityMode, "walk">, geometryVersion: string): {
   segments: Segment[];
   actualTravelMinutes: number;
   walkingFallbackMinutes: number;
@@ -203,10 +215,8 @@ function travelEvidence(course: Course, state: LiveState, golfer: Golfer, mode: 
   let walkingFallbackMinutes = 0;
   let offPathTiles = 0;
   const routeCorner = (segment: Segment): CornerEvidence => {
-    if (segment.kind !== "walk" || mode === "walk") {
-      if (segment.kind === "walk") actualTravelMinutes += segment.dur;
-      return { source: segment, leg: null, duration: segment.dur, saved: 0, offpath: 0,
-        chunks: [{ ...segment, ...(segment.kind === "walk" ? { mobility: { requestedMode: mode, resolvedMode: "walk" as const, minutesSaved: 0, offPathTiles: 0 } } : {}) }] };
+    if (segment.kind !== "walk") {
+      return { source: segment, leg: null, duration: segment.dur, saved: 0, offpath: 0, chunks: [{ ...segment }] };
     }
     const courseId = golfer.courseId ?? course.activeCourseId ?? "course-primary";
     const leg = planTimedMobilityLeg({
@@ -262,7 +272,7 @@ function travelEvidence(course: Course, state: LiveState, golfer: Golfer, mode: 
     });
     return { source: segment, leg, duration, saved: segment.dur - duration, offpath: legOffPath, chunks };
   };
-  const groups = mode === "walk" ? golfer.segments.map(segment => ({ sources: [segment], complete: false } as MobilitySourceGroup)) : mobilitySourceGroups(golfer.segments);
+  const groups = mobilitySourceGroups(golfer.segments);
   const segments: Segment[] = [];
   for (const group of groups) {
     // Requests and scalar additions keep the exact original source order.
@@ -283,12 +293,13 @@ function travelEvidence(course: Course, state: LiveState, golfer: Golfer, mode: 
 }
 
 function applyAssignmentToGolfers(course: Course, state: LiveState, golfers: Golfer[], selection: MobilityGroupSelection, assignment: MobilityAssignment, includeService = true): void {
-  const geometryVersion = mobilityGeometryVersion(course);
+  let geometryVersion: string | undefined;
   for (const golfer of golfers) {
     // Cart Rental commerce is owned by M51. Any old generic planner segment is
     // discarded before it can create a duplicate concession charge.
     golfer.segments = golfer.segments.filter((segment) => segment.concession?.buildingType !== "cart_rental");
-    const evidence = travelEvidence(course, state, golfer, selection.mode, geometryVersion);
+    const evidence = selection.mode === "walk" ? walkingEvidence(golfer)
+      : travelEvidence(course, state, golfer, selection.mode, geometryVersion ??= mobilityGeometryVersion(course));
     if (includeService && assignment.serviceDelayMinutes > 0 && selection.mode !== "walk") {
       const at = golfer.segments[0]?.from ?? golfer.pos;
       evidence.segments.unshift({ kind: "pause", from: { ...at }, to: { ...at }, holeIndex: -1, dur: assignment.serviceDelayMinutes });
