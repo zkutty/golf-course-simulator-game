@@ -82,7 +82,14 @@ export function followInterval(course: Course, id: number, before: Population, a
     && !b.greenAction && !b.detour && !b.heldForGroup && !b.vendorOffer ? 940 : 0;
   const pickup = bagReturn(course, a, b);
   const wait = hold + (pickup?.duration ?? 0);
-  if (!wait && !move && !choose) return;
+  // Stretch only the portion of a real partner's reaction covered by this
+  // tick. A simultaneous step, bag lift or club choice already provides time.
+  const witness = after.golfers.find(r => r.greenResponse && (r.greenResponse.partnerId === id || r.id === id));
+  const gesture = witness?.greenResponse;
+  const previous = witness && before.golfers.find(r => r.id === witness.id && r.personId === witness.personId)?.greenResponse;
+  const from = previous && previous.shotId === gesture?.shotId && previous.partnerId === gesture.partnerId ? previous.progress : 0;
+  const beat = gesture ? Math.max(0, (gesture.progress - from) * 900 - tickMs) : 0;
+  if (!wait && !move && !choose && !beat) return;
   const old = new Map(before.golfers.map(g => [g.id, g]));
   const golfers = after.golfers.slice();
   const movers = after.golfers.flatMap((g, i) => {
@@ -95,7 +102,9 @@ export function followInterval(course: Course, id: number, before: Population, a
   });
   const vendors = after.vendors.map(v => ({ ...v }));
   const hosts = new Map(before.vendors.map(v => [v.id, v]));
-  const duration = wait + move + choose;
+  const duration = Math.max(wait + move + choose, beat);
+  const observer = witness && golfers.findIndex(g => g.id === witness.id);
+  if (observer != null && gesture) golfers[observer] = { ...golfers[observer], greenResponse: { ...gesture } };
   return {
     id, duration, after, elapsed: 0,
     sample(ms: number) {
@@ -125,6 +134,9 @@ export function followInterval(course: Course, id: number, before: Population, a
             out.dirY = sign * (base.y - prior.y) / distance(base, prior);
           }
         }
+      }
+      if (observer != null && gesture) {
+        golfers[observer].greenResponse!.progress = from + (gesture.progress - from) * Math.min(1, ms / duration);
       }
       for (const [i, v] of vendors.entries()) {
         const prior = hosts.get(v.id), next = after.vendors[i]!;

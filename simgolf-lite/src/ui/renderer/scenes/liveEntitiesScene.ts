@@ -993,18 +993,20 @@ export function createLiveEntitiesSceneSystem(
         if (entry.sprite) entry.sprite.base.visible = entry.sprite.tintLayer.visible = false;
         if (entry.dot) entry.dot.body.visible = false;
       }
-      if (!offscreen && entry.sprite && (golfer.greenAction || golfer.bagPickup) && animationsEnabled && !reducedMotion && !gestureHost && !seated.has(golfer.id)) {
+      if (!offscreen && entry.sprite && (golfer.greenAction || golfer.greenResponse || golfer.bagPickup) && animationsEnabled && !reducedMotion && !gestureHost && !seated.has(golfer.id)) {
         if (!entry.green) {
           const ink = entry.holder.addChild(createGraphics());
           ink.label = "golfer-green-" + golfer.id;
           ink.eventMode = "none";
           entry.green = { ink, figure: practiceFigure() };
         }
-        const target = golfer.greenAction?.target ?? golfer.bagPickup!.base;
+        const target = golfer.greenAction?.target ?? golfer.greenResponse?.target ?? golfer.bagPickup!.base;
         const at = groundedGolferFrame(target.x, target.y, rotation, deckHeightAt).screen;
         const contact = { x: at.x - center.x, y: at.y - center.y };
         if (golfer.greenAction) {
           entry.green.figure.drawGreen(entry.green.ink, golfer.greenAction, contact, entry.sprite.variant, entry.sprite.tint);
+        } else if (golfer.greenResponse) {
+          entry.green.figure.respond(entry.green.ink, golfer.greenResponse.kind, golfer.greenResponse.progress, contact, entry.sprite.variant, entry.sprite.tint);
         } else {
           entry.green.figure.shoulderBag(entry.green.ink, contact, golfer.bagPickup!.progress, entry.sprite.variant, entry.sprite.tint);
         }
@@ -1026,6 +1028,17 @@ export function createLiveEntitiesSceneSystem(
           if (host) context.push({ x: host.x, y: host.y, elevation: deckHeightAt(host.x + .5, host.y + .5) });
           if (ballFocus) context.push(ballFocus);
           followCamera(golfer.x, golfer.y, { elevation: deckHeightAt(golfer.x + .5, golfer.y + .5), context });
+        } else if (!reducedMotion && golfer.carryFocus && golfer.segKind === "pause" && golfer.shot === "swing"
+          && !golfer.teeCompany?.moving && !golfer.heldForGroup && golfer.clubProgress == null) {
+          // Open the view during address. Keep the ball on its lie until
+          // actual contact and finish framing before the downswing.
+          followLanding = null;
+          const t = Math.max(0, Math.min(1, golfer.segT / .84));
+          const weight = t * t * (3 - 2 * t);
+          const x = golfer.x + (golfer.carryFocus.x - golfer.x) * weight;
+          const y = golfer.y + (golfer.carryFocus.y - golfer.y) * weight;
+          followCamera(golfer.x, golfer.y, { elevation: deckHeightAt(golfer.x + .5, golfer.y + .5),
+            context: [{ x, y, elevation: surfaceHeightAt(x + .5, y + .5) }] });
         } else if (!reducedMotion && golfer.segKind === "flight" && ballFocus) {
           const x = golfer.ballToX ?? ballFocus.x, y = golfer.ballToY ?? ballFocus.y;
           const wide = retainedMotion?.active && !retainedMotion.pose.reliefPosition && golfer.shot === "swing" && Math.hypot(x - golfer.x, y - golfer.y) >= 8;

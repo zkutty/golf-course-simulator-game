@@ -55,7 +55,7 @@ import { applyBridgeYield } from "./bridgeYield";
 import { applyRentalCompany, mobilityPresentation } from "./mixedCompany";
 import { applyGreenHands } from "./greenHands";
 import { applyGreenExit } from "./greenExit";
-import { applyPartnerMoments } from "./partnerMoments";
+import { applyPartnerMoments, greenGallery } from "./partnerMoments";
 import { applyPreShotPoses } from "./preShotPose";
 import { applyGroupAttention } from "./groupAttention";
 import { applyTeeCompany } from "./teeCompany";
@@ -1103,6 +1103,8 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
       thought: g.thought,
       gait: walkingStyle(g),
       patience: g.personality?.patience,
+      carryFocus: address && shot === "swing" && stroke?.motion && !stroke.motion.reliefPosition
+        && Math.hypot(stroke.to.x - address.x, stroke.to.y - address.y) >= 8 ? stroke.to : undefined,
       readyClub: shot === "swing" && segKind === "pause" ? stroke?.motion?.identity.club : undefined,
       clubProgress: undefined,
       courseRemark: courseRemark(g, state.dayMinute),
@@ -1157,7 +1159,10 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
   }
   applyGreenHands(state.golfers, out, course);
   walkingCompany(state.golfers, out);
-  if (course) clubhouseCompany(state.golfers, out, entryPoint(course), course);
+  if (course) {
+    clubhouseCompany(state.golfers, out, entryPoint(course), course);
+    greenGallery(state.golfers, out, course);
+  }
   for (const [i, row] of out.entries()) {
     row.standingBag = course && standingBag(course, state.golfers, state.golfers[i], row);
   }

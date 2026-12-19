@@ -1,3 +1,5 @@
+import type { BankPatch } from "../../../game/render/pondFringe";
+import { hashString, random01 } from "../../../game/geometry/bunkerContours";
 import * as PIXI from "pixi.js";
 import type { SurfacePoint, Terrain } from "../../../game/models/types";
 import type { LandscapeComponent } from "../../../game/render/landscapeGeometry";
@@ -17,7 +19,7 @@ export function createBankRamp(): PIXI.Texture {
   context.fillStyle = bank;
   context.fillRect(0, 0, 1, canvas.height);
   const shallows = context.createLinearGradient(0, 0, 0, canvas.height);
-  shallows.addColorStop(0, "rgba(255,255,255,.42)");
+  shallows.addColorStop(0, "rgba(255,255,255,.65)");
   shallows.addColorStop(0.55, "rgba(255,255,255,.12)");
   shallows.addColorStop(1, "rgba(255,255,255,0)");
   context.fillStyle = shallows;
@@ -40,7 +42,7 @@ export function pondSurface(
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  const width = Math.min(0.32, 0.12 + Math.sqrt(cells) * 0.045);
+  const width = Math.min(0.48, 0.14 + Math.sqrt(cells) * 0.08);
   for (const ring of rings) {
     const start = positions.length / 2;
     for (const [i, point] of ring.entries()) {
@@ -74,7 +76,30 @@ export function pondSurface(
   wash.tint = wetland ? 0x9fca8c : 0x83ddc6;
   wash.eventMode = "none";
   surface.addChild(mesh, wash);
+  addPondReflections(surface, rings, project, cells);
   return surface;
+}
+
+export function addPondReflections(surface: PIXI.Container, rings: readonly (readonly SurfacePoint[])[],
+  project: (p: SurfacePoint) => SurfacePoint, cells: number) {
+  // Short, discontinuous reflections inside the existing floor mask.
+  // Ripples stay horizontal in screen space, but their roots turn with the lake.
+  const reflections = new PIXI.Graphics();
+  reflections.eventMode = "none";
+  let remaining = Math.min(100, cells * 5);
+  for (const ring of rings) {
+    const seed = Math.floor((ring[0]?.x ?? 0) * 311 + (ring[0]?.y ?? 0) * 571);
+    for (let i = 0; i < ring.length && remaining > 0; i += 2) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const d = (.06 + random01(seed, i) ** 2 * .74) / Math.max(.001, Math.hypot(b.x - a.x, b.y - a.y));
+      const at = project({ x: a.x - (b.y - a.y) * d, y: a.y + (b.x - a.x) * d });
+      const length = 1 + random01(seed, i + 1) * 5;
+      reflections.ellipse(at.x, at.y, length, .35 + .1 * length)
+        .fill({ color: i % 6 ? 0xb5ebcf : 0x173448, alpha: i % 6 ? .24 : .32 });
+      remaining--;
+    }
+  }
+  surface.addChild(reflections);
 }
 
 /** Small groups of floating leaves mark the original wetland cells within
@@ -134,4 +159,76 @@ export function withMarshPatches(
   surface.eventMode = "none";
   surface.addChild(floor, beds);
   return surface;
+}
+
+/** Draw into a shared static layer after the bank mesh. The roots and
+ * partial reflections meet at its actual waterline, even on a raised bank. */
+export function paintBankPatch(g: PIXI.Graphics, p: SurfacePoint, patch: BankPatch, dormancy: number) {
+  const { x, y } = p;
+  const s = patch.scale;
+  const r = (n: number) => random01(patch.seed, n);
+  const dry = dormancy > .55 || patch.tuft === "saltgrass";
+  g.ellipse(x + s, y + 1.2 * s, 8 * s, 2.7 * s).fill({ color: 0x203e38, alpha: .5 });
+  if (patch.rock) {
+    const warm = patch.tuft === "saltgrass" || r(0) > .72;
+    for (let i = 0; i < 1 + Math.floor(3 * r(9)); i++) {
+      const w = s * (i === 0 ? 4 + 3 * r(8) : 1.8 + 2.4 * r(i));
+      const h = w * (.72 + .5 * r(i + 4));
+      const a = x + (i === 0 ? -2 : i === 1 ? -7 : 3) * s, b = y + (i + r(20 + i)) * s;
+      g.poly([a-w,b, a-w*.8,b-h*.62, a-w*.24,b-h, a+w*.7,b-h*.82, a+w,b, a,b+w*.26])
+        .fill(warm ? 0x75624e : 0x515a58);
+      g.poly([a-w,b, a-w*.8,b-h*.62, a-w*.24,b-h, a+w*.7,b-h*.82, a+w*.18,b-h*.46, a-w*.12,b])
+        .fill(warm ? 0xb39773 : 0x939889);
+      g.poly([a-w*.8,b-h*.62, a-w*.24,b-h, a+w*.7,b-h*.82, a,b-h*.64]).fill(warm ? 0xe1cca1 : 0xd3d0b1);
+    }
+  }
+  if (patch.tuft) {
+    const a = x + (patch.rock ? 5 : 0) * s;
+    const height = s * (.55 + .6 * r(45)) * (patch.tuft === "saltgrass" ? 6 : patch.tuft === "sea-rush" ? 10 : 12);
+    for (let i = 0; i < 11; i++) {
+      const spread = (r(10 + i) - .5) * 2, root = a + spread * 3.6 * s;
+      const tip = root + spread * 4 * s, top = y - height * (.44 + .56 * r(30 + i));
+      const color = (dry ? [0x66552d, 0xa48a44, 0xe5c26c] : [0x27492c, 0x617d2f, 0xb4c953])[i % 3];
+      g.poly([root - s, y, tip, top, root + .8 * s, y + .4 * s]).fill(color);
+      if (i % 4 === 0) g.moveTo(root, y + 1).lineTo(tip, y + (y - top) * .35)
+        .stroke({ width: s, color: 0x264f49, alpha: .46 });
+    }
+    if (patch.tuft === "broadleaf-cattail" && height >= 8) for (const side of [-1, 1]) {
+      const tip = a + side * 2 * s, top = y - height * (side < 0 ? .87 : 1.14);
+      g.moveTo(a, y).lineTo(tip, top).stroke({ width: s, color: 0x576025 });
+      g.ellipse(tip, top, 1.05 * s, 2.6 * s).fill(0x76431f);
+    }
+  }
+  g.moveTo(x - 4 * s, y + 2 * s).lineTo(x + 3 * s, y + 2 * s)
+    .stroke({ color: 0xb1e1c6, width: .9 * s, alpha: .7 });
+}
+
+// Weather the visible bank between the same two projected contours used
+// by the skirt. No separate silhouette or changes to the playable shore.
+export function bankWeathering(g: PIXI.Graphics, key: string, grade: readonly SurfacePoint[],
+  floor: readonly SurfacePoint[], limit: number) {
+  const seed = hashString(key);
+  let count = 0;
+  for (let i = 0; i < grade.length && count < limit; i++) {
+    const a = grade[i], b = floor[i], j = (i + 1) % grade.length;
+    if (b.y - a.y < 3 || random01(seed, Math.floor(i / 5)) < .35) continue;
+    const edge = (k: number, fraction: number) => ({
+      x: grade[k].x + (floor[k].x - grade[k].x) * fraction,
+      y: grade[k].y + (floor[k].y - grade[k].y) * fraction,
+    });
+    const cut = (k: number) => edge(k, .19 + random01(seed, k + 100) * .42);
+    const c = cut(i), d = cut(j);
+    g.poly([c.x,c.y, d.x,d.y, floor[j].x,floor[j].y, b.x,b.y])
+      .fill({ color: random01(seed, i + 200) < .5 ? 0x9b7b54 : 0x6f6047, alpha: .59 });
+    const stone = edge(i, .78);
+    const w = .8 + random01(seed, i + 300) * 2.2;
+    g.ellipse(stone.x, stone.y, w, .65 * w).fill({color: 0x474c42, alpha: .88});
+    g.ellipse(stone.x - .25 * w, stone.y - .35 * w, .76 * w, .4 * w).fill(0xaca689);
+    if (random01(seed, i + 400) < .58) {
+      g.poly([a.x-2,a.y+1, a.x-3,a.y-3, a.x,a.y-1, a.x+2,a.y-5, a.x+1,a.y+1])
+        .fill({color: 0x839542, alpha: .9});
+    }
+    count++;
+  }
+  return count;
 }

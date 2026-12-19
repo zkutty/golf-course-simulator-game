@@ -359,6 +359,8 @@ export interface GolferRenderData {
   ballMotion?: LiveBallMotionV1 | null;
   addressingPutt?: boolean;
   ballMarked?: boolean;
+  carryFocus?: Point;
+  greenResponse?: { kind: "clap" | "wince"; progress: number; target: Point; partnerId: number; shotId: string };
   greenAction?: import("../greens/ballMarker").GreenAction;
   /** Upcoming / active retained chip, independent of the previous ball at rest. */
   compactSwing?: boolean;

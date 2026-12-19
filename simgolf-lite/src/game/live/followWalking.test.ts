@@ -144,3 +144,17 @@ it("walks to a dry fringe bag before lifting it, then resumes the untouched rout
     expect(followInterval(ground(), 1, before, frame(golfer(2.24, patch)))!.duration).toBeLessThan(500);
   }
 });
+
+it("paces the observed partner's hands without slowing unrelated groups or changing the saved pose", () => {
+  const response = { partnerId: 1, target: { x: 2, y: 4 }, shotId: "birdie", progress: .4, kind: "clap" as const };
+  const pair = (progress: number) => ({ golfers: [golfer(2, { segKind: "pause" }),
+    golfer(4, { id: 2, segKind: "pause", greenResponse: { ...response, progress } }),
+    golfer(6, { id: 3, segKind: "pause" })], vendors: [] });
+  const start = pair(.2), end = pair(.4);
+  for (const id of [1, 2]) {
+    const step = followInterval(ground(), id, start, end)!;
+    expect(step.sample(step.duration / 2).golfers[1].greenResponse?.progress).toBeCloseTo(.3);
+    expect(end.golfers[1].greenResponse).toEqual(response);
+  }
+  expect(followInterval(ground(), 3, start, end)).toBeUndefined();
+});

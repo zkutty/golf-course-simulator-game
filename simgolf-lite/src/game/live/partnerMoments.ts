@@ -176,3 +176,45 @@ export function applyPartnerMoments(state: LiveState, display: GolferRenderData[
     paired.add(g.id); paired.add(partner.id);
   }
 }
+
+// The partner has to be at rest when the ball stops. Compare the two
+// cursors at that instant so a late arrival cannot take over the gesture.
+export function greenGallery(players: readonly Golfer[], rows: GolferRenderData[], course: Course) {
+  for (const row of rows) row.greenResponse = undefined;
+  for (const [i, player] of players.entries()) {
+    const index = player.lastMotionSegmentIndex;
+    if (!player.groupId || index == null || index >= player.segIndex || player.segElapsed >= 1.1
+      || rows[i].shot || rows[i].detour || rows[i].heldForGroup || player.finished) continue;
+    const stroke = player.segments[index];
+    if (stroke?.motion?.identity.club !== "Putter" || stroke.holeIndex !== player.segments[player.segIndex]?.holeIndex) continue;
+    let elapsed = player.segElapsed;
+    for (let j = index + 1; j < player.segIndex && elapsed < 1.1; j++) elapsed += player.segments[j].dur;
+    if (elapsed >= 1.1) continue;
+    const motion = retained(stroke);
+    if (!motion || motion.reliefPosition || motion.events.some(e => e.kind === "collision")) continue;
+    const end = motion.events.at(-1)?.kind;
+    const hole = course.holes.find(h => h.id === motion.identity.holeId);
+    const cup = hole && getPinPosition(hole, player.pinRotationsByHole?.[motion.identity.holeId] ?? player.pinRotation);
+    if (!cup || (end !== "rest" && end !== "hole_out")) continue;
+    const leave = distance(motion.physicalRest.point, cup) * motion.units.yardsPerTile;
+    if (end === "rest" && (leave > 1.5 || leave < .01 || distance(motion.from.point, cup) * motion.units.yardsPerTile <= leave + .1
+      || motion.groundRestTerrain && motion.groundRestTerrain !== "green")) continue;
+    if (end === "hole_out" && leave > .01) continue;
+    let watcher = -1;
+    for (const [j, peer] of players.entries()) {
+      const row = rows[j];
+      if (!sameParty(player, peer) || peer.segElapsed < elapsed - .001 || peer.detour || peer.vendorOffer
+        || peer.segments[peer.segIndex].kind !== "pause" || peer.segments[peer.segIndex].concession
+        || distance(row, cup) > 4.5 || peer.segments[peer.segIndex].dur - peer.segElapsed + elapsed < .34) continue;
+      if (watcher < 0 || peer.id < players[watcher].id) watcher = j;
+    }
+    if (watcher < 0) continue;
+    const peer = players[watcher], row = rows[watcher];
+    if (!quiet(peer, row) || row.greenAction || row.greenResponse || row.groupAttention || row.bridgeWaiting
+      || row.courseRemark || row.vendorOffer || row.detour || row.greenExit || row.mobilityTravelMode === "riding_cart") continue;
+    const duration = Math.min(end === "rest" ? .42 : 1.1, peer.segments[peer.segIndex].dur - peer.segElapsed + elapsed - .04);
+    if (elapsed >= duration) continue;
+    row.greenResponse = { kind: end === "hole_out" ? "clap" : "wince", progress: elapsed / duration,
+      target: end === "hole_out" ? stroke.from : cup, partnerId: player.id, shotId: motion.identity.shotId };
+  }
+}

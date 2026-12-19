@@ -1290,6 +1290,12 @@ it("frames a retained fairway carry and closes the view only as the walker leave
     selectedGolferId: golfer.id, followSelected: true, cullBounds: unbounded,
     worldPointToScreen: (x, y) => ({ x, y }), followCamera, golfers: [golfer],
     startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() });
+  const address = { ...value, ballMotion: null, segKind: "pause" as const, carryFocus: { x: 12, y: 6 } };
+  show({ ...address, segT: .42 });
+  expect(followCamera.mock.lastCall?.[2].context[0].x).toBeCloseTo(6.5);
+  expect(followCamera.mock.lastCall?.[2].movingBall).toBeUndefined();
+  show({ ...address, segT: .95 });
+  expect(followCamera.mock.lastCall?.[2].context[0].x).toBe(12);
   show(value);
   expect(followCamera.mock.lastCall?.[2]).toMatchObject({ movingBall: true,
     context: [{ x: 1, y: 5 }, { x: 12, y: 6 }] });

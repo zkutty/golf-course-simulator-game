@@ -40,7 +40,7 @@ function pondRing(
   const phase = random01(seed, 0) * Math.PI * 2;
   const secondary = random01(seed, 1) * Math.PI * 2;
   const bays = Math.max(2, Math.round(perimeter / (wetland ? 3.1 : 4.2)));
-  const amplitude = Math.min(1, perimeter / 9);
+  const amplitude = Math.min(1, perimeter / 9) ** 2;
   return smooth.map((point, i) => {
     const previous = smooth[(i + count - 1) % count];
     const next = smooth[(i + 1) % count];
@@ -48,8 +48,9 @@ function pondRing(
     const dy = next.y - previous.y;
     const angle = i / count * Math.PI * 2;
     const inset = (wetland ? 0.085 : 0.067) + amplitude * (
-      0.046 * Math.sin(bays * angle + phase) +
-      0.014 * Math.sin((2 * bays + 1) * angle + secondary)
+      0.077 * Math.sin(bays * angle + phase) +
+      0.026 * Math.sin((2 * bays + 1) * angle + secondary) +
+      0.006 * Math.sin((5 * bays + 2) * angle + phase + secondary)
     );
     // Filled terrain is on the right, even for a counter-wound island.
     const offset = inset / Math.max(1e-6, Math.hypot(dx, dy));

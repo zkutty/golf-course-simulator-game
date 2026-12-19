@@ -111,7 +111,8 @@ import {
   type LandscapeComponent,
 } from "../game/render/landscapeGeometry";
 import { createWasteAreaFieldCache } from "../game/render/wasteAreaField";
-import { createBankRamp, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
+import { bankPatches } from "../game/render/pondFringe";
+import { addPondReflections, bankWeathering, createBankRamp, paintBankPatch, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
 import { bunkerContactRings, bunkerDepthAtWorld } from "../game/render/bunkerContact";
 import { BANK_RAMP_SIZE, bankExposure, parklandBunkerRamp, sunlitBunkerFloor } from "../game/render/parklandBankFinish";
 import { buildHazardBankFacePlan, hazardChunkUnderlay, hazardDepthProfile, isInteriorBankFacingViewer } from "../game/render/hazardDepth";
@@ -3356,6 +3357,19 @@ export function PixiStage(requestedProps: PixiStageProps) {
     // Boundary motifs are globally bounded. Habitat composition owns only
     // interior clearings, so shoreline reeds/stones have one renderer owner.
     let remainingContourDetails = quality === "high" ? 440 : quality === "medium" ? 220 : 0;
+    let weatheringBudget = quality === "high" ? 1050 : 510;
+    let bankBudget = quality === "high" ? 440 : quality === "medium" ? 245 : 110;
+    const fringe = new PIXI.Graphics();
+    fringe.eventMode = "none";
+    fringe.label = "pond-waterline";
+    const plantBank = (ring: readonly Point[], key: string, wetland: boolean, projectPoint: (p: Point) => Point) => {
+      if (!bankBudget || props.terrainPatterns) return;
+      const patches = bankPatches(ring, key, course.theme ?? "parkland", wetland, bankBudget);
+      bankBudget -= patches.length;
+      for (const patch of patches) {
+        paintBankPatch(fringe, projectPoint(ring[patch.index]), patch, props.seasonalVisualState?.climate.vegetation.dormancy ?? 0);
+      }
+    };
     const sharedContourDiagnostics = composableRuntime!.buildTerrainPresentationDiagnostics(
       terrainPresentation!,
       landscapeComponents,
@@ -3499,7 +3513,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
         );
         hazardMesh.eventMode = "none";
         hazardMesh.label = `parkland-low-organic-hazard:${hazardComponent.terrain}:${hazardComponent.topologyKey}`;
-        const surface = withMarshPatches(hazardMesh, hazardComponent, presentationTiles, course.width, project);
+        const floor = isSand ? hazardMesh : new PIXI.Container();
+        if (!isSand) {
+          floor.eventMode = "none";
+          floor.addChild(hazardMesh);
+          addPondReflections(floor, visualRings.map((ring, index) => plans[index]?.innerRing ?? ring), project, hazardComponent.cells.length);
+        }
+        const surface = withMarshPatches(floor, hazardComponent, presentationTiles, course.width, project);
         surface.mask = mask;
         presentationLayer.addChild(surface, mask);
         const edge = new PIXI.Graphics();
@@ -3519,7 +3539,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
           cap: "round",
         });
         presentationLayer.addChild(edge);
+        if (!isSand) plans.forEach((plan, index) => {
+          if (plan) plantBank(plan.innerRing, hazardComponent.topologyKey + "/" + index, hazardComponent.terrain === "wetland", project);
+        });
       }
+      presentationLayer.addChild(fringe);
       const diagnostics = composableRuntime!.lowParklandPresentationDiagnostics(composableTrace, components);
       layer.addChild(pathMaterialLayer);
       parklandComposableDiagnosticsRef.current = diagnostics.composable;
@@ -3530,6 +3554,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
       recordM35Metric("connectedRebuild", performance.now() - rebuildStartedAt);
       return () => terrainScene.releaseGeneratedTexture(wasteTexture);
     }
+    const recessedDetails = new PIXI.Graphics();
+    recessedDetails.eventMode = "none";
     for (const component of sortedComponents) {
       if (waste && component.terrain === "waste_area") continue;
       const presentationTerrain = component.terrain;
@@ -3608,6 +3634,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
           sampleLandscapeSurfaceHeight(heightfield, component, point.x, point.y, true),
           rotation,
         ));
+        if (isPond) maskRings.forEach((ring, index) =>
+          plantBank(ring, component.topologyKey + "/" + index, component.terrain === "wetland", projectFloor));
         const floor = isPond && bankRamp
           ? pondSurface(mesh, maskRings, projectFloor, component.cells.length, component.terrain === "wetland", bankRamp)
           : mesh;
@@ -3672,6 +3700,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
             gradePlaneInsetPoints.push(gradePlaneInset);
             floorPoints.push(floor);
             depthDrops.push((gradeHeight - floorHeight) * ELEVATION_STEP_PX);
+          }
+          if (isPond && weatheringBudget > 0 && !props.terrainPatterns) {
+            weatheringBudget -= bankWeathering(recessedDetails, component.topologyKey + "/" + ringIndex, gradePoints, floorPoints, weatheringBudget);
           }
           const lip = new PIXI.Graphics();
           const floorSeam = new PIXI.Graphics();
@@ -3941,7 +3972,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     layer.addChild(landformLayer);
     layer.addChild(pondLayer);
     layer.addChild(recessedLayer);
-    layer.addChild(bandLayer);
+    layer.addChild(bandLayer, recessedDetails, fringe);
     if (pathCoreData && props.colorVision === "standard" && !props.terrainPatterns && (course.theme ?? "parkland") === "parkland") {
       const verge = new PIXI.Graphics();
       verge.eventMode = "none";

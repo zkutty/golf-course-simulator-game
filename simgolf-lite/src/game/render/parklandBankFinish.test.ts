@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fairwayUnderSand, bankExposure, BANK_RAMP_SIZE, parklandBunkerRamp } from "./parklandBankFinish";
+import { fairwayUnderBank, bankExposure, BANK_RAMP_SIZE, parklandBunkerRamp } from "./parklandBankFinish";
 import { DEEP_WEAVE_SIZE, buildDeepWeave } from "./parklandMeadowTurf";
 
 describe("connected terrain finishes", () => {
@@ -35,8 +35,19 @@ describe("connected terrain finishes", () => {
 it("carries the surrounding cut beneath a double bank without crossing a surviving rough cell", () => {
   const tiles = Array<string>(16).fill("fairway");
   tiles[5] = tiles[6] = "sand";
-  expect(fairwayUnderSand([5,6], tiles, 4)).toBe(4);
+  expect(fairwayUnderBank([5,6], tiles, 4)).toBe(4);
   tiles[10] = "rough";
-  expect(fairwayUnderSand([5,6], tiles, 4)).toBeUndefined();
-  expect(fairwayUnderSand([0], tiles, 4)).toBeUndefined();
+  expect(fairwayUnderBank([5,6], tiles, 4)).toBeUndefined();
+  expect(fairwayUnderBank([0], tiles, 4)).toBeUndefined();
+});
+
+it("mows to a pond rim while leaving paths and mixed banks intact", () => {
+  const tiles = Array<string>(25).fill("fairway");
+  tiles[6] = tiles[7] = tiles[11] = tiles[12] = "water";
+  const pond = [6, 7, 11, 12];
+  expect(fairwayUnderBank(pond, tiles, 5)).toBe(5);
+  for (const other of ["path", "sand", "rough", "wetland"]) {
+    tiles[13] = other;
+    expect(fairwayUnderBank(pond, tiles, 5)).toBeUndefined();
+  }
 });

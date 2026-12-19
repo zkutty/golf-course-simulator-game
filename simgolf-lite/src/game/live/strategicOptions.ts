@@ -1131,6 +1131,22 @@ function physicalShortGreenChip(args: {
           cost /= 9;
         }
       }
+      // A centered rollout can still require landing inches past water.
+      // Price that carry using the expected spread of this club and lie.
+      if (args.insetInterior) {
+        const x = Math.floor(target.x), y = Math.floor(target.y);
+        const wet = (tx: number, ty: number) => {
+          if (tx < 0 || tx >= args.snapshot.width || ty < 0 || ty >= args.snapshot.height) return false;
+          const tile = args.snapshot.tiles[ty * args.snapshot.width + tx];
+          return tile === "water" || tile === "wetland";
+        };
+        const margin = Math.min(wet(x - 1, y) ? target.x - x : 1, wet(x + 1, y) ? x + 1 - target.x : 1,
+          wet(x, y - 1) ? target.y - y : 1, wet(x, y + 1) ? y + 1 - target.y : 1);
+        if (margin < .5) {
+          const scatter = landingSpread(styled.value.effects.dispersionTiles);
+          if (scatter) cost += 3 * Math.max(0, Math.min(.5, 1.5 * Math.max(scatter.along, scatter.across)) - margin);
+        }
+      }
       if (!best.value || (spread && best.value.greenSamples !== greenSamples
         ? greenSamples > best.value.greenSamples : cost < best.value.cost)) {
         best.value = { target, power: selection.power, rest: rollout.rest, cost, onGreen, flightProfile, style,

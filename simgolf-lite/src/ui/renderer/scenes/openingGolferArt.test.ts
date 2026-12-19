@@ -7,7 +7,7 @@ import { ISO_ROTATIONS, tileCenterIso } from "../../../game/render/iso";
 import { openingGolferPose, type OpeningGround } from "../../../game/render/openingGolfers";
 import { openingGolferKit } from "../../openingGolferKit";
 import { createOpeningGolfers } from "./openingGolferArt";
-import { paintBagPickup, paintPracticeGolfer, PRACTICE_FRAME } from "./practiceGolferInk";
+import { paintGreenResponse, paintBagPickup, paintPracticeGolfer, PRACTICE_FRAME } from "./practiceGolferInk";
 
 const from = { x: 6, y: 7 }, landing = { x: 14, y: 4 };
 const marker: OpeningPlaybackFrame = {
@@ -107,5 +107,21 @@ it("plants the bag until the hand catches the strap, then lifts it to the should
       expect(end.heel[1]).toBeLessThan(halfway.heel[1]);
       expect(p.pixels.some(Boolean)).toBe(true);
     }
+  }
+});
+
+it("brings both palms together twice and raises one glove on a miss in each view", () => {
+  const p = canvas(width, height);
+  for (const x of [-1, 1]) for (const y of [-1, 1]) for (const variant of [0, 1, 2]) {
+    const pose = (t: number) => paintGreenResponse(p, "clap", t, { x, y }, variant);
+    for (const t of [.2 + .5 / 3.6, .2 + 1.5 / 3.6]) {
+      const [a, b] = pose(t);
+      expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeLessThan(3);
+    }
+    const [left, right] = pose(.2 + 1 / 3.6);
+    expect(right[0] - left[0]).toBeGreaterThan(14);
+    const [glove, bare] = paintGreenResponse(p, "wince", .5, { x, y }, variant);
+    expect(bare[1] - glove[1]).toBeGreaterThan(20);
+    expect(pose(0)).toEqual(pose(1));
   }
 });
