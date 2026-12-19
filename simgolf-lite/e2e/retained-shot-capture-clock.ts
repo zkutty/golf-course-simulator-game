@@ -1,4 +1,4 @@
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { errors, expect, type Page, type TestInfo } from "@playwright/test";
 import { PLAYER_SHOT_CONTACT_FRACTION, playerShotDurationMs } from "../src/game/playerPro/shotPlayback";
 import type { PlayerShotRenderDiagnostics } from "../src/ui/renderer/scenes/overlaysDiagnosticsScene";
 
@@ -137,12 +137,22 @@ export class RetainedShotCaptureClock {
     const logicalStart = this.logicalMs;
     for (let step = 0; step < 8; step++) {
       const state = await publicState(this.page);
-      // Logical RAFs do not advance network, image decode, worker or GPU setup.
-      // Wait at the current logical instant once the actual stage mounts; keep
-      // the original eight-frame budget and one real deadline from native Load.
-      if (state.screenBase === "in-game" && await this.page.locator(".cc-pixi-stage").count()) {
+      // Suspense can need a normal RAF to mount the stage, while network
+      // and GPU startup need real time. Share the wall deadline among the
+      // remaining frames until the stage mounts. Never advance the cursor
+      // (or restart the clock) while waiting for its canvas.
+      if (state.screenBase === "in-game" && state.playerPro.activeRound?.pendingShot?.id === shotId) {
         const before = state.playerPro.activeRound;
-        await this.page.locator(".cc-pixi-stage canvas").waitFor({ state: "attached", timeout: Math.max(1, deadline - performance.now()) });
+        const stage = this.page.locator(".cc-pixi-stage");
+        const slice = Math.max(1, (deadline - performance.now()) / (8 - step));
+        try {
+          await stage.waitFor({ state: "attached", timeout: slice });
+        } catch (error) {
+          if (!(error instanceof errors.TimeoutError)) throw error;
+        }
+        if (await stage.count()) {
+          await stage.locator("canvas").waitFor({ state: "attached", timeout: Math.max(1, deadline - performance.now()) });
+        }
         same((await publicState(this.page)).playerPro.activeRound, before, "Canvas initialization preserves the restored carrier and saved cursor");
       }
       if (performance.now() >= deadline) throw new Error("Restored identity exceeded the original 5000ms real deadline");
