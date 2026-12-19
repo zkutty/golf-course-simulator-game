@@ -1,4 +1,4 @@
-import type { BankPatch } from "../../../game/render/pondFringe";
+import type { BankPatch, ShoreCover } from "../../../game/render/pondFringe";
 import { hashString, random01 } from "../../../game/geometry/bunkerContours";
 import * as PIXI from "pixi.js";
 import type { SurfacePoint, Terrain } from "../../../game/models/types";
@@ -245,4 +245,28 @@ export function bankWeathering(g: PIXI.Graphics, key: string, grade: readonly Su
     count++;
   }
   return count;
+}
+
+// Soft ground shadows and broken, low tufts carry the bank into the rough.
+// Keep the existing tree, bush and seasonal litter renderers above this layer.
+export function paintShoreCover(g: PIXI.Graphics, at: SurfacePoint, patch: ShoreCover, dry: boolean) {
+  const r = (n: number) => random01(patch.seed, n);
+  const s = patch.scale;
+  const { x, y } = at;
+  const shade = dry ? 0x795736 : patch.wooded ? 0x253c25 : 0x34532e;
+  const middle = dry ? 0xa78b4d : patch.wooded ? 0x576831 : 0x688338;
+  const tip = dry ? 0xd9bc76 : patch.wooded ? 0x84973c : 0x93ad4c;
+  g.ellipse(x, y, s * 14, s * 6.5).fill({ color: shade, alpha: .12 });
+  g.ellipse(x - s * 2, y, s * 10, s * 4).fill({ color: shade, alpha: .14 });
+  for (let i = 0; i < 4; i++) {
+    const a = x + (r(10 + i) - .5) * 18 * s, b = y + (r(20 + i) - .5) * 7 * s;
+    const w = (.8 + r(i) * 2.8) * s;
+    g.ellipse(a, b, w, .55 * w).fill({ color: i % 2 ? middle : shade, alpha: .68 });
+    if (i === 0 || patch.wooded && i === 1) {
+      for (const k of [-1, 0, 1]) {
+        const h = s * (2 + r(40 + k + i * 3) * (patch.deep || patch.wooded ? 6 : 3));
+        g.poly([a - s, b, a + k * h * .76, b - h, a + s, b]).fill(k === 0 ? middle : k < 0 ? shade : tip);
+      }
+    } else g.ellipse(a - .3 * w, b - .32 * w, .63 * w, .25 * w).fill({ color: tip, alpha: .43 });
+  }
 }

@@ -112,8 +112,8 @@ import {
 } from "../game/render/landscapeGeometry";
 import { createWasteAreaFieldCache } from "../game/render/wasteAreaField";
 import { puttingDirection, puttingPixel, puttingUv } from "../game/render/puttingCut";
-import { bankAllowances, bankPatches } from "../game/render/pondFringe";
-import { addPondReflections, bankWeathering, createBankRamp, paintBankPatch, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
+import { bankAllowances, bankPatches, shoreCanopy, shoreCover } from "../game/render/pondFringe";
+import { addPondReflections, bankWeathering, createBankRamp, paintBankPatch, paintShoreCover, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
 import { bunkerContactRings, bunkerDepthAtWorld } from "../game/render/bunkerContact";
 import { BANK_RAMP_SIZE, bankExposure, parklandBunkerRamp, sunlitBunkerFloor } from "../game/render/parklandBankFinish";
 import { buildHazardBankFacePlan, hazardChunkUnderlay, hazardDepthProfile, isInteriorBankFacingViewer } from "../game/render/hazardDepth";
@@ -1040,6 +1040,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     course.tiles,
     course.width,
   ]);
+  const bankTrees = useMemo(() => shoreCanopy(effectiveTiles, course.width, obstacles),
+    [effectiveTiles, course.width, obstacles]);
   // Geometry construction is edit-bound, independent of camera, quality,
   // weather, live ticks and material activation. G is the only path authority.
   const continuousPathPlan = useMemo(() => buildContinuousPathPlan({
@@ -1217,6 +1219,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   }, [activeHoleIndex, activeShotRoute?.destinations, course.activePinRotation, holes]);
   const renderRevisions = renderRevisionTrackerRef.current.update({
     terrainWater: terrainWaterRevisionDependencies({
+      shoreSignature: bankTrees.signature,
       atlasRevision,
       course,
       effectiveTiles,
@@ -3307,13 +3310,14 @@ export function PixiStage(requestedProps: PixiStageProps) {
       if (props.terrainPatterns || props.colorVision !== "standard") return;
       const entries = components.flatMap(component => {
         if (component.terrain !== "green") return [];
-        const axis = puttingDirection(component.topologyKey);
-        return component.cells.filter(cell => effectiveTiles[cell] === "green").map(cell => ({ cell, axis, component }));
+        const cells = component.cells.filter(cell => effectiveTiles[cell] === "green");
+        const axis = puttingDirection(component.topologyKey, component.bounds, cells.length);
+        return cells.map(cell => ({ cell, axis, component }));
       });
       if (!entries.length) return;
       let texture = terrainScene.landscapeMaterialTextures.get("putting-cut");
       if (!texture || texture.destroyed) {
-        const width = 64, height = 16, pixels = new Uint8Array(width * height * 4);
+        const width = 64, height = 32, pixels = new Uint8Array(width * height * 4);
         for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
           const [r, g, b, a] = puttingPixel((x + .5) / width, y / (height - 1));
           pixels.set([r * a / 255, g * a / 255, b * a / 255, a], (y * width + x) * 4);
@@ -3395,13 +3399,16 @@ export function PixiStage(requestedProps: PixiStageProps) {
     const fringe = new PIXI.Graphics();
     fringe.eventMode = "none";
     fringe.label = "pond-waterline";
+    const dormant = props.seasonalVisualState?.climate.vegetation.dormancy ?? 0;
     const plantBank = (ring: readonly Point[], key: string, wetland: boolean, projectPoint: (p: Point) => Point) => {
       const bankBudget = bankBudgets.get(key);
       if (!bankBudget || props.terrainPatterns) return;
       const patches = bankPatches(ring, key, course.theme ?? "parkland", wetland, bankBudget);
-      for (const patch of patches) {
-        paintBankPatch(fringe, projectPoint(ring[patch.index]), patch, props.seasonalVisualState?.climate.vegetation.dormancy ?? 0);
+      if (props.colorVision === "standard") {
+        const cover = shoreCover(ring, key, effectiveTiles, course.width, bankTrees.cells, Math.min(180, bankBudget * 4));
+        for (const patch of cover) paintShoreCover(fringe, project(patch), patch, course.theme === "desert" || dormant > .55);
       }
+      for (const patch of patches) paintBankPatch(fringe, projectPoint(ring[patch.index]), patch, dormant);
     };
     const sharedContourDiagnostics = composableRuntime!.buildTerrainPresentationDiagnostics(
       terrainPresentation!,
@@ -4078,6 +4085,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   }, [
     atlasContext,
     buildMacroLandformRaster,
+    bankTrees,
     buildWasteAreaField,
     appReady,
     atlasRevision,

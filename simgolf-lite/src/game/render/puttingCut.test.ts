@@ -30,3 +30,39 @@ describe("putting passes", () => {
     expect(puttingPixel(.25, 0)[1]).toBeLessThan(puttingPixel(.25, 1)[1]);
   });
 });
+
+it("shapes equal plots differently without cutting out playable centres or filling an island", () => {
+  const bounds = { minX: 0, minY: 0, maxX: 5, maxY: 5 };
+  const tiles = Array(25).fill("green");
+  tiles[12] = "rough";
+  const outlines = new Set<string>();
+  for (let k = 0; k < 32; k++) {
+    const axis = puttingDirection("plot-" + k, bounds);
+    const height = (x: number, y: number) => puttingUv(axis, x, y, tiles, 5)[1];
+    for (let i = 0; i < tiles.length; i++) {
+      const cut = height(i % 5 + .5, Math.floor(i / 5) + .5);
+      if (i === 12) expect(cut).toBe(0);
+      else expect(cut).toBeGreaterThan(.65);
+    }
+    expect(height(2, 2.5)).toBe(0);
+    expect(height(1 - 1e-8, .22)).toBeCloseTo(height(1 + 1e-8, .22));
+    outlines.add(Array.from({ length: 39 }, (_, i) => height((i + 1) / 8, .24).toFixed(1)).join());
+  }
+  expect(outlines.size).toBeGreaterThanOrEqual(4);
+});
+
+it("keeps compact profiles continuous with a bright interior at every alternate pin", () => {
+  for (const width of [2, 3]) for (const height of [2, 3]) {
+    const tiles = Array(width * height).fill("green");
+    const shapes = new Set<number>();
+    for (let k = 0; k < 64; k++) {
+      const axis = puttingDirection("green" + k, { minX: 0, minY: 0, maxX: width, maxY: height }, tiles.length);
+      shapes.add(axis.shape);
+      const cut = (x: number, y: number) => puttingUv(axis, x, y, tiles, width)[1];
+      for (let y = .5; y < height; y++) for (let x = .5; x < width; x++) expect(cut(x, y)).toBeGreaterThan(.68);
+      expect(cut(0, 0)).toBe(0);
+      expect(cut(1 - 1e-7, .18)).toBeCloseTo(cut(1 + 1e-7, .18));
+    }
+    expect(shapes.size).toBe(4);
+  }
+});

@@ -260,6 +260,7 @@ export interface HabitatFieldRevisionInput {
 }
 
 export interface TerrainWaterRevisionInput {
+  readonly shoreSignature?: string;
   readonly atlasRevision: number;
   readonly course: Pick<
     Course,
@@ -291,6 +292,7 @@ export function terrainWaterRevisionDependencies(
 ): readonly unknown[] {
   const { course } = input;
   return [
+    input.shoreSignature,
     input.atlasRevision,
     course.buildings,
     course.elevations,

@@ -80,7 +80,7 @@ export interface Golfer {
   serviceWait?: { hole: number; remaining: number };
   needs?: import("./golferNeeds").GolferNeeds;
   needsUpdatedAt?: number;
-  needRemark?: { kind: "hungry" | "thirsty"; minute: number };
+  needRemark?: { kind: "hungry" | "thirsty"; minute: number; repeat?: number };
   snack?: import("./golferNeeds").SnackStop;
   lastDrink?: import("./courseEncounters").Refreshment;
   lastRefreshmentAt?: number;

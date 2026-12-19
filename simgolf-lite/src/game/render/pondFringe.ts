@@ -1,5 +1,5 @@
 import { hashString, random01 } from "../geometry/bunkerContours";
-import type { LandTheme, Point } from "../models/types";
+import type { LandTheme, Obstacle, Point, Terrain } from "../models/types";
 
 export type BankTuft = "broadleaf-cattail" | "sea-rush" | "saltgrass";
 export type BankPatch = { index: number; tuft?: BankTuft; rock: boolean; scale: number; seed: number };
@@ -44,4 +44,65 @@ export function bankAllowances(keys: string[], limit: number) {
   const shares = new Map<string, number>();
   keys.sort().forEach((key, i) => shares.set(key, Math.floor(limit / keys.length) + Number(i < limit % keys.length)));
   return shares;
+}
+
+// Track only rough within reach of the water. Tree edits elsewhere
+// must not invalidate the connected terrain and water meshes.
+export function shoreCanopy(tiles: readonly Terrain[], width: number, obstacles: readonly Obstacle[]) {
+  const cells = new Set<number>();
+  for (const tree of obstacles) {
+    if (tree.type === "rock") continue;
+    for (let y = tree.y - 1; y <= tree.y + 1; y++) for (let x = tree.x - 1; x <= tree.x + 1; x++) {
+      const cell = y * width + x;
+      if (x < 0 || x >= width || cells.has(cell) || (tiles[cell] !== "rough" && tiles[cell] !== "deep_rough")) continue;
+      search: for (let j = y - 2; j <= y + 2; j++) for (let i = Math.max(0, x - 2); i <= Math.min(width - 1, x + 2); i++) {
+        const terrain = tiles[j * width + i];
+        if (terrain === "water" || terrain === "wetland") {
+          cells.add(cell);
+          break search;
+        }
+      }
+    }
+  }
+  return { cells, signature: [...cells].sort((a, b) => a - b).join(",") };
+}
+
+export type ShoreCover = Point & { seed: number; wooded: boolean; deep: boolean; scale: number };
+
+/** Sample from the waterline out into unmaintained ground. Stop at paths,
+ * maintained turf, beaches or another pond. Ring winding also handles islands. */
+export function shoreCover(ring: readonly Point[], key: string, tiles: readonly Terrain[],
+  width: number, canopy: ReadonlySet<number>, limit: number): ShoreCover[] {
+  const cover: ShoreCover[] = [];
+  if (!limit || ring.length < 3) return cover;
+  const seed = hashString(key + "/verge");
+  const count = Math.min(ring.length, limit);
+  const start = Math.floor(random01(seed, 0) * ring.length);
+  for (let n = 0; n < count && cover.length < limit; n++) {
+    const i = (start + Math.floor(n * ring.length / count)) % ring.length;
+    const p = ring[i], a = ring[(i + ring.length - 1) % ring.length], b = ring[(i + 1) % ring.length];
+    const dx = b.y - a.y, dy = a.x - b.x, length = Math.hypot(dx, dy);
+    if (length < 1e-6) continue;
+    const noise = (j: number) => random01(seed, 1 + i * 9 + j);
+    // Correlated spacing creates beds and open ground between them.
+    const bed = Math.sin(3 * p.x + 1.7 * p.y + seed % 23) + Math.cos(2.2 * p.y - p.x);
+    const reach = .47 + noise(0) * .4 + .18 * bed;
+    let dry = false;
+    for (let d = .14 + .1 * noise(1); d < 1.72; d += .23) {
+      const x = p.x + dx * d / length, y = p.y + dy * d / length;
+      if (x < 0 || x >= width || y < 0 || y * width >= tiles.length) break;
+      const cell = Math.floor(x) + Math.floor(y) * width;
+      const terrain = tiles[cell];
+      if (!dry && (terrain === "water" || terrain === "wetland")) continue;
+      if (terrain !== "rough" && terrain !== "deep_rough") break;
+      dry = true;
+      const wooded = canopy.has(cell), deep = terrain === "deep_rough";
+      if (d > reach + (wooded ? .56 : deep ? .28 : 0)) break;
+      if (noise(2 + Math.floor(d * 4)) > (wooded ? .66 : deep ? .5 : .24) + .17 * bed) continue;
+      cover.push({ x, y, deep, wooded, seed: hashString(key + "/" + i + "/" + Math.floor(d * 5)),
+        scale: (.5 + noise(8) * .52) * (wooded || deep ? 1 : .76) });
+      if (cover.length >= limit) break;
+    }
+  }
+  return cover;
 }

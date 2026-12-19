@@ -344,3 +344,31 @@ describe("individual appetite and paid service", () => {
     expect(restoreLiveSimulation(saved)).toBeNull();
   });
 });
+
+it("spaces repeated requests without skipping a hole’s mood cost, and remembers the line on reload", () => {
+  const { a, live } = pair();
+  a.needs = { hunger: 17, thirst: 92 };
+  const mood = a.mood;
+  noticeNeeds(a, 0);
+  noticeNeeds(a, 45);
+  expect(courseRemark(a, 45)).toBeUndefined();
+  expect(mood - a.mood).toBeCloseTo(.054);
+  const heard = new Set();
+  for (let i = 1; i <= 4; i++) {
+    live.dayMinute = i * 110;
+    noticeNeeds(a, live.dayMinute);
+    const line = courseRemark(a, live.dayMinute);
+    expect(line).toBeDefined();
+    heard.add(line);
+    expect(courseRemark(a, live.dayMinute + 2)).toBeUndefined();
+  }
+  expect(heard.size).toBe(4);
+  const save = JSON.parse(JSON.stringify(snapshotLiveSimulation({ state: live, speed: "paused", pendingCash: 0, selectedGolferId: a.id })));
+  const restored = restoreLiveSimulation(save)!.state;
+  expect(courseRemark(restored.golfers[0], live.dayMinute)).toBe(courseRemark(a, live.dayMinute));
+  save.state.golfers[0].needRemark.repeat = 5;
+  expect(restoreLiveSimulation(save)).toBeNull();
+  a.needs = { hunger: 83, thirst: 22 };
+  noticeNeeds(a, live.dayMinute + 2);
+  expect(courseRemark(a, live.dayMinute + 2)).toBe("hungry");
+});

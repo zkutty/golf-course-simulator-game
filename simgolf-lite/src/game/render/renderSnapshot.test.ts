@@ -90,7 +90,8 @@ describe("RenderSnapshot invalidation contract", () => {
   it("does not invalidate terrain/water for cash, selection, or overlay-only state", () => {
     const tracker = new RenderRevisionTracker();
     const state = DEFAULT_STATE;
-    const terrainDependencies = (course: GameState["course"] = state.course) => terrainWaterRevisionDependencies({
+    const terrainDependencies = (course: GameState["course"] = state.course, shoreSignature = "") => terrainWaterRevisionDependencies({
+      shoreSignature,
       atlasRevision: 4,
       course,
       effectiveTiles: course.tiles,
@@ -123,8 +124,13 @@ describe("RenderSnapshot invalidation contract", () => {
     expect(tracker.update({
       ...required,
       overlaysDiagnostics: ["panel-open"],
-      terrainWater: terrainDependencies({ ...uiOnly.course, tiles: [...uiOnly.course.tiles] }),
+      terrainWater: terrainDependencies(uiOnly.course, "105,106"),
     }).terrainWater).toBe((initial ?? 0) + 1);
+    expect(tracker.update({
+      ...required,
+      overlaysDiagnostics: ["panel-open"],
+      terrainWater: terrainDependencies({ ...uiOnly.course, tiles: [...uiOnly.course.tiles] }, "105,106"),
+    }).terrainWater).toBe((initial ?? 0) + 2);
   });
 
   it("keeps real authored-props dependencies stable across unrelated course state", () => {

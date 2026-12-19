@@ -211,6 +211,8 @@ function golfer(value: unknown): value is Golfer {
   if (value.needsUpdatedAt !== undefined && (!finite(value.needsUpdatedAt) || value.needsUpdatedAt < 0)) return false;
   if (value.needRemark !== undefined && (!isRecord(value.needRemark)
     || (value.needRemark.kind !== "hungry" && value.needRemark.kind !== "thirsty")
+    || (value.needRemark.repeat !== undefined && (!finite(value.needRemark.repeat)
+      || !Number.isInteger(value.needRemark.repeat) || value.needRemark.repeat < 1 || value.needRemark.repeat > 4))
     || !finite(value.needRemark.minute) || value.needRemark.minute < 0)) return false;
   if (value.snack !== undefined && (!validSnackStop(value.snack) || value.snack.courseId !== value.courseId
     || !Array.isArray(value.holeIds) || value.holeIds[value.snack.hole - 1] !== value.snack.holeId)) return false;
