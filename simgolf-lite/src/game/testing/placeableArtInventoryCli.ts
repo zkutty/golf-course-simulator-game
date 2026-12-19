@@ -160,6 +160,16 @@ function checkBundle(bundle: AtlasBundleFile, expected: string[], label: string)
   }
 }
 
+// Keep this independent of the renderer. Named specimens use resident
+// tree art where available. Imported cacti have a painted illustration
+// over the ordinary ornament fallback on courses without cactus art.
+const specimens = {
+  "parkland-specimen-tree": { parkland: "parkland_tree_dogwood", links: "links_tree_hawthorn", desert: "desert_tree_palo_verde" },
+  "links-windbreak": { parkland: "parkland_tree_pine", links: "links_tree_wind_pine", desert: "desert_tree_mesquite" },
+  "desert-sculptural-cactus": { parkland: "parkland_ornamental_feature", links: "links_ornamental_feature", desert: "desert_tree_saguaro" },
+} as const;
+const nativeSpecimen = { parkland: "parkland-specimen-tree", links: "links-windbreak", desert: "desert-sculptural-cactus" } as const;
+
 for (const theme of BIOME_KEYS) {
   const catalog = buildDesignCatalog({ theme, season: "summer", weatherKind: "clear" });
   const previews = [...catalog.nature, ...catalog.decor];
@@ -192,6 +202,24 @@ for (const theme of BIOME_KEYS) {
     failures.push(`${theme}: Design dock inventory disagrees with the semantic catalog`);
   }
   for (const preview of previews) {
+    if (preview.decorationKind === "ornamental_feature") {
+      const id = preview.id === "decor:ornamental_feature" ? nativeSpecimen[theme] : preview.id.slice("plant:".length);
+      if (preview.plantId !== id || !Object.hasOwn(specimens, id)) {
+        failures.push(`${theme}: wrong specimen identity for ${preview.id}`);
+        continue;
+      }
+      const frames = specimens[id as keyof typeof specimens];
+      const expected = frames[theme];
+      const home = BIOME_KEYS.find((key) => nativeSpecimen[key] === id)!;
+      const illustration = home === theme ? undefined : frames[home];
+      const tree = expected.includes("_tree_");
+      if (preview.atlasFrame !== expected || preview.illustrationFrame !== illustration
+        || !requested.some((item) => item.family === (tree ? "natural" : "decor")
+          && item.kind === (tree ? "tree" : "ornamental_feature") && item.frame === expected)) {
+        failures.push(`${theme}: wrong Design dock specimen frame for ${preview.id}`);
+      }
+      continue;
+    }
     const kind = preview.decorationKind ?? preview.obstacleType;
     const family = preview.decorationKind ? "decor" : "natural";
     const matchingFrame = requested.some((item) => item.family === family && item.kind === kind && item.frame === preview.atlasFrame);

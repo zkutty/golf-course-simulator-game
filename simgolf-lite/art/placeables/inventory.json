@@ -158,7 +158,8 @@
       },
       "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
       "previewIds": [
-        "plant:parkland-white-pine"
+        "plant:parkland-white-pine",
+        "plant:links-windbreak"
       ],
       "previewRoute": "design-dock",
       "frames": {
@@ -273,8 +274,11 @@
         "detachedOutside": []
       },
       "sourceSheet": "src/assets/props/source/parkland-sheet-magenta.png",
-      "previewIds": [],
-      "previewRoute": "world-only-variant",
+      "previewIds": [
+        "plant:parkland-specimen-tree",
+        "decor:ornamental_feature"
+      ],
+      "previewRoute": "design-dock",
       "frames": {
         "high": {
           "atlas": "natural-props-parkland-high.f63011462134.json",
@@ -1214,10 +1218,7 @@
       },
       "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
       "previewIds": [
-        "plant:parkland-specimen-tree",
-        "plant:links-windbreak",
-        "plant:desert-sculptural-cactus",
-        "decor:ornamental_feature"
+        "plant:desert-sculptural-cactus"
       ],
       "previewRoute": "design-dock",
       "frames": {
@@ -1963,8 +1964,11 @@
         "detachedOutside": []
       },
       "sourceSheet": "src/assets/props/source/links-sheet-magenta.png",
-      "previewIds": [],
-      "previewRoute": "world-only-variant",
+      "previewIds": [
+        "plant:links-windbreak",
+        "decor:ornamental_feature"
+      ],
+      "previewRoute": "design-dock",
       "frames": {
         "high": {
           "atlas": "natural-props-links-high.2d0d77179791.json",
@@ -2023,6 +2027,7 @@
       "previewIds": [
         "plant:parkland-oak",
         "plant:parkland-white-pine",
+        "plant:parkland-specimen-tree",
         "plant:links-hawthorn",
         "plant:desert-mesquite"
       ],
@@ -3137,10 +3142,7 @@
       },
       "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
       "previewIds": [
-        "plant:parkland-specimen-tree",
-        "plant:links-windbreak",
-        "plant:desert-sculptural-cactus",
-        "decor:ornamental_feature"
+        "plant:desert-sculptural-cactus"
       ],
       "previewRoute": "design-dock",
       "frames": {
@@ -3886,8 +3888,11 @@
         "detachedOutside": []
       },
       "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
-      "previewIds": [],
-      "previewRoute": "world-only-variant",
+      "previewIds": [
+        "plant:desert-sculptural-cactus",
+        "decor:ornamental_feature"
+      ],
+      "previewRoute": "design-dock",
       "frames": {
         "high": {
           "atlas": "natural-props-desert-high.3e0888cc8a11.json",
@@ -3943,8 +3948,10 @@
         "detachedOutside": []
       },
       "sourceSheet": "src/assets/props/source/desert-sheet-magenta.png",
-      "previewIds": [],
-      "previewRoute": "world-only-variant",
+      "previewIds": [
+        "plant:parkland-specimen-tree"
+      ],
+      "previewRoute": "design-dock",
       "frames": {
         "high": {
           "atlas": "natural-props-desert-high.3e0888cc8a11.json",
@@ -4004,6 +4011,7 @@
         "plant:parkland-oak",
         "plant:parkland-white-pine",
         "plant:links-hawthorn",
+        "plant:links-windbreak",
         "plant:desert-mesquite"
       ],
       "previewRoute": "design-dock",
@@ -5059,13 +5067,8 @@
         "detachedOutside": []
       },
       "sourceSheet": "src/assets/props/source/m22-structures-decor-magenta.png",
-      "previewIds": [
-        "plant:parkland-specimen-tree",
-        "plant:links-windbreak",
-        "plant:desert-sculptural-cactus",
-        "decor:ornamental_feature"
-      ],
-      "previewRoute": "design-dock",
+      "previewIds": [],
+      "previewRoute": "world-only-variant",
       "frames": {
         "high": {
           "atlas": "buildings-decor-desert-high.3917550de022.json",
