@@ -10,6 +10,8 @@ export interface MacroLandformRaster {
   /** White RGBA veil used with screen blending. */
   highlight: Uint8ClampedArray<ArrayBuffer>;
   maximumGrade: number;
+  maximumShadowAlpha: number;
+  maximumHighlightAlpha: number;
   shadedSamples: number;
 }
 
@@ -134,6 +136,8 @@ export interface LightingPass {
   shaded: Uint8Array;
   grades: Float64Array;
   counts: Uint32Array;
+  shadowPeaks: Uint8Array;
+  highlightPeaks: Uint8Array;
   raster: MacroLandformRaster;
 }
 
@@ -168,7 +172,8 @@ export function buildMacroLandformRaster(
   const prior = cache?.previous;
   const previous = prior && prior.raster.width === width && prior.raster.height === height
     && prior.density === density && prior.theme === theme && prior.style === style ? prior : undefined;
-  const shaded = cache ? Uint8Array.from(tiles, t => Number(isShadedLand(t))) : undefined;
+  const shaded = cache ? new Uint8Array(tiles.length) : undefined;
+  if (shaded) for (let i = 0; i < tiles.length; i++) shaded[i] = Number(isShadedLand(tiles[i]));
   const blockWidth = SUMMARY_TILES * density;
   const blocksPerRow = Math.ceil(width / blockWidth);
   let firstRow = 0, endRow = height, firstBlock = 0, endBlock = blocksPerRow;
@@ -209,6 +214,10 @@ export function buildMacroLandformRaster(
   const highlight = previous ? previous.raster.highlight.slice() : new Uint8ClampedArray(width * height * 4);
   const grades = previous ? previous.grades.slice() : new Float64Array(height * blocksPerRow);
   const counts = previous ? previous.counts.slice() : new Uint32Array(height * blocksPerRow);
+  // Keep local peaks with the existing block summaries. A removed pad
+  // may remove the global maximum, so recompute both peaks for dirty blocks.
+  const shadowPeaks = previous ? previous.shadowPeaks.slice() : new Uint8Array(grades.length);
+  const highlightPeaks = previous ? previous.highlightPeaks.slice() : new Uint8Array(grades.length);
   const owner = getBiomeDefinition(theme).content.materials.terrain;
   const profile = SHADE_PROFILES[owner];
   // Softer sky light preserves the grade gradient without covering the turf
@@ -231,7 +240,7 @@ export function buildMacroLandformRaster(
     let firstVertexRow = Infinity;
     let lastVertexRow = -1;
     for (let block = firstBlock; block < endBlock; block++) {
-      let blockGrade = 0, blockCount = 0;
+      let blockGrade = 0, blockCount = 0, blockShadow = 0, blockHighlight = 0;
       const lastColumn = Math.min(width, (block + 1) * blockWidth);
       for (let px = block * blockWidth; px < lastColumn; px++) {
         const x = (px + 0.5) / density;
@@ -284,6 +293,8 @@ export function buildMacroLandformRaster(
         ));
         const highlightAlpha = Math.round(Math.min(22, Math.max(0, exposure) * profile.highlight * .45));
         if (shadowAlpha || highlightAlpha) blockCount++;
+        blockShadow = Math.max(blockShadow, shadowAlpha);
+        blockHighlight = Math.max(blockHighlight, highlightAlpha);
         shadow[offset + 3] = shadowAlpha;
         highlight[offset] = 255;
         highlight[offset + 1] = 255;
@@ -293,15 +304,20 @@ export function buildMacroLandformRaster(
       const summary = py * blocksPerRow + block;
       grades[summary] = blockGrade;
       counts[summary] = blockCount;
+      shadowPeaks[summary] = blockShadow;
+      highlightPeaks[summary] = blockHighlight;
     }
   }
+  let maximumShadowAlpha = 0, maximumHighlightAlpha = 0;
   for (let summary = 0; summary < grades.length; summary++) {
+    maximumShadowAlpha = Math.max(maximumShadowAlpha, shadowPeaks[summary]);
+    maximumHighlightAlpha = Math.max(maximumHighlightAlpha, highlightPeaks[summary]);
     maximumGrade = Math.max(maximumGrade, grades[summary]);
     shadedSamples += counts[summary];
   }
-  const raster = { width, height, shadow, highlight, maximumGrade, shadedSamples };
+  const raster = { width, height, shadow, highlight, maximumGrade, shadedSamples, maximumShadowAlpha, maximumHighlightAlpha };
   if (cache && shaded) {
-    cache.previous = { theme, style, density, vertices: field.vertices.slice(), shaded, grades, counts, raster };
+    cache.previous = { theme, style, density, vertices: field.vertices.slice(), shaded, grades, counts, shadowPeaks, highlightPeaks, raster };
   }
   return raster;
 }

@@ -158,3 +158,18 @@ describe("habitat composition", () => {
     expect(hashCanonicalValue(course.obstacles)).toBe(obstacleHash);
   });
 });
+
+it.each(["links", "desert"] as const)("preserves %s grove members, rank and frames through the quality cap", (theme) => {
+  const course = { ...createZk1202HabitatReferenceCourse(), width: 80, height: 60, tiles: Array(80 * 60).fill("rough"), theme };
+  const obstacles = [...course.obstacles];
+  for (let y = 8; y < course.height - 6; y += 14) for (let x = 8; x < course.width - 6; x += 14) {
+    obstacles.push({ type: "tree", x, y }, { type: "tree", x: x + 1, y });
+  }
+  const result = (["medium", "high"] as const).map((quality) => {
+    const placements = deriveHabitatComposition({ course, obstacles, worldSeed: ZK1202_HABITAT_SEED, quality });
+    expect(placements).toHaveLength(HABITAT_COMPOSITION_CAPS[quality]);
+    return hashCanonicalValue(placements);
+  });
+  // Reference from the exhaustive per-anchor flood fill, before indexing components.
+  expect(result).toEqual(theme === "links" ? ["2f291791", "cf64de5b"] : ["9c000754", "d8287532"]);
+});

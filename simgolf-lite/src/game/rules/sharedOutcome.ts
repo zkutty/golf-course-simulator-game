@@ -8,10 +8,9 @@ import type { AppliedShotWindV1 } from "./shotEnvironment";
 import {
   deriveShotRuling,
   distanceBetween,
-  type PenaltyRulesSnapshot,
+  rulesForShot,
 } from "./penaltyAreas";
 import {
-  decodeControlledRoundSnapshotV2,
   type ControlledRoundSnapshotV2,
   type HolePenaltyClassification,
 } from "./roundSnapshot";
@@ -174,34 +173,6 @@ function wrongGreen(tiles: readonly string[], width: number, rest: Point, pin: P
   return holes.some(h => cells.has(cell(h.pin)));
 }
 
-// Candidate shots share the same immutable round map. Keep derived data
-// out of the save and let it expire with the round. A shallow freeze is
-// insufficient because a changed classification can change the ruling.
-type ShotRules = { snapshot: ControlledRoundSnapshotV2; geometry: PenaltyRulesSnapshot };
-const roundMaps = new WeakMap<object, ShotRules>();
-
-function rulesForShot(value: unknown): ShotRules | null {
-  if (!value || typeof value !== "object") return null;
-  const cached = roundMaps.get(value);
-  if (cached) return cached;
-  const decoded = decodeControlledRoundSnapshotV2(value);
-  if (!decoded.ok) return null;
-  const { snapshot, inBounds, penaltyComponents, components } = decoded.value;
-  const geometry = { width: snapshot.width, height: snapshot.height, inBounds, penaltyComponents, components };
-  const rules = { snapshot, geometry };
-  const holes = (value as ControlledRoundSnapshotV2).holeClassifications;
-  if (Object.isFrozen(value) && Object.isFrozen(holes)
-    && holes.every(h => Object.isFrozen(h) && Object.isFrozen(h.red) && Object.isFrozen(h.yellow))) {
-    Object.freeze(inBounds);
-    Object.freeze(penaltyComponents);
-    for (const component of components) Object.freeze(component);
-    Object.freeze(components);
-    Object.freeze(geometry);
-    roundMaps.set(value, rules);
-  }
-  return rules;
-}
-
 /** Resolve the frozen map and relief contract without throwing on old saves. */
 export function resolveSharedRules(args: {
   rulesSnapshot?: unknown;
@@ -232,11 +203,11 @@ export function resolveSharedRules(args: {
     };
   };
 
-  const map = rulesForShot(args.rulesSnapshot);
-  if (!map) return fallback();
-  const classification = holeClassification(map.snapshot, args.holeId);
+  const rules = rulesForShot(args.rulesSnapshot);
+  if (!rules) return fallback();
+  const classification = holeClassification(rules.snapshot, args.holeId);
   if (!classification) return fallback();
-  const rulesSnapshot = map.geometry;
+  const rulesSnapshot = rules.map;
   const derived = deriveShotRuling({
     snapshot: rulesSnapshot,
     holeClassification: classification,

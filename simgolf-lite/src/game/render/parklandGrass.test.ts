@@ -28,9 +28,9 @@ describe("Parkland grass finishes", () => {
     expect(inks).not.toHaveProperty("green");
   });
 
-  it("keeps upright coverage and transparent frame edges at every bearing", () => {
+  it.each(["parkland", "links", "desert"] as const)("keeps %s blades upright within their frames at every bearing", (theme) => {
     for (const rotation of ISO_ROTATIONS) {
-      const pixels = buildBladeAtlas(rotation);
+      const pixels = buildBladeAtlas(rotation, theme);
       expect(pixels.length).toBe(BLADE_WIDTH * BLADE_HEIGHT * 4);
       const coverage = [0, 0];
       let bleed = 0, vertical = 0, horizontal = 0;

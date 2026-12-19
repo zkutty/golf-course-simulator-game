@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import * as PIXI from "pixi.js";
 import { seasonalVisualState } from "../../../game/presentation/seasonalVisualState";
 import { treeFloorBeds } from "../../../game/geometry/treeFootprint";
+import { importedPlantArt } from "./plantingArt";
+import { naturalFootLip } from "./propGround";
 import { drawFairwayTreeDetail } from "./fairwayTreeDetail";
 import { DEFAULT_STATE } from "../../../game/gameState";
 import { createNewGame } from "../../../game/gen/newGame";
@@ -169,6 +171,70 @@ function snapshot(overrides: Partial<RenderSnapshot> = {}): RenderSnapshot {
 }
 
 describe("natural props scene ownership", () => {
+  it("keeps unknown, generic, natural and type-mismatched plants on the course's own selection path", () => {
+    expect(importedPlantArt("links", { type: "tree" })).toBeUndefined();
+    expect(importedPlantArt("links", { type: "tree", plantId: "unknown" as never })).toBeUndefined();
+    expect(importedPlantArt("links", { type: "tree", plantId: "parkland-oak", origin: "natural" })).toBeUndefined();
+    expect(importedPlantArt("links", { type: "bush", plantId: "parkland-oak" })).toBeUndefined();
+    expect(importedPlantArt("links", { kind: "bench", plantId: "parkland-specimen-tree" })).toBeUndefined();
+    expect(importedPlantArt("links", { kind: "ornamental_feature" })).toBeUndefined();
+  });
+
+  it.each(["low", "high"] as const)("reuses named %s illustrations for old and new plantings while keeping native atlas art", graphicsQuality => {
+    const objects = new FakeContainer(), decals = new FakeContainer();
+    const getAtlasTexture = vi.fn((..._args: (string | undefined)[]) => fakeTexture());
+    const createFallbackTexture = vi.fn(() => ({ texture: fakeTexture(), owned: true }));
+    const scene = createNaturalPropsSceneSystem(
+      objects as unknown as PIXI.Container, decals as unknown as PIXI.Container, undefined,
+      { getAtlasTexture, createFallbackTexture, createGraphics: fakeGraphics, createSprite: fakeSprite, createContainer: fakeHabitatContainer },
+    );
+    const obstacles = [
+      { x: 8, y: 9, type: "tree", plantId: "links-hawthorn", origin: "player" },
+      { x: 9, y: 9, type: "tree", plantId: "links-hawthorn" },
+      { x: 10, y: 9, type: "bush", plantId: "parkland-wild-shrub", origin: "player" },
+      { x: 11, y: 9, type: "tree", plantId: "desert-mesquite", origin: "player" },
+    ] satisfies RenderSnapshot["course"]["obstacles"];
+    const course = { ...DEFAULT_STATE.course, theme: "desert" as const, obstacles };
+    scene.update?.(snapshot({ course, obstacles, graphicsQuality }));
+    expect(createFallbackTexture.mock.calls).toEqual([
+      ["tree", "links_tree_hawthorn"], ["bush", "parkland_bush_wild_shrub"],
+    ]);
+    expect(getAtlasTexture.mock.calls).toContainEqual(["desert", graphicsQuality, "desert_tree_mesquite"]);
+    expect(getAtlasTexture.mock.calls.every(([theme,, frame]) => theme === "desert" && frame?.startsWith("desert_"))).toBe(true);
+    const at = (x: number) => (objects.children as PIXI.Sprite[]).find(s => s.label === `structure-prop:natural:${x},9`)!;
+    expect(at(8).texture).toBe(at(9).texture);
+    expect(at(8).texture).not.toBe(at(10).texture);
+    expect(at(8).anchor).toMatchObject({ x: .32, y: .94 });
+    expect(at(9).anchor).toMatchObject({ x: .32, y: .94 });
+    const painted = at(8).texture;
+    scene.destroy?.();
+    expect(painted.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(BIOME_KEYS)("roots planted trees, shrubs and stones on their own %s bank, including old saves", theme => {
+    const objects = new FakeContainer(), decals = new FakeContainer();
+    const scene = createNaturalPropsSceneSystem(
+      objects as unknown as PIXI.Container, decals as unknown as PIXI.Container, undefined,
+      { getAtlasTexture: fakeTexture, createGraphics: fakeGraphics, createSprite: fakeSprite },
+    );
+    const height = (x: number, y: number) => (x-8)*3 + (y-9);
+    const tiles = DEFAULT_STATE.course.tiles.map((): Terrain => "rough");
+    tiles[9*DEFAULT_STATE.course.width+9] = "water";
+    for (const type of ["tree","bush","rock"] as const) for (const origin of ["player", undefined] as const) {
+      const obstacles = [{type, origin, x:8, y:9}];
+      const course = { ...DEFAULT_STATE.course, theme, obstacles, tiles };
+      for (const rotation of ISO_ROTATIONS) {
+        scene.update?.(snapshot({course, obstacles, effectiveTiles:tiles, rotation, surfaceHeightAt:height}));
+        const at = worldToIso(8.5,9.5,height(8.5,9.5),rotation);
+        const sprite = (objects.children as PIXI.Sprite[]).find(s => s.label === "structure-prop:natural:8,9")!;
+        expect(sprite.position.x).toBeCloseTo(at.x);
+        expect(sprite.position.y).toBeCloseTo(at.y + (type === "tree" ? 0 : naturalFootLip(sprite.width)), 0);
+        expect((decals.children as PIXI.Graphics[]).some(g => g.position.x === at.x && g.position.y === at.y)).toBe(true);
+      }
+    }
+    scene.destroy?.();
+  });
+
   it("keeps detail off a surrounding path at all turns and limits work for dense plantings", () => {
     const tiles = Array<string>(9).fill("path");
     tiles[4] = "fairway";
@@ -1087,7 +1153,10 @@ describe("natural props scene ownership", () => {
     scene.create!(snapshot({ course, obstacles: course.obstacles, effectiveTiles: course.tiles }));
     expect(scene.contentCount()).toBe(1);
     expect(scene.legacyHabitatCount()).toBeGreaterThan(0);
-    expect(decals.children).toHaveLength(2);
+    expect(decals.children).toHaveLength(3);
+    expect(decals.children).toContainEqual(expect.objectContaining({ label: "native-plant-floor" }));
+    scene.destroy?.();
+    expect(decals.children).toHaveLength(0);
   });
 
   it("uses one rotation-invariant compositor per compact M19 mass without leaving member cells", () => {
@@ -1167,4 +1236,26 @@ it("roots named plantings through turns, sheds oak leaves in autumn and respects
   expect(leaves()).toHaveLength(0);
   scene.destroy!();
   expect(objects.children).toHaveLength(0);
+});
+
+it.each(["links", "desert"] as const)("anchors %s foliage and its contact shadow to the same elevated point", theme => {
+  const objects = new FakeContainer(), decals = new FakeContainer();
+  const scene = createNaturalPropsSceneSystem(objects as unknown as PIXI.Container, decals as unknown as PIXI.Container,
+    undefined, { getAtlasTexture: fakeTexture, createGraphics: fakeGraphics, createSprite: fakeSprite });
+  const obstacles = [{ type:"tree" as const, x:8, y:9, origin:"natural" as const }];
+  const course = { ...DEFAULT_STATE.course, theme, obstacles };
+  for (const rotation of ISO_ROTATIONS) {
+    const input = snapshot({ course, rotation, obstacles, effectiveTiles:course.tiles, surfaceHeightAt:(x,y)=>x+y });
+    scene.update!(input);
+    const at = worldToIso(8.5,9.5,18,rotation);
+    const tree = objects.children[0] as PIXI.Sprite;
+    expect(tree.position).toMatchObject(at);
+    expect((decals.children.at(-1) as PIXI.Graphics).position).toMatchObject(at);
+    expect(tree.anchor.y).toBeLessThan(1);
+    scene.tick({ nowMs:425, animationsEnabled:false, treeSway:true, focus:null });
+    expect(tree.skew.x).toBe(0);
+  }
+  scene.destroy?.();
+  expect(objects.children).toHaveLength(0);
+  expect(decals.children).toHaveLength(0);
 });

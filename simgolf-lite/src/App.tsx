@@ -1651,12 +1651,8 @@ export default function App() {
     world.week,
   ]);
 
-  const pendingMajorStory = useMemo(
-    () => normalizeLivingClub(world.livingClub).story.instances.find((instance) =>
-      instance.priority === "major" && instance.status === "pending"
-    ) ?? null,
-    [world.livingClub],
-  );
+  const clubStories = useMemo(() => normalizeLivingClub(world.livingClub).story.instances, [world.livingClub]);
+  const pendingMajorStory = clubStories.find(instance => instance.priority === "major" && instance.status === "pending") ?? null;
   const activeCampaignScene = useMemo(() => campaignScene(world.campaign), [world.campaign]);
 
   useEffect(() => {
@@ -6568,13 +6564,16 @@ export default function App() {
   // Never infer public opening from the number of painted greens. Use the
   // same active route and permission as the tee sheet, including older saves.
   const earlyOpening = tutorialPublicThreeHoleOperation(tutorialProgress, appProfile.tutorialCompleted, world);
-  const flagContext = screen === "game" && wizardComplete && workspace === "design" && !activeTutorial;
+  // Both the flag action and the local score panel are hidden while watching.
+  const flagContext = screen === "game" && wizardComplete && workspace === "design" && !activeTutorial && !live.status.selected;
   const routeStatus = useMemo(() => {
     if (!flagContext) return null;
     const closed = activeLayout.state !== "open" || !activeLayout.publishedHoleIds.length;
     const route = closed ? courseForLayout(course, activeLayout.id, true) : activeOperatingCourse;
+    // A full public-start check also supplies the overview for an open route.
+    const open = acceptsPublicStarts(activeOperatingCourse, activeLayout, earlyOpening);
     const valid = scoreCourseHoles(route, "overview").holes.filter(h => h.isComplete && h.isValid).length;
-    return { valid, closed, open: acceptsPublicStarts(activeOperatingCourse, activeLayout, earlyOpening) };
+    return { valid, closed, open };
   }, [flagContext, activeLayout, activeOperatingCourse, course, earlyOpening]);
   const showFlagAction = flagContext && editorMode === "PAINT" && holeEditMode !== "hole"
     && !flow.modal && !flow.paused && !world.isBankrupt && !showTutorialOffer && !pendingWeekReport
@@ -7077,6 +7076,7 @@ export default function App() {
                 showObstacles={showObstacles}
                 golfersRef={live.golfersRef}
                 readLivePopulation={live.readLivePopulation}
+                readParkingClock={live.readParkingClock}
                 liveActive={live.liveActive}
                 onPickGolfer={live.selectGolfer}
                 selectedGolferId={live.selectedId}
@@ -7143,7 +7143,7 @@ export default function App() {
                 alerts={{
                   player: activePlayerRound != null,
                   tournaments: live.status.tournament != null,
-                  people: world.livingClub?.clubFavorite?.acknowledged === false || normalizeLivingClub(world.livingClub).story.instances.some((instance) =>
+                  people: world.livingClub?.clubFavorite?.acknowledged === false || clubStories.some((instance) =>
                     ["pending", "presented", "deferred"].includes(instance.status)
                   ),
                   seasons: world.seasonal?.pendingYearbookId != null,

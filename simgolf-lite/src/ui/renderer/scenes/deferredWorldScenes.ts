@@ -10,6 +10,7 @@ export {
   createStableSceneDecalLayers,
   createStructuresPropsSceneSystem,
 } from "./structuresPropsScene";
+export { createPropertyAssetsSceneSystem } from "./propertyAssetsScene";
 export { createMobilityEntitiesSceneSystem } from "./mobilityEntitiesScene";
 
 export { observeFirstCourseRender } from "../../../game/render/firstCourseRender";

@@ -8,13 +8,14 @@ import { ISO_ROTATIONS, isoToWorld, worldToIso, type IsoRotation } from "../../.
 import { PROPERTY_ASSET_SPECS } from "../../../game/property/property";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import { drawStoneContact } from "./fairwayTreeDetail";
+import { drawCrossing } from "./timberCrossing";
 import { drawPropertyGround } from "./propertyGround";
 import { decorationLift, propGround } from "./propGround";
 
 function recording() {
   const calls = {
     position: { set: vi.fn() }, ellipse: vi.fn(), circle: vi.fn(), moveTo: vi.fn(),
-    lineTo: vi.fn(), fill: vi.fn(), stroke: vi.fn(), poly: vi.fn(),
+    lineTo: vi.fn(), fill: vi.fn(), stroke: vi.fn(), poly: vi.fn(), rect: vi.fn(),
   };
   return { calls, pen: calls as unknown as Graphics };
 }
@@ -122,9 +123,9 @@ describe("object contact with the ground", () => {
         tier: 1 as const, width: spec.footprint[0], height: spec.footprint[1], capacity: 0, enabled: true,
         condition: 1, price: 0 };
       const frozen = Object.freeze(asset);
-      for (const rotation of ISO_ROTATIONS) {
+      for (const rotation of ISO_ROTATIONS) for (const theme of ["parkland","desert","links"]) {
         const art = recording();
-        drawPropertyGround(art.pen, frozen, 0, rotation, false);
+        drawPropertyGround(art.pen, frozen, 0, rotation, theme === "desert", theme === "links", true);
         expect(art.calls.fill).toHaveBeenCalled();
         for (const [points] of art.calls.poly.mock.calls) {
           for (let i=0; i<points.length; i+=2) {
@@ -138,4 +139,31 @@ describe("object contact with the ground", () => {
       }
     }
   });
+});
+
+it.each(["bridge","boardwalk"] as const)("keeps %s footings at both banks, with a theme-specific finish", kind => {
+  const palettes = new Set<string>();
+  for (const theme of ["parkland","links","desert"] as const) {
+    const art = recording(), shadow = recording();
+    drawCrossing(art.pen, kind, {x:2, y:2, w:5, d:1}, 0, () => 0, theme, shadow.pen);
+    palettes.add(JSON.stringify(art.calls.fill.mock.calls));
+    const cast = shadow.calls.poly.mock.calls[0][0] as number[];
+    const last = cast.length / 2 - 2;
+    for (const [x,k] of [[2.5,0],[6.5,last]]) {
+      const p = worldToIso(x,2.5,0,0);
+      const opposite = cast.length - k - 2;
+      expect((cast[k]+cast[opposite])/2).toBeCloseTo(p.x+1);
+      expect((cast[k+1]+cast[opposite+1])/2).toBeCloseTo(p.y+.56);
+    }
+  }
+  expect(palettes.size).toBe(3);
+});
+
+it("grounds fixtures on waste ground without painting a pad on a path", () => {
+  const fixture = item("bench");
+  for (const terrain of ["waste_area","sand","path","green","tee","wetland","water"] as const) {
+    const g = recording();
+    propGround(plot(0,[fixture],terrain)).furnish(g.pen,fixture,{x:0,y:0});
+    expect(g.calls.fill).toHaveBeenCalledTimes(terrain === "waste_area" || terrain === "sand" ? 2 : 0);
+  }
 });

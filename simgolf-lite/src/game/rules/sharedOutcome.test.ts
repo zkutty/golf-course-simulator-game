@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { prepareRoundRules, rulesForShot } from "./penaltyAreas";
 import {
   createControlledRoundSnapshotV2,
   decodeControlledRoundSnapshotV2,
@@ -423,5 +424,39 @@ describe("ZK-549 shared runtime ruling adapter", () => {
     expect(red.relief.candidates.some((candidate) => candidate.type === "lateral" && candidate.legal)).toBe(true);
     expect(red.relief.type).toBe("lateral");
     expect(red.finalPosition).not.toEqual({ x: 4, y: 2 });
+  });
+});
+
+describe("repeated recovery probes on a prepared round", () => {
+  it.each(["red", "yellow"] as const)("preserves %s penalties, ordinary lies, relief and path checks", color => {
+    const raw = snapshotFor(color);
+    const prepared = prepareRoundRules(raw);
+    expect(prepared).toStrictEqual(raw);
+    expect(prepared).not.toBe(raw);
+    const map = rulesForShot(prepared)!.map;
+    expect(rulesForShot(prepared)!.map).toBe(map);
+    for (const owned of [map, map.inBounds, map.penaltyComponents, map.components, map.components[0],
+      prepared, prepared.holeClassifications, prepared.holeClassifications[0], prepared.holeClassifications[0][color]]) {
+      expect(Object.isFrozen(owned)).toBe(true);
+    }
+    for (const rest of [{ x: 4, y: 2 }, { x: 2, y: 2 }, { x: -1, y: 2 }, { x: NaN, y: 1 }]) {
+      const args = { holeId: "hole-1", hole: { x: 8, y: 2 }, previousPosition: { x: 1, y: 2 },
+        physicalRest: rest, rollPath: [{ x: 1, y: 2 }, rest], clubLengthTiles: 2, holed: false };
+      expect(resolveSharedRules({ ...args, rulesSnapshot: prepared })).toStrictEqual(resolveSharedRules({ ...args, rulesSnapshot: raw }));
+    }
+  });
+
+  it("never trusts mutable inputs, shallow freezes, corrupted saves or a cloned round", () => {
+    const raw = snapshotFor("red");
+    const prepared = prepareRoundRules(raw);
+    const clone = structuredClone(prepared);
+    expect(rulesForShot(clone)!.map).not.toBe(rulesForShot(prepared)!.map);
+    Object.freeze(raw);
+    raw.holeClassifications[0].yellow.push(1);
+    clone.penaltyComponentsRle = "bad";
+    expect(rulesForShot(raw)).toBeUndefined();
+    expect(rulesForShot(clone)).toBeUndefined();
+    expect(prepareRoundRules(clone)).toBe(clone);
+    expect(rulesForShot(prepared)!.snapshot.holeClassifications[0]).toEqual({ holeId: "hole-1", red: [1], yellow: [] });
   });
 });

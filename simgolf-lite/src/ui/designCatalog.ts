@@ -1,3 +1,5 @@
+import { flowerBedArt, type BedArt } from "../game/render/flowerBedArt";
+import { importedPlantArt, specimenFrame } from "./renderer/scenes/plantingArt";
 import { TERRAIN_PALETTES, terrainPattern } from "../accessibility/terrainPalettes";
 import type { ColorVisionMode } from "../game/onboarding/profile";
 import type { ResolvedGraphicsQuality } from "../game/render/graphicsQuality";
@@ -85,6 +87,8 @@ export interface DesignCatalogItem {
   previewTint: number;
   previewAlpha: number;
   previewSeasonalVariant: string;
+  plantingArt?: BedArt;
+  illustrationFrame?: string;
   pattern: ReturnType<typeof terrainPattern>;
   ecologicalFit?: PlantEcologicalFit;
   buildPrice: number;
@@ -317,7 +321,7 @@ function plantFallbackFrame(
     origin: "player",
   };
   return {
-    frame: decorationVisual(example, theme).frame,
+    frame: specimenFrame(example, theme) ?? decorationVisual(example, theme).frame,
     reason: t("designDock.fallback.planting"),
     icon: DECOR_ICONS[definition.semantics.decorationKind],
     color: tint.bush,
@@ -439,6 +443,7 @@ function plantItems(input: ResolvedDesignCatalogInput): DesignCatalogItem[] {
       ecologicalFit: fit,
       climate: seasonalPlantClimate(input.seasonalVisualState),
     });
+    const plantingArt = flowerBedArt(plantId, seasonalPlantClimate(input.seasonalVisualState), presentation.bloomAccent);
     let buildPrice: number;
     let salvageValue: number;
     let obstacleType: ObstacleType | undefined;
@@ -483,9 +488,13 @@ function plantItems(input: ResolvedDesignCatalogInput): DesignCatalogItem[] {
       decorationKind,
       visualKind: "prop",
       atlasFrame: visual.frame,
+      illustrationFrame: importedPlantArt(theme, plant.semantics.kind === "obstacle"
+        ? { type: plant.semantics.obstacleType, plantId }
+        : { kind: plant.semantics.decorationKind, plantId })?.frame,
       fallbackColor: multiplyColor(visual.color, presentation.tint),
       fallbackIcon: visual.icon,
-      fallbackReason: visual.reason,
+      plantingArt,
+      fallbackReason: plantingArt || decorationKind === "ornamental_feature" ? undefined : visual.reason,
       previewTint: presentation.tint,
       previewAlpha: presentation.alpha,
       previewSeasonalVariant: presentation.signature,
@@ -593,6 +602,7 @@ function decorItems(input: ResolvedDesignCatalogInput): DesignCatalogItem[] {
       spec.category === "structure" ? "rock" : "bush"
     ];
     const label = input.t(DECOR_LABEL_KEYS[kind]);
+    const plantingArt = flowerBedArt(plantId, seasonalPlantClimate(input.seasonalVisualState), plantPresentation?.bloomAccent ?? 0);
     return {
       id: `decor:${kind}`,
       category: "decor",
@@ -601,12 +611,14 @@ function decorItems(input: ResolvedDesignCatalogInput): DesignCatalogItem[] {
       plantId,
       decorationKind: kind,
       visualKind: "prop",
-      atlasFrame: decorationVisual(decoration, theme).frame,
+      plantingArt,
+      illustrationFrame: importedPlantArt(theme, decoration)?.frame,
+      atlasFrame: specimenFrame(decoration, theme) ?? decorationVisual(decoration, theme).frame,
       fallbackColor: plantPresentation
         ? multiplyColor(baseFallbackColor, plantPresentation.tint)
         : baseFallbackColor,
       fallbackIcon: DECOR_ICONS[kind],
-      fallbackReason: plantId
+      fallbackReason: plantId && !plantingArt && kind !== "ornamental_feature"
         ? input.t("designDock.fallback.planting")
         : undefined,
       previewTint: plantPresentation?.tint ?? 0xffffff,

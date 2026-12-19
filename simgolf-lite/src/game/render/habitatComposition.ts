@@ -288,31 +288,6 @@ function candidateKey(tile: HabitatTile): number {
   return tileKey(tile.x, tile.y);
 }
 
-/**
- * Returns the 8-connected eligible component containing `anchor`. Habitat
- * masses must be a patch in world space, not a hash sample of an annulus.
- */
-function connectedCandidates(
-  anchor: HabitatTile,
-  available: ReadonlyMap<number, HabitatTile>,
-): readonly HabitatTile[] {
-  const component: HabitatTile[] = [];
-  const seen = new Set<number>([candidateKey(anchor)]);
-  const queue = [anchor];
-  for (let cursor = 0; cursor < queue.length; cursor++) {
-    const tile = queue[cursor];
-    component.push(tile);
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      if (dx === 0 && dy === 0) continue;
-      const neighbor = available.get(tileKey(tile.x + dx, tile.y + dy));
-      if (!neighbor || seen.has(candidateKey(neighbor))) continue;
-      seen.add(candidateKey(neighbor));
-      queue.push(neighbor);
-    }
-  }
-  return component;
-}
-
 function compactMassTiles(
   candidates: readonly HabitatTile[],
   usedTiles: ReadonlySet<number>,
@@ -327,21 +302,40 @@ function compactMassTiles(
   if (available.size === 0) return [];
 
   const salt = roleSalt(role, tier);
-  // Prefer an anchor whose connected eligibility can satisfy the whole mass;
-  // this avoids silently turning a mass into two distant fragments.
-  const anchors = [...available.values()].map((tile) => ({
-    tile,
-    component: connectedCandidates(tile, available),
-  })).sort((left, right) => {
-    const leftFits = left.component.length >= count ? 0 : 1;
-    const rightFits = right.component.length >= count ? 0 : 1;
-    return leftFits - rightFits
-      || right.component.length - left.component.length
-      || hash(worldSeed, left.tile.x, left.tile.y, salt, count) - hash(worldSeed, right.tile.x, right.tile.y, salt, count)
-      || left.tile.y - right.tile.y
-      || left.tile.x - right.tile.x;
-  });
-  const anchor = anchors[0].tile;
+  // Every anchor in an 8-connected patch has the same capacity. Visit
+  // each patch once, keeping the original largest-patch and seeded tie breaks.
+  const visited = new Set<number>();
+  let largest = 0;
+  let anchor: HabitatTile | undefined;
+  let bestHash = Infinity;
+  for (const [key, start] of available) {
+    if (visited.has(key)) continue;
+    const patch = [start];
+    visited.add(key);
+    for (let cursor = 0; cursor < patch.length; cursor++) {
+      const tile = patch[cursor];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const neighborKey = tileKey(tile.x + dx, tile.y + dy);
+        const neighbor = available.get(neighborKey);
+        if (!neighbor || visited.has(neighborKey)) continue;
+        visited.add(neighborKey);
+        patch.push(neighbor);
+      }
+    }
+    if (patch.length < largest) continue;
+    for (const tile of patch) {
+      const score = hash(worldSeed, tile.x, tile.y, salt, count);
+      if (!anchor || patch.length > largest || score < bestHash
+        || (score === bestHash && (tile.y < anchor.y || (tile.y === anchor.y && tile.x < anchor.x)))) {
+        largest = patch.length;
+        anchor = tile;
+        bestHash = score;
+      }
+    }
+  }
+  if (!anchor) return [];
+  // Capture the winner before ranking the members around it.
+  const origin = anchor;
   const ranked: RankedHabitatTile[] = [{ ...anchor, graphDistance: 0 }];
   const seen = new Set<number>([candidateKey(anchor)]);
   for (let cursor = 0; cursor < ranked.length; cursor++) {
@@ -358,8 +352,8 @@ function compactMassTiles(
   // around the anchor before a different mass can claim any other patch.
   return ranked.sort((left, right) =>
     left.graphDistance - right.graphDistance
-      || ((left.x - anchor.x) ** 2 + (left.y - anchor.y) ** 2)
-        - ((right.x - anchor.x) ** 2 + (right.y - anchor.y) ** 2)
+      || ((left.x - origin.x) ** 2 + (left.y - origin.y) ** 2)
+        - ((right.x - origin.x) ** 2 + (right.y - origin.y) ** 2)
       || hash(worldSeed, left.x, left.y, salt, left.graphDistance)
         - hash(worldSeed, right.x, right.y, salt, right.graphDistance)
       || left.y - right.y
@@ -376,51 +370,42 @@ function planCluster(
 ): readonly HabitatCompositionPlacement[] {
   const usedTiles = new Set<number>();
   const planned: HabitatCompositionPlacement[] = [];
-  for (const role of HABITAT_COMPOSITION_ROLES) for (const tier of TIER_ORDER) {
-    const candidates = pool.filter((tile) =>
-      tierFor(tile.distance) === tier && definitionsFor(role, tile.terrain, detailOwner).length > 0,
-    );
-    const massTiles = compactMassTiles(candidates, usedTiles, worldSeed, role, tier, ROLE_PLAN[role][tier]);
-    for (const [member, tile] of massTiles.entries()) {
-      const definitions = definitionsFor(role, tile.terrain, detailOwner);
-      const h = hash(worldSeed, tile.x, tile.y, member, role.length * 131 + tier.length);
-      const definition = definitions[h % definitions.length];
-      const massId = cluster.id + ":" + role + ":" + tier;
-      const scaleT = ((h >>> 16) & 0xff) / 0xff;
-      planned.push({
-        id: massId + ":" + String(member),
-        clusterId: cluster.id,
-        massId,
-        role,
-        tier,
-        tileX: tile.x,
-        tileY: tile.y,
-        // Keep a mass visually inside its connected cells. Larger jitter made
-        // a valid tile patch read as isolated, annulus-scattered sprites.
-        worldX: tile.x + 0.5 + (unit(hash(worldSeed, tile.x, tile.y, member, 0x2f6e2b1)) - 0.5) * 0.32,
-        worldY: tile.y + 0.5 + (unit(hash(worldSeed, tile.x, tile.y, member, 0x6d2b79f5)) - 0.5) * 0.32,
-        frame: quality === "medium" ? mediumFrame(definition.frames[(h >>> 27) & 1]) : definition.frames[(h >>> 27) & 1],
-        kind: definition.kind,
-        scale: definition.scaleRange[0] + (definition.scaleRange[1] - definition.scaleRange[0]) * scaleT,
-        rank: 0,
-      });
-      usedTiles.add(tileKey(tile.x, tile.y));
+  const eligible = new Map<Terrain, readonly TerrainDetailDefinition[]>();
+  for (const role of HABITAT_COMPOSITION_ROLES) {
+    for (const terrain of INTERIOR_TERRAINS) eligible.set(terrain, definitionsFor(role, terrain, detailOwner));
+    for (const tier of TIER_ORDER) {
+      const candidates = pool.filter((tile) =>
+        tierFor(tile.distance) === tier && eligible.get(tile.terrain)!.length > 0,
+      );
+      const massTiles = compactMassTiles(candidates, usedTiles, worldSeed, role, tier, ROLE_PLAN[role][tier]);
+      for (const [member, tile] of massTiles.entries()) {
+        const definitions = eligible.get(tile.terrain)!;
+        const h = hash(worldSeed, tile.x, tile.y, member, role.length * 131 + tier.length);
+        const definition = definitions[h % definitions.length];
+        const massId = cluster.id + ":" + role + ":" + tier;
+        const scaleT = ((h >>> 16) & 0xff) / 0xff;
+        planned.push({
+          id: massId + ":" + String(member),
+          clusterId: cluster.id,
+          massId,
+          role,
+          tier,
+          tileX: tile.x,
+          tileY: tile.y,
+          // Keep a mass visually inside its connected cells. Larger jitter made
+          // a valid tile patch read as isolated, annulus-scattered sprites.
+          worldX: tile.x + 0.5 + (unit(hash(worldSeed, tile.x, tile.y, member, 0x2f6e2b1)) - 0.5) * 0.32,
+          worldY: tile.y + 0.5 + (unit(hash(worldSeed, tile.x, tile.y, member, 0x6d2b79f5)) - 0.5) * 0.32,
+          frame: quality === "medium" ? mediumFrame(definition.frames[(h >>> 27) & 1]) : definition.frames[(h >>> 27) & 1],
+          kind: definition.kind,
+          scale: definition.scaleRange[0] + (definition.scaleRange[1] - definition.scaleRange[0]) * scaleT,
+          rank: 0,
+        });
+        usedTiles.add(tileKey(tile.x, tile.y));
+      }
     }
   }
   return planned;
-}
-
-function flattenClusters(
-  clusters: readonly HabitatCluster[],
-  planned: ReadonlyMap<string, readonly HabitatCompositionPlacement[]>,
-): readonly HabitatCompositionPlacement[] {
-  const output: HabitatCompositionPlacement[] = [];
-  // Keep mass members adjacent in the plan. This is intentionally cluster-first
-  // composition, not a global sort of unrelated single-cell candidates.
-  for (const cluster of clusters) for (const placement of planned.get(cluster.id) ?? []) {
-    output.push({ ...placement, rank: output.length });
-  }
-  return output;
 }
 
 /**
@@ -450,9 +435,15 @@ export function deriveHabitatComposition(
     clearanceAround(input.course, effectiveObstacles, 0),
   );
   const detailOwner = getBiomeDefinition(input.course.theme).content.materials.details;
-  const planned = new Map(clusters.map((cluster) => [
-    cluster.id,
-    planCluster(cluster, pools.get(cluster.id) ?? [], detailOwner, input.worldSeed, input.quality),
-  ]));
-  return flattenClusters(clusters, planned).slice(0, cap);
+  // Later groves cannot affect the cluster-first prefix. All groves still
+  // participate in nearest-cluster ownership before we apply the quality cap.
+  const output: HabitatCompositionPlacement[] = [];
+  for (const cluster of clusters) {
+    const members = planCluster(cluster, pools.get(cluster.id) ?? [], detailOwner, input.worldSeed, input.quality);
+    for (const placement of members) {
+      output.push({ ...placement, rank: output.length });
+      if (output.length === cap) return output;
+    }
+  }
+  return output;
 }

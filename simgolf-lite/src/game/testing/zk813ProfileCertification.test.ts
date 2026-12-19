@@ -90,9 +90,9 @@ describe("ZK-813 headless profile certification", () => {
     expect(report.campaign.receipts).toEqual(EXPECTED_RECEIPTS);
     expect(report.longSession).toMatchObject({ days: 8, courses: expect.any(Number), weatherKinds: expect.any(Number) });
     expect(repeated).toEqual(report);
-    // ZK-775 adds the deterministic entrance, driveway, parking, and
-    // pedestrian-link graph to every fresh course certificate.
-    expect(report.determinismHash).toBe("0f18ca6b");
+    // ZK-1708 changes the generated access routes and nearby starter
+    // planting. Legacy demand, shot physics and receipts stay fixed.
+    expect(report.determinismHash).toBe("9446ebaf");
     expect(report.rows.every((row) => row.graduationHash.match(/^[0-9a-f]{8}$/))).toBe(true);
     expect(report.headlessGaps).toHaveLength(2);
     expect(report.headlessGaps.join(" ")).toContain("real Player Pro");

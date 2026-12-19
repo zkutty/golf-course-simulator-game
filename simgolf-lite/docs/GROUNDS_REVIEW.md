@@ -63,3 +63,91 @@ git diff --check
 ```
 
 The focused tests live in `game/editor`, `game/models/buildingRemoval.test.ts`, `game/property`, `game/render` and `ui/renderer/scenes/propGround.test.ts` under `src`. The local recording bundle is separate from the game. Promote this commit after the fairway tree commit.
+
+## Clubhouse access and parking at 1×
+
+The comparison uses the same Stone Meadows 18-hole save, camera and entrance coordinates on `c241ad01` and the revised branch. The previous static parking pad made the drive hard to follow. The Parkland gravel starter lot now has a clear aisle, wheel stops, an opening in the kerb and a paved walk to the clubhouse steps. A gate, lamps and sign identify the entrance. Low planting yields to edited turf, buildings and obstacles. That first pass (`a2160f17`) covered the Parkland gravel starter. The follow-up below extends it to all three themes and five finishes.
+
+New layouts prefer a central approach on unoccupied ground. Across 256 generated starts the drive connected in every case, with no drive crossing the walk. In 248 cases the walk met the steps squarely. One Desert start had natural waste ground at the required doorstep. On the 18-hole study layout a fresh survey put the gate at (107,35) and parking at (105,61). All 27 drive cells and 11 walk cells were rough. Loading an existing save preserves its positions, including any old conflict with a subsequently painted hole. The new survey applies when creating a course or planning a reconnection.
+
+A small fleet illustrates a subset of tee bookings. Each represented party has one bay. Cars brake, steer in, and wait until the group finishes before reversing, stopping to change gear and leaving. Through traffic waits for departures to clear. The live clock controls both cars and golfers. Reduced motion shows parked vehicles. The art and timetable have no effect on fees, access capacity, group starts, scoring or pace rules.
+
+### Browser observations
+
+Chromium, High graphics, 1360 × 840, 1×. Frame intervals are from the Pixi ticker in separate runs with video recording off. The reviewed layout uses a straight approach from the east. A fixture supplied a completed-group timestamp to exercise a departure in the short recording. The automatic layout used the unmodified busy tee sheet. Each sample began with 28 golfers.
+
+| Scene | Seconds | Golfers at end | Mean FPS | 95th percentile frame | Longest frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Automatically placed entrance | 12.5 | 36 | 59.9 | 24.5 ms | 44.8 ms |
+| Arrival and departure on reviewed layout | 19.7 | 40 | 60.0 | 21.6 ms | 41.8 ms |
+| Watch first group, first second | 1 | 28 | 59.9 | 25.2 ms | 31.4 ms |
+| Watch first group, subsequent play | 28 | 32 | 60.0 | 22.5 ms | 38.9 ms |
+
+No sampled interval exceeded 50 ms. The original integration moved the car 0.676 tiles in one frame at the driveway joint. Accounting for the distance from the rear axle to the vehicle centre reduced the maximum to 0.035 tiles in the final unrecorded run. Pickup tests sample the turn at 120 Hz in both directions and all four orientations, with adjacent stalls occupied. The follow-camera check observed all ten swing poses, 757 distinct airborne positions in 757 samples and one four-player admission. These measurements describe this local scene and machine.
+
+## All themes, upgraded parking and placed objects · 18 December 2026
+
+The [ZK-1708](https://linear.app/zkutty/issue/ZK-1708) follow-up compares the same camera and coordinates against `a2160f17`. The local gallery `CourseCraft-art-review.html` contains 243 pairs. Use the selectors or arrow keys to check the following groups.
+
+| Group | Coverage | What changed |
+| --- | --- | --- |
+| Arrival | 10 views per theme | Grass and dirt have wheel tracks, gravel has a broken surface, asphalt has striped stalls and pavers have staggered joints. Road and lot finishes can differ. Watch the kerb opening, reserved walk, gate, works barrier and closed entrance. |
+| Property | 29 facilities per theme | Seven empty pads gained buildings. Terraces, awnings, pools, practice targets, posts, screening and ground shadows give facilities a purpose and scale. Survey mode shows operational links. The shuttle is stationary. Main and overflow lots retain their own parked cars. |
+| Course objects and planting | 14 general objects and 16 named plantings per theme | Check soil or gravel at the base, cast shadows, fence ends, contact under wheels, crossing planks and the distinction between a specimen plant and a fountain. |
+| Course buildings | Clubhouse and three tiers each of the shop, rental and snack buildings per theme | Compare the sill, foundation, apron and shadow against the terrain. Rotation checks cover all four camera headings. |
+| Earlier saves | Six views from three disposable study files | An 18-hole Stone Meadows save, a built nine and a legacy grading variant cover existing entrances, rerouting and previously placed objects. Originals stayed untouched. |
+
+The isolated object plots use the game renderer with controlled placements. They include combinations the current editor would reject. Imported plants can reuse local equivalents. Some buildings share roof designs and a group of homes still sorts as one parcel. The old clubhouse sprite can show a thin fringe at very high zoom. Check separately sorted homes and native artwork for imported plants in the next art pass.
+
+### Repairing an entrance on a saved course
+
+The 18-hole save put a working tier-three lot over a green and bunker. Loading it now leaves the saved position and economics alone, cuts the pavement back at the playing surface and stops moving cars on that route. Lots without a saved drive retain stationary vehicles. Ordinary Desert sand can carry a road. Authored bunkers are protected.
+
+Open **Operate → Property → Club campus** and review the proposed route and cost. **Reconnect entrance** moves the paid components only after confirmation. In the browser check the lot moved from (107, 73) to (105, 61) for $0. Tier three, 72 parking spaces and effective arrival capacity of 63 were preserved. The old green and bunker reappeared without repainting or regrading. Missing components still cost their replacement price. This action requires a routed entrance and a valid replacement site.
+
+### Checks on the revised build
+
+* Each theme went through gravel/gravel, gravel/asphalt, asphalt/asphalt, asphalt/paver and paver/paver in road/lot order. All 15 cases retained access and usable stalls after construction, save and reload. Grass and dirt are additional controlled render cases.
+* Placement and removal checks covered 17 ordinary objects and shops, 16 named plantings and 340 crossing cases. All 29 property types cleared without changing the grade. Occupied houses and condos required buyback. The existing shop pad and repair rules above still apply.
+* The separate 1× capture (`Arrival-at-1x.mp4`, 25 fps) uses a controlled tee sheet and a seeded completion to show a pickup arriving and a sedan leaving together. Performance measurements below came from unrecorded local Chromium runs on the 18-hole fixture with 28 to 40 golfers, high detail, 1360 × 840, zoom 1.48 and about 17 seconds per theme.
+
+| Theme and lot | Mean FPS | 95th percentile frame interval | Longest interval |
+| --- | ---: | ---: | ---: |
+| Parkland gravel | 59.93 | 24.3 ms | 38.4 ms |
+| Links asphalt | 59.96 | 21.0 ms | 42.1 ms |
+| Desert pavers | 60.05 | 19.3 ms | 36.2 ms |
+
+No sampled interval exceeded 50 ms. Each moving car advanced at most 0.035 tiles between samples. These are short measurements on one machine. Property art loads with the existing course scenes. Production startup transfer was 1,295,423 Brotli bytes against the unchanged 1,310,720-byte limit.
+
+## Native planting and course buildings · 18 December 2026
+
+Compare against `40a408df`. The clearest difference appears on an untouched Links course. In the earlier build a band of enlarged grass marks sat on dark green discs behind the trees. The game also used the same rounded silhouette for every bush on Low. On Desert, the round discs showed through the sand-coloured landscape and planting pots still held clipped topiary.
+
+* **Links** uses wind-shaped pines and hawthorn, gorse, heather, salt shrubs, fescue, dune grass and marram. An exposed stand has different crown heights, with low plants beneath it. Small tips add colour to heather, gorse and hawthorn outside winter and drought.
+* **Desert** uses distinct mesquite, palo verde, palm, saguaro, agave, creosote, barrel cactus, prickly pear and dry grass silhouettes. Looser gravel and sparse ground cover surround plants. Yucca and straw-coloured grasses edge buildings and approaches.
+* **Ground and movement** use the same projected root for trunks, shadows and tree inspection. Ground texture follows slope and is shared between nearby plants. Removing the last plant clears it. It yields to maintained surfaces, buildings, paths, driveways, walks and decorations. Wind still uses the existing animation settings. These changes do not add obstacles, change the lie or alter care prices.
+* **Low graphics** uses 26 individual pixel silhouettes drawn on demand, including the nine Parkland forms. The optional natural atlas stays unloaded on Low. The [bed and planter guide](flower-bed-art.md) describes seasonal colour, flowering and drought. The Nature menu, placement preview and installed plants share the new planter and bed art.
+* **Buildings** now sort grouped homes, condos and cottages individually so a walker can pass between them. Shadows stay at ground level. The shared path follows the gap between rows and entrances have their own steps. Rooflines, shaded porches and planted edges distinguish the sites. A test found an overhanging plot border. The final version moves the roots inward and checks all three themes in four rotations.
+
+### Repeat the visual review
+
+The local gallery `CourseCraft-foliage.html` has 147 before-and-after pairs. Each theme includes two views from a new sandbox course with seed 424242, identical controlled stands, an ordered planting row, every wild and catalogue plant at High and Low, and 13 property views. The generated views use the densest interior stand. The isolated plots use matching seeds, positions, grades and camera settings. Existing Parkland High views serve as a control. The gallery uses the browser renderer and loads offline.
+
+For motion, `Foliage-at-1x.mp4` shows consecutive Links and Desert comparisons at 25 fps. Both sides use disposable copies of the same 18-hole study course, with 29 extra plants around the entrance and a seeded departure. The time marker is the switch to 1×. Measure gameplay separately with recording off. At 1360 × 840, High detail, zoom 1.20 and 28 to 40 golfers, about 15 seconds per theme gave the following results.
+
+| Theme | Mean FPS | 95th percentile interval | Longest interval |
+| --- | ---: | ---: | ---: |
+| Links | 60.05 | 20.0 ms | 36.5 ms |
+| Desert | 60.02 | 18.9 ms | 36.9 ms |
+| Parkland | 60.01 | 18.6 ms | 35.7 ms |
+
+No interval exceeded 50 ms in those samples. These short runs measure steady play around the entrance. They do not establish worst-case performance while bulk editing. Named imported trees and shrubs still use local equivalents when their own frames are absent. The shared lighting and artwork retain some repetition in very dense stands. A future terrain pass should examine the broad exposed rough and angular grade transitions beyond these planted areas.
+
+## Rough, slopes and imported species · 18 December 2026
+
+Compare against `eb3d95a4`. The local gallery `CourseCraft-terrain.html` contains 39 matched views. Start with **Desert → Hillside**. The bright staircase across the bunker came from a missing strip of the unowned-land tint. The darker steps elsewhere were double coverage. Independently raised diamonds left gaps or overlapped. The overlay now shares projected corners across each pair of cells, including the selected parcel and survey strokes. Ownership, tint strengths, playable elevations and collision are unchanged.
+
+* For wild terrain, create sandbox courses with seed 424242. Center the view on Desert (184.5, 93.5), Links (83.5, 105.5) and Parkland (29.5, 71.5). Check at 1.27× and 0.72× zoom. The gallery also shows an artificial hill with deep rough, rough, striped fairway, a bunker and water. Parkland is the grass reference.
+* In Medium and High with standard colors and patterns off, Links has wind-bent stems and more exposed seed heads. Desert has shorter straw and olive fans with open ground between clumps. One textured mesh covers both cuts. Roots come from the actual grass cells, so a path's backing does not get seeded. Low retains its cheaper terrain material. All tiers get the parcel fix. Check all four bearings for clipped tips and seams.
+* In Design, compare an imported oak and white pine on Desert. Previously both could appear as saguaros. Named imported trees, shrubs and specimen ornaments now use the illustrated species in the palette, placement ghost and planted view. The import plots are controlled arrangements of all non-native catalogue choices. They include beds and planters for context. Generic trees with no saved species still use the local selection rules. No migration, pricing or horticultural rules changed.
+* `Terrain-at-1x.mp4` compares the same 18-hole Stone Meadows study save at the entrance, first Links then Desert. It uses separate 25 fps recordings aligned to the switch to 1×. The Pixi ticker averaged 59.55 fps and 60.02 fps on the revised build over roughly 13 seconds each. Peak gaps were 44.8 and 39.0 ms. These are short playback checks with capture running. See [live edit measurements](LIVE_EDIT_PERFORMANCE.md) for the slower cases.

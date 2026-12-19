@@ -118,9 +118,6 @@ export default defineConfig({
           // Cache the shared English dictionary independently of simulation
           // releases. It remains part of the measured critical transfer.
           if (id.endsWith("/src/i18n/catalog.ts") || id.endsWith("/src/i18n/generatedCatalog.ts")) return "messages";
-          // Property overlays are a stable scene system and include the
-          // arrival graph renderer; keep them cacheable across game updates.
-          if (id.endsWith("/src/ui/renderer/scenes/propertyAssetsScene.ts")) return "property-assets";
           // Engineered multi-tile site planning is shared by setup, reducer,
           // save, and deferred rendering. Keep that stable contract in one
           // cacheable chunk instead of regressing the delivery-budgeted entry.

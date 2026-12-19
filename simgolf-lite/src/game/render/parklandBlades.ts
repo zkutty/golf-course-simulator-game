@@ -1,5 +1,5 @@
 import { worldToIso, type IsoRotation } from "./iso";
-import type { Point, Terrain } from "../models/types";
+import type { LandTheme, Point, Terrain } from "../models/types";
 
 // A frame holds a diamond of roots plus headroom for blades at its far edge.
 // Rotate the roots with the course, then grow the blades in screen space.
@@ -8,7 +8,10 @@ const GRID = 8, VARIANTS = GRID * GRID / 2;
 export const BLADE_WIDTH = W * GRID * SCALE;
 export const BLADE_HEIGHT = H * GRID * SCALE;
 
-export function buildBladeAtlas(rotation: IsoRotation) {
+export function buildBladeAtlas(rotation: IsoRotation, theme: LandTheme = "parkland") {
+  // Coastal seed stems lean together. Desert bunchgrass leaves more bare
+  // mineral ground between shorter, splayed fans.
+  const coastal = theme === "links", arid = theme === "desert";
   const pixels = new Uint8Array(BLADE_WIDTH * BLADE_HEIGHT * 4);
   let state = 378239;
   const rand = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -24,23 +27,26 @@ export function buildBladeAtlas(rotation: IsoRotation) {
       pixels[i + 2] = (rgb & 255) * opacity + pixels[i + 2] * keep;
       pixels[i + 3] = 255 * opacity + pixels[i + 3] * keep;
     }
-    const tufts = (deep ? 88 : 72) + Math.floor(rand() * 16);
+    const density = arid ? (deep ? 52 : 33) : coastal ? (deep ? 85 : 62) : (deep ? 88 : 72);
+    const dark = arid ? (deep ? 0x49391e : 0x514724)
+      : coastal ? (deep ? 0x343519 : 0x243f24) : deep ? 0x153e20 : 0x254e23;
+    const light = arid ? (deep ? 0xc5a655 : 0xbfaf65)
+      : coastal ? (deep ? 0xb39544 : 0x9eae58) : deep ? 0x789d45 : 0x94b84f;
+    const tufts = density + Math.floor(rand() * 16);
     for (let j = 0; j < tufts; j++) {
       const root = worldToIso(rand() - .5, rand() - .5, 0, rotation);
       const tall = rand() < (deep ? .49 : .33);
-      const height = (tall ? 5.6 : 2.4) + rand() * (deep ? 4.0 : 2.9);
-      const wind = .27 + (rand() - .5) * .64;
+      const height = ((tall ? 5.6 : 2.4) + rand() * (deep ? 4.0 : 2.9)) * (arid ? .74 : 1);
+      const wind = (coastal ? .46 : arid ? .13 : .27) + (rand() - .5) * .64;
       const shade = (tall ? .43 : .20) + .28 * rand();
       const count = 2 + Math.floor(rand() * 4);
-      const dark = deep ? 0x153e20 : 0x254e23;
-      const light = deep ? 0x789d45 : 0x94b84f;
       for (let k = 0; k < count; k++) {
         const spread = (k + rand()) / count - .5;
         const x = root.x + spread * 5.3, y = root.y + rand() * 1.5 - .75;
         const h = Math.round(height * SCALE * (.58 + .42 * rand()));
-        const bend = wind + spread * .88;
+        const bend = wind + spread * (arid ? 1.45 : coastal ? .64 : .88);
         const lit = rand() < .69;
-        const seed = tall && lit && rand() < (deep ? .065 : .024);
+        const seed = tall && lit && rand() < (coastal ? (deep ? .18 : .08) : deep ? .065 : .024);
         ink(x + 1, y, dark, shade * .28);
         for (let row = 0; row < h; row++) {
           const t = row / h;

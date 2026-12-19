@@ -1,6 +1,8 @@
 import { PracticeGolferInspector, type PracticeGolferDetail } from "./playerPro/PracticeGolferInspector";
 import { pickPracticeGolfer, type PracticeGallery } from "./playerPro/practiceGallery";
 import type { RegularGolfer } from "../game/livingClub/types";
+import { nativeCrownScale, fallbackFoliage } from "./renderer/scenes/nativeFoliage";
+import { trunkAnchor } from "./renderer/scenes/plantingArt";
 import type { GreenTreeHighlight } from "./greenTreeReviewModel";
 import { indexPaintPreview } from "../game/render/parklandSightlines";
 import type { PlacementContext, PlacementReceipt } from "../game/render/placementFeedback";
@@ -127,7 +129,7 @@ import {
   classifyBunkerVisualType,
 } from "../game/render/bunkerShapes";
 import { createLandformLightingCache, macroLandformTiles } from "../game/render/macroLandform";
-import { buildMacroLandformMeshData } from "../game/render/macroLandformMesh";
+import { createMacroLandformMeshCache } from "../game/render/macroLandformMesh";
 import { buildLandformLevels } from "../game/render/landformGeometry";
 import { isMaintained } from "../game/render/materialFields";
 import type { TerrainPresentationDiagnostics } from "../game/render/terrainPresentationPolicy";
@@ -203,7 +205,8 @@ import type { HoleMarkersSceneSystem } from "./renderer/scenes/holeMarkersScene"
 import type { OverlaysDiagnosticsSceneSystem } from "./renderer/scenes/overlaysDiagnosticsScene";
 import { createEstateSurveySceneSystem } from "./renderer/scenes/estateSurveyScene";
 import { routeDestinationHierarchy } from "./renderer/scenes/routeDestinationHierarchy";
-import { createPropertyAssetsSceneSystem } from "./renderer/scenes/propertyAssetsScene";
+import type { ParkingClock } from "./renderer/scenes/parkingVisits";
+import type { PropertyAssetsSceneSystem } from "./renderer/scenes/propertyAssetsScene";
 import { createSurfaceEditorSceneSystem } from "./renderer/scenes/surfaceEditorScene";
 import type { MobilityEntitiesSceneSystem } from "./renderer/scenes/mobilityEntitiesScene";
 import type { LiveEntitiesSceneSystem, LiveEntityPopulation } from "./renderer/scenes/liveEntitiesScene";
@@ -593,6 +596,7 @@ export interface PixiStageProps {
   showMarkers?: boolean;
   golfersRef?: React.RefObject<GolferRenderData[]>;
   readLivePopulation?: () => LiveEntityPopulation;
+  readParkingClock?: () => ParkingClock | null;
   liveActive?: boolean;
   onPickGolfer?: (id: number | null) => void;
   selectedGolferId?: number | null;
@@ -885,6 +889,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const habitatFieldSceneRef = useRef<HabitatFieldSceneSystem | null>(null);
   const playerProCollectionSceneRef = useRef<PlayerProCollectionSceneSystem | null>(null);
   const holeMarkersSceneRef = useRef<HoleMarkersSceneSystem | null>(null);
+  const parkingRef = useRef<PropertyAssetsSceneSystem | null>(null);
   const mobilityEntitiesSceneRef = useRef<MobilityEntitiesSceneSystem | null>(null);
   const liveEntitiesSceneRef = useRef<LiveEntitiesSceneSystem | null>(null);
   const overlaysDiagnosticsSceneRef = useRef<OverlaysDiagnosticsSceneSystem | null>(null);
@@ -1325,7 +1330,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
       surfaceHeightAt,
     }),
     propertyAssets: propertyAssetsRevisionDependencies({
+      surveyMode: props.surveyMode,
       course,
+      graphicsQuality: props.graphicsQuality,
       firstFairway: props.firstFairway,
       hasResortServicePressure,
       rotation,
@@ -1378,7 +1385,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     openingPreview: [props.openingMarker, props.openingTargets, rotation, surfaceHeightAt, atlasRevision, props.reducedMotion, props.graphicsQuality],
     estateSurvey: [
       props.firstFairway,
-      course.elevations,
+      surfaceHeightAt,
       course.estate,
       course.height,
       course.width,
@@ -2631,6 +2638,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     }
 
     const scenicProps = new PIXI.Container();
+    const scenicFoliage = fallbackFoliage();
+    scenicProps.once("destroyed", () => scenicFoliage.destroy());
     scenicProps.sortableChildren = true;
     scenicProps.eventMode = "none";
     const scenicTerrain: Terrain = scenicNaturalTerrain(model.theme);
@@ -2659,13 +2668,14 @@ export function PixiStage(requestedProps: PixiStageProps) {
           nearWater: false,
           climate: seasonalClimate,
         });
-      const texture = getPropFrame(model.theme, props.graphicsQuality, picked.variant.frame);
+      const texture = getPropFrame(model.theme, props.graphicsQuality, picked.variant.frame) ?? scenicFoliage.get(picked.variant.frame);
       const position = worldToIso(prop.x, prop.y, 0, rotation);
       if (texture) {
         const sprite = new PIXI.Sprite(texture);
-        sprite.anchor.set(picked.variant.anchor[0], picked.variant.anchor[1]);
+        const anchor = trunkAnchor(picked.variant.frame) ?? picked.variant.anchor;
+        sprite.anchor.set(anchor[0], anchor[1]);
         sprite.position.set(position.x, position.y);
-        const size = TILE_W * 0.58 * picked.scale;
+        const size = TILE_W * 0.58 * picked.scale * nativeCrownScale(picked.variant.frame);
         sprite.width = size * (seasonal?.scaleX ?? 1);
         sprite.height = size * texture.height / texture.width
           * (seasonal?.scaleY ?? 1);
@@ -3236,6 +3246,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   ]);
 
   const buildMacroLandformRaster = useMemo(createLandformLightingCache, []);
+  const projectMacroLandform = useMemo(createMacroLandformMeshCache, []);
   const buildWasteAreaField = useMemo(createWasteAreaFieldCache, []);
 
   // Connected landscape presentation. Gameplay remains whole-tile. The
@@ -4037,6 +4048,22 @@ export function PixiStage(requestedProps: PixiStageProps) {
       }
     }
 
+    // Use the actual cuts, never the rough backing beneath a path. One
+    // scene-owned atlas per bearing survives terrain edits and camera moves.
+    const grassTheme = course.theme;
+    if ((grassTheme === "desert" || grassTheme === "links") && props.colorVision === "standard" && !props.terrainPatterns) {
+      const grass = composableRuntime!.standingGrass(effectiveTiles, course.width, heightfield, rotation, grassTheme, () => {
+        const key = `blades:${grassTheme}:${rotation}`;
+        let texture = terrainScene.landscapeMaterialTextures.get(key);
+        if (!texture) {
+          texture = terrainScene.ownGeneratedTexture(composableRuntime!.createBladeTexture(rotation, grassTheme));
+          terrainScene.landscapeMaterialTextures.set(key, texture);
+        }
+        return texture;
+      });
+      if (grass) layer.addChild(grass);
+    }
+
     // Light the continuous turf backing below each organic pond. A square
     // hole in the lighting field would expose the original painted corners.
     // The masked water planes sit above this grade and below their banks.
@@ -4059,10 +4086,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       texture.source.style.scaleMode = "linear";
       return texture;
     };
-    const macroData = buildMacroLandformMeshData(course.width, course.height, project);
-    // Separate Buffer wrappers own their lifetimes; immutable typed data is
-    // shared just like the paired path relief below.
-    const macroGeometry = () => new PIXI.MeshGeometry(macroData);
+    const macroData = projectMacroLandform(heightfield, rotation);
     // The opaque narrow core is above turf boundary motifs. Restore the
     // existing macro relief field on that exact clipped geometry, without
     // shading the underlying turf twice or changing structure layer order.
@@ -4093,7 +4117,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       const texture = textureFromRgba(rgba);
       if (!texture) return null;
       generatedMacroTextures.push(terrainScene.ownGeneratedTexture(texture));
-      const mesh = new PIXI.Mesh({ geometry: macroGeometry(), texture });
+      const mesh = composableRuntime!.groundMesh(macroData, texture, role);
       mesh.eventMode = "none";
       mesh.label = `macro-landform-${role}`;
       mesh.blendMode = blendMode;
@@ -4137,19 +4161,14 @@ export function PixiStage(requestedProps: PixiStageProps) {
     if (composableActive) {
       parklandComposableDiagnosticsRef.current = composableTrace.diagnostics(0);
     }
-    const alphaMaximum = (raster: Uint8ClampedArray) => {
-      let maximum = 0;
-      for (let offset = 3; offset < raster.length; offset += 4) maximum = Math.max(maximum, raster[offset]);
-      return maximum;
-    };
     landformDepthDiagnosticsRef.current = {
       active: generatedMacroTextures.length === 2 || hazardDepthDiagnostics.length > 0,
       quality,
       macro: {
         active: generatedMacroTextures.length === 2,
         maximumGrade: macroRaster.maximumGrade,
-        maximumShadowAlpha: alphaMaximum(macroRaster.shadow),
-        maximumHighlightAlpha: alphaMaximum(macroRaster.highlight),
+        maximumShadowAlpha: macroRaster.maximumShadowAlpha,
+        maximumHighlightAlpha: macroRaster.maximumHighlightAlpha,
       },
       shoulderLevels: [],
       shoulderFaces: 0,
@@ -4179,6 +4198,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   }, [
     atlasContext,
     buildMacroLandformRaster,
+    projectMacroLandform,
     buildWasteAreaField,
     appReady,
     atlasRevision,
@@ -4247,6 +4267,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       layers.terrainDecals,
       layers.objects,
     );
+    const propertyAssets = deferredWorldScenes.createPropertyAssetsSceneSystem(layers.objects);
     const mobilityEntities = deferredWorldScenes.createMobilityEntitiesSceneSystem(layers.objects);
     const liveEntities = deferredWorldScenes.createLiveEntitiesSceneSystem({
       objects: layers.objects,
@@ -4291,7 +4312,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       // the legacy estate -> natural -> authored-decoration compositing order.
       naturalProps,
       habitatField,
-      createPropertyAssetsSceneSystem(layers.objects),
+      propertyAssets,
     ]);
     const host = {
       sync: (snapshot: RenderSnapshot) => composition.sync(systems, snapshot),
@@ -4302,6 +4323,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     habitatFieldSceneRef.current = habitatField;
     playerProCollectionSceneRef.current = playerProCollection;
     holeMarkersSceneRef.current = holeMarkers;
+    parkingRef.current = propertyAssets;
     mobilityEntitiesSceneRef.current = mobilityEntities;
     liveEntitiesSceneRef.current = liveEntities;
     overlaysDiagnosticsSceneRef.current = overlaysDiagnostics;
@@ -4314,6 +4336,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       if (habitatFieldSceneRef.current === habitatField) habitatFieldSceneRef.current = null;
       if (playerProCollectionSceneRef.current === playerProCollection) playerProCollectionSceneRef.current = null;
       if (holeMarkersSceneRef.current === holeMarkers) holeMarkersSceneRef.current = null;
+      if (parkingRef.current === propertyAssets) parkingRef.current = null;
       if (mobilityEntitiesSceneRef.current === mobilityEntities) mobilityEntitiesSceneRef.current = null;
       if (liveEntitiesSceneRef.current === liveEntities) liveEntitiesSceneRef.current = null;
       if (overlaysDiagnosticsSceneRef.current === overlaysDiagnostics) overlaysDiagnosticsSceneRef.current = null;
@@ -4364,7 +4387,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   // ---------------------------------------------------------------------
 
   const { ambienceFx: tickerAmbienceFx, animationsEnabled: tickerAnimationsEnabled, colorVision: tickerColorVision, decorationRotation: tickerDecorationRotation, decorationSpan: tickerDecorationSpan, followSelected: tickerFollowSelected, graphicsQuality: tickerGraphicsQuality, onFrameTime: tickerOnFrameTime, playerShotPreview: tickerPlayerShotPreview, reducedMotion: tickerReducedMotion, sculptRadius: tickerSculptRadius, seasonalVisualState: tickerSeasonalVisualState, selectedDecorationKind: tickerSelectedDecorationKind, selectedGolferId: tickerSelectedGolferId, showGolfers: tickerShowGolfers, treeSway: tickerTreeSway, waterAnimation: tickerWaterAnimation } = props;
-  const { selectedBuildingType, decorationAction, readLivePopulation: tickerReadLivePopulation } = props;
+  const { selectedBuildingType, decorationAction, readLivePopulation: tickerReadLivePopulation, readParkingClock: tickerReadParkingClock } = props;
 
   useEffect(() => {
     if (!appReady) return;
@@ -4564,6 +4587,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
         cullT = worldCull.pivot.y - halfH - margin;
         cullB = worldCull.pivot.y + halfH + margin;
       }
+      parkingRef.current?.tickParking(tickerReadParkingClock?.() ?? null, Boolean(tickerAnimationsEnabled && !tickerReducedMotion),
+        cullL, cullR, cullT, cullB);
       liveEntities?.tickEntities({
         viewportWidth: app.screen.width, viewportHeight: app.screen.height,
         nowMs,
@@ -4611,7 +4636,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     return () => {
       app.ticker?.remove(tick);
     };
-  }, [controlledPlay, watchingPlay, onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, props.animateFollow, tickerShowGolfers, tickerReadLivePopulation, tickerOnFrameTime, gallery, tracking, watchingGuest, props.practiceStaff, props.practicePeople, props.practiceClock, props.practicePaused, t, viewportCamera, playerShotPlaybackRef, playerShotFirstPaintRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
+  }, [tickerReadParkingClock, controlledPlay, watchingPlay, onCommitTerrainStroke, onPreviewTerrainStroke, props.firstFairway, props.placement, props.placementReceipt, props.reviewedTree, appReady, wizardStep, holes, activeHoleIndex, draftTee, draftGreen, worldPointToScreen, golfersRef, liveActive, course, effectiveTiles, rotation, editorMode, selectedTerrain, terrainStrokePreview, clickSplineDraft, clickSplineHover, tickerColorVision, tickerGraphicsQuality, tickerReducedMotion, tickerSeasonalVisualState, tickerSculptRadius, selectedBuildingType, tickerSelectedDecorationKind, decorationAction, tickerDecorationRotation, tickerDecorationSpan, tickerAnimationsEnabled, tickerAmbienceFx, tickerWaterAnimation, tickerTreeSway, props.flagColor, tickerSelectedGolferId, tickerFollowSelected, props.animateFollow, tickerShowGolfers, tickerReadLivePopulation, tickerOnFrameTime, gallery, tracking, watchingGuest, props.practiceStaff, props.practicePeople, props.practiceClock, props.practicePaused, t, viewportCamera, playerShotPlaybackRef, playerShotFirstPaintRef, tickerPlayerShotPreview, clampCenter, surfaceHeightAt, visualHeightfield]);
 
   useEffect(() => {
     const app = appRef.current;

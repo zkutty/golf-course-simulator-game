@@ -1,6 +1,10 @@
 import type { indexGolferOcclusion } from "../../../game/render/golferOcclusion";
-import { drawFlowerBed, flowerBedArt, type BedArt } from "../../../game/render/flowerBedArt";
+import { fallbackFoliage } from "./nativeFoliage";
+import { plantedDecor, plantingTextures } from "./plantedDecor";
+import type { BedArt } from "../../../game/render/flowerBedArt";
 import { decorationLift, propGround } from "./propGround";
+import { buildingArtPosition, drawBuildingFooting } from "./buildingFooting";
+import { drawCactus, importedCactus, importedPlantArt, specimenFrame, trunkAnchor } from "./plantingArt";
 import { drawCrossing } from "./timberCrossing";
 import * as PIXI from "pixi.js";
 import { getBiomeDefinition } from "../../../game/models/biomes";
@@ -10,19 +14,10 @@ import {
   decorationVisual,
 } from "../../../game/models/decorations";
 import type { LandTheme } from "../../../game/models/types";
-import {
-  plantDefinition,
-  resolvedDecorationPlantId,
-} from "../../../game/models/plantRegistry";
-import { isWaterHazard } from "../../../game/models/terrainRules";
 import { TILE_H, TILE_W } from "../../../game/render/iso";
-import { frontCorner, placeObject } from "../../../game/render/objectPlacement";
+import { placeObject } from "../../../game/render/objectPlacement";
 import { buildingSitePresentation } from "../../../game/render/buildingSitePresentation";
-import {
-  seasonalDecorationPlantForm,
-  seasonalPlantClimate,
-  seasonalPlantPresentation,
-} from "../../../game/render/seasonalPlants";
+import { seasonalPlantClimate } from "../../../game/render/seasonalPlants";
 import { getPropFrame, type AtlasFrame } from "../../../render/atlas";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
@@ -74,18 +69,6 @@ export function createStableSceneDecalLayers(
   return { estateSurvey, naturalProps, structuresProps };
 }
 
-function createNativeBedTexture(art: BedArt): PIXI.Texture | null {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 96;
-  const context = canvas.getContext("2d");
-  if (!context) return null;
-  context.scale(2, 2);
-  drawFlowerBed(context, art);
-  return PIXI.Texture.from(canvas);
-}
-
 /** Owns static authored buildings, decorations, and decoration shadows. */
 export function createStructuresPropsSceneSystem(
   objects: PIXI.Container,
@@ -96,15 +79,8 @@ export function createStructuresPropsSceneSystem(
   const getAtlasTexture = dependencies.getAtlasTexture ?? getPropFrame;
   const createSprite = dependencies.createSprite ?? ((texture) => new PIXI.Sprite(texture));
   const createGraphics = dependencies.createGraphics ?? (() => new PIXI.Graphics());
-  // Four temperate stages and three coastal/arid stages. Share across all
-  // decorations and rebuilds without touching the global atlas or its lifetime.
-  const bedTextures = new Map<string, PIXI.Texture | null>();
-  const createBedTexture = dependencies.createBedTexture ?? createNativeBedTexture;
-  function bedTexture(art: BedArt) {
-    const key = art.plant + "/" + art.stage;
-    if (!bedTextures.has(key)) bedTextures.set(key, createBedTexture(art));
-    return bedTextures.get(key);
-  }
+  const foliage = fallbackFoliage();
+  const textures = plantingTextures(dependencies.createBedTexture);
   let entries: StructuresPropsEntry[] = [];
   let rebuilds = 0;
   let lastFollowFrame: number | undefined;
@@ -133,8 +109,9 @@ export function createStructuresPropsSceneSystem(
       const firstFairway = snapshot.firstFairway && theme === "parkland";
       for (const building of course.buildings ?? []) {
         const spec = buildingSpec(building);
-        const texture = getAtlasTexture(theme, snapshot.graphicsQuality, buildingVisualFrame(building, theme))
-          ?? getAtlasTexture(theme, snapshot.graphicsQuality, buildingVisualFrame({ ...building, tier: 1 }, theme))
+        const authored = getAtlasTexture(theme, snapshot.graphicsQuality, buildingVisualFrame(building, theme))
+          ?? getAtlasTexture(theme, snapshot.graphicsQuality, buildingVisualFrame({ ...building, tier: 1 }, theme));
+        const texture = authored
           ?? getAtlasTexture(theme, snapshot.graphicsQuality, spec.frame as AtlasFrame)
           ?? getAtlasTexture(theme, snapshot.graphicsQuality, "clubhouse");
         if (!texture) continue;
@@ -145,7 +122,8 @@ export function createStructuresPropsSceneSystem(
         entries.push({ sprite, shadow, foundation });
         sprite.label = `structure-prop:building:${building.id}`;
         sprite.anchor.set(0.5, 1);
-        sprite.position.set(presentation.anchor.x, presentation.anchor.y);
+        const art = authored ? buildingArtPosition(building.type, presentation.anchor) : presentation.anchor;
+        sprite.position.set(art.x, art.y);
         sprite.width = spec.w * TILE_W;
         sprite.height = (sprite.width * texture.height) / texture.width;
         sprite.zIndex = presentation.zIndex;
@@ -190,39 +168,17 @@ export function createStructuresPropsSceneSystem(
           foundation.stroke({ color: edge.kind === "fill" ? presentation.palette.edge : 0x4f463d, width: Math.min(4, 1 + edge.magnitude / 2), alpha: 0.9 });
         }
         ground.entrance(foundation, building, presentation.supportElevation);
+        if (authored) drawBuildingFooting(foundation, building.type, theme, art, snapshot.graphicsQuality === "low");
         foundation.eventMode = "none";
         terrainDecals.addChild(foundation);
         objects.addChild(sprite);
       }
 
       const seasonalClimate = seasonalPlantClimate(snapshot.seasonalVisualState);
-      const terrainNearWater = (x: number, y: number) => {
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-          const tx = x + dx;
-          const ty = y + dy;
-          if (tx < 0 || ty < 0 || tx >= course.width || ty >= course.height) continue;
-          if (isWaterHazard(snapshot.effectiveTiles[ty * course.width + tx])) return true;
-        }
-        return false;
-      };
       for (const decoration of course.decorations ?? []) {
         const visual = decorationVisual(decoration, theme);
-        const plantId = resolvedDecorationPlantId(course.theme, decoration);
-        const plant = plantId ? plantDefinition(plantId) : undefined;
-        const seasonal = plant
-          ? seasonalPlantPresentation({
-            identity: plant.id,
-            profile: plant.seasonalProfile,
-            form: seasonalDecorationPlantForm(decoration.kind, plant.seasonalProfile),
-            x: decoration.x,
-            y: decoration.y,
-            cultivated: decoration.origin === "player",
-            elevation: course.elevations[decoration.y * course.width + decoration.x] ?? 0,
-            nearWater: terrainNearWater(decoration.x, decoration.y),
-            ecologicalFit: plant.ecologicalFit[theme],
-            climate: seasonalClimate,
-          })
-          : null;
+        const planting = plantedDecor(course, snapshot.effectiveTiles, decoration, seasonalClimate);
+        const seasonal = planting?.seasonal;
         const tiles = decorationTiles(decoration);
         const xs = tiles.map((tile) => tile.x);
         const ys = tiles.map((tile) => tile.y);
@@ -236,7 +192,7 @@ export function createStructuresPropsSceneSystem(
           const shadow = entry.shadow = createGraphics();
           deck.eventMode = shadow.eventMode = "none";
           ground.banks(shadow, tiles, decoration.kind === "boardwalk");
-          drawCrossing(deck, decoration.kind, footprint, snapshot.rotation, snapshot.surfaceHeightAt, shadow);
+          drawCrossing(deck, decoration.kind, footprint, snapshot.rotation, snapshot.surfaceHeightAt, theme, shadow);
           objects.addChild(deck);
           terrainDecals.addChild(shadow);
           continue;
@@ -254,40 +210,56 @@ export function createStructuresPropsSceneSystem(
             continue;
           }
         }
-        const art = decoration.kind === "flower_bed"
-          ? flowerBedArt(decoration.plantId, seasonalClimate, seasonal?.bloomAccent ?? 0)
-          : undefined;
-        const texture = (art && bedTexture(art))
-          ?? getAtlasTexture(course.theme, snapshot.graphicsQuality, visual.frame as AtlasFrame);
-        if (!texture) continue;
-        const anchor = frontCorner(footprint, snapshot.rotation);
         const placement = placeObject(
           footprint,
-          snapshot.surfaceHeightAt(anchor.x, anchor.y),
+          snapshot.surfaceHeightAt(decoration.x + .5, decoration.y + .5),
           snapshot.rotation,
         );
+        const centre = {x:placement.position.x, y:placement.position.y - TILE_H/2};
+        const imported = importedPlantArt(theme, decoration);
+        const painted = imported && foliage.get(imported.frame);
+        if (!painted && importedCactus(decoration, theme)) {
+          const cactus = createGraphics(), shade = createGraphics();
+          entries.push({sprite:cactus, shadow:shade, foundation:null});
+          drawCactus(cactus, centre, decoration.rotation % 2 === 1);
+          cactus.zIndex = placement.zIndex + .05;
+          cactus.eventMode = shade.eventMode = "none";
+          ground.furnish(shade,decoration,{x:0,y:0});
+          shade.ellipse(centre.x+3,centre.y+1,12,4);
+          shade.fill({color:0x1c291f,alpha:.36});
+          objects.addChild(cactus);
+          terrainDecals.addChild(shade);
+          continue;
+        }
+        const art = planting?.art;
+        const specimen = painted ? imported.frame : specimenFrame(decoration, theme);
+        const texture = painted ?? (art && textures.get(art))
+          ?? getAtlasTexture(course.theme, snapshot.graphicsQuality, specimen ?? visual.frame as AtlasFrame)
+          ?? (specimen && foliage.get(specimen));
+        if (!texture) continue;
         const sprite = createSprite(texture);
         const entry: StructuresPropsEntry = { sprite, shadow: null, foundation: null };
         entries.push(entry);
         const shadow = createGraphics();
         entry.shadow = shadow;
-        sprite.anchor.set(visual.anchor[0], visual.anchor[1]);
         const lift = decorationLift(decoration.kind);
-        sprite.position.set(placement.position.x, placement.position.y - lift);
-        const logicalWidth = TILE_W * visual.scale;
+        const anchor = specimen ? trunkAnchor(specimen) ?? visual.anchor : visual.anchor;
+        sprite.anchor.set(anchor[0], anchor[1]);
+        sprite.position.set(centre.x, specimen ? centre.y : placement.position.y - lift);
+        const logicalWidth = TILE_W * (specimen === "desert_tree_saguaro" ? .55 : visual.scale);
         sprite.width = logicalWidth * (seasonal?.scaleX ?? 1);
         sprite.height = logicalWidth * texture.height / texture.width * (seasonal?.scaleY ?? 1);
         sprite.label = `structure-prop:decoration:${decoration.kind}`;
         sprite.tint = seasonal?.tint ?? 0xffffff;
         sprite.alpha = seasonal?.alpha ?? 1;
-        if ((decoration.rotation + snapshot.rotation) % 2 === 1) sprite.scale.x *= -1;
+        if (decoration.rotation % 2 === 1) sprite.scale.x *= -1;
         sprite.zIndex = placement.zIndex + 0.05;
         sprite.eventMode = "none";
         objects.addChild(sprite);
 
         // The small furniture shadows follow the feet of the lifted billboards.
         const inset = decoration.kind === "lamp" ? lift + 3 : decoration.kind === "bench" ? lift + 5
-          : firstFairway && !lift ? 8 : TILE_H / 2 - 2;
+          : firstFairway && !lift && !specimen ? 8 : TILE_H / 2 - 2;
         const origin = { x: placement.position.x + 3, y: placement.position.y - inset };
         ground.furnish(shadow, decoration, origin);
         shadow.ellipse(
@@ -297,12 +269,8 @@ export function createStructuresPropsSceneSystem(
             * (seasonal?.shadowScale ?? 1),
           visual.shadow.radiusY * (seasonal?.shadowScale ?? 1),
         );
-        shadow.fill({ color: 0x000000, alpha: visual.shadow.alpha });
-        if (firstFairway) {
-          const radius = logicalWidth * (decoration.kind === "lamp" ? 0.1 : 0.31);
-          shadow.ellipse(-3, 1, radius, radius * 0.36);
-          shadow.fill({ color: 0x243025, alpha: 0.3 });
-        }
+        shadow.fill({ color: 0x1c291f, alpha: visual.shadow.alpha });
+        ground.contact(shadow, decoration, logicalWidth);
         shadow.position.set(origin.x, origin.y);
         shadow.eventMode = "none";
         terrainDecals.addChild(shadow);
@@ -320,8 +288,8 @@ export function createStructuresPropsSceneSystem(
     update: render,
     destroy() {
       clear();
-      for (const texture of bedTextures.values()) texture?.destroy(true);
-      bedTextures.clear();
+      textures.destroy();
+      foliage.destroy();
     },
     tick(coversGolfer, followNowMs) {
       const elapsed = coversGolfer && followNowMs != null && lastFollowFrame != null

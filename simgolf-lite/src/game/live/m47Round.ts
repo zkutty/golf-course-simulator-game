@@ -1,4 +1,5 @@
 import { isOwnedTile } from "../estate/estate";
+import { prepareRoundRules } from "../rules/penaltyAreas";
 import { isPlayableShotLie } from "../rules/shotEffects";
 import type { Course, PinRotation, Point, TeeSet } from "../models/types";
 import { scoreCourseHoles } from "../sim/holes";
@@ -99,6 +100,8 @@ export function buildStrategicGolferRound(args: {
   teeSet?: TeeSet;
   pinRotation?: PinRotation;
   rulesSnapshot?: ControlledRoundSnapshotV2;
+  /** Scoped to a single course edit. The resolved course includes tees and pins. */
+  editRules?: WeakMap<Course, ControlledRoundSnapshotV2>;
   startHole?: number;
   skipPreRoundPurchases?: boolean;
   weather?: PlayerRoundCourseSnapshot["weather"];
@@ -114,16 +117,22 @@ export function buildStrategicGolferRound(args: {
   const teeSet = args.teeSet ?? "member";
   const pinRotation = args.pinRotation ?? args.course.activePinRotation ?? "A";
   const course = courseForRoundSetup(args.course, teeSet, pinRotation);
+  const cachedRules = args.rulesSnapshot ? undefined : args.editRules?.get(course);
   const snapshot = liveCourseSnapshot({
     course,
     teeSet,
     pinRotation,
-    rulesSnapshot: args.rulesSnapshot,
+    rulesSnapshot: args.rulesSnapshot ?? cachedRules,
     weather: args.weather,
     drainageLevel: args.drainageLevel,
     modernShotModel: args.modernShotModel !== false,
     capabilities: args.capabilities,
   });
+  // A single planning call can evaluate hundreds of recovery candidates.
+  if (snapshot.rulesSnapshot && !cachedRules) {
+    snapshot.rulesSnapshot = prepareRoundRules(snapshot.rulesSnapshot);
+    if (!args.rulesSnapshot) args.editRules?.set(course, snapshot.rulesSnapshot);
+  }
   const practice = course.holes.length === 1 ? args.practice : undefined;
   const summary = practice ? { holes: [{ isComplete: true, isValid: true, par: practice.par }] }
     : manualStrategicRoundHoleSummary(args.course, course, teeSet, pinRotation) ?? scoreCourseHoles(course);

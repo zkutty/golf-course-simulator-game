@@ -1,7 +1,7 @@
-import { buildingEntrance, buildingFootprintSet } from "../models/buildings";
+import { buildingEntrance, buildingFootprintSet, buildingSpec } from "../models/buildings";
 import type { Building, Course, Point, Terrain } from "../models/types";
 import { decorationTiles } from "../models/siteOccupancy";
-import { isOwnedTile } from "../estate/estate";
+import { decodeTerrainBaseline, isOwnedTile } from "../estate/estate";
 import type { PropertyAsset, PropertyCourseState } from "./types";
 
 const ROAD_WIDTH = 8;
@@ -9,6 +9,9 @@ const ROAD_HEIGHT = 2;
 const PARKING_WIDTH = 6;
 const PARKING_HEIGHT = 5;
 const MAX_GRADE_STEP = 2;
+// An extra stretch up to one car park width plus a turn is preferable
+// to steering through a stall at the end of the driveway.
+const OFFSET_COST = PARKING_WIDTH + 3;
 
 export interface StarterArrivalPlan {
   gateway: Point;
@@ -75,7 +78,12 @@ function blockedSites(course: Course, planning = false): Set<number> {
     }
   }
   for (const asset of course.property?.assets ?? []) {
-    if (asset.kind === "road" || asset.kind === "parking") continue;
+    if ((asset.kind === "road" || asset.kind === "parking") && (!planning || asset.id === `property-${asset.kind}-starter`)) continue;
+    if (planning) {
+      asset.route?.points.forEach(mark);
+      asset.pedestrianRoute?.points.forEach(mark);
+      asset.stations?.forEach(mark);
+    }
     for (let y = asset.y; y < Math.min(course.height, asset.y + asset.height); y++) {
       for (let x = asset.x; x < Math.min(course.width, asset.x + asset.width); x++) blocked.add(y * course.width + x);
     }
@@ -151,12 +159,31 @@ function candidateParkingRects(clubhouse: Building): Array<{ x: number; y: numbe
   return candidates;
 }
 
+// Distance from the central cell (or central pair) of this lot edge.
+// A perpendicular approach there opens into an aisle rather than a stall.
+function edgeOffset(p: Point, lot: Point) {
+  const x = p.x - lot.x, y = p.y - lot.y;
+  return x === 0 || x === PARKING_WIDTH - 1
+    ? Math.abs(y - Math.floor(PARKING_HEIGHT / 2))
+    : Math.floor(Math.abs(x - (PARKING_WIDTH - 1) / 2));
+}
+
+function outsideDoor(club: Building, door: Point) {
+  const { w, d } = buildingSpec(club);
+  return {
+    x: door.x + (door.x < club.x ? -1 : door.x >= club.x + w ? 1 : 0),
+    y: door.y + (door.y < club.y ? -1 : door.y >= club.y + d ? 1 : 0),
+  };
+}
+
 function parkingCandidates(course: Course, clubhouse: Building, entrance: Point, blocked: ReadonlySet<number>, keep?: Point): ParkingCandidate[] {
   const raw = keep ? [keep] : candidateParkingRects(clubhouse);
   const candidates: ParkingCandidate[] = [];
+  const landing = outsideDoor(clubhouse, entrance);
+  const square = clearPoint(course, landing, blocked) && routeHasSafeGrade(course, [entrance, landing]);
   for (const rect of raw) {
     const parking = { ...rect, width: PARKING_WIDTH, height: PARKING_HEIGHT };
-    if (!clearRect(course, parking, blocked)) continue;
+    if (!clearRect(course, parking, blocked) || pointInRect(entrance, parking)) continue;
     const boundary: Point[] = [];
     for (let x = parking.x; x < parking.x + parking.width; x++) {
       boundary.push({ x, y: parking.y }, { x, y: parking.y + parking.height - 1 });
@@ -164,12 +191,27 @@ function parkingCandidates(course: Course, clubhouse: Building, entrance: Point,
     for (let y = parking.y + 1; y < parking.y + parking.height - 1; y++) {
       boundary.push({ x: parking.x, y }, { x: parking.x + parking.width - 1, y });
     }
-    boundary.sort((a, b) => manhattan(a, entrance) - manhattan(b, entrance) || a.y - b.y || a.x - b.x);
     let pedestrianRoute: Point[] | null = null;
-    for (const target of boundary) {
-      const simpleRoutes = [straightRoute(target, entrance), reversedStraightRoute(target, entrance)];
-      pedestrianRoute = simpleRoutes.find((route) => route.every((step) => clearPoint(course, step, blocked)) && routeHasSafeGrade(course, route)) ?? null;
-      if (pedestrianRoute) break;
+    for (const end of square ? [landing, entrance] : [entrance]) {
+      const cost = (p: Point) => manhattan(p, end) + edgeOffset(p, parking) * 2;
+      boundary.sort((a, b) => cost(a) - cost(b) || a.y - b.y || a.x - b.x);
+      for (const target of boundary) {
+        const routes = [straightRoute(target, end), reversedStraightRoute(target, end)];
+        pedestrianRoute = routes.find((route) => route.every((step, i) =>
+          !i || (!pointInRect(step, parking) && (end === entrance || !samePoint(step, entrance)) && clearPoint(course, step, blocked)))
+          && routeHasSafeGrade(course, route)) ?? null;
+        if (pedestrianRoute) break;
+      }
+      // Some lots are behind the clubhouse. Go around the foundation,
+      // still approaching the steps squarely when the landing is reachable.
+      if (!pedestrianRoute && end === landing) {
+        const path = routeToParking(course, [landing], parking, blocked)?.reverse();
+        if (path && !path.some(p => samePoint(p, entrance))) pedestrianRoute = path;
+      }
+      if (pedestrianRoute) {
+        if (end === landing) pedestrianRoute.push(entrance);
+        break;
+      }
     }
     if (!pedestrianRoute) {
       pedestrianRoute = routeToParking(course, [entrance], parking, blocked)?.reverse() ?? null;
@@ -201,65 +243,66 @@ function routeToParking(
   starts: readonly Point[],
   parking: { x: number; y: number; width: number; height: number },
   blocked: ReadonlySet<number>,
+  walk?: readonly Point[],
 ): Point[] | null {
-  const targets = new Set<string>();
-  const targetPoints: Point[] = [];
-  const addTarget = (point: Point) => {
-    if (targets.has(pointKey(point))) return;
-    targets.add(pointKey(point));
-    targetPoints.push(point);
+  // A* with a sorted frontier. Scanning every open cell and every boundary
+  // target on each step is expensive when fairways force a long detour.
+  const index = (p: Point) => p.y * course.width + p.x;
+  const excluded = new Set(walk?.map(index));
+  const right = parking.x + parking.width - 1, bottom = parking.y + parking.height - 1;
+  const estimate = (p: Point) => Math.max(0, parking.x - p.x, p.x - right) + Math.max(0, parking.y - p.y, p.y - bottom);
+  // Two arrivals at the same cell can have different remaining turning
+  // costs. Keep the cheapest approach along each axis for the driveway.
+  const dist = new Map<number, number>();
+  const gateBounds = course.estate?.parcels.find(p => p.id === course.estate?.starterParcelId)?.bounds;
+  type Step = { point: Point; parent?: Step; cost: number; score: number; horizontal: boolean };
+  const open: Step[] = [];
+  const push = (point: Point, cost: number, horizontal: boolean, parent?: Step) => {
+    const score = cost + estimate(point);
+    let lo = 0, hi = open.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (open[mid].score < score) hi = mid;
+      else lo = mid + 1;
+    }
+    open.splice(lo, 0, { point, cost, score, parent, horizontal });
+    dist.set(index(point) * 2 + Number(horizontal), cost);
   };
-  for (let x = parking.x; x < parking.x + parking.width; x++) {
-    addTarget({ x, y: parking.y });
-    addTarget({ x, y: parking.y + parking.height - 1 });
+  for (const p of starts) {
+    const side = p.x === gateBounds?.minX || p.x === gateBounds?.maxX;
+    push(p, 0, Boolean(walk && side));
   }
-  for (let y = parking.y; y < parking.y + parking.height; y++) {
-    addTarget({ x: parking.x, y });
-    addTarget({ x: parking.x + parking.width - 1, y });
-  }
-  const open: Point[] = starts.map((point) => ({ ...point }));
-  const openKeys = new Set(starts.map(pointKey));
-  const cameFrom = new Map<string, Point>();
-  const distance = new Map<string, number>(starts.map((point) => [pointKey(point), 0]));
-  const estimate = new Map<string, number>(starts.map((point) => [pointKey(point), Math.min(...targetPoints.map((target) => manhattan(point, target))) ]));
-  while (open.length > 0) {
-    let bestIndex = 0;
-    for (let index = 1; index < open.length; index++) {
-      const currentScore = estimate.get(pointKey(open[index])) ?? Infinity;
-      const bestScore = estimate.get(pointKey(open[bestIndex])) ?? Infinity;
-      if (currentScore < bestScore || currentScore === bestScore && pointKey(open[index]) < pointKey(open[bestIndex])) bestIndex = index;
+  while (open.length) {
+    const current = open.pop()!;
+    const at = current.point;
+    if (current.cost !== dist.get(index(at) * 2 + Number(current.horizontal))) continue;
+    if (pointInRect(at, parking)) {
+      const route: Point[] = [];
+      for (let step: Step | undefined = current; step; step = step.parent) route.push(step.point);
+      return route.reverse();
     }
-    const current = open.splice(bestIndex, 1)[0];
-    openKeys.delete(pointKey(current));
-    if (targets.has(pointKey(current))) {
-      const result = [current];
-      let cursor = current;
-      while (cameFrom.has(pointKey(cursor))) {
-        const previous = cameFrom.get(pointKey(cursor))!;
-        result.push(previous);
-        cursor = previous;
-      }
-      return result.reverse();
-    }
-    const currentElevation = course.elevations[current.y * course.width + current.x] ?? 0;
+    const elevation = course.elevations[index(at)] ?? 0;
     for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
-      const next = { x: current.x + dx, y: current.y + dy };
-      if (!pointInRect(next, parking) && !clearPoint(course, next, blocked)) continue;
-      const nextElevation = course.elevations[next.y * course.width + next.x] ?? 0;
-      const grade = Math.abs(nextElevation - currentElevation);
+      const next = { x: at.x + dx, y: at.y + dy };
+      const cell = index(next);
+      const horizontal = Boolean(walk && dx);
+      const previous = dist.get(cell * 2 + Number(horizontal)) ?? Infinity;
+      if (current.cost + 1 >= previous || excluded.has(cell) || !clearPoint(course, next, blocked)) continue;
+      const grade = Math.abs((course.elevations[cell] ?? 0) - elevation);
       if (grade > MAX_GRADE_STEP) continue;
-      const terrain = course.tiles[next.y * course.width + next.x];
+      const terrain = course.tiles[cell];
       const terrainCost = terrain === "sand" || terrain === "waste_area" ? 4 : terrain === "deep_rough" ? 2 : 0;
-      const nextDistance = (distance.get(pointKey(current)) ?? Infinity) + 1 + grade * 3 + terrainCost;
-      if (nextDistance >= (distance.get(pointKey(next)) ?? Infinity)) continue;
-      cameFrom.set(pointKey(next), current);
-      distance.set(pointKey(next), nextDistance);
-      const heuristic = Math.min(...targetPoints.map((target) => manhattan(next, target)));
-      estimate.set(pointKey(next), nextDistance + heuristic);
-      if (!openKeys.has(pointKey(next))) {
-        open.push(next);
-        openKeys.add(pointKey(next));
+      let cost = current.cost + 1 + grade * 3 + terrainCost;
+      const joining = pointInRect(next, parking);
+      if (horizontal !== current.horizontal) cost += joining || !current.parent ? 4 : 2;
+      if (joining) {
+        cost += edgeOffset(next, parking) * OFFSET_COST;
+        if (walk) {
+          if (!dx) cost += 2;
+          if (dx ? next.x === walk[0].x : next.y === walk[0].y) cost += 8;
+        }
       }
+      if (cost < previous) push(next, cost, horizontal, current);
     }
   }
   return null;
@@ -269,21 +312,45 @@ export function planStarterArrival(course: Course, retainSites = false): Starter
   const clubhouse = course.buildings.find((building) => building.type === "clubhouse");
   if (!clubhouse || !course.estate) return null;
   const entrance = buildingEntrance(course, clubhouse);
-  const blocked = blockedSites(course, true);
-  if (!clearPoint(course, entrance, blocked)) return null;
   const keep = (kind: "road" | "parking") => retainSites
     ? course.property?.assets.find((asset) => asset.id === `property-${kind}-starter` && asset.kind === kind)
     : undefined;
-  const road = keep("road");
-  const parking = parkingCandidates(course, clubhouse, entrance, blocked, keep("parking"));
+  const road = keep("road"), lot = keep("parking");
+  const blocked = blockedSites(course, true);
+  // Apply only to new work. Never invalidate a saved entrance because a
+  // hole was subsequently painted across it, or move a retained facility.
+  const natural: number[] = [];
+  const authored = new Set(course.surfaceIntent?.features.flatMap(f => f.coverage));
+  for (let i = 0; i < course.tiles.length; i++) {
+    const terrain = course.tiles[i];
+    if (terrain === "rough" || terrain === "deep_rough" || isHazard(terrain) || blocked.has(i)) continue;
+    const p = { x: i % course.width, y: Math.floor(i / course.width) };
+    if ((road && pointInRect(p, road)) || (lot && pointInRect(p, lot)) || samePoint(p, entrance)) continue;
+    blocked.add(i);
+    if ((terrain === "waste_area" || terrain === "sand") && !authored.has(i)) natural.push(i);
+  }
+  if (!clearPoint(course, entrance, blocked)) return null;
+  const preferred = findArrival(course, clubhouse, entrance, blocked, road, lot);
+  if (preferred || !natural.length) return preferred;
+  // Desert courses can be surrounded by natural sand. A second pass may
+  // use it only if the survey confirms it predates course construction.
+  const baseline = decodeTerrainBaseline(course.estate.naturalBaseline?.terrainRle ?? "", course.tiles.length);
+  if (!baseline) return null;
+  for (const i of natural) if (baseline[i] === course.tiles[i]) blocked.delete(i);
+  return findArrival(course, clubhouse, entrance, blocked, road, lot);
+}
+
+function findArrival(course: Course, clubhouse: Building, entrance: Point, blocked: ReadonlySet<number>, road?: Point, keepLot?: Point) {
   const gateways = gatewayCandidates(course, blocked).filter(({ footprint }) => !road || samePoint(footprint, road));
   if (!gateways.length) return null;
+  const parking = parkingCandidates(course, clubhouse, entrance, blocked, keepLot);
   let best: { plan: StarterArrivalPlan; score: number } | null = null;
   for (const lot of parking) {
     const candidates = gateways.filter(({ footprint }) =>
-      footprint.x + ROAD_WIDTH <= lot.x || lot.x + PARKING_WIDTH <= footprint.x
-      || footprint.y + ROAD_HEIGHT <= lot.y || lot.y + PARKING_HEIGHT <= footprint.y);
-    const driveway = routeToParking(course, candidates.map((gateway) => gateway.publicPoint), { ...lot, width: PARKING_WIDTH, height: PARKING_HEIGHT }, blocked);
+      (footprint.x + ROAD_WIDTH <= lot.x || lot.x + PARKING_WIDTH <= footprint.x
+        || footprint.y + ROAD_HEIGHT <= lot.y || lot.y + PARKING_HEIGHT <= footprint.y)
+      && !lot.pedestrianRoute.some(p => pointInRect(p, { ...footprint, width: ROAD_WIDTH, height: ROAD_HEIGHT })));
+    const driveway = routeToParking(course, candidates.map((gateway) => gateway.publicPoint), { ...lot, width: PARKING_WIDTH, height: PARKING_HEIGHT }, blocked, lot.pedestrianRoute);
     if (!driveway) continue;
     const gateway = gateways.find((candidate) => samePoint(candidate.publicPoint, driveway[0]));
     if (!gateway) continue;
@@ -291,7 +358,9 @@ export function planStarterArrival(course: Course, retainSites = false): Starter
       const previous = driveway[index];
       return sum + Math.abs((course.elevations[point.y * course.width + point.x] ?? 0) - (course.elevations[previous.y * course.width + previous.x] ?? 0));
     }, 0);
-    const score = driveway.length + elevationWork * 4 + lot.pedestrianRoute.length * 2;
+    const entry = driveway.at(-1)!;
+    const centerCost = edgeOffset(entry, lot) * OFFSET_COST;
+    const score = driveway.length + elevationWork * 4 + lot.pedestrianRoute.length * 2 + centerCost;
     const plan: StarterArrivalPlan = {
       gateway: gateway.publicPoint,
       roadFootprint: { ...gateway.footprint, width: ROAD_WIDTH, height: ROAD_HEIGHT },

@@ -1,6 +1,12 @@
+import { fallbackFoliage, importedCrownScale, nativeCrownScale } from "./nativeFoliage";
+import { naturalPropScale } from "../../../game/render/naturalProps";
+import { plantedDecor, plantingTextures } from "./plantedDecor";
+import { seasonalPlantClimate } from "../../../game/render/seasonalPlants";
 import { holePlacement, markerSiteIssue } from "../../../game/editor/holePlacement";
 import { localHoleEligibility } from "../../../game/onboarding/localHole";
 import { computeTerrainChangeCost } from "../../../game/models/terrainEconomics";
+import { buildingArtPosition } from "./buildingFooting";
+import { drawCactus, importedCactus, importedPlantArt, specimenFrame, trunkAnchor } from "./plantingArt";
 import { drawCrossing } from "./timberCrossing";
 import * as PIXI from "pixi.js";
 import { translateCurrent as t } from "../../../i18n/core";
@@ -18,6 +24,8 @@ import type { OverlaysDiagnosticsLayers, OverlayTickInput } from "./overlaysDiag
 
 /** A single pointer-transparent preview, with no course or atlas ownership. */
 export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
+  const foliage = fallbackFoliage();
+  const textures = plantingTextures();
   const root = new PIXI.Container();
   root.label = "placement-preview";
   root.eventMode = "none";
@@ -83,12 +91,14 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
     const tool = input.placement.tool;
     const color = valid ? 0xf7e7a2 : 0xff907b;
     const corner = frontCorner(fp, input.rotation);
-    const site = input.course.tiles[fp.y * input.course.width + fp.x];
-    const stone = tool.kind === "nature" && tool.item.type === "rock"
-      && (site === "fairway" || site === "rough" || site === "deep_rough");
-    const location = quote.treeBed || stone
+    // A single-tile prop samples its own grade. Only a building uses
+    // the engineered support height at the front of a wider footprint.
+    const specimen = tool.kind === "decor" ? specimenFrame(tool.item, input.course.theme) : undefined;
+    const cactus = tool.kind === "decor" && importedCactus(tool.item, input.course.theme);
+    const location = tool.kind === "nature" || specimen || cactus
       ? tileCenterIso(fp.x, fp.y, input.surfaceHeightAt(fp.x + .5, fp.y + .5), input.rotation)
-      : placeObject(fp, quote.grade ?? input.surfaceHeightAt(corner.x, corner.y), input.rotation).position;
+      : placeObject(fp, tool.kind === "decor" ? input.surfaceHeightAt(fp.x + .5, fp.y + .5)
+        : quote.grade ?? input.surfaceHeightAt(corner.x, corner.y), input.rotation).position;
     if (quote.treeBed) {
       const outline = quote.treeBed.ring.flatMap(({ x, y }) => {
         const point = worldToIso(x, y, input.surfaceHeightAt(x, y), input.rotation);
@@ -117,22 +127,47 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
       footprint.ellipse(end.x, end.y, 7, 3.5).stroke({ color, width: 1.4 });
     }
     if (tool.kind === "decor" && (tool.item.kind === "bridge" || tool.item.kind === "boardwalk")) {
-      drawCrossing(deck, tool.item.kind, fp, input.rotation, input.surfaceHeightAt);
+      drawCrossing(deck, tool.item.kind, fp, input.rotation, input.surfaceHeightAt, input.course.theme);
       deck.tint = valid ? 0xffffff : 0xff8875;
       deck.alpha = valid ? .7 : .48;
       return;
     }
-    const texture = getPropFrame(input.course.theme, input.graphicsQuality, frame);
+    const imported = tool.kind === "nature" || tool.kind === "decor"
+      ? importedPlantArt(input.course.theme, tool.item) : undefined;
+    const painted = imported && foliage.get(imported.frame);
+    if (cactus && !painted) {
+      drawCactus(deck, location, flip);
+      deck.tint = valid ? 0xffffff : 0xff8875;
+      deck.alpha = valid ? .7 : .48;
+      return;
+    }
+    const planting = tool.kind === "decor" && (tool.item.kind === "flower_bed" || tool.item.kind === "planter")
+      ? plantedDecor(input.course, input.effectiveTiles, { ...tool.item, x: fp.x, y: fp.y }, seasonalPlantClimate(input.seasonalVisualState))
+      : undefined;
+    const texture = painted ?? (planting?.art && textures.get(planting.art))
+      ?? getPropFrame(input.course.theme, input.graphicsQuality, specimen ?? frame)
+      ?? foliage.get(specimen ?? frame);
     if (!texture) return;
-    const tree = input.firstFairway && tool.kind === "nature";
+    const natureScale = tool.kind !== "nature" ? 1
+      : input.firstFairway && input.course.theme === "parkland" ? firstFairwayPropScale(tool.item.type) : nativeCrownScale(frame);
     prop.texture = texture;
-    const scale = width * TILE_W / texture.width * (tree ? firstFairwayPropScale(tool.item.type) : 1);
+    const shownFrame = painted ? imported.frame : specimen ?? frame;
+    const shownWidth = painted && tool.kind === "nature"
+      ? .72 * naturalPropScale(imported, input.placement.seed, { ...tool.item, x: fp.x, y: fp.y }) * importedCrownScale(imported)
+      : (tool.kind === "decor" && shownFrame === "desert_tree_saguaro" ? .55 : width) * natureScale;
+    const scale = shownWidth * TILE_W / texture.width;
     prop.scale.set((flip ? -1 : 1) * scale, scale);
-    prop.anchor.set(anchor[0], anchor[1]);
+    const rootAnchor = trunkAnchor(shownFrame) ?? (painted && tool.kind === "nature" ? imported.anchor : anchor);
+    prop.anchor.set(rootAnchor[0], rootAnchor[1]);
     const lift = tool.kind === "decor" ? decorationLift(tool.item.kind) : 0;
-    const lip = quote.treeBed?.shrub || stone ? naturalFootLip(texture.width * scale) : 0;
-    prop.position.set(location.x, location.y + lip - lift);
-    prop.tint = valid ? 0xffffff : 0xff8875;
+    const lip = tool.kind === "nature" && tool.item.type !== "tree" ? naturalFootLip(texture.width * scale) : 0;
+    const art = tool.kind === "building" ? buildingArtPosition(tool.type, location) : location;
+    prop.position.set(art.x, art.y + lip - lift);
+    if (planting) {
+      prop.scale.x *= planting.seasonal.scaleX;
+      prop.scale.y *= planting.seasonal.scaleY;
+    }
+    prop.tint = valid ? planting?.seasonal.tint ?? 0xffffff : 0xff8875;
     prop.alpha = valid ? .7 : .48;
     prop.visible = true;
   };
@@ -229,6 +264,6 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
         }
       }
     },
-    destroy() { root.destroy({ children: true }); label.destroy(); },
+    destroy() { root.destroy({ children: true }); label.destroy(); textures.destroy(); foliage.destroy(); },
   };
 }

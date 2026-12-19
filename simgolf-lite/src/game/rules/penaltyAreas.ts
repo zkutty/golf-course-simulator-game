@@ -5,6 +5,8 @@ import {
   CONTROLLED_ROUND_SNAPSHOT_V2_MAX_WIDTH,
   buildConnectedPenaltyComponentMap,
   classificationForComponent,
+  decodeControlledRoundSnapshotV2,
+  type ControlledRoundSnapshotV2,
   type HolePenaltyClassification,
   type PenaltyComponent,
 } from "./roundSnapshot";
@@ -87,6 +89,47 @@ function isFinitePoint(value: unknown): value is Point {
 
 function compareNumber(a: number, b: number): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// Only the normalized, deeply frozen copies created here can reuse a map.
+// Ordinary callers (including loaded saves) can mutate the same object between
+// shots, so neither their identity nor a shallow freeze proves validity.
+const roundMaps = new WeakMap<ControlledRoundSnapshotV2, PenaltyRulesSnapshot>();
+
+export function prepareRoundRules(value: ControlledRoundSnapshotV2): ControlledRoundSnapshotV2 {
+  const rules = rulesForShot(value);
+  if (!rules) return value;
+  const checked = validateSnapshot(rules.map);
+  if (!checked.ok) return value;
+  const { snapshot, map } = rules;
+  const { inBounds, penaltyComponents, components } = map;
+  for (const hole of snapshot.holeClassifications) {
+    Object.freeze(hole.red);
+    Object.freeze(hole.yellow);
+    Object.freeze(hole);
+  }
+  Object.freeze(snapshot.holeClassifications);
+  Object.freeze(snapshot);
+  Object.freeze(inBounds);
+  Object.freeze(penaltyComponents);
+  components.forEach(Object.freeze);
+  Object.freeze(components);
+  Object.freeze(map);
+  validatedMaps.set(map, checked.value);
+  roundMaps.set(snapshot, map);
+  return snapshot;
+}
+
+export function rulesForShot(value: unknown) {
+  if (typeof value === "object" && value !== null) {
+    const snapshot = value as ControlledRoundSnapshotV2;
+    const map = roundMaps.get(snapshot);
+    if (map) return { snapshot, map };
+  }
+  const decoded = decodeControlledRoundSnapshotV2(value);
+  if (!decoded.ok) return;
+  const { snapshot, inBounds, penaltyComponents, components } = decoded.value;
+  return { snapshot, map: { width: snapshot.width, height: snapshot.height, inBounds, penaltyComponents, components } };
 }
 
 type MapSize = {

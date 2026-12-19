@@ -2,7 +2,7 @@
 
 Run `node scripts/flower-bed-sheet.mjs` from `simgolf-lite` to render
 `test-results/flower-bed-sheet.png`. The sheet shows original art at a
-nominal tile width of 61 pixels and at double size. It omits the live scene’s
+nominal width of 61 pixels per bed or 45 pixels per planter and at double size. It omits the live scene’s
 climate tint, seasonal scaling, shadows, lighting and camera zoom.
 
 | Registered planting | Visible form | Seasonal treatment |
@@ -10,6 +10,8 @@ climate tint, seasonal scaling, shadows, lighting and camera zoom.
 | Parkland · Blazing star & coreopsis | Four violet spikes behind lower golden rays | Yellow flowers open first. Summer adds the spikes. Autumn, winter and drought leave seedheads. |
 | Links · Heather bed | Low, overlapping cushions with inclined shoots | Pink-purple tips from mid-summer into early autumn. Evergreen cushions bronze in winter or drought. |
 | Desert · Xeric flower bed | Three separated succulent rosettes in open mineral ground | The bed shows small orange blooms in rain or favorable moist conditions. Drought suppresses them. |
+| Links · Coastal planter | Weathered half-barrel with steel hoops, fescue and heather | Heather blooms in the same interval as the bed. |
+| Desert · Succulent planter | Blue-green rosettes in a glazed terracotta bowl | Rain encourages a warm flower spike. Drought bronzes the leaves. |
 
 These are the existing registry’s mixed beds. The desert bed represents a
 planting style without assigning an undocumented species to its blooms.
@@ -33,10 +35,16 @@ The artwork uses no reference images. The timing thresholds are game tuning.
 3. Compare Low, Medium and High at playing zoom. Rotate through the four
    camera angles and check the original tile remains selectable. The bed uses
    the same single non-interactive billboard, shadow and footprint at every quality.
-4. Missing identities, non-native imports, absent seasonal data and unavailable
-   canvas contexts use the original atlas. Scene tests can select that path
-   explicitly with `createBedTexture: () => null`.
+4. Compare the placement preview with the installed plant, including one
+   imported specimen in another theme. Named plants keep their identity and
+   respond to the host course’s season and weather. Older unnamed planters
+   and beds resolve through the course’s existing plant registry defaults.
+   Coastal and arid plants stay green when climate data is unavailable.
+   The Parkland planter, unseasoned Parkland bed and missing canvas contexts
+   use the atlas. Scene tests can select the atlas fallback with
+   `createBedTexture: () => null`.
 
-At most ten shared 128 × 96 textures are retained by one scene, totaling
-480 KiB of RGBA pixels before any driver overhead. Scene disposal releases
-these textures. The existing atlas remains owned by the atlas loader.
+The installed scene and placement preview each lazily cache up to sixteen
+128 × 96 textures, totaling at most 768 KiB of RGBA pixels per scene before
+driver overhead. Disposal releases these textures. The atlas loader retains
+ownership of the existing atlas.

@@ -266,6 +266,27 @@ describe("registry-driven Design dock catalog", () => {
     )?.fallbackReason).toMatch(/^⟦/u);
   });
 
+  it.each(BIOME_KEYS)("paints named imports without requesting foreign %s atlas frames", theme => {
+    const catalog = buildDesignCatalog({ theme, season: "summer", weatherKind: "clear" });
+    const species = {
+      "parkland-oak": "parkland_tree_oak",
+      "parkland-white-pine": "parkland_tree_pine",
+      "parkland-wild-shrub": "parkland_bush_wild_shrub",
+      "parkland-specimen-tree": "parkland_tree_dogwood",
+      "links-hawthorn": "links_tree_hawthorn",
+      "links-gorse": "links_bush_gorse",
+      "links-windbreak": "links_tree_wind_pine",
+      "desert-mesquite": "desert_tree_mesquite",
+      "desert-agave": "desert_bush_agave",
+      "desert-sculptural-cactus": "desert_tree_saguaro",
+    };
+    for (const [id, frame] of Object.entries(species)) {
+      const item = catalog.nature.find(item => item.plantId === id)!;
+      expect(item.illustrationFrame).toBe(frame.startsWith(theme + "_") ? undefined : frame);
+      expect(item.atlasFrame).toMatch(new RegExp("^" + theme + "_"));
+    }
+  });
+
   it("documents same-biome art fallbacks without changing semantic ids", () => {
     const desert = buildDesignCatalog({
       theme: "desert",

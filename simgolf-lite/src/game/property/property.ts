@@ -35,6 +35,7 @@ import type {
   ResortTravelerSegment,
 } from "./types";
 import { decorationTiles } from "../models/siteOccupancy";
+import { overlapsPlay } from "./arrivalOverlap";
 import { planStarterArrival, validateStarterArrival } from "./starterArrival";
 import { isOwnedTile } from "../estate/estate";
 import { buildingFootprintSet } from "../models/buildings";
@@ -979,19 +980,24 @@ const arrivalKinds = ["road", "parking"] as const;
 export function entranceRepairPreview(course: Course) {
   const property = normalizePropertyCourse(course.property);
   const current = { ...course, property };
-  const validation = validateStarterArrival(current);
-  if (property.arrivalVersion !== 1 || validation.ok) return null;
+  if (property.arrivalVersion !== 1) return null;
   const components = property.assets.filter((asset) => asset.kind === "road" || asset.kind === "parking");
+  const overlap = components.some(asset => overlapsPlay(course, asset));
+  // A closed facility still needs the existing reopen action.
+  const validation = validateStarterArrival(current);
+  if (validation.ok && !overlap) return null;
+  const review = validation.ok && overlap;
   const missing = arrivalKinds.filter((kind) => !components.some((asset) => asset.kind === kind));
   const cost = missing.reduce((sum, kind) => sum + PROPERTY_ASSET_SPECS[kind].buildCost, 0);
   const closed = components.some((asset) => !asset.enabled);
-  const blocked = (reason: string) => ({ reason, closed, cost, missing, candidate: null, plan: null });
+  const blocked = (reason: string) => ({ reason, closed, cost, missing, review, candidate: null, plan: null });
   if (closed) return blocked("Reopen the closed entrance facilities first.");
   if (components.length + missing.length !== 2) return blocked("Resolve duplicate entrance facilities before reconnecting.");
   // Keep intact components in place when possible. A legacy site that is
   // itself obstructed can be moved as part of the player's reviewed repair.
-  const plan = planStarterArrival(current, true) ?? planStarterArrival(current);
-  if (!plan) return blocked(`${validation.reason} Clear obstructions or reduce the grade to make room for a connected entrance.`);
+  const retain = !components.some(asset => asset.kind === "parking" && overlapsPlay(course,asset));
+  const plan = (retain && planStarterArrival(current, true)) || planStarterArrival(current);
+  if (!plan) return blocked(`${validation.reason ?? "The entrance crosses a playing surface."} Clear obstructions or reduce the grade to make room for a connected entrance.`);
   const linked = arrivalKinds.map((kind) => {
     const site = kind === "road" ? plan.roadFootprint : plan.parking;
     const original = components.find((asset) => asset.kind === kind)
@@ -1005,7 +1011,7 @@ export function entranceRepairPreview(course: Course) {
   const candidate = { ...current, property: { ...property, assets } };
   const checked = validateStarterArrival(candidate);
   if (!checked.ok || propertyAccessCapacity(candidate) <= 0) return blocked(checked.reason ?? "The entrance still has no arrival capacity.");
-  return { reason: validation.reason ?? "The entrance is disconnected.", closed, cost, missing, candidate, plan };
+  return { reason: validation.reason ?? "The entrance crosses a playing surface.", closed, cost, missing, candidate, plan, review };
 }
 
 function removalBlocker(course: Course, enterprise: PropertyEnterpriseState, asset: PropertyAsset): string | null {

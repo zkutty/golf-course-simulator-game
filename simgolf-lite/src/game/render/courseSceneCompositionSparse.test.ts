@@ -39,7 +39,8 @@ it.each([
     name: "the original 36-hole M27 fixture",
     create: () => normalizeCourseLayouts(createM27ReleaseReferenceCourse("parkland")),
     seed: 270252,
-    originalPlanSHA256: "95f6044ee428ddfc00e71d5d4c055327bbff30a93a131b928d19723c0973ab8f",
+    // Seed 270252 now excludes the revised starter drive from planting.
+    originalPlanSHA256: "dd70aaeae8a1fb078660c4f00c8a2753f8df1c70d97311cbf9ada95c039f56f5",
     resolverCalls: 24,
   },
   {
