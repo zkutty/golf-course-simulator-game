@@ -78,9 +78,17 @@ test("ZK-720 renders frozen handicap scorecards on compact and desktop surfaces"
   });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const compactCard = page.getByTestId("player-round-scorecard");
-  await page.getByTestId("player-shot-hud").evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  const hud = page.getByTestId("player-shot-hud");
+  const compactCard = hud.getByTestId("player-round-scorecard");
+  const disclosure = hud.locator("summary").filter({ hasText: /^Scorecard$/ });
+  await expect(disclosure).toBeVisible();
+  await disclosure.click();
   await expect(compactCard).toBeVisible();
+  await expect(compactCard).toContainText("Format: casual");
+  await expect(compactCard.getByRole("table", { name: "Hole-by-hole gross and net scorecard" })).toBeVisible();
+  await expect(compactCard.getByRole("row")).toHaveCount(state.playerPro.activeRound.handicapSnapshot.course.holes.length);
+  await compactCard.scrollIntoViewIfNeeded();
+  await expect(compactCard).toBeInViewport();
   await compactCard.screenshot({ path: "artifacts/zk720-compact-scorecard.png" });
   expect(errors).toEqual([]);
 });
