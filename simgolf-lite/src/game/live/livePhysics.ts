@@ -141,8 +141,13 @@ export function resolveLiveShot(args: ResolveLiveShotInput): LiveShotOutcome {
 }
 
 /** Resolve the same shot for a discarded strategy sample using its own seed. */
-export function resolveLivePlanningShot(args: Omit<ResolveLiveShotInput, "individualPlayback">) {
-  return resolveLiveShotInternal({ ...args, individualPlayback: false }, true);
+export function resolveLivePlanningShot(
+  args: Omit<ResolveLiveShotInput, "individualPlayback">,
+  cup: "simplified" | "individual" = "simplified",
+) {
+  // A short return can stop well outside the cup but inside the simplified
+  // scoring radius. Use individual play for those discarded strikes only.
+  return resolveLiveShotInternal({ ...args, individualPlayback: cup === "individual" }, true);
 }
 
 function resolveLiveShotInternal(args: ResolveLiveShotInput, planningProbe?: true): LiveShotOutcome {
