@@ -2,6 +2,23 @@ import type { Terrain } from "../models/types";
 import { hashString } from "../geometry/bunkerContours";
 import type { LandscapeBounds } from "./landscapeGeometry";
 
+/** A path may borrow green turf for its shoulders. Its underlay must
+ * neither stretch the playable putting cut nor move its center. */
+export function puttingPlot(component: { cells: readonly number[]; bounds: LandscapeBounds },
+  tiles: readonly Terrain[], width: number) {
+  const cells = component.cells.filter(cell => tiles[cell] === "green");
+  if (!cells.length || cells.length === component.cells.length) return { cells, bounds: component.bounds };
+  const bounds = { minX: width, minY: tiles.length, maxX: 0, maxY: 0 };
+  for (const cell of cells) {
+    const x = cell % width, y = Math.floor(cell / width);
+    bounds.minX = Math.min(bounds.minX, x);
+    bounds.maxX = Math.max(bounds.maxX, x + 1);
+    bounds.minY = Math.min(bounds.minY, y);
+    bounds.maxY = Math.max(bounds.maxY, y + 1);
+  }
+  return { cells, bounds };
+}
+
 export function compactPuttingPlot(width: number, height: number, cells?: number) {
   return cells === width * height && Math.min(width, height) >= 2 && Math.max(width, height) <= 3;
 }

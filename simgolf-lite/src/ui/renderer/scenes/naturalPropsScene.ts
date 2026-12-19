@@ -764,8 +764,8 @@ export function createNaturalPropsSceneSystem(
       grove = deriveGrovePresentation(display, plan);
       if (firstFairway) {
         grove = composeArrivalGarden(display, plan, grove, WET_SHORE_CAPS[snapshot.graphicsQuality]);
-        meadow = parklandOutcrops(display, plan, grove.accents, snapshot.graphicsQuality, [snapshot.draftTee, snapshot.draftGreen]);
       }
+      meadow = parklandOutcrops(display, plan, grove.accents, snapshot.graphicsQuality, [snapshot.draftTee, snapshot.draftGreen]);
       // Use the trees actually selected for this scene. An unlabelled
       // starter tree can be a conifer even without an authored plant id.
       const crowns = new Map<number, boolean>();

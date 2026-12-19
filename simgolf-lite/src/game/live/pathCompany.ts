@@ -57,7 +57,7 @@ export function companyRouteDirection(run: WalkRun, at: number, reach = .65): Po
 // Clearance belongs to the route, rather than the current frame. Look ahead
 // before a narrow deck or hazard so companions close their lanes gradually.
 type Clearance = { course: Course; tiles: Course["tiles"]; obstacles: Course["obstacles"]; buildings: Course["buildings"];
-  decorations: Course["decorations"]; elevations: Course["elevations"]; extent: number; step: number; widths: number[] };
+  decorations: Course["decorations"]; elevations: Course["elevations"]; extent: number; step: number; widths: number[]; crossing: boolean };
 const clearances = new WeakMap<WalkRun, Clearance>();
 const walkKeys = new WeakMap<Segment[], Map<string, number>>();
 export function sharesCompanyWalk(g: Golfer, key: string): boolean {
@@ -104,8 +104,12 @@ function clearance(course: Course, run: WalkRun, extent: number): Clearance {
     && cached.elevations === course.elevations && cached.extent === extent) return cached;
   const count = Math.max(1, Math.ceil(run.length / .2)), step = run.length / count;
   const raw: number[] = [];
+  const { bridges } = authorityFor(course);
+  let crossing = false;
   for (let i = 0; i <= count; i++) {
     const p = companyRoutePoint(run, i * step), dir = companyRouteDirection(run, i * step);
+    const tile = Math.round(p.y) * course.width + Math.round(p.x);
+    if (bridges.has(tile)) crossing = true;
     let width = 0;
     if (companyGround(course, p, true)) {
       // Require the whole lateral step to be clear, not only its endpoint.
@@ -118,7 +122,9 @@ function clearance(course: Course, run: WalkRun, extent: number): Clearance {
       }
       width = low;
     }
-    raw.push(width);
+    // A half-width lane only puts shoulders over the water. Reserve
+    // single file before smoothing the entry and exit of a tight path.
+    raw.push(width < .5 && course.tiles[tile] === "path" ? 0 : width);
   }
   const widths = raw.map((width, i) => {
     for (let j = Math.max(0, i - Math.ceil(3.5 / Math.max(.001, step))); j <= Math.min(count, i + Math.ceil(3.5 / Math.max(.001, step))); j++) {
@@ -127,7 +133,7 @@ function clearance(course: Course, run: WalkRun, extent: number): Clearance {
     return width;
   });
   const value = { course, tiles: course.tiles, obstacles: course.obstacles, buildings: course.buildings,
-    decorations: course.decorations, elevations: course.elevations, extent, step, widths };
+    decorations: course.decorations, elevations: course.elevations, extent, step, widths, crossing };
   clearances.set(run, value);
   return value;
 }
@@ -155,7 +161,6 @@ export function sampleCompanyWalker(course: Course, g: Golfer, rank: number, siz
   if (!authority.isWalkable(gx, gy) || !authority.bridges.has(gy * course.width + gx) && !companyGround(course, g.pos, true)) return;
   const s = g.segments[g.segIndex];
   const base = distanceOverride ?? run.distances[g.segIndex - run.start] + distance(s.from, g.pos);
-  const ends = smooth(Math.min(run.start === 0 ? Infinity : base, run.length - base) / 2.5);
   const slot = rank - (size - 1) / 2;
   const profile = clearance(course, run, (size - 1) / 2 * .77);
   const widthAt = (at: number) => {
@@ -163,7 +168,13 @@ export function sampleCompanyWalker(course: Course, g: Golfer, rank: number, siz
     return (profile.widths[lo] + ((profile.widths[lo + 1] ?? profile.widths[lo]) - profile.widths[lo]) * (index - lo)) * (1 - queueOverride);
   };
   const narrow = 1 - widthAt(base);
-  const broadStagger = (rank % 2 === 0 ? -.18 : .18) + slot * .04;
+  // Stay in the assigned lane a little longer on the open bank. Give a
+  // single-file queue the full braking distance to reach the booked lie.
+  const leaving = run.start === 0 ? 1 : smooth(base / 2.5);
+  const ends = Math.min(leaving, smooth((run.length - base) / (1.9 + .6 * narrow)));
+  // Keep shoulders clear in both projections on the approach. Alternating
+  // large forward offsets stack the middle pair before the deck narrows.
+  const broadStagger = profile.crossing ? slot * .035 : (rank % 2 === 0 ? -.18 : .18) + slot * .04;
   const along = broadStagger * (1 - narrow) - slot * 1.2 * narrow;
   const at = Math.max(0, Math.min(run.length, base + along * ends));
   const p = companyRoutePoint(run, at), dir = companyRouteDirection(run, at), width = widthAt(at);

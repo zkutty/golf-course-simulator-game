@@ -42,7 +42,7 @@ it("gives compatible adults occasional comic flourishes and larger staff tips, i
   }
   const order = smitten.find(o => o.receipt.tip === 2)!.receipt;
   expect(refreshmentNote(order)).toContain("tip for Kit");
-  expect(refreshmentNote(order)).toContain(t(`golfer.vendor.${order.reaction!}`));
+  expect(refreshmentNote(order)).toContain(vendorExchange(order.vendorId!, "Kit", order.guest, 0, "reaction", t, order).text);
 });
 
 it("keeps a veteran's identity across modes and gives customers a dry comeback without charging a refusal", () => {
@@ -61,4 +61,25 @@ it("keeps a veteran's identity across modes and gives customers a dry comeback w
   expect(refreshmentNote(scene.receipt)).toContain("Offered by Kit");
   expect(refreshmentNote(scene.receipt)).toContain(say("reply").text);
   expect(refreshmentNote({ ...scene.receipt, vendorId: undefined })).not.toContain(say("reply").text);
+});
+
+it("keeps occasional thirst jokes with the same adult handoff across bubbles, memories and reloads", () => {
+  const variants = new Set<string>();
+  const flirt = ["thirstSmile", "thirstAgain", "thirstNumber", "thirstIce"] as const;
+  const jokes = new Set(flirt.map(key => t(`golfer.vendor.${key}`)));
+  for (let i = 0; i < 320; i++) {
+    const { receipt } = meet(i, "legacy-staff-2");
+    const line = (r: Refreshment, n = 0) => vendorExchange(r.vendorId!, "Kit", r.guest, n, "reaction", t, r).text;
+    const text = line(receipt);
+    expect(line(structuredClone(receipt), 51)).toBe(text);
+    if (receipt.reaction) {
+      variants.add(text);
+      expect(refreshmentNote(receipt)).toContain(text);
+    } else expect(jokes.has(text)).toBe(false);
+    expect(jokes.has(line(meet(i, "legacy-staff-2", "junior").receipt))).toBe(false);
+    expect(jokes.has(line(meet(i, "helper-3").receipt))).toBe(false);
+    expect(jokes.has(line({ ...receipt, result: "cost" }))).toBe(false);
+  }
+  expect([...jokes].every(joke => variants.has(joke))).toBe(true);
+  expect(variants.size).toBe(6);
 });

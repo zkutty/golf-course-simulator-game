@@ -1,5 +1,5 @@
-import { compactPuttingPlot } from "./puttingCut";
-import { fairwayUnderBank, surroundingFairway } from "./parklandBankFinish";
+import { compactPuttingPlot, puttingPlot } from "./puttingCut";
+import { fairwayUnderBank, greenApron, surroundingFairway } from "./parklandBankFinish";
 import { destroySceneSubtree } from "./destroySceneSubtree";
 import * as PIXI from "pixi.js";
 import type { ParklandOrderedMesh } from "./parklandOrderedSelection";
@@ -1050,12 +1050,21 @@ export function appendParklandComposablePresentation(
       // Carry the surrounding mower pass beneath a compact putting cut.
       // A mixed edge (path, bunker, rough) must keep its own material.
       if (part.terrain === "green" && semanticFields && standardColorVision) {
-        const w = part.bounds.maxX - part.bounds.minX, h = part.bounds.maxY - part.bounds.minY;
-        if (!compactPuttingPlot(w, h, part.cells.length)) continue;
-        const anchor = surroundingFairway(part.cells, authoritativeTiles, course.width, "green");
-        if (anchor === undefined) continue;
-        inset.set(anchor, [...(inset.get(anchor) ?? []), ...part.cells]);
-        cut.push(...part.cells);
+        const { cells, bounds } = puttingPlot(part, authoritativeTiles, course.width);
+        if (!compactPuttingPlot(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, cells.length)) continue;
+        const anchor = surroundingFairway(cells, authoritativeTiles, course.width, "green");
+        if (anchor !== undefined) {
+          inset.set(anchor, [...(inset.get(anchor) ?? []), ...cells]);
+          cut.push(...cells);
+        } else {
+          for (const edge of greenApron(cells, authoritativeTiles, course.width)) {
+            if (edge.anchor === undefined) backing.push(edge.cell);
+            else {
+              inset.set(edge.anchor, [...(inset.get(edge.anchor) ?? []), edge.cell]);
+              cut.push(edge.cell);
+            }
+          }
+        }
         continue;
       }
       if (part.terrain === "sand" || part.terrain === "water" || part.terrain === "wetland") {

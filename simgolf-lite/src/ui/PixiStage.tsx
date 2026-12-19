@@ -111,7 +111,7 @@ import {
   type LandscapeComponent,
 } from "../game/render/landscapeGeometry";
 import { createWasteAreaFieldCache } from "../game/render/wasteAreaField";
-import { puttingDirection, puttingPixel, puttingUv } from "../game/render/puttingCut";
+import { puttingDirection, puttingPixel, puttingPlot, puttingUv } from "../game/render/puttingCut";
 import { bankAllowances, bankPatches, shoreCanopy, shoreCover } from "../game/render/pondFringe";
 import { addPondReflections, bankWeathering, createBankRamp, paintBankPatch, paintShoreCover, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
 import { bunkerContactRings, bunkerDepthAtWorld } from "../game/render/bunkerContact";
@@ -3310,8 +3310,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
       if (props.terrainPatterns || props.colorVision !== "standard") return;
       const entries = components.flatMap(component => {
         if (component.terrain !== "green") return [];
-        const cells = component.cells.filter(cell => effectiveTiles[cell] === "green");
-        const axis = puttingDirection(component.topologyKey, component.bounds, cells.length);
+        const { cells, bounds } = puttingPlot(component, effectiveTiles, course.width);
+        const axis = puttingDirection(component.topologyKey, bounds, cells.length);
         return cells.map(cell => ({ cell, axis, component }));
       });
       if (!entries.length) return;

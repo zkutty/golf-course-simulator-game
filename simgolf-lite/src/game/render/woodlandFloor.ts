@@ -85,7 +85,9 @@ export function buildWoodlandFloor(
     // Let grass show between open crowns. In closed woods the wider
     // footprints meet, without extending the texture's two-tile support.
     const spreadRadius = obstacle.origin === "natural" ? 1.08 + density * .88 : 1.45 + (hash(x, y) & 255) / 650;
-    const radius = spreadRadius * (.4 + .3 * reach);
+    // Mature crowns share a broader bed of exposed soil. Keep the
+    // existing atlas extent even in an especially dense stand.
+    const radius = Math.min(2.12, spreadRadius * (.44 + .32 * reach));
     const tree = { x: x + 0.5, y: y + 0.5, radius, evergreen: evergreenByCell?.get(y * width + x) };
     spread(x, y, tree);
   }
@@ -117,7 +119,7 @@ export function buildWoodlandFloor(
   // Summer moss, copper litter and cool dormant humus occupy the same
   // ground. Only frost weather brings a pale dusting to the exposed edge.
   const { full = 0, turning = 0, dormant = 0, frost = false } = season ?? {};
-  const red = 121 - 25 * full + 36 * turning - 19 * dormant;
+  const red = 126 - 19 * full + 36 * turning - 19 * dormant;
   const green = 79 + 13 * full + 3 * turning + 9 * dormant;
   const blue = 40 - 6 * turning + 38 * dormant;
   const cells = [...new Set([...nearby.keys(), ...minerals.keys()])].sort((a, b) => a - b);
@@ -175,13 +177,14 @@ export function buildWoodlandFloor(
       // Open irregular grassy bays at exposed margins. Shared coordinates
       // carry them across tile boundaries while overlapping roots stay dark.
       const opening = Math.max(0, Math.sin(wx * 2.7 - wy * 1.8) + .65 * Math.cos(wy * 3.4 + wx * 1.3) - .22);
-      const wood = Math.max(0, strongest + .32 * second - opening * Math.max(0, 1.16 - second));
+      const wood = Math.max(0, strongest + .58 * second - opening * Math.max(0, 1.16 - second));
       const stony = gravel > wood;
       const density = Math.min(1, Math.max(0, (Math.max(wood, gravel) + drift * .42 + grain * .37 - .25) * .72));
       const edge = Math.min(1, west ? 1 : 4 * u, east ? 1 : 4 * (1 - u),
         north ? 1 : 4 * v, south ? 1 : 4 * (1 - v));
       const alpha = Math.round(222 * edge * density * density * (3 - 2 * density));
-      const light = drift * 12 + (grain - 0.5) * 35 + (grain > .93 ? 34 : 0);
+      const humus = Math.min(1, second * .82);
+      const light = drift * 14 + (grain - 0.5) * 42 + (grain > .93 ? 34 : 0) - humus * 9;
       const at = ((oy + row) * w + ox + col) * 4;
       if (mineral > 0) {
         // A warm fractured top catches light above a much darker contact

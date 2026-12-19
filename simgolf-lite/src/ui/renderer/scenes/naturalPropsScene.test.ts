@@ -212,6 +212,10 @@ describe("natural props scene ownership", () => {
       expect(sprites.every(s => s.alpha <= .25)).toBe(true);
     }
     const tiles = [...course.tiles];
+    scene.update?.({ ...frame, firstFairway: false });
+    expect(meadow().length).toBeGreaterThan(0);
+    expect(meadow().length % 5).toBe(0);
+    scene.update?.(frame);
     const id = meadow()[0].label;
     const [x, y] = id.split(":")[1].split(",").map(Number);
     tiles[y * course.width + x] = "path";
@@ -902,7 +906,9 @@ describe("natural props scene ownership", () => {
     const treeSprites = objects.children.filter((child) => (child as PIXI.Sprite).label?.startsWith("structure-prop:natural:"));
     const accentSprites = objects.children.filter((child) => (child as PIXI.Sprite).label?.startsWith("habitat-accent:"));
     expect(treeSprites).toHaveLength(3);
-    expect(scene.contentCount()).toBe(treeSprites.length + accentSprites.length);
+    const rocks = objects.children.filter(child => (child as PIXI.Sprite).label?.startsWith("meadow:"));
+    expect(rocks.length % 5).toBe(0);
+    expect(scene.contentCount()).toBe(treeSprites.length + accentSprites.length + rocks.length);
     expect(scene.habitatDetailCount()).toBe(0);
     expect(scene.legacyHabitatCount()).toBe(0);
     expect(detailTextures).not.toHaveBeenCalled();

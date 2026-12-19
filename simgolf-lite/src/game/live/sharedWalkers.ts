@@ -65,7 +65,10 @@ function spreadFairwayLanes(course: Course, players: readonly Golfer[], rows: Go
     if (leg?.kind !== "walk" || leg.holeIndex < 0 || r.shot || g.detour || g.vendorOffer
       || r.heldForGroup || r.shortWalk || !turf(g.pos) || !turf(r)) return [];
     const span = Math.hypot(leg.to.x - leg.from.x, leg.to.y - leg.from.y);
-    const weight = easeLane((span * Math.min(r.segT, 1 - r.segT) - .15) / 2.6) * bridgeLaneRoom(course, g.pos);
+    const departure = easeLane((span * r.segT - .15) / 2.6);
+    const remaining = span * (1 - r.segT);
+    const arrival = easeLane((remaining - .15) / (g.segIndex > 0 && span > 4 ? 1.75 : 2.6));
+    const weight = Math.min(departure, arrival) * bridgeLaneRoom(course, g.pos);
     return weight ? [{ row: r, hole: leg.holeIndex, weight, x: r.x, y: r.y }] : [];
   }).sort((a, b) => a.row.id - b.row.id);
   if (walkers.length < 2) return;
@@ -85,10 +88,15 @@ function spreadFairwayLanes(course: Course, players: readonly Golfer[], rows: Go
       if (!strength) continue;
       for (const sign of [-1, 1]) {
         const side = (sign * left.dirX - left.dirY) * Math.sign(across);
-        const order = Math.sign(side);
+        // On a diagonal, side-by-side lanes project onto one line.
+        // Preserve the existing lead instead of swapping walkers as
+        // they overtake. Fade through a tie to avoid snapping forward.
+        const diagonal = Math.abs(side) < .001;
+        const order = diagonal ? Math.sign(dx + sign * dy) : Math.sign(side);
         const gap = order * (b.x - a.x + sign * (b.y - a.y));
         if (gap >= .735) continue;
-        const shift = order * (.735 - gap) * .25 * strength * easeLane(Math.abs(side) / .65);
+        const room = diagonal ? easeLane(Math.abs(along) / .24) : easeLane(Math.abs(side) / .65);
+        const shift = order * (.735 - gap) * .25 * strength * room;
         a.x -= shift; a.y -= sign * shift;
         b.x += shift; b.y += sign * shift;
       }
@@ -151,7 +159,9 @@ function separateNearbyWalker(golfers: readonly Golfer[], display: GolferRenderD
     proximity = Math.max(proximity, follow * ease(2.2 - Math.hypot(peer.pos.x - g.pos.x, peer.pos.y - g.pos.y)));
   }
   const edge = g.segIndex === 0 ? 1 - r.segT : Math.min(r.segT, 1 - r.segT);
-  const scale = proximity * ease(length * edge);
+  const approach = r.segT >= .5 && g.segments[g.segIndex + 1]?.kind === "pause"
+    && g.segments[g.segIndex + 2]?.motion?.identity.shotNumber !== 1;
+  const scale = proximity * ease(length * edge, approach && length >= 3 ? 1.19 : 1.35);
   if (!scale) return;
   const rank = [...members].sort((a, b) => golfers[a].id - golfers[b].id).indexOf(i);
   const lateral = (rank - (members.length - 1) / 2) * .92, stagger = rank % 2 === 0 ? -.12 : .12;

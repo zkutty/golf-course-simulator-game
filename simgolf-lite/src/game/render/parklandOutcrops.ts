@@ -64,7 +64,7 @@ export function parklandOutcrops(
   routedCorridor.owners.forEach((owner, i) => owner.sourcePoints.forEach(p => probe(p, i)));
   for (const tree of course.obstacles) {
     const ground = tiles[tree.y * width + tree.x];
-    if (tree.type === "tree" && tree.origin !== "player" && (ground === "rough" || ground === "deep_rough")) probe(tree);
+    if (tree.type === "tree" && (ground === "rough" || ground === "deep_rough")) probe(tree);
   }
   const chosen: Site[] = [];
   const output: MeadowAccent[] = [];

@@ -136,3 +136,19 @@ it("keeps an overtaking three-ball apart in both diagonal projections without ch
     }
   }
 });
+
+it.each([["bridge", 3], ["winding", 3], ["diagonal", 8], ["open", 18]] as const)(
+  "keeps all four walkers legible on the %s approach in every view", (kind, at) => {
+    const f = fixture(kind);
+    const rows = f.sample(at);
+    if (kind === "winding") expect(rows.every(r => r.y === 8)).toBe(true);
+    for (const rotation of ISO_ROTATIONS) {
+      const points = rows.map(r => worldToIso(r.x, r.y, 0, rotation));
+      for (const [i, a] of points.entries()) for (const b of points.slice(i + 1)) {
+        const width = Math.max(0, 26 - Math.abs(a.x - b.x));
+        const height = Math.max(0, 39 - Math.abs(a.y - b.y));
+        expect(width * height / (26 * 39)).toBeLessThan(.12);
+      }
+    }
+  },
+);

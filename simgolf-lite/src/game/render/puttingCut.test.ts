@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { puttingDirection, puttingPixel, puttingUv } from "./puttingCut";
+import { puttingDirection, puttingPixel, puttingPlot, puttingUv } from "./puttingCut";
 
 describe("putting passes", () => {
   const axis = puttingDirection("north");
@@ -65,4 +65,15 @@ it("keeps compact profiles continuous with a bright interior at every alternate 
     }
     expect(shapes.size).toBe(4);
   }
+});
+
+it("measures the cut independently of a bordering path and preserves an interior gap", () => {
+  const component = { cells: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], bounds: { minX: 0, maxX: 3, minY: 0, maxY: 4 } };
+  const tiles = component.cells.map(i => i < 3 ? "path" as const : "green" as const);
+  const { cells, bounds } = puttingPlot(component, tiles, 3);
+  expect(bounds).toEqual({ minX: 0, maxX: 3, minY: 1, maxY: 4 });
+  expect(puttingDirection("bank", bounds, cells.length)).toMatchObject({ compact: true, cy: 2.5 });
+  tiles[7] = "path";
+  const split = puttingPlot(component, tiles, 3);
+  expect(puttingDirection("bank", split.bounds, split.cells.length).compact).toBe(false);
 });

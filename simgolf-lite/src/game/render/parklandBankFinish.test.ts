@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fairwayUnderBank, surroundingFairway, bankExposure, BANK_RAMP_SIZE, parklandBunkerRamp } from "./parklandBankFinish";
+import { greenApron, fairwayUnderBank, surroundingFairway, bankExposure, BANK_RAMP_SIZE, parklandBunkerRamp } from "./parklandBankFinish";
 import { DEEP_WEAVE_SIZE, buildDeepWeave } from "./parklandMeadowTurf";
 
 describe("connected terrain finishes", () => {
@@ -64,4 +64,21 @@ it("backs a compact green with its surrounding fairway only on an intact plot", 
   turf[13] = "fairway";
   turf[7] = "rough";
   expect(surroundingFairway(cut, turf, 5, "green")).toBeUndefined();
+});
+
+it("follows separate approach edges without carrying mower stripes across a bank or path", () => {
+  const cells = [6, 7, 8, 11, 12, 13, 16, 17, 18];
+  for (const border of ["rough", "deep_rough", "sand", "path", "water"]) {
+    const tiles = Array(25).fill(border);
+    cells.forEach(i => tiles[i] = "green");
+    for (const i of [5, 10, 15, 20, 21, 22, 23]) tiles[i] = "fairway";
+    const before = [...tiles];
+    const apron = greenApron(cells, tiles, 5);
+    expect(apron.map(a => a.anchor)).toEqual([undefined, undefined, undefined, 10, undefined, undefined, 15, 22, undefined]);
+    expect(tiles).toEqual(before);
+    tiles[12] = "path";
+    expect(greenApron(cells, tiles, 5)).toEqual([]);
+  }
+  expect(greenApron([0, 1, 4, 5], ["green", "green", "rough", "fairway", "green", "green"], 4)
+    .every(a => a.anchor === undefined)).toBe(true);
 });
