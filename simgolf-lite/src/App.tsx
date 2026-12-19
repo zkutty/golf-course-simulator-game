@@ -1931,9 +1931,10 @@ export default function App() {
       && current.activeRound.pendingShot?.id === shotId ? { ...current, activeRound: finished } : current);
   }, [gameSession, updatePlayerPro]);
 
+  const [restoringPlayerFlight, setRestoringPlayerFlight] = useState(false);
   const playerPlayback = usePlayerShotPlayback({
     round: activePlayerRound,
-    paused: flow.paused || Boolean(flow.modal) || showPlayerPro || screen !== "game",
+    paused: restoringPlayerFlight || flow.paused || Boolean(flow.modal) || showPlayerPro || screen !== "game",
     immediate: !effectiveAnimations,
     onCheckpoint: (roundId, cursor) => updatePlayerPro((career) => {
       const round = career.activeRound;
@@ -3261,6 +3262,7 @@ export default function App() {
   // `goals` overrides the mode's default goal set (defeat-retry keeps a
   // run's exact goals).
   function restartRun(setup: GameSetup, goals?: GoalDefinition[] | null) {
+    setRestoringPlayerFlight(false);
     debugLog('[Performance] Starting new game...');
     const start = performance.now();
     const { course: newCourse, world: newWorld } = createNewGame(setup, goals);
@@ -3377,6 +3379,9 @@ export default function App() {
     setTutorialProgress(loaded.tutorial ?? null);
     saveTutorialProgress(loaded.tutorial ?? null);
     const loadedRound = loaded.world.playerPro?.activeRound;
+    // Resume the saved cursor only after its first populated course frame.
+    // Asset, worker and GPU setup must not consume the remaining flight.
+    setRestoringPlayerFlight(loadedRound?.phase === "flight");
     setShowPlayerPro(false);
     setPlayerShotAim(loadedRound
       ? caddieRecommendation(loadedRound, loaded.world.playerPro!.skills).aim
@@ -6991,6 +6996,7 @@ export default function App() {
           <div ref={canvasPaneRef} className="cc-course-pane" data-tutorial-target="course">
             <Suspense fallback={<div style={{ width: "100%", height: "100%" }}><DeferredSurfaceLoading label={course.name} /></div>}>
             <PixiStage
+                onFirstCoursePresented={() => setRestoringPlayerFlight(false)}
                 fullPaintQuote={fullPaintQuote}
                 firstFairway={course.theme === "parkland" && world.mode === "sandbox" && !fixtureGraphicsQuality && !m52ReferenceCamera}
                 placement={watchLandscape ? undefined : placement}

@@ -50,6 +50,7 @@ export class RetainedShotCaptureClock {
   private runs = 0;
   private logicalMs = 0;
   private freezeDeadline = 0;
+  restoredReadiness: { shotId: string; savedProgress: number; firstFrameProgress: number; logicalMs: number; elapsedMs: number; frame: number } | null = null;
   readonly evidence: { reason: string; milliseconds: number; logicalMs: number }[] = [];
   constructor(page: Page, info: TestInfo, plan: CapturePlan) {
     this.page = page;
@@ -131,11 +132,28 @@ export class RetainedShotCaptureClock {
     throw new Error("Original phase not acquired within eight declared forward steps");
   }
 
-  async acquireRestoredIdentity(shotId: string) {
+  async acquireRestoredIdentity(shotId: string, started: number, savedProgress: number) {
+    const deadline = started + 5000;
+    const logicalStart = this.logicalMs;
     for (let step = 0; step < 8; step++) {
       const state = await publicState(this.page);
+      // Logical RAFs do not advance network, image decode, worker or GPU setup.
+      // Wait at the current logical instant once the actual stage mounts; keep
+      // the original eight-frame budget and one real deadline from native Load.
+      if (state.screenBase === "in-game" && await this.page.locator(".cc-pixi-stage").count()) {
+        const before = state.playerPro.activeRound;
+        await this.page.locator(".cc-pixi-stage canvas").waitFor({ state: "attached", timeout: Math.max(1, deadline - performance.now()) });
+        same((await publicState(this.page)).playerPro.activeRound, before, "Canvas initialization preserves the restored carrier and saved cursor");
+      }
+      if (performance.now() >= deadline) throw new Error("Restored identity exceeded the original 5000ms real deadline");
       const actual = await frame(this.page);
-      if (state.screenBase === "in-game" && state.modal === null && !state.paused && actual?.shotId === shotId) return;
+      if (state.screenBase === "in-game" && state.modal === null && !state.paused && actual?.shotId === shotId) {
+        expect(actual.progress, "First populated restored frame preserves the saved remaining flight duration").toBe(savedProgress);
+        this.restoredReadiness = { shotId, savedProgress, firstFrameProgress: actual.progress,
+          logicalMs: this.logicalMs - logicalStart, elapsedMs: performance.now() - started, frame: step };
+        await this.info.attach("restored-identity-readiness", { body: JSON.stringify(this.restoredReadiness), contentType: "application/json" });
+        return;
+      }
       const round = state.playerPro.activeRound;
       if (round?.pendingShot && round.pendingShot.id !== shotId) throw new Error("Restored pending carrier has a different identity");
       if (round?.presentation && round.presentation.shotId !== shotId) throw new Error("Restored driver has a different identity");

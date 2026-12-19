@@ -599,6 +599,8 @@ export interface PixiStageProps {
   playerRound?: PlayerPlayableRound | null;
   playerShotAim?: PlayerProPoint | null;
   playerShotPlaybackRef?: React.RefObject<PlayerShotPlaybackFrame | null>;
+  /** First normal populated root, after scene, asset and GPU initialization. */
+  onFirstCoursePresented?: () => void;
   puttCloseUp?: boolean;
   onPuttCloseUpCanceled?: () => void;
   playerShotPreview?: PlayerShotPreview | null;
@@ -810,6 +812,8 @@ function fitZoomForTileBounds(
 
 export function PixiStage(requestedProps: PixiStageProps) {
   const { t } = useI18n();
+  const onFirstCoursePresentedRef = useRef(requestedProps.onFirstCoursePresented);
+  useEffect(() => { onFirstCoursePresentedRef.current = requestedProps.onFirstCoursePresented; }, [requestedProps.onFirstCoursePresented]);
   const standardPath = useMemo(() => requestedProps.course.theme === "parkland"
     && requestedProps.colorVision === "standard" && !requestedProps.terrainPatterns
     && requestedProps.course.tiles.includes("path"), [
@@ -2310,6 +2314,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
             // every frame so an immediate pause displays the exact saved flight.
             if (currentRenderSnapshotRef.current.playerRound?.phase !== "flight") app.stop();
             setRendererPresented(true);
+            onFirstCoursePresentedRef.current?.();
             m27Phases?.stamp("firstRootPresented");
           }
         });
@@ -2364,6 +2369,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
       mobilityEntitiesSceneRef.current = null;
       liveEntitiesSceneRef.current = null;
       overlaysDiagnosticsSceneRef.current = null;
+      // Retired renderer diagnostics cannot stand in for the first frame of a
+      // restored shot, even when loading the same retained shot identity.
+      (window as unknown as { __ccPlayerShotPlayback?: ReturnType<OverlaysDiagnosticsSceneSystem["playerShotPlayback"]> }).__ccPlayerShotPlayback = null;
       parklandOrderedSelectionRef.current?.dispose();
       parklandOrderedSelectionRef.current = null;
       terrainWaterSceneRef.current?.destroy();
