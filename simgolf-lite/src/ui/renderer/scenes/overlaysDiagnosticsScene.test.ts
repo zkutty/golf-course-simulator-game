@@ -510,8 +510,14 @@ describe("overlay and diagnostics scene ownership", () => {
     expect(aiming.moveTo).not.toHaveBeenCalledWith(rest.x, rest.y - 7);
     expect(aiming.lineTo).toHaveBeenCalledExactlyOnceWith(target.x, target.y - 5);
     expect(trace.lineTo).toHaveBeenCalledWith(rest.x, rest.y - 5);
-    const blocked = { available: true, expectedFlight: { from: { x: 2, y: 2 }, landing: { x: 9, y: 2 },
-      apexHeightYards: 10, curveOffsetTiles: 0, envelope: [], blockedAt: .4 } } as PlayerShotPreview;
+    const blocked: PlayerShotPreview = {
+      available: true, blocker: null, carryYards: 70, targetYards: 70, dispersionTiles: .5,
+      expectedPenalty: 0, landingTerrain: "fairway", risk: "high", recommended: false,
+      flightProfile: "standard", sharedOutcome: null, greenRollout: null,
+      automaticPuttingEstimate: null, shotSlope: null,
+      expectedFlight: { from: { x: 2, y: 2 }, landing: { x: 9, y: 2 },
+        apexHeightYards: 10, curveOffsetTiles: 0, envelope: [], blockedAt: .4 },
+    };
     scene.system.tick(tickInput({ playerShotPreview: blocked }));
     expect(aiming.visible).toBe(false);
     expect(trace.visible).toBe(true);
