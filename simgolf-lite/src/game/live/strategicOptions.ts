@@ -433,6 +433,8 @@ function recoveryCandidate(args: {
   snapshot: PlayerRoundCourseSnapshot;
   spec: RecoveryCandidateSpec;
   sampleCount?: number;
+  /** Internal screen that every retained preview must pass. */
+  acceptPreview?: (outcome: LiveShotOutcome) => boolean;
 }): ShotIntent | null {
   const selection = legalRecoverySelection({
     course: args.course,
@@ -453,30 +455,6 @@ function recoveryCandidate(args: {
   const modernShortRecovery = usesClubShotModel(args.snapshot.shotModel) && args.spec.key !== undefined;
   const id = `${args.hole.id ?? "hole"}-recovery-${args.shotNumber}-${args.spec.route}-${args.spec.shape}${args.spec.key ? `-${args.spec.key}` : ""}`;
   const clubSpec = args.profile.clubs.find((candidate) => candidate.name === selection.club.label) ?? args.profile.clubs[0];
-  const expected = evalShotExpectedCost({
-    course: args.course,
-    from: args.from,
-    to: args.spec.target,
-    golfer: args.profile,
-    club: clubSpec,
-  });
-  const plannedClearance = resolveObstacleCollision({
-    from: args.from,
-    to: args.spec.target,
-    flight: {
-      profile: args.spec.flightProfile,
-      apexHeightYards: selection.effects.flight.apexHeightYards,
-    },
-    width: args.course.width,
-    height: args.course.height,
-    yardsPerTile: args.course.yardsPerTile,
-    elevations: args.course.elevations,
-    tiles: args.course.tiles,
-    obstacles: args.course.obstacles,
-    // Ranking uses around-clearance only within three tiles. Leave one tile
-    // of slack for sampling and decimal rounding at that boundary.
-    clearanceMarginTiles: 4,
-  });
   const baseIntent: ShotIntent = {
     id,
     kind,
@@ -510,6 +488,31 @@ function recoveryCandidate(args: {
     intent: baseIntent,
     seed: stableHash(`${args.capabilities.seed}:${id}:${index}`),
   }));
+  if (args.acceptPreview && samples[0] && !args.acceptPreview(samples[0])) return null;
+  const expected = evalShotExpectedCost({
+    course: args.course,
+    from: args.from,
+    to: args.spec.target,
+    golfer: args.profile,
+    club: clubSpec,
+  });
+  const plannedClearance = resolveObstacleCollision({
+    from: args.from,
+    to: args.spec.target,
+    flight: {
+      profile: args.spec.flightProfile,
+      apexHeightYards: selection.effects.flight.apexHeightYards,
+    },
+    width: args.course.width,
+    height: args.course.height,
+    yardsPerTile: args.course.yardsPerTile,
+    elevations: args.course.elevations,
+    tiles: args.course.tiles,
+    obstacles: args.course.obstacles,
+    // Ranking uses around-clearance only within three tiles. Leave one tile
+    // of slack for sampling and decimal rounding at that boundary.
+    clearanceMarginTiles: 4,
+  });
   const obstacleHits = samples.filter((outcome) => outcome.sharedOutcome?.collision.kind === "obstacle").length;
   const terrainHits = samples.filter((outcome) => outcome.sharedOutcome?.collision.kind === "terrain").length;
   const penaltyCost = samples.reduce((sum, outcome) => sum + outcome.penaltyStrokes, 0) / samples.length;
@@ -1765,13 +1768,29 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
   if (ordinary.club === "Chip" && outcomes.filter(shot => !shot.penaltyStrokes
     && shot.sharedOutcome?.collision.kind === "none" && shot.lieAfter === "fairway"
     && distance(shot.rest, pin) < leave - 1).length >= outcomes.length - 1) return null;
+  const trees = snapshot.obstacles.filter(o => o.type === "tree");
+  const clearance = (point: Point) => trees
+    .reduce((nearest, tree) => Math.min(nearest, distance(point, tree)), Infinity);
+  const initialClearance = clearance(from);
+  // A longer alternative that clears the trees can reach greenside
+  // bunkers. Prefer a safe lay-up over trading one hazard for another.
+  const safeLie = (shot: LiveShotOutcome) => shot.holed
+    || (playable.has(shot.lieAfter) && (!longFairway || shot.lieAfter !== "sand"));
+  // Every extra lane below must pass its own preview seed as well as the
+  // common seeds. Reject a failed preview before calculating its ranking.
+  // Keep the full ordered screening and finalist checks for surviving lanes.
+  const passesScreen = (outcome: LiveShotOutcome) => !(outcome.penaltyStrokes
+    || outcome.sharedOutcome?.collision.kind !== "none" || !safeLie(outcome)
+    || !outcome.holed && outcome.lieAfter !== "green" && (distance(outcome.rest, from) < .6
+      || distance(outcome.rest, pin) >= leave - .4 && (distance(outcome.rest, pin) > leave + 3
+        || clearance(outcome.rest) < initialClearance + .6)));
   const profile = profileFor(capabilities, args.course, snapshot);
   const candidates = generateRecoveryCandidates({ ...args, sampleCount: 1 });
   const addLoftedLane = (reach: number, offset: number) => {
     const target = pointAt(from, pin, reach, offset);
     if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))) return;
     for (const flightProfile of ["high", "standard"] as const) {
-      const option = recoveryCandidate({ ...args, snapshot, profile, lie: args.lie as ShotLie, sampleCount: 1,
+      const option = recoveryCandidate({ ...args, snapshot, profile, lie: args.lie as ShotLie, sampleCount: 1, acceptPreview: passesScreen,
         spec: { route: "safe", shape: "over", technique: "normal", flightProfile, target,
           key: `tree-return-${reach}-${offset}-${flightProfile}` } });
       if (option) candidates.push(option);
@@ -1785,7 +1804,7 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
     const angle = index * Math.PI / 8;
     const target = { x: from.x + Math.cos(angle) * reach, y: from.y + Math.sin(angle) * reach };
     if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))) return;
-    const option = recoveryCandidate({ ...args, snapshot, profile, lie: args.lie as ShotLie, sampleCount: 1,
+    const option = recoveryCandidate({ ...args, snapshot, profile, lie: args.lie as ShotLie, sampleCount: 1, acceptPreview: passesScreen,
       spec: { route: "safe", shape: "around", technique: "normal", flightProfile: "low", target,
         ...(args.lie === "tee" ? {} : { club: "Chip", style: "chip" as const }), key: `tree-return-side-${reach}-${index}` } });
     if (option) candidates.push(option);
@@ -1794,25 +1813,13 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
     for (let index = 0; index < 16; index++) addSideLane(reach, index);
   }
   const ranked: { intent: ShotIntent; cost: number }[] = [];
-  const trees = snapshot.obstacles.filter(o => o.type === "tree");
-  const clearance = (point: Point) => trees
-    .reduce((nearest, tree) => Math.min(nearest, distance(point, tree)), Infinity);
-  const initialClearance = clearance(from);
-  // A longer alternative that clears the trees can reach greenside
-  // bunkers. Prefer a safe lay-up over trading one hazard for another.
-  const safeLie = (shot: LiveShotOutcome) => shot.holed
-    || (playable.has(shot.lieAfter) && (!longFairway || shot.lieAfter !== "sand"));
   const screen = (options: ShotIntent[]) => {
     for (const intent of options) {
       const checks = intent.previewSeed == null ? seeds : [...seeds, intent.previewSeed];
       const samples: LiveShotOutcome[] = [];
       for (const seed of checks) {
         const outcome = simulate(intent, seed);
-        if (outcome.penaltyStrokes || outcome.sharedOutcome?.collision.kind !== "none"
-          || !safeLie(outcome)
-          || !outcome.holed && outcome.lieAfter !== "green" && (distance(outcome.rest, from) < .6
-            || distance(outcome.rest, pin) >= leave - .4 && (distance(outcome.rest, pin) > leave + 3
-              || clearance(outcome.rest) < initialClearance + .6))) break;
+        if (!passesScreen(outcome)) break;
         samples.push(outcome);
       }
       if (samples.length !== checks.length) continue;
