@@ -168,6 +168,17 @@ describe("ZK-639 authoritative green rollout", () => {
     expect(createGreenRolloutContext(value).resolve(input)).not.toEqual(expected);
   });
 
+  it("keeps the center flat without hiding a neighboring step from a gradient probe", () => {
+    const value = course();
+    value.elevations[value.width + 1] = 2;
+    const sample = createGreenRolloutSurfaceSampler(value, undefined);
+    expect(sample({ x: 1.5, y: 1.5 })).toEqual({
+      height: 2, gradient: { x: 0, y: 0 }, terrain: "green",
+    });
+    expect(sample({ x: 1.99, y: 1.5 }).gradient).toEqual({ x: -4, y: 0 });
+    expect(sample({ x: 1.5, y: 1.01 }).gradient).toEqual({ x: 0, y: 4 });
+  });
+
   it("bilinearly samples the fine 4x4 surface and resolves byte-stable level paths", () => {
     const value = course();
     value.greenSurface = normalizeGreenSurfaceV1({ tiles: [{

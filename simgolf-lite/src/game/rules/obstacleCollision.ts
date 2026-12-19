@@ -203,11 +203,17 @@ function nearestSample(samples: readonly FlightPathSample[], obstacle: FlightObs
   for (let index = start; index <= end; index += 1) {
     if (bounds && index % FLIGHT_BLOCK === 0) {
       const box = bounds[index / FLIGHT_BLOCK]!;
-      const lower = Math.hypot(Math.max(box[0]! - obstacle.x, 0, obstacle.x - box[2]!), Math.max(box[1]! - obstacle.y, 0, obstacle.y - box[3]!));
-      if (lower > Math.min(seedDistance, closestDistance) + Math.max(margin, box[4]!)) { index += FLIGHT_BLOCK - 1; continue; }
+      const dx = Math.max(box[0]! - obstacle.x, 0, obstacle.x - box[2]!);
+      const dy = Math.max(box[1]! - obstacle.y, 0, obstacle.y - box[3]!);
+      const limit = Math.min(seedDistance, closestDistance) + Math.max(margin, box[4]!);
+      if (dx * dx + dy * dy > limit * limit) { index += FLIGHT_BLOCK - 1; continue; }
     }
     const sample = samples[index]!;
-    const distance = Math.hypot(sample.point.x - obstacle.x, sample.point.y - obstacle.y);
+    const sx = sample.point.x - obstacle.x, sy = sample.point.y - obstacle.y;
+    // Reject only clear losers. Keep hypot and first-in-order tie breaking
+    // for the winner and near-equal distances in saved clearance records.
+    if (sx * sx + sy * sy > closestDistance * closestDistance * (1 + 16 * Number.EPSILON)) continue;
+    const distance = Math.hypot(sx, sy);
     if (distance < closestDistance) {
       closest = sample;
       closestDistance = distance;

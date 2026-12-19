@@ -192,6 +192,9 @@ function fineHeight(
   const x = Math.floor(point.x), y = Math.floor(point.y);
   if (String(course.tiles[y * course.width + x] ?? "rough") !== "green") return null;
   const offsets = surfaceTiles.get(y * course.width + x);
+  // A green without a sculpted patch has a constant base, even beside
+  // elevated rough. Keep the normal central differences at tile edges.
+  if (!offsets) return finite(course.elevations?.[y * course.width + x]);
   const localX = clamp(point.x - x, 0, 0.999999) * SAMPLE_DIVISIONS;
   const localY = clamp(point.y - y, 0, 0.999999) * SAMPLE_DIVISIONS;
   const sampleX = Math.min(SAMPLE_DIVISIONS - 1, Math.floor(localX));
@@ -225,6 +228,18 @@ function normalizedSurfaceSampler(
   const height = normalizedHeightSampler(course, surface);
   return (point: Point): SurfaceSample => {
     const epsilon = 1 / 24;
+    if (!surface.tiles.length && inBounds(course, point)) {
+      const x = Math.floor(point.x), y = Math.floor(point.y);
+      const index = y * course.width + x;
+      // All five probes sample the same unsculpted cell. Terrain still
+      // comes from the rounded play boundary, independently of grid height.
+      if (course.tiles[index] === "green"
+        && point.x - epsilon >= x && point.x + epsilon < x + 1
+        && point.y - epsilon >= y && point.y + epsilon < y + 1) {
+        return { height: round(finite(course.elevations?.[index]), 6),
+          gradient: { x: 0, y: 0 }, terrain: terrainAt(course, point) };
+      }
+    }
     const left = height({ x: point.x - epsilon, y: point.y });
     const right = height({ x: point.x + epsilon, y: point.y });
     const top = height({ x: point.x, y: point.y - epsilon });
