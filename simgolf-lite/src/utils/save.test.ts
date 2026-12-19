@@ -1172,3 +1172,20 @@ describe("saved continuous path widths", () => {
     const loaded = result.payload.course.surfaceIntent!.features[0]; expect(loaded.geometry).toMatchObject({ kind: "corridor", width: envelopeWidth }); expect(loaded.coverage).toEqual(feature.coverage); expect(loaded.renderRings).toEqual(feature.renderRings);
   });
 });
+
+
+describe("optional saved course camera", () => {
+  it("retains validated view metadata without requiring it on old saves", () => {
+    const camera = { center: { x: 60, y: 60 }, zoom: .65, rotation: 270, viewport: { width: 1600, height: 900 } };
+    const loaded = normalizeLoadedSaveResult(file({ camera }));
+    expect(loaded.ok && loaded.payload.camera).toEqual(camera);
+    const old = normalizeLoadedSaveResult(file());
+    expect(old.ok && old.payload.camera).toBeUndefined();
+  });
+  it.each([null, {}, { center: { x: Infinity, y: 1 }, zoom: 1, rotation: 0, viewport: { width: 1, height: 1 } },
+    { center: { x: 1, y: 1 }, zoom: -1, rotation: 45, viewport: { width: 0, height: 1 } }])("drops malformed optional view %j", camera => {
+    const loaded = normalizeLoadedSaveResult(file({ camera }));
+    expect(loaded.ok).toBe(true);
+    expect(loaded.ok && loaded.payload.camera).toBeUndefined();
+  });
+});

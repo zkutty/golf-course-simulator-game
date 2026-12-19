@@ -127,7 +127,10 @@ function normalizeOnboardingRewards(value: unknown, expectedRunSeed: number): No
   return { version: 1, receipts };
 }
 
+import type { SavedCourseCamera } from "../game/render/camera";
+
 export interface SaveV1 {
+  camera?: SavedCourseCamera;
   schemaVersion: 1;
   savedAt: number;
   course: Course;
@@ -392,6 +395,7 @@ export function saveGame(payload: SavePayload) {
     records: persisted.records,
     live: persisted.live,
     tutorial: persisted.tutorial,
+    camera: persisted.camera,
   };
   localStorage.setItem(KEY, JSON.stringify(save));
 }
@@ -623,12 +627,25 @@ function attachLiveCourseModel(raw: unknown, course: Course): unknown {
 }
 
 export interface SavePayload {
+  camera?: SavedCourseCamera;
   course: Course;
   world: World;
   history?: WeekResult[];
   live?: LiveSimulationSnapshotV1;
   tutorial?: TutorialProgress | null;
   records?: CourseRecords;
+}
+
+/** Presentation metadata is optional: old or malformed bookmarks never reject a course. */
+function normalizeSavedCourseCamera(value: unknown, offset: Point): SavedCourseCamera | undefined {
+  if (!isRecord(value) || !isRecord(value.center) || !isRecord(value.viewport)) return undefined;
+  const { center, viewport, zoom, rotation } = value;
+  if (!isFiniteNumber(center.x) || !isFiniteNumber(center.y) || !isFiniteNumber(zoom)
+    || zoom <= 0 || zoom > 8 || ![0, 90, 180, 270].includes(rotation as number)
+    || !isFiniteNumber(viewport.width) || !isFiniteNumber(viewport.height)
+    || viewport.width <= 0 || viewport.height <= 0) return undefined;
+  return { center: { x: center.x + offset.x, y: center.y + offset.y }, zoom,
+    rotation: rotation as SavedCourseCamera["rotation"], viewport: { width: viewport.width, height: viewport.height } };
 }
 
 type SaveRecord = Record<string, unknown>;
@@ -1367,7 +1384,7 @@ export function normalizeLoadedSaveResult(input: unknown): SaveLoadResult {
     }
     return {
       ok: true,
-      payload: { course, world, history, live, tutorial, records },
+      payload: { course, world, history, live, tutorial, records, camera: normalizeSavedCourseCamera(parsed.camera, migratedGrid.offset) },
       ...(migrated.migratedFrom == null ? {} : { migratedFrom: migrated.migratedFrom }),
     };
   } catch {

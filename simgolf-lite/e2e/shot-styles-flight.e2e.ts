@@ -595,7 +595,7 @@ test("midflight autosave reload resumes the same retained shot without rescoring
       const saved = await repository.loadSlot(slot.id);
       const round = saved?.world.playerPro?.activeRound;
       if (round?.phase === "flight" && round.pendingShot?.id === shotId && round.shotPresentation?.progress > 0) {
-        return { id: slot.id, round, seed: saved.world.runSeed };
+        return { id: slot.id, round, seed: saved.world.runSeed, camera: saved.camera };
       }
     }
     return null;
@@ -658,6 +658,11 @@ test("midflight autosave reload resumes the same retained shot without rescoring
   const restoreStarted = performance.now();
   await page.getByTestId(`save-slot-${saved.id}`).getByRole("button", { name: "Load", exact: true }).click();
   await clock.acquireRestoredIdentity(paused.shotId, restoreStarted, saved.round.shotPresentation.progress);
+  const titleCamera = await page.evaluate(() => window.__coursecraftPixiTest!.cameraTransform()!.camera);
+  expect(saved.camera).toBeTruthy();
+  expect(titleCamera.zoom).toBeCloseTo(saved.camera.zoom, 6);
+  expect(titleCamera.center.x).toBeCloseTo(saved.camera.center.x, 6);
+  expect(titleCamera.center.y).toBeCloseTo(saved.camera.center.y, 6);
   const resumedPause = await clock.nativePause();
   const resumed = resumedPause.frame;
   if (!resumed) throw new Error("Actual paused resumed shot diagnostics are required");
@@ -693,6 +698,10 @@ test("midflight autosave reload resumes the same retained shot without rescoring
   await clock.acquireRestoredIdentity(paused.shotId, mountedRestoreStarted, reloadedSave.world.playerPro.activeRound.shotPresentation.progress);
   expect(await outgoingCanvas!.evaluate((canvas) => canvas.isConnected), "Native in-game Load tears down its outgoing renderer").toBe(false);
   const mountedLoadReadiness = clock.restoredReadiness;
+  const mountedCamera = await page.evaluate(() => window.__coursecraftPixiTest!.cameraTransform()!.camera);
+  expect(mountedCamera.zoom).toBeCloseTo(reloadedSave.camera.zoom, 6);
+  expect(mountedCamera.center.x).toBeCloseTo(reloadedSave.camera.center.x, 6);
+  expect(mountedCamera.center.y).toBeCloseTo(reloadedSave.camera.center.y, 6);
   expect((await roundState(page)).strokes).toBe(before.strokes);
   await page.getByTestId("skip-player-shot").click();
   await clock.run(16, "render original restored-shot native Skip");
@@ -707,7 +716,7 @@ test("midflight autosave reload resumes the same retained shot without rescoring
   })).toEqual(motion);
   expect(completed.recentTrace.physicalRest).toEqual(motion.physicalRest.point);
   await page.screenshot({ path: info.outputPath("midflight-reloaded-rest.png"), fullPage: true });
-  writeFileSync(info.outputPath("reload-evidence.json"), JSON.stringify({ saved, paused, resumed, completed, readiness: titleLoadReadiness, mountedLoadReadiness, viewport: page.viewportSize(), errors }, null, 2));
+  writeFileSync(info.outputPath("reload-evidence.json"), JSON.stringify({ saved, paused, resumed, completed, readiness: titleLoadReadiness, mountedLoadReadiness, titleCamera, mountedCamera, savedCamera: saved.camera, mountedSavedCamera: reloadedSave.camera, viewport: page.viewportSize(), errors }, null, 2));
   expect(errors).toEqual([]);
   await clock.finalize();
 });

@@ -55,6 +55,7 @@ export interface SaveSlotMeta {
 }
 
 export interface SaveFile {
+  camera?: SavePayload["camera"];
   schemaVersion: typeof CURRENT_SAVE_SCHEMA_VERSION;
   savedAt: number;
   course: Course;
@@ -477,6 +478,7 @@ async function payloadToFile(p: SavePayload): Promise<SaveFile> {
     records: persisted.records,
     live: persisted.live,
     tutorial: persisted.tutorial,
+    camera: persisted.camera,
     appProfile: loadAppProfile(),
   };
 }

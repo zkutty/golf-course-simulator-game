@@ -141,7 +141,8 @@ export class RetainedShotCaptureClock {
       // and GPU startup need real time. Share the wall deadline among the
       // remaining frames until the stage mounts. Never advance the cursor
       // (or restart the clock) while waiting for its canvas.
-      if (state.screenBase === "in-game" && state.playerPro.activeRound?.pendingShot?.id === shotId) {
+      if (state.screenBase === "in-game" && state.modal === null && !state.paused
+        && state.playerPro.activeRound?.pendingShot?.id === shotId) {
         const before = state.playerPro.activeRound;
         const stage = this.page.locator(".cc-pixi-stage");
         const slice = Math.max(1, (deadline - performance.now()) / (8 - step));

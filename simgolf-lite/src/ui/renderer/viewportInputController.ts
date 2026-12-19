@@ -1,7 +1,7 @@
 import type * as PIXI from "pixi.js";
 import type { Keybindings, BindingAction } from "../../accessibility/keybindings";
 import { bindingFromEvent } from "../../accessibility/keybindings";
-import type { BoundingBox, CameraState, IsoCameraSnapshot } from "../../game/render/camera";
+import type { BoundingBox, CameraState, IsoCameraSnapshot, SavedCourseCamera } from "../../game/render/camera";
 import { FLYOVER_DURATION_MS, sampleFlyover, type FlyoverKey } from "../../game/render/flyover";
 import {
   ELEVATION_STEP_PX,
@@ -411,6 +411,7 @@ export class ViewportInputController {
   private lastCameraState: CameraState | null | undefined;
   private responsiveFitBounds?: BoundingBox;
   private lastReferenceId: string | null = null;
+  private restoredCamera: SavedCourseCamera | null = null;
   private lastAutoFitSignature: string | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private destroyed = false;
@@ -571,6 +572,34 @@ export class ViewportInputController {
     this.camera.initialized = true;
     this.applyCamera();
     this.config.onRotationCommit(this.rotation);
+    this.reportView();
+  }
+
+  /** Synchronous persistence boundary; overlay telemetry is deliberately throttled. */
+  savedCameraSnapshot(): SavedCourseCamera | undefined {
+    if (!this.camera.initialized || this.destroyed) return undefined;
+    return { center: { x: this.camera.cx, y: this.camera.cy }, zoom: this.camera.zoom,
+      rotation: this.rotation, viewport: { width: this.ports.app.screen.width, height: this.ports.app.screen.height } };
+  }
+
+  restoreCamera(saved: SavedCourseCamera | null): void {
+    if (!saved || saved === this.restoredCamera) return;
+    this.restoredCamera = saved;
+    this.pendingPracticeFrame = null;
+    this.responsiveFitBounds = undefined;
+    const { width, height } = this.ports.app.screen;
+    this.rotation = saved.rotation;
+    const zoom = Math.max(this.minimumZoom(), Math.min(MAX_ZOOM,
+      saved.zoom * Math.min(width / saved.viewport.width, height / saved.viewport.height)));
+    this.rotationTween = null;
+    this.ports.world.rotation = 0;
+    const center = this.clampCenter(saved.center.x, saved.center.y, zoom);
+    this.camera.cx = this.camera.tcx = center.x;
+    this.camera.cy = this.camera.tcy = center.y;
+    this.camera.zoom = this.camera.tzoom = zoom;
+    this.camera.initialized = true;
+    this.config.onRotationCommit(saved.rotation);
+    this.applyCamera();
     this.reportView();
   }
 
@@ -1213,6 +1242,7 @@ export class ViewportInputController {
     this.lastReportedView = { subscriber: onViewChange, cx, cy, zoom, rotation, screenWidth, screenHeight, courseWidth, courseHeight };
     onViewChange({
       center: { x: cx, y: cy },
+      viewport: { width: screenWidth, height: screenHeight },
       zoom,
       rotation,
       bounds: {
