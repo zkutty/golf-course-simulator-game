@@ -3539,7 +3539,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         ({ component }, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, component, x, y), rotation),
         true, ({ axis }, x, y) => puttingUv(axis, x, y, effectiveTiles, course.width),
       );
-      const cut = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(data), texture });
+      const cut = composableRuntime!.createOwnedTerrainMesh(data, texture);
       cut.label = "putting-surface-mowing";
       cut.eventMode = "none";
       parent.addChild(cut);

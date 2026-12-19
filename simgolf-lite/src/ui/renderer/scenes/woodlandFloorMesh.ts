@@ -3,10 +3,21 @@ import { worldToIso } from "../../../game/render/iso";
 import type { WoodlandFloor } from "../../../game/render/woodlandFloor";
 import type { RenderSnapshot } from "../RenderSnapshot";
 
+export function woodlandFloorTexture({ pixels, width, height }: WoodlandFloor) {
+  const source = new PIXI.BufferImageSource({
+    resource: pixels, width, height, format: "rgba8unorm", alphaMode: "premultiplied-alpha",
+  });
+  source.style.scaleMode = "linear";
+  return new PIXI.Texture({ source });
+}
+
 /** One draped mesh for every stand. All pixel data and geometry are owned
  * by this scene, independent of the resident biome atlas. */
-export function woodlandFloorMesh(floor: WoodlandFloor, snapshot: RenderSnapshot, label = "parkland-woodland-floor", divisions = 1) {
-  const { cells, stride, width, height, pixels } = floor;
+export function woodlandFloorMesh(
+  floor: WoodlandFloor, snapshot: RenderSnapshot, label = "parkland-woodland-floor", divisions = 1,
+  texture?: PIXI.Texture,
+) {
+  const { cells, stride, width, height } = floor;
   const side = divisions + 1;
   const positions = new Float32Array(cells.length * side * side * 2);
   const uvs = new Float32Array(positions.length);
@@ -26,17 +37,17 @@ export function woodlandFloorMesh(floor: WoodlandFloor, snapshot: RenderSnapshot
       uvs[2 * v] = (ox + 0.5 + dx * (stride - 1)) / width;
       uvs[2 * v + 1] = (oy + 0.5 + dy * (stride - 1)) / height;
       if (row < divisions && col < divisions) {
-        indices.set([v, v + 1, v + side, v + side, v + 1, v + side + 1], index);
-        index += 6;
+        indices[index++] = v;
+        indices[index++] = v + 1;
+        indices[index++] = v + side;
+        indices[index++] = v + side;
+        indices[index++] = v + 1;
+        indices[index++] = v + side + 1;
       }
     }
   }
-  const source = new PIXI.BufferImageSource({
-    resource: pixels, width, height, format: "rgba8unorm", alphaMode: "premultiplied-alpha",
-  });
-  source.style.scaleMode = "linear";
   const mesh = new PIXI.Mesh({
-    geometry: new PIXI.MeshGeometry({ positions, uvs, indices }), texture: new PIXI.Texture({ source }),
+    geometry: new PIXI.MeshGeometry({ positions, uvs, indices }), texture: texture ?? woodlandFloorTexture(floor),
   });
   mesh.label = label;
   mesh.eventMode = "none";

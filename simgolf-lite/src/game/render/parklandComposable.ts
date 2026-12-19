@@ -400,6 +400,14 @@ export interface ParklandComposableMeshGeometry {
   readonly indices: Uint32Array;
 }
 
+/** The mesh borrows its texture and exclusively owns these vertex and index buffers. */
+export function createOwnedTerrainMesh(data: ParklandComposableMeshGeometry, texture: PIXI.Texture) {
+  const geometry = new PIXI.MeshGeometry(data);
+  const mesh = new PIXI.Mesh({ geometry, texture });
+  mesh.once("destroyed", () => geometry.destroy(true));
+  return mesh;
+}
+
 type ParklandVertexReuse = boolean | "within-cell";
 
 export { observeParklandOrderedSelection } from "./parklandOrderedSelection";
@@ -938,7 +946,7 @@ export function standingGrass(
   const blades = bladeGeometry(tiles, width,
     (x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation));
   if (!blades.indices.length) return null;
-  const grass = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(blades), texture: texture() });
+  const grass = createOwnedTerrainMesh(blades, texture());
   grass.eventMode = "none";
   grass.label = `${theme}-standing-grass`;
   return grass;

@@ -42,7 +42,7 @@ import { buildWoodlandFloor } from "../../../game/render/woodlandFloor";
 import { treeFloorBeds } from "../../../game/geometry/treeFootprint";
 import { fairwayTreeFloor } from "../../../game/render/fairwayTreeFloor";
 import { drawFairwayTreeDetail, drawStoneContact } from "./fairwayTreeDetail";
-import { woodlandFloorMesh } from "./woodlandFloorMesh";
+import { woodlandFloorMesh, woodlandFloorTexture } from "./woodlandFloorMesh";
 import { importedPlantArt, trunkAnchor } from "./plantingArt";
 import { naturalFootLip } from "./propGround";
 import { firstFairwayPropScale } from "./firstFairwayProps";
@@ -671,6 +671,11 @@ export function createNaturalPropsSceneSystem(
   let gardenShadows: PIXI.Graphics | null = null;
   let woodland: PIXI.Mesh | null = null;
   let treeFloor: PIXI.Mesh | null = null;
+  let nativeFloor: {
+    inputs: readonly unknown[];
+    floor: ReturnType<typeof nativePlantFloor>;
+    texture: PIXI.Texture | null;
+  } | null = null;
   let blossoms: PIXI.Texture | null = null;
   const habitatMasses: HabitatMassRuntime[] = [];
   let habitatMassDiagnostics: readonly HabitatMassDiagnostics[] = [];
@@ -678,6 +683,11 @@ export function createNaturalPropsSceneSystem(
   const fallbackTextures = new Map<string, { texture: PIXI.Texture; owned: boolean }>();
   let rebuilds = 0;
   let occlusionProjection: Pick<RenderSnapshot, "rotation" | "surfaceHeightAt" | "reducedMotion"> | null = null;
+
+  function releaseNativeFloor() {
+    nativeFloor?.texture?.destroy(true);
+    nativeFloor = null;
+  }
 
   const clear = () => {
     occlusionProjection = null;
@@ -709,8 +719,9 @@ export function createNaturalPropsSceneSystem(
       if (!mesh) continue;
       mesh.parent?.removeChild(mesh);
       const geometry = mesh.geometry;
-      mesh.destroy({ texture: true, textureSource: true });
-      geometry.destroy();
+      const reuseTexture = mesh.texture === nativeFloor?.texture;
+      mesh.destroy({ texture: !reuseTexture, textureSource: !reuseTexture });
+      geometry.destroy(true);
     }
     woodland = treeFloor = null;
     for (const sprite of habitatDetails) {
@@ -738,8 +749,11 @@ export function createNaturalPropsSceneSystem(
     rebuilds++;
     clear();
     occlusionProjection = { rotation: snapshot.rotation, surfaceHeightAt: snapshot.surfaceHeightAt, reducedMotion: snapshot.reducedMotion };
-    if (!snapshot.showObstacles) return;
     const course = snapshot.course;
+    const nativeQuality = snapshot.showObstacles && (course.theme === "links" || course.theme === "desert")
+      && snapshot.graphicsQuality !== "low" ? snapshot.graphicsQuality : null;
+    if (!nativeQuality) releaseNativeFloor();
+    if (!snapshot.showObstacles) return;
     const firstFairway = snapshot.firstFairway && course.theme === "parkland";
     const seasonalClimate = seasonalPlantClimate(snapshot.seasonalVisualState);
     const dormant = seasonalClimate?.season === "winter" || seasonalClimate?.weatherKind === "drought";
@@ -763,10 +777,18 @@ export function createNaturalPropsSceneSystem(
         }
       }
     }
-    if (course.theme !== "parkland" && snapshot.graphicsQuality !== "low") {
-      const floor = nativePlantFloor(course, snapshot.effectiveTiles, snapshot.obstacles, snapshot.graphicsQuality);
-      if (floor) {
-        woodland = woodlandFloorMesh(floor, snapshot, "native-plant-floor", 2);
+    if (nativeQuality) {
+      // The floor raster is in world space. A camera turn or a height edit
+      // reprojects its mesh without repopulating the texture.
+      const inputs = [course.theme, course.width, course.height, nativeQuality,
+        snapshot.effectiveTiles, snapshot.obstacles, course.buildings, course.decorations, course.property?.assets];
+      if (!nativeFloor || inputs.some((input, index) => input !== nativeFloor?.inputs[index])) {
+        releaseNativeFloor();
+        const floor = nativePlantFloor(course, snapshot.effectiveTiles, snapshot.obstacles, nativeQuality);
+        nativeFloor = { inputs, floor, texture: floor ? woodlandFloorTexture(floor) : null };
+      }
+      if (nativeFloor.floor && nativeFloor.texture) {
+        woodland = woodlandFloorMesh(nativeFloor.floor, snapshot, "native-plant-floor", 2, nativeFloor.texture);
         terrainDecals.addChild(woodland);
       }
     }
@@ -1209,7 +1231,10 @@ export function createNaturalPropsSceneSystem(
     id: "naturalProps",
     create: render,
     update: render,
-    destroy: clear,
+    destroy() {
+      clear();
+      releaseNativeFloor();
+    },
     tick(input) {
       const t = input.nowMs / 1000;
       const coversGolfer = input.golfers?.length && occlusionProjection
