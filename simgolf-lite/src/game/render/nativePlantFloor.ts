@@ -48,6 +48,10 @@ export function nativePlantFloor(course: Course, tiles: readonly Terrain[], plan
     const x = id % width, y = Math.floor(id / width);
     const ox = slot % columns * stride, oy = Math.floor(slot / columns) * stride;
     const sources = near.get(id)!;
+    const westRough = x > 0 && rough(id - 1);
+    const eastRough = x + 1 < width && rough(id + 1);
+    const northRough = rough(id - width);
+    const southRough = rough(id + width);
     for (let v = 0; v < stride; v++) for (let u = 0; u < stride; u++) {
       const a = x * res + u, b = y * res + v;
       const grain = noise(a,b), patch = noise(a >> 2,b >> 2);
@@ -61,10 +65,10 @@ export function nativePlantFloor(course: Course, tiles: readonly Terrain[], plan
       cover += ((grain & 255) - 145) / 700 + ((patch & 255) - 145) / 880;
       if (cover <= 0) continue;
       // Taper into a path, a fairway or a foundation without a straight cut.
-      if (u < 4 && (!x || !rough(id-1))) cover *= u / 4;
-      if (res-u < 4 && (x+1 === width || !rough(id+1))) cover *= (res-u) / 4;
-      if (v < 4 && !rough(id-width)) cover *= v / 4;
-      if (res-v < 4 && !rough(id+width)) cover *= (res-v) / 4;
+      if (u < 4 && !westRough) cover *= u / 4;
+      if (res - u < 4 && !eastRough) cover *= (res - u) / 4;
+      if (v < 4 && !northRough) cover *= v / 4;
+      if (res - v < 4 && !southRough) cover *= (res - v) / 4;
       const fleck = grain >>> 24;
       const pale = fleck > 245, dark = fleck < 35;
       const color = arid ? pale ? 0xe1bb80 : dark ? 0x7f5334 : patch & 256 ? 0xae7343 : 0xc3975e

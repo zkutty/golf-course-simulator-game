@@ -1231,6 +1231,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     const hole = holes[activeHoleIndex];
     return routeDestinationHierarchy(hole, course.activePinRotation ?? "A", activeShotRoute?.destinations);
   }, [activeHoleIndex, activeShotRoute?.destinations, course.activePinRotation, holes]);
+  const propGroundUsesStructures = props.firstFairway || course.theme === "links" || course.theme === "desert";
   const renderRevisions = renderRevisionTrackerRef.current.update({
     terrainWater: terrainWaterRevisionDependencies({
       atlasRevision,
@@ -1302,8 +1303,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     naturalProps: [
       atlasRevision,
       props.firstFairway,
-      props.firstFairway && course.property?.assets,
-      props.firstFairway && course.decorations,
+      propGroundUsesStructures && course.property?.assets,
+      propGroundUsesStructures && course.decorations,
       props.firstFairway && holes,
       course.buildings,
       course.elevations,

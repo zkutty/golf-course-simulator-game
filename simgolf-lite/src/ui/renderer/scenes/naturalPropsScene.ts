@@ -42,7 +42,7 @@ import { buildWoodlandFloor } from "../../../game/render/woodlandFloor";
 import { treeFloorBeds } from "../../../game/geometry/treeFootprint";
 import { fairwayTreeFloor } from "../../../game/render/fairwayTreeFloor";
 import { drawFairwayTreeDetail, drawStoneContact } from "./fairwayTreeDetail";
-import { woodlandFloorMesh, woodlandFloorTexture } from "./woodlandFloorMesh";
+import { reprojectWoodlandFloor, woodlandFloorMesh } from "./woodlandFloorMesh";
 import { importedPlantArt, trunkAnchor } from "./plantingArt";
 import { naturalFootLip } from "./propGround";
 import { firstFairwayPropScale } from "./firstFairwayProps";
@@ -674,18 +674,26 @@ export function createNaturalPropsSceneSystem(
   let nativeFloor: {
     inputs: readonly unknown[];
     floor: ReturnType<typeof nativePlantFloor>;
-    texture: PIXI.Texture | null;
+    mesh: PIXI.Mesh | null;
   } | null = null;
   let blossoms: PIXI.Texture | null = null;
   const habitatMasses: HabitatMassRuntime[] = [];
   let habitatMassDiagnostics: readonly HabitatMassDiagnostics[] = [];
   const foliage = crownDetails();
+  let foliageScope: string | undefined;
   const fallbackTextures = new Map<string, { texture: PIXI.Texture; owned: boolean }>();
   let rebuilds = 0;
   let occlusionProjection: Pick<RenderSnapshot, "rotation" | "surfaceHeightAt" | "reducedMotion"> | null = null;
 
+  function releaseFloorMesh(mesh: PIXI.Mesh) {
+    mesh.parent?.removeChild(mesh);
+    const geometry = mesh.geometry;
+    mesh.destroy({ texture: true, textureSource: true });
+    geometry.destroy(true);
+  }
+
   function releaseNativeFloor() {
-    nativeFloor?.texture?.destroy(true);
+    if (nativeFloor?.mesh) releaseFloorMesh(nativeFloor.mesh);
     nativeFloor = null;
   }
 
@@ -715,14 +723,10 @@ export function createNaturalPropsSceneSystem(
     gardenShadows?.parent?.removeChild(gardenShadows);
     gardenShadows?.destroy();
     gardenShadows = null;
-    for (const mesh of [woodland, treeFloor]) {
-      if (!mesh) continue;
-      mesh.parent?.removeChild(mesh);
-      const geometry = mesh.geometry;
-      const reuseTexture = mesh.texture === nativeFloor?.texture;
-      mesh.destroy({ texture: !reuseTexture, textureSource: !reuseTexture });
-      geometry.destroy(true);
-    }
+    if (woodland) releaseFloorMesh(woodland);
+    if (treeFloor) releaseFloorMesh(treeFloor);
+    const nativeMesh = nativeFloor?.mesh;
+    if (nativeMesh) nativeMesh.parent?.removeChild(nativeMesh);
     woodland = treeFloor = null;
     for (const sprite of habitatDetails) {
       sprite.parent?.removeChild(sprite);
@@ -741,7 +745,6 @@ export function createNaturalPropsSceneSystem(
       if (fallback.owned) fallback.texture.destroy(true);
     }
     fallbackTextures.clear();
-    foliage.clear();
     onContentCount(0);
   };
 
@@ -753,10 +756,16 @@ export function createNaturalPropsSceneSystem(
     const nativeQuality = snapshot.showObstacles && (course.theme === "links" || course.theme === "desert")
       && snapshot.graphicsQuality !== "low" ? snapshot.graphicsQuality : null;
     if (!nativeQuality) releaseNativeFloor();
-    if (!snapshot.showObstacles) return;
     const firstFairway = snapshot.firstFairway && course.theme === "parkland";
     const seasonalClimate = seasonalPlantClimate(snapshot.seasonalVisualState);
     const dormant = seasonalClimate?.season === "winter" || seasonalClimate?.weatherKind === "drought";
+    const nextFoliageScope = snapshot.showObstacles && !dormant && nativeQuality
+      ? `${course.theme}/${nativeQuality}/${snapshot.atlasRevision}` : undefined;
+    if (nextFoliageScope !== foliageScope) {
+      foliage.clear();
+      foliageScope = nextFoliageScope;
+    }
+    if (!snapshot.showObstacles) return;
     const season = course.theme === "parkland" ? woodlandSeason(seasonalClimate) : undefined;
     let meadow: MeadowAccent[] = [];
     let grove: ReturnType<typeof deriveGrovePresentation> | null = null;
@@ -778,19 +787,18 @@ export function createNaturalPropsSceneSystem(
       }
     }
     if (nativeQuality) {
-      // The floor raster is in world space. A camera turn or a height edit
-      // reprojects its mesh without repopulating the texture.
+      // The UVs and raster are in world space. Reproject only positions when
+      // the same floor is rebuilt for a new view or grade.
       const inputs = [course.theme, course.width, course.height, nativeQuality,
         snapshot.effectiveTiles, snapshot.obstacles, course.buildings, course.decorations, course.property?.assets];
       if (!nativeFloor || inputs.some((input, index) => input !== nativeFloor?.inputs[index])) {
         releaseNativeFloor();
         const floor = nativePlantFloor(course, snapshot.effectiveTiles, snapshot.obstacles, nativeQuality);
-        nativeFloor = { inputs, floor, texture: floor ? woodlandFloorTexture(floor) : null };
+        nativeFloor = { inputs, floor, mesh: floor ? woodlandFloorMesh(floor, snapshot, "native-plant-floor", 2) : null };
+      } else if (nativeFloor.floor && nativeFloor.mesh) {
+        reprojectWoodlandFloor(nativeFloor.mesh, nativeFloor.floor, snapshot, 2);
       }
-      if (nativeFloor.floor && nativeFloor.texture) {
-        woodland = woodlandFloorMesh(nativeFloor.floor, snapshot, "native-plant-floor", 2, nativeFloor.texture);
-        terrainDecals.addChild(woodland);
-      }
+      if (nativeFloor.mesh) terrainDecals.addChild(nativeFloor.mesh);
     }
     const terrainNearWater = (x: number, y: number, radius = 2) => {
       for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
@@ -1234,6 +1242,8 @@ export function createNaturalPropsSceneSystem(
     destroy() {
       clear();
       releaseNativeFloor();
+      foliage.clear();
+      foliageScope = undefined;
     },
     tick(input) {
       const t = input.nowMs / 1000;
