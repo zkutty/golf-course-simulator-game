@@ -169,14 +169,15 @@ const FLIGHT_BLOCK = 16;
 function flightSampleBounds(samples: readonly FlightPathSample[]): number[][] {
   const bounds: number[][] = [];
   for (let start = 0; start < samples.length; start += FLIGHT_BLOCK) {
-    const box = [Infinity, Infinity, -Infinity, -Infinity];
-    for (let index = start; index < Math.min(start + FLIGHT_BLOCK, samples.length); index++) {
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    const end = Math.min(start + FLIGHT_BLOCK, samples.length);
+    for (let index = start; index < end; index++) {
       const { x, y } = samples[index]!.point;
-      box[0] = Math.min(box[0]!, x); box[1] = Math.min(box[1]!, y);
-      box[2] = Math.max(box[2]!, x); box[3] = Math.max(box[3]!, y);
+      left = Math.min(left, x); top = Math.min(top, y);
+      right = Math.max(right, x); bottom = Math.max(bottom, y);
     }
-    box.push(Number.EPSILON * 16 * Math.max(1, ...box.map(Math.abs)));
-    bounds.push(box);
+    const margin = Number.EPSILON * 16 * Math.max(1, Math.abs(left), Math.abs(top), Math.abs(right), Math.abs(bottom));
+    bounds.push([left, top, right, bottom, margin]);
   }
   return bounds;
 }
@@ -281,21 +282,28 @@ export function createAuthoritativeFlightGeometry(args: ObstacleCollisionInput):
 /** The sole airborne geometry function, shared by collision and retained playback. */
 export function sampleAuthoritativeFlightGeometry(geometry: AuthoritativeFlightGeometryV1, progress: number): Omit<FlightPathSample, "terrainHeightYards"> {
   const t = Math.max(0, Math.min(1, typeof progress !== "number" || Number.isNaN(progress) ? 0 : progress));
-  const dx = geometry.to.x - geometry.from.x;
-  const dy = geometry.to.y - geometry.from.y;
+  const chord = prepareFlightChord(geometry.from, geometry.to);
+  return { point: flightPoint(geometry, chord, t), t: rounded(t), pathHeightYards: flightHeight(geometry, t) };
+}
+
+function prepareFlightChord(from: Point, to: Point) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
   const distance = Math.hypot(dx, dy);
+  return { dx, dy, distance, normalX: distance > 0 ? -dy / distance : 0, normalY: distance > 0 ? dx / distance : 0 };
+}
+
+function flightPoint(geometry: AuthoritativeFlightGeometryV1, chord: ReturnType<typeof prepareFlightChord>, t: number): Point {
   const offset = (geometry.curve?.lateralOffsetTiles ?? 0) * 4 * t * (1 - t);
-  const x = geometry.from.x + dx * t;
-  const y = geometry.from.y + dy * t;
   return {
-    point: {
-      x: rounded(x + (distance > 0 ? -dy / distance * offset : 0)),
-      y: rounded(y + (distance > 0 ? dx / distance * offset : 0)),
-    },
-    t: rounded(t),
-    pathHeightYards: rounded(geometry.startHeightYards + (geometry.endHeightYards - geometry.startHeightYards) * t
-      + geometry.apexHeightYards * 4 * t * (1 - t)),
+    x: rounded(geometry.from.x + chord.dx * t + (chord.distance > 0 ? chord.normalX * offset : 0)),
+    y: rounded(geometry.from.y + chord.dy * t + (chord.distance > 0 ? chord.normalY * offset : 0)),
   };
+}
+
+function flightHeight(geometry: AuthoritativeFlightGeometryV1, t: number): number {
+  return rounded(geometry.startHeightYards + (geometry.endHeightYards - geometry.startHeightYards) * t
+    + geometry.apexHeightYards * 4 * t * (1 - t));
 }
 
 function terrainAt(args: ObstacleCollisionInput, point: Point): { elevationYards: number; terrain: Terrain } {
@@ -315,21 +323,29 @@ function terrainAt(args: ObstacleCollisionInput, point: Point): { elevationYards
  * 4t(1-t) arc above that ground reference.
  */
 export function sampleAuthoritativeFlightPath(args: ObstacleCollisionInput): readonly FlightPathSample[] {
-  const distance = Math.hypot(args.to.x - args.from.x, args.to.y - args.from.y);
   const geometry = createAuthoritativeFlightGeometry(args);
+  return sampleFlightPath(args, geometry, prepareFlightChord(geometry.from, geometry.to));
+}
+
+function sampleFlightPath(args: ObstacleCollisionInput, geometry: AuthoritativeFlightGeometryV1, chord: ReturnType<typeof prepareFlightChord>): FlightPathSample[] {
   if ((args.flight.curve || args.retainGeometry) && !isValidAuthoritativeFlightGeometryV1(geometry)) {
     throw new RangeError("Authoritative flight exceeds retained geometry bounds");
   }
   // Integral of speed is at most chord length + integral of |offset'|;
   // this conservative bound preserves the existing maximum sample spacing.
-  const travelBound = distance + 4 * Math.abs(args.flight.curve?.lateralOffsetTiles ?? 0);
+  const travelBound = chord.distance + 4 * Math.abs(args.flight.curve?.lateralOffsetTiles ?? 0);
   const count = Math.max(1, Math.ceil(travelBound / FLIGHT_SAMPLE_STEP_TILES));
   const samples: FlightPathSample[] = [];
   for (let index = 0; index <= count; index += 1) {
-    const sample = sampleAuthoritativeFlightGeometry(geometry, index / count);
-    const terrain = args.terrainHeightAtYards?.(sample.point) ?? terrainAt(args, sample.point).elevationYards;
+    const progress = index / count;
+    const point = flightPoint(geometry, chord, progress);
+    const t = rounded(progress);
+    const pathHeightYards = flightHeight(geometry, progress);
+    const terrain = args.terrainHeightAtYards?.(point) ?? terrainAt(args, point).elevationYards;
     samples.push({
-      ...sample,
+      point,
+      t,
+      pathHeightYards,
       terrainHeightYards: rounded(terrain),
     });
   }
@@ -350,6 +366,7 @@ function obstacleEvidence(args: {
   input: ObstacleCollisionInput;
   distanceAt?: (index: number) => number;
   bounds?: readonly number[][];
+  chordDistance?: number;
 }): { evidence: ShotClearanceEvidence; collision: CandidateCollision | null } {
   const volumes = VOLUMES[args.obstacle.type];
   const baseHeight = args.input.terrainHeightAtYards?.(args.obstacle) ?? terrainAt(args.input, args.obstacle).elevationYards;
@@ -381,7 +398,7 @@ function obstacleEvidence(args: {
   const maxRadius = OUTER_RADII[args.obstacle.type];
   const curveBound = Math.abs(args.input.flight.curve?.lateralOffsetTiles ?? 0);
   if ((!args.input.flight.curve || closestDistance <= maxRadius)
-    && segmentDistance(args.obstacle, args.input.from, args.input.to) <= maxRadius + curveBound) {
+    && (args.chordDistance ?? segmentDistance(args.obstacle, args.input.from, args.input.to)) <= maxRadius + curveBound) {
     scan: for (let index = 0; index < args.samples.length; index++) {
       if (args.bounds && index % FLIGHT_BLOCK === 0) {
         // Every point in this block is outside all volumes when its box is.
@@ -472,7 +489,8 @@ function obstacleEvidence(args: {
  * x/y/type so caller array order cannot affect the outcome.
  */
 export function resolveObstacleCollision(args: ObstacleCollisionInput): ObstacleCollisionResolution {
-  const samples = sampleAuthoritativeFlightPath(args);
+  const geometry = createAuthoritativeFlightGeometry(args);
+  const samples = sampleFlightPath(args, geometry, prepareFlightChord(geometry.from, geometry.to));
   const bounds = args.flight.curve && args.obstacles.length ? flightSampleBounds(samples) : undefined;
   let distanceAt: ((index: number) => number) | undefined;
   if (args.flight.curve) {
@@ -513,12 +531,27 @@ export function resolveObstacleCollision(args: ObstacleCollisionInput): Obstacle
   const orderedObstacles = args.obstaclesAreStable ? args.obstacles : prepareObstacleInput(args.obstacles);
   const curveBound = Math.abs(args.flight.curve?.lateralOffsetTiles ?? 0);
   const clearanceMargin = args.clearanceMarginTiles === undefined ? undefined : Math.max(0, args.clearanceMarginTiles);
+  // Widen the chord box to cover the rounding error in the projection used
+  // by segmentDistance. The exact distance check still decides near misses.
+  const slack = Number.EPSILON * 16 * Math.max(1, Math.abs(geometry.from.x), Math.abs(geometry.from.y),
+    Math.abs(geometry.to.x), Math.abs(geometry.to.y));
+  const left = Math.min(geometry.from.x, geometry.to.x) - slack;
+  const right = Math.max(geometry.from.x, geometry.to.x) + slack;
+  const top = Math.min(geometry.from.y, geometry.to.y) - slack;
+  const bottom = Math.max(geometry.from.y, geometry.to.y) + slack;
   for (const [index, obstacle] of orderedObstacles.entries()) {
     // The same chord bound gates collision in obstacleEvidence. Planning may
     // omit clearance beyond that bound without removing any possible contact.
-    if (clearanceMargin !== undefined
-      && segmentDistance(obstacle, args.from, args.to) > OUTER_RADII[obstacle.type] + curveBound + clearanceMargin) continue;
-    const resolved = obstacleEvidence({ obstacle, samples, input: args, distanceAt, bounds });
+    let chordDistance: number | undefined;
+    if (clearanceMargin !== undefined) {
+      const range = OUTER_RADII[obstacle.type] + curveBound + clearanceMargin;
+      if (Number.isFinite(obstacle.x) && Number.isFinite(obstacle.y)
+        && (obstacle.x < left - range || obstacle.x > right + range
+          || obstacle.y < top - range || obstacle.y > bottom + range)) continue;
+      chordDistance = segmentDistance(obstacle, args.from, args.to);
+      if (chordDistance > range) continue;
+    }
+    const resolved = obstacleEvidence({ obstacle, samples, input: args, distanceAt, bounds, chordDistance });
     evidence.push(resolved.evidence);
     if (resolved.collision) candidates.push({ ...resolved.collision, priority: index + 1 });
   }
@@ -530,7 +563,7 @@ export function resolveObstacleCollision(args: ObstacleCollisionInput): Obstacle
     clearance: evidence,
     ...(args.retainGeometry ? {
       retained: {
-        geometry: createAuthoritativeFlightGeometry(args),
+        geometry,
         sampleDivisions: samples.length - 1,
         endSampleIndex: first?.sampleIndex ?? samples.length - 1,
         collision: first?.collision ?? { kind: "none" },
