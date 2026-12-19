@@ -1,3 +1,4 @@
+import { greenMotionRenderPoint, greenShotRenderPoint } from "../../../game/render/greenShotAlignment";
 import { drawReliefSpot } from "./reliefSpot";
 import { createOpeningGolfers } from "./openingGolferArt";
 import * as PIXI from "pixi.js";
@@ -59,12 +60,16 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
       }
       if (!graphics.parent) layer.addChild(graphics);
       graphics.clear();
-      const project = (point: { x: number; y: number }) => tileCenterIso(
-        point.x,
-        point.y,
-        snapshot.surfaceHeightAt(point.x + 0.5, point.y + 0.5),
-        snapshot.rotation,
-      );
+      const marker = snapshot.openingMarker;
+      const motion = marker?.shot.motion;
+      const lieCourse = { ...snapshot.course, tiles: snapshot.effectiveTiles };
+      const project = (point: { x: number; y: number }, time?: number) => {
+        const adjusted = motion && time != null
+          ? greenMotionRenderPoint(lieCourse, motion.events, point, time, snapshot.graphicsQuality)
+          : greenShotRenderPoint(lieCourse, point, snapshot.graphicsQuality);
+        return tileCenterIso(adjusted.x, adjusted.y,
+          snapshot.surfaceHeightAt(point.x + 0.5, point.y + 0.5), snapshot.rotation);
+      };
       const targets = snapshot.openingTargets ?? [];
       for (const target of targets) {
         const corners = tileDiamondCorners(
@@ -77,9 +82,7 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
         graphics.fill({ color: 0xffe6a3, alpha: 0.22 }).stroke({ color: 0x172e30, width: 4 });
         graphics.stroke({ color: 0xffe6a3, width: 2 });
       }
-      const marker = snapshot.openingMarker;
       const pose = marker ? marker.pose ?? retainedPreviewShotPose(marker.shot, marker.progress) : null;
-      const motion = marker?.shot.motion;
       const collision = motion?.flight?.collision.kind === "obstacle"
         ? motion.events.find((event) => event.kind === "collision") : undefined;
       const entry = motion?.groundRestTerrain;
@@ -110,9 +113,10 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
         impactCount,
       };
       if (!marker) return;
-      const ball = project(pose?.ball ?? marker.shot.landing);
-      const landing = project(marker.shot.landing);
-      const rest = project(marker.shot.rest);
+      const ball = project(pose?.ball ?? marker.shot.landing, marker.progress);
+      const contactTime = motion?.events.find(event => event.kind === "first_contact")?.time;
+      const landing = project(marker.shot.landing, contactTime);
+      const rest = project(marker.shot.rest, motion?.reliefPosition ? undefined : 1);
       const lift = snapshot.reducedMotion ? 0 : pose?.heightPx ?? 0;
       golfers.draw(graphics, snapshot, 4);
       if (marker.partner?.ball) {
@@ -127,7 +131,7 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
         for (const dt of [.012, .026, .042]) {
           if (marker.progress < dt) break;
           const prev = retainedPreviewShotPose(marker.shot, marker.progress - dt);
-          const at = project(prev.ball);
+          const at = project(prev.ball, marker.progress - dt);
           const tail = { x: at.x, y: at.y - prev.heightPx - 4 };
           graphics.moveTo(head.x, head.y).lineTo(tail.x, tail.y)
             .stroke({ width: 2.1 - 33 * dt, color: 0xfffbed, alpha: .8 - 16 * dt, cap: "round" });
@@ -160,8 +164,8 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
         graphics.circle(ball.x, ball.y - 4 - lift, 2.45).fill(0xffffff).stroke({ color: 0x142721, width: 1.05 });
       }
       if (impact) {
-        const cue = project(impact);
         const obstacle = impact.type === "obstacle" && collision;
+        const cue = project(impact, rolledIn ? 1 : obstacle ? obstacle.time : contactTime);
         if (obstacle && motion && animated) cue.y -= retainedPreviewShotPose(marker.shot, obstacle.time).heightPx + 4;
         const time = rolledIn ? 1 : obstacle ? obstacle.time : motion?.groundPath[0]?.time ?? .72;
         const age = (marker.progress - time + (marker.transferProgress ?? 0) * .2) / .16;

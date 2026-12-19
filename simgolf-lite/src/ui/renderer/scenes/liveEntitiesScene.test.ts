@@ -1,3 +1,4 @@
+import { greenShotRenderPoint } from "../../../game/render/greenShotAlignment";
 import { bunkerDepthAtWorld } from "../../../game/render/bunkerContact";
 import { createRetainedShotMotion, sampleRetainedShotMotion } from "../../../game/rules/shotMotion";
 import { resolveObstacleCollision } from "../../../game/rules/obstacleCollision";
@@ -291,30 +292,29 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
     expect(mobility).toHaveBeenCalledOnce();
   });
 
-  it("names an ambiguous resting lie only for the followed golfer and leaves flight and unambiguous turf clear", () => {
+  it.each([0, 90, 180, 270] as const)("aligns either side of the green cut for watched and ordinary balls at %s degrees", rotation => {
     const scene = fixture();
-    const tiles = [...DEFAULT_COURSE.tiles];
-    for (const x of [3, 4, 5]) tiles[6 * DEFAULT_COURSE.width + x] = x === 4 ? "green" : "rough";
-    scene.system.create!(snapshot(1, { effectiveTiles: tiles }));
+    const tiles = DEFAULT_COURSE.tiles.map(() => "rough" as const);
+    const greenTiles = [...tiles] as typeof DEFAULT_COURSE.tiles;
+    greenTiles[6 * DEFAULT_COURSE.width + 4] = "green";
+    const course = { ...DEFAULT_COURSE, tiles: greenTiles };
+    scene.system.create!(snapshot(1, { rotation, effectiveTiles: greenTiles, course }));
     const input = { nowMs: 1000, animationsEnabled: true, selectedGolferId: 3, followSelected: true,
-      cullBounds: unbounded, worldPointToScreen: (x: number, y: number) => ({ x: 100 * x, y: 100 * y }),
+      cullBounds: unbounded, worldPointToScreen: (x: number, y: number) => ({ x, y }),
       followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() };
-    const ball = (x: number) => golfer(3, { ballX: x, ballY: 6.03 });
-    const tickBall = (g: GolferRenderData, selectedGolferId = 3) =>
-      scene.system.tickEntities({ ...input, selectedGolferId, golfers: [g] });
-    const labels = () => scene.screenOverlay.children.filter(child => child.label === "watched-green-edge-lie");
-    tickBall(ball(4.94), 4);
-    tickBall({ ...ball(4.94), segKind: "flight", segT: .9 });
-    expect(labels()).toHaveLength(0);
-    tickBall(ball(4.94));
-    expect(labels()[0]).toMatchObject({ text: "Green", visible: true, position: { x: 544, y: 662 } });
-    tickBall(ball(3.94));
-    expect(labels()).toHaveLength(1);
-    expect(labels()[0]).toMatchObject({ text: "Rough", visible: true });
-    tickBall(ball(4.1));
-    expect(labels()[0].visible).toBe(false);
+    for (const followSelected of [true, false]) {
+      for (const x of [4.941, 3.941]) {
+        const point = { x, y: 6.03 };
+        scene.system.tickEntities({ ...input, followSelected, golfers: [golfer(3, { ballX: x, ballY: point.y })] });
+        const render = greenShotRenderPoint(course, point);
+        const expected = tileCenterIso(render.x, render.y, 2, rotation);
+        expect(scene.objects.children[1].position).toMatchObject(expected);
+        expect(scene.terrainDecals.children[0].position).toMatchObject(expected);
+        expect(render.x).toBeLessThan(x);
+      }
+    }
+    expect(scene.screenOverlay.children.some(child => child.label === "watched-green-edge-lie")).toBe(false);
     scene.system.destroy!();
-    expect(labels()).toHaveLength(0);
   });
 
   it("frames a paid walk only in Follow and captions its confirmed payment once", () => {

@@ -1,3 +1,4 @@
+import { greenAddressRenderPoint, greenMotionRenderPoint, greenShotRenderPoint } from "../../../game/render/greenShotAlignment";
 import { ballCover, drawBall } from "./ballCover";
 import { drawReliefSpot } from "./reliefSpot";
 import type { GreenTreeHighlight } from "../../greenTreeReviewModel";
@@ -295,7 +296,12 @@ export function createOverlaysDiagnosticsSceneSystem(
     const ballElevation = settled
       ? settled.heightYards / ELEVATION_STEP_YARDS - (round.course ? bunkerDepthAtWorld(round.course, ballPoint.x + .5, ballPoint.y + .5) : 0)
       : snapshot.surfaceHeightAt(ballPoint.x + 0.5, ballPoint.y + 0.5);
-    const ball = worldToIso(ballPoint.x + 0.5, ballPoint.y + 0.5, ballElevation, snapshot.rotation);
+    const lieCourse = round.course ?? { ...snapshot.course, tiles: snapshot.effectiveTiles };
+    const renderPoint = (point: Point, time?: number) => time != null && retained
+      ? greenMotionRenderPoint(lieCourse, retained.events, point, time, snapshot.graphicsQuality)
+      : greenShotRenderPoint(lieCourse, point, snapshot.graphicsQuality);
+    const renderedBall = renderPoint(ballPoint, settled ? 1 : undefined);
+    const ball = worldToIso(renderedBall.x + 0.5, renderedBall.y + 0.5, ballElevation, snapshot.rotation);
     // Keep the other ball visible when a practice partner takes their turn.
     const partner = round.practicePartner;
     if (partner && (partner.status === "waiting" || partner.status === "playing")) {
@@ -304,7 +310,8 @@ export function createOverlaysDiagnosticsSceneSystem(
         : partner.shots.at(-1)?.rest ?? round.course.holes[0].tee;
       if (otherBall && (moving || otherBall.x !== ballPoint.x || otherBall.y !== ballPoint.y)) {
         const height = frozenHeightAt?.(otherBall) ?? snapshot.surfaceHeightAt(otherBall.x + .5, otherBall.y + .5);
-        const point = worldToIso(otherBall.x + .5, otherBall.y + .5, height, snapshot.rotation);
+        const adjusted = renderPoint(otherBall);
+        const point = worldToIso(adjusted.x + .5, adjusted.y + .5, height, snapshot.rotation);
         const cover = round.course ? ballCover(ballTerrainAt(round.course, otherBall)) : null;
         drawBall(graphics, point.x, point.y, cover, partner.status === "playing" ? "waiting-player" : "waiting-partner");
       }
@@ -335,24 +342,27 @@ export function createOverlaysDiagnosticsSceneSystem(
     }
 
     if (trace && !moving) {
-      const from = worldToIso(trace.from.x + 0.5, trace.from.y + 0.5, snapshot.surfaceHeightAt(trace.from.x + 0.5, trace.from.y + 0.5), snapshot.rotation);
+      const renderedFrom = renderPoint(trace.from, 0);
+      const from = worldToIso(renderedFrom.x + 0.5, renderedFrom.y + 0.5, snapshot.surfaceHeightAt(trace.from.x + 0.5, trace.from.y + 0.5), snapshot.rotation);
       const restPoint = retained?.physicalRest.point ?? trace.rest;
-      const rest = worldToIso(restPoint.x + 0.5, restPoint.y + 0.5, retained ? ballElevation
+      const renderedRest = renderPoint(restPoint, 1);
+      const rest = worldToIso(renderedRest.x + 0.5, renderedRest.y + 0.5, retained ? ballElevation
         : snapshot.surfaceHeightAt(restPoint.x + 0.5, restPoint.y + 0.5), snapshot.rotation);
       graphics.moveTo(from.x, from.y - 5);
       if (retained) {
-        const append = (point: Point, heightYards: number) => {
-          const projected = worldToIso(point.x + .5, point.y + .5, heightYards / ELEVATION_STEP_YARDS, snapshot.rotation);
+        const append = (point: Point, heightYards: number, time: number) => {
+          const adjusted = renderPoint(point, time);
+          const projected = worldToIso(adjusted.x + .5, adjusted.y + .5, heightYards / ELEVATION_STEP_YARDS, snapshot.rotation);
           graphics.lineTo(projected.x, projected.y - 5);
         };
         if (retained.flight) for (let index = 1; index <= 24; index += 1) {
           const sample = sampleAuthoritativeFlightGeometry(retained.flight.geometry, index / 24 * retained.flight.endSampleIndex / retained.flight.sampleDivisions);
-          append(sample.point, sample.pathHeightYards);
+          append(sample.point, sample.pathHeightYards, index / 24 * retained.flight.endTime);
         }
-        for (const vertex of retained.postCollisionPath) append(vertex.point, vertex.heightYards);
+        for (const vertex of retained.postCollisionPath) append(vertex.point, vertex.heightYards, vertex.time);
         for (const vertex of retained.groundPath) {
           const drop = round.course ? bunkerDepthAtWorld(round.course, vertex.point.x + .5, vertex.point.y + .5) : 0;
-          append(vertex.point, vertex.heightYards - drop * ELEVATION_STEP_YARDS);
+          append(vertex.point, vertex.heightYards - drop * ELEVATION_STEP_YARDS, vertex.time);
         }
       } else if (trace.greenRollout?.path.length) {
         const landing = worldToIso(
@@ -571,8 +581,11 @@ export function createOverlaysDiagnosticsSceneSystem(
     // A retained approach can hand off to several putts within the same shot.
     if (motion.identity.club === "Putter") tendedHole = motion.identity.holeId;
     const groundHeight = physicalHeightAt(pose.point);
-    const shadow = worldToIso(pose.point.x + .5, pose.point.y + .5, groundHeight, input.rotation);
-    const ball = worldToIso(pose.point.x + .5, pose.point.y + .5, pose.heightYards / ELEVATION_STEP_YARDS, input.rotation);
+    const lieCourse = round?.course ?? { ...authority!.course, tiles: authority!.effectiveTiles };
+    const quality = authority!.graphicsQuality;
+    const renderedPose = greenMotionRenderPoint(lieCourse, motion.events, pose.point, pose.time, quality);
+    const shadow = worldToIso(renderedPose.x + .5, renderedPose.y + .5, groundHeight, input.rotation);
+    const ball = worldToIso(renderedPose.x + .5, renderedPose.y + .5, pose.heightYards / ELEVATION_STEP_YARDS, input.rotation);
     if (round?.course && (pose.phase === "launch" || pose.phase === "first_contact" || pose.phase === "rest" || pose.phase === "rollout")) {
       ball.y += bunkerDepthAtWorld(round.course, pose.point.x + .5, pose.point.y + .5) * ELEVATION_STEP_PX;
     }
@@ -611,7 +624,8 @@ export function createOverlaysDiagnosticsSceneSystem(
       // Locomotion follows the frozen green surface, including its fine slopes.
       const elevation = transition && !input.reducedMotion ? physicalHeightAt(golferPoint)
         : motion.from.heightYards / ELEVATION_STEP_YARDS - drop;
-      const origin = worldToIso(golferPoint.x + .5, golferPoint.y + .5, elevation, input.rotation);
+      const renderedGolfer = greenAddressRenderPoint(lieCourse, golferPoint, motion.from.point, quality);
+      const origin = worldToIso(renderedGolfer.x + .5, renderedGolfer.y + .5, elevation, input.rotation);
       const playingPartner = round?.practicePartner?.status === "playing";
       golferFrame = poseGolfer(striker, playingPartner, spritePose, origin);
 
@@ -644,7 +658,8 @@ export function createOverlaysDiagnosticsSceneSystem(
     }
     if (contact && motion.identity.club !== "Putter" && frame.motionProgress - contact.time < .08 && !input.reducedMotion) {
       const drop = round?.course ? bunkerDepthAtWorld(round.course, contact.point.x + .5, contact.point.y + .5) : 0;
-      const at = worldToIso(contact.point.x + .5, contact.point.y + .5, contact.heightYards / ELEVATION_STEP_YARDS - drop, input.rotation);
+      const renderedContact = greenMotionRenderPoint(lieCourse, motion.events, contact.point, contact.time, quality);
+      const at = worldToIso(renderedContact.x + .5, renderedContact.y + .5, contact.heightYards / ELEVATION_STEP_YARDS - drop, input.rotation);
       const fade = 1 - (frame.motionProgress - contact.time) / .08;
       contactEffect.ellipse(at.x, at.y, 5 + (1 - fade) * 8, 2 + (1 - fade) * 3);
       contactEffect.stroke({ color: 0xfff2bf, width: 1.5, alpha: fade * .7 });

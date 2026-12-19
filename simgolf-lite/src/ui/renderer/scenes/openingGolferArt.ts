@@ -1,3 +1,4 @@
+import { greenAddressRenderPoint } from "../../../game/render/greenShotAlignment";
 import type { Graphics } from "pixi.js";
 import type { Point } from "../../../game/models/types";
 import { walkPathAuthority } from "../../../game/live/walkPath";
@@ -109,14 +110,24 @@ export function createOpeningGolfers() {
   return {
     clear() { cache = undefined; },
     draw(g: Graphics, snapshot: Pick<RenderSnapshot,
-      "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion">, ballOffset: number) {
+      "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion"> & Partial<Pick<RenderSnapshot, "graphicsQuality">>, ballOffset: number) {
       const { openingMarker: marker, course, rotation, surfaceHeightAt, reducedMotion } = snapshot;
       if (!marker) return;
       if (cache?.course !== course || cache.tiles !== snapshot.effectiveTiles) {
         cache = { course, tiles: snapshot.effectiveTiles, authority: walkPathAuthority(course) };
       }
       const { authority } = cache;
-      const ground: OpeningGround = { rotation, surfaceHeightAt, walkable: (x, y) => {
+      const lieCourse = { ...course, tiles: snapshot.effectiveTiles };
+      const renderPoint = (point: Point) => {
+        const from = greenAddressRenderPoint(lieCourse, point, marker.shot.from, snapshot.graphicsQuality);
+        if (!marker.walkTo) return from;
+        const to = greenAddressRenderPoint(lieCourse, point, marker.walkTo, snapshot.graphicsQuality);
+        const a = Math.hypot(point.x - marker.shot.from.x, point.y - marker.shot.from.y);
+        const b = Math.hypot(point.x - marker.walkTo.x, point.y - marker.walkTo.y);
+        const t = a + b > 0 ? a / (a + b) : 0;
+        return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
+      };
+      const ground: OpeningGround = { rotation, surfaceHeightAt, renderPoint, walkable: (x, y) => {
         const id = y * course.width + x;
         return authority.isWalkable(x, y) && (authority.bridges.has(id) || isWalkableTerrain(snapshot.effectiveTiles[id]));
       } };
