@@ -6,7 +6,7 @@ import { validDetour, validVendorOffer } from "./refreshmentDetour";
 import { initialNeeds, validNeeds, validSnackStop } from "./golferNeeds";
 import { validSharedShot, validRefreshment, validReturningPersonality } from "./courseEncounters";
 import { validVisitReceipts } from "./visitReceipts";
-import { normalizeLocalPractice } from "../onboarding/localPractice";
+import { normalizeLocalPractice } from "../onboarding/localPracticeSave";
 import type { Point } from "../models/types";
 import { LIVE, type SpeedName } from "./liveConfig";
 import { MAX_TRAINING_STEPS, type TrainingTimeRemainder } from "./clock";
