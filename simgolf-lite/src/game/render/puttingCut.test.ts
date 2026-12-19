@@ -25,6 +25,8 @@ describe("putting passes", () => {
     expect(puttingDirection("north")).toEqual(axis);
     expect(Math.hypot(axis.x, axis.y)).toBeCloseTo(1);
     expect(puttingPixel(.25, 1)).toEqual(puttingPixel(1.25, 1));
+    expect(puttingPixel(.25, 1)[3]).toBeGreaterThanOrEqual(245);
+    expect(puttingPixel(.25, 0)[3]).toBe(0);
     expect(puttingPixel(.25, 1)).not.toEqual(puttingPixel(.75, 1));
     expect(puttingPixel(.25, 0)).toEqual(puttingPixel(.75, 0));
     expect(puttingPixel(.25, 0)[1]).toBeLessThan(puttingPixel(.25, 1)[1]);

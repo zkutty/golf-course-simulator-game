@@ -85,6 +85,6 @@ export function puttingPixel(u: number, v: number): [number, number, number, num
   const blend = Math.min(1, (v - .41) * 2.6);
   // Leave a little underlying turf grain, but keep the fairway stripe
   // beneath the putting cut from reading as a second set of mower passes.
-  return [Math.round(88 + (41 + 9 * light) * blend), Math.round(139 + (35 + 7 * light) * blend), 72,
-    Math.round(94 + 121 * blend)];
+  return [Math.round(88 + (34 + 8 * light) * blend), Math.round(139 + (30 + 7 * light) * blend), 72,
+    Math.round(94 + 155 * blend)];
 }

@@ -66,7 +66,7 @@ export function buildParklandMeadowPixels(size = PARKLAND_MEADOW_TEXTURE_SIZE): 
     const light = field > 0.43;
     const strength = Math.min(1, Math.abs(field - 0.43) * 4.4);
     // Fine variation stays visible where the broad patch crosses neutral.
-    const grain = (random(x, y) - 0.5) * 8;
+    const grain = (random(x, y) - 0.5) * 29;
     const alpha = Math.max(0, Math.round(strength * (light ? 106 : 65) + grain));
     // Warm, long grass catches light beside cooler, denser green pockets.
     // This is translucent pigment over the existing rough, so its material
@@ -95,6 +95,19 @@ export function buildParklandMeadowPixels(size = PARKLAND_MEADOW_TEXTURE_SIZE): 
     }
     pixels[offset + 3] = Math.min(110, combinedAlpha);
   };
+  // Short paired marks give cut stems a sunlit lip and a shaded base.
+  // Scatter them in loose drifts across both the warm and cool patches.
+  for (let seed = 0; seed < size * size / 56; seed++) {
+    const x = random(seed, 541) * size, y = random(seed, 557) * size;
+    const count = 2 + Math.floor(random(seed, 563) * 5);
+    for (let i = 0; i < count; i++) {
+      const u = x + (random(seed, 571 + i) - .5) * scale;
+      const v = y + (random(seed, 587 + i) - .5) * scale * .65;
+      const strength = 22 + Math.round(random(seed, 601 + i) * 32);
+      ink(u, v + 1, false, strength);
+      ink(u, v, true, strength);
+    }
+  }
   // Unevenly spaced clumps live preferentially in the meadow patches. Each
   // clump contains several leaning blades, never isolated stipple dots.
   for (let seed = 0; seed < 2900; seed++) {

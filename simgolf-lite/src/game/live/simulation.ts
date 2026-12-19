@@ -60,6 +60,7 @@ import { applyPreShotPoses } from "./preShotPose";
 import { applyGroupAttention } from "./groupAttention";
 import { applyTeeCompany } from "./teeCompany";
 import { separateSharedWalkers, spacePuttingPartners } from "./sharedWalkers";
+import { spaceFairwayPartners } from "./fairwayWait";
 
 export interface PublicOperationPolicy {
   /** A completed private preview permits public play on a valid three-hole layout. */
@@ -1142,6 +1143,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
   separateSharedWalkers(state.golfers, out, course);
   applyTeeCompany(state, out, course);
   spacePuttingPartners(state.golfers, out, course);
+  spaceFairwayPartners(state.golfers, out, course);
   applyRentalCompany(state, out, course);
   applyGroupAttention(state.golfers, out, state.dayMinute);
   applyPreShotPoses(state.golfers, out, course);

@@ -183,8 +183,12 @@ export function buildWoodlandFloor(
       const edge = Math.min(1, west ? 1 : 4 * u, east ? 1 : 4 * (1 - u),
         north ? 1 : 4 * v, south ? 1 : 4 * (1 - v));
       const alpha = Math.round(222 * edge * density * density * (3 - 2 * density));
+      // Scatter grit across the foot of the outcrop and splinters of
+      // bark on the forest floor. Sampling world texels keeps seams joined.
+      const gritBand = Math.sin(7.8 * wx + 4.6 * wy + drift) + Math.sin(6.1 * wy - 1.4 * wx);
       const humus = Math.min(1, second * .82);
-      const light = drift * 14 + (grain - 0.5) * 42 + (grain > .93 ? 34 : 0) - humus * 9;
+      const light = drift * 14 + (grain - 0.5) * 42 + (grain > .93 ? 34 : 0) - humus * 9
+        + gritBand * 6 + (grain < .09 ? -17 : 0);
       const at = ((oy + row) * w + ox + col) * 4;
       if (mineral > 0) {
         // A warm fractured top catches light above a much darker contact
@@ -192,9 +196,9 @@ export function buildWoodlandFloor(
         // fuzzy footprints at close camera scales.
         const opacity = Math.round(255 * edge * Math.min(1, mineral * 22));
         const contact = Math.min(1, mineral * 7);
-        const top = mineralTop > .56 ? 1 : .12;
+        const top = mineralTop > .62 ? 1 : mineralTop > .27 ? .55 : .12;
         const face = (49 + 14 * mineralShade + (97 - 49 * mineralShade) * top) * (.7 + .3 * contact);
-        const grainLight = (grain - .5) * 33;
+        const grainLight = (grain - .5) * 43;
         pixels[at] = Math.round((face + 15 * top + grainLight) * opacity / 255);
         pixels[at + 1] = Math.round((face + 7 + 8 * top + grainLight) * opacity / 255);
         pixels[at + 2] = Math.round((face - 10 - 9 * top + grainLight) * opacity / 255);
@@ -212,7 +216,7 @@ export function buildWoodlandFloor(
       if (stony) {
         // Warmer grit next to the slab, cool green at the fringes. Scatter
         // occasional pale mineral faces in little pockets of bare ground.
-        const grit = grain > .88 && drift > -.24 ? 1 : 0;
+        const grit = grain > .81 && gritBand > -.25 ? 1 : 0;
         const opacity = Math.round(alpha * (.55 + .35 * density + grit * .1));
         pixels[at] = Math.round((76 + 26 * density + light + 33 * grit) * opacity / 255);
         pixels[at + 1] = Math.round((110 - 17 * density + light * .8 + 24 * grit) * opacity / 255);

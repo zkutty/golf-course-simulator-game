@@ -813,11 +813,13 @@ function appendParklandMeadowFinish(
   subdivisions: number,
   heightfield: VisualHeightfield,
   rotation: IsoRotation,
-  surface?: FairwaySurface,
+  surface: FairwaySurface | undefined,
+  roughApron: readonly number[],
 ) {
   const cells = components.filter(({ terrain }) =>
     terrain === "rough" || terrain === "deep_rough" || terrain === "water" || terrain === "wetland" || terrain === "sand" || terrain === "waste_area"
   ).flatMap(({ cells }) => cells);
+  cells.push(...roughApron);
   if (!cells.length) return;
   if (!meadowFinishTexture || meadowFinishTexture.destroyed) {
     meadowFinishTexture = createMeadowFinishTexture(buildParklandMeadowPixels());
@@ -842,6 +844,7 @@ function appendParklandFairwayFinish(
   standardColorVision: boolean,
   curve: ReturnType<typeof buildFairwayCurve>,
   inset: ReadonlyMap<number, number[]>,
+  roughApron: readonly number[],
 ) {
   const fairways = components.filter(({ terrain }) => terrain === "fairway");
   if (!fairways.length) return;
@@ -861,7 +864,7 @@ function appendParklandFairwayFinish(
     (_entry, x, y) => project(x, y), false, ({ frame }, x, y) => parklandMowingUv(frame, x, y), curve.surface);
   // Continuous paths can have a grass underlay in the presentation map.
   // Only extend the cut where the actual neighbor is natural turf.
-  const collar = parklandFairwayCollar(fairways, authoritativeTiles, course.width, course.height, ({ x, y }) => project(x, y), curve.runs);
+  const collar = parklandFairwayCollar(fairways, authoritativeTiles, course.width, course.height, ({ x, y }) => project(x, y), curve.runs, roughApron);
   for (const [role, data] of [["mowing", mowing], ["collar", collar]] as const) {
     if (!data.indices.length) continue;
     const mesh = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(data), texture: fairwayFinishTexture(role, standardColorVision) });
@@ -1043,6 +1046,7 @@ export function appendParklandComposablePresentation(
   // Leaving the legacy chunk exposed there reveals square backing corners.
   const inset = new Map<number, number[]>();
   const fairwayCuts = new Set<LandscapeComponent>();
+  const roughApron: number[] = [];
   if (semanticFields || sources.quality === "low") {
     const backing: number[] = [];
     const cut: number[] = [];
@@ -1052,14 +1056,22 @@ export function appendParklandComposablePresentation(
       if (part.terrain === "green" && semanticFields && standardColorVision) {
         const { cells, bounds } = puttingPlot(part, authoritativeTiles, course.width);
         if (!compactPuttingPlot(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, cells.length)) continue;
+        // The path surface is a narrow ribbon painted later. Exposed
+        // shoulders borrowing the green material should read as rough.
+        for (const cell of part.cells) if (authoritativeTiles[cell] === "path") {
+          backing.push(cell);
+          roughApron.push(cell);
+        }
         const anchor = surroundingFairway(cells, authoritativeTiles, course.width, "green");
         if (anchor !== undefined) {
           inset.set(anchor, [...(inset.get(anchor) ?? []), ...cells]);
           cut.push(...cells);
         } else {
           for (const edge of greenApron(cells, authoritativeTiles, course.width)) {
-            if (edge.anchor === undefined) backing.push(edge.cell);
-            else {
+            if (edge.anchor === undefined) {
+              backing.push(edge.cell);
+              roughApron.push(edge.cell);
+            } else {
               inset.set(edge.anchor, [...(inset.get(edge.anchor) ?? []), edge.cell]);
               cut.push(edge.cell);
             }
@@ -1134,9 +1146,9 @@ export function appendParklandComposablePresentation(
       edge.label = "parkland-rough-transition";
       presentationLayer.addChild(edge);
     }
-    appendParklandMeadowFinish(presentationLayer, components.filter(c => !fairwayCuts.has(c)), course.width, subdivisions, heightfield, rotation, curve?.surface);
+    appendParklandMeadowFinish(presentationLayer, components.filter(c => !fairwayCuts.has(c)), course.width, subdivisions, heightfield, rotation, curve?.surface, roughApron);
   }
-  if (curve) appendParklandFairwayFinish(presentationLayer, components, course, authoritativeTiles, subdivisions, heightfield, rotation, standardColorVision, curve, inset);
+  if (curve) appendParklandFairwayFinish(presentationLayer, components, course, authoritativeTiles, subdivisions, heightfield, rotation, standardColorVision, curve, inset, roughApron);
   const greenCollar = parklandGreenCollar(components, authoritativeTiles, course.width, course.height,
     ({ x, y }) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation));
   if (greenCollar.indices.length) {
