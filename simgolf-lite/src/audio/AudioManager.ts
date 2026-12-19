@@ -298,8 +298,14 @@ class AudioManager {
   private rampAll(seconds = 0.08): void {
     const musicEnabled = this.resolvedContext() !== "silent";
     const music = musicEnabled ? this.effective("musicVolume") : 0;
+    // play() can begin streaming before its promise settles. A mixer update
+    // during that window must not schedule a pause on the incoming track.
+    const claimed = this.musicSlots?.findIndex((slot) =>
+      this.musicPlayClaims.get(slot) === this.musicSwitchVersion && !slot.paused
+    ) ?? -1;
+    const owner = claimed >= 0 ? claimed : this.activeSlot;
     this.musicSlots?.forEach((slot, index) => {
-      const active = musicEnabled && index === this.activeSlot;
+      const active = musicEnabled && index === owner;
       this.fadeElement(slot, active ? music : 0, seconds * 1000, !active);
     });
     const ambience = this.ambientSampleLevel();
@@ -526,7 +532,7 @@ class AudioManager {
     }
     next.volume = 0;
     this.musicPlayClaims.set(next, switchVersion);
-    const targetVolume = this.establishFadeStart(next, this.effective("musicVolume"));
+    this.establishFadeStart(next, this.effective("musicVolume"));
     try {
       await next.play();
     } catch {
@@ -542,7 +548,7 @@ class AudioManager {
     }
     this.activeSlot = nextSlot;
     this.playingContext = context;
-    this.fadeElement(next, targetVolume, 350, false);
+    this.fadeElement(next, this.effective("musicVolume"), 350, false);
   }
 
   private establishFadeStart(audio: HTMLAudioElement, target: number): number {

@@ -184,6 +184,26 @@ describe("AudioManager media handoff", () => {
     expect(incomingGain).toBeGreaterThan(outgoingPause);
   });
 
+  it("keeps the claimed Design track playing when a gain ramp finishes before play resolves", async () => {
+    const { audioManager, animationFrames } = await managerWithDelayedAnimationFrames();
+    await audioManager.setMusicContext("title");
+    await audioManager.unlock();
+    let clock = 0;
+    vi.stubGlobal("performance", { now: () => clock });
+    MockAudio.holdPlayPromises = true;
+    const entering = audioManager.setMusicContext("build-parkland");
+    const incoming = MockAudio.instances.find((audio) => audio.src.endsWith("/build-parkland-01.mp3"))!;
+    audioManager.syncVolumes({ ...audioManager.getVolumes(), musicVolume: 0.15 });
+    clock += 500;
+    animationFrames.splice(0).forEach((frame) => frame(clock));
+    MockAudio.resolvePendingPlays();
+    await entering;
+    clock += 500;
+    animationFrames.splice(0).forEach((frame) => frame(clock));
+    expect(activeStreams()).toEqual([incoming]);
+    expect(incoming.volume).toBeCloseTo(0.15 * audioManager.getVolumes().masterVolume);
+  });
+
   it("keeps exactly one audible stream through rapid delayed-frame context changes", async () => {
     const { audioManager } = await managerWithDelayedAnimationFrames();
     await audioManager.setMusicContext("title");
