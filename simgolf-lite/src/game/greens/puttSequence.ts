@@ -22,6 +22,17 @@ const MAX_ATTEMPTS = 6;
 const DT = .1; // Seconds per GreenRolloutTimingV1 step.
 const STRIDE = 5;
 const MODEL = "automatic_putt_v1";
+
+// atan2 can differ by one ULP between runtimes. Stabilize the read before
+// computing launch velocity so retained motion and pickup timing agree.
+function puttAngle(y: number, x: number): number {
+  const angle = Math.atan2(y, x);
+  // Exact cardinal bearings keep their existing behavior on tile seams.
+  const magnitude = Math.abs(angle);
+  return magnitude === 0 || magnitude === Math.PI / 2 || magnitude === Math.PI
+    ? angle : Math.round(angle * 1e12) / 1e12;
+}
+
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const attemptSeed = (seed: number, attempt: number) => (seed + Math.imul(attempt, 0x9e3779b9)) >>> 0;
 const unplayable = (terrain: string) => ["water", "wetland", "out_of_bounds", "out_of_play"].includes(terrain);
@@ -123,7 +134,7 @@ function playPutt(green: Green, args: SequenceInput, from: Point, attempt: numbe
   const seed = attemptSeed(args.seed, attempt);
   const rng = mulberry32(seed);
   const length = distance(from, pin) * yardsPerTile;
-  const bearing = Math.atan2(pin.y - from.y, pin.x - from.x);
+  const bearing = puttAngle(pin.y - from.y, pin.x - from.x);
   const ux = Math.cos(bearing);
   const uy = Math.sin(bearing);
   const start = at(from);
@@ -167,8 +178,8 @@ function playPutt(green: Green, args: SequenceInput, from: Point, attempt: numbe
     ? readVelocity(green, from, read, ux * initialSpeed, uy * initialSpeed, ux * target, uy * target)
     : { vx: ux * initialSpeed, vy: uy * initialSpeed };
   const angle = exposed || length <= 1
-    ? bearing - (.55 + .45 * args.puttingSkill) * Math.atan2(cross, resistance) * .6 * length / (length + .4) + lineError
-    : Math.atan2(aimed.vy, aimed.vx) + lineError;
+    ? bearing - (.55 + .45 * args.puttingSkill) * puttAngle(cross, resistance) * .6 * length / (length + .4) + lineError
+    : puttAngle(aimed.vy, aimed.vx) + lineError;
   const speed = Math.min(8, Math.hypot(aimed.vx, aimed.vy));
   let vx = Math.cos(angle) * speed;
   let vy = Math.sin(angle) * speed;

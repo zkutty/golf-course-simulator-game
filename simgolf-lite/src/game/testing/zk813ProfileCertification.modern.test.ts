@@ -27,9 +27,10 @@ describe("ZK-813 current modern physical stream", () => {
     // recovery decisions, six-foot public concessions and service needs.
     // ZK-1708, ZK-1720 and ZK-1722 also change the starting routes,
     // individual walking times, and which chip or wedge is played.
+    // Retained automatic putts use the same angular precision across runtimes.
     expect(first).toMatchObject({
-      longSession: { uninterruptedHash: "1694fb73" },
-      determinismHash: "5df080e9",
+      longSession: { uninterruptedHash: "1ca5916f" },
+      determinismHash: "ba30effd",
     });
   });
 

@@ -249,6 +249,16 @@ it("plays the short fairway leave at either pin seam without gifting a make or p
   }
 });
 
+it("keeps a straight putt read inside its green at a cardinal tile seam", () => {
+  const rest = { x: 12, y: 7.2 };
+  const open = snapshot();
+  const adjacentRough = snapshot();
+  adjacentRough.tiles[5 * adjacentRough.width + 11] = "rough";
+  const expected = modern(open, 640, skilled, rest).strokes![0];
+  const actual = modern(adjacentRough, 640, skilled, rest).strokes![0];
+  expect(actual).toEqual(expected);
+});
+
 it("uses a longer fringe putt only across a clear, level shared edge", () => {
   const value = snapshot();
   const pin = { x: 8, y: 3 };
