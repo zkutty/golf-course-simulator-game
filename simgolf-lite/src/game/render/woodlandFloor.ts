@@ -23,6 +23,7 @@ function hash(x: number, y: number) {
 interface Crown extends Point {
   readonly radius: number;
   readonly stone?: boolean;
+  readonly evergreen?: boolean;
 }
 
 /** Build a sparse, shared ground texture. Adjacent tiles sample the same
@@ -30,12 +31,17 @@ interface Crown extends Point {
 export function buildWoodlandFloor(
   course: Course, plan: CourseSceneCompositionPlanV1, quality: "high" | "medium", season?: WoodlandSeason,
   meadow: readonly { readonly source: Point; readonly mineralTrail?: readonly MineralFleck[] }[] = [],
+  evergreenByCell?: ReadonlyMap<number, boolean>,
 ): WoodlandFloor | null {
   if (course.theme !== "parkland") return null;
   const { width, height, tiles } = course;
   const excluded = buildingFootprintSet(course);
   const reserve = (p: Point) => excluded.add(p.y * width + p.x);
-  for (const item of course.obstacles) if (item.origin === "player" || item.type === "rock") reserve(item);
+  const managedTree = (item: Course["obstacles"][number]) =>
+    item.type === "tree" && evergreenByCell?.has(item.y * width + item.x);
+  for (const item of course.obstacles) {
+    if ((item.origin === "player" && !managedTree(item)) || item.type === "rock") reserve(item);
+  }
   for (const decoration of course.decorations ?? []) decorationTiles(decoration).forEach(reserve);
   for (const asset of course.property?.assets ?? []) {
     for (let y = asset.y; y < asset.y + asset.height; y++) {
@@ -53,7 +59,7 @@ export function buildWoodlandFloor(
     return x >= 0 && x < width && y >= 0 && y < height && !excluded.has(id)
       && (tiles[id] === "rough" || tiles[id] === "deep_rough");
   };
-  const trees = course.obstacles.filter(o => o.type === "tree" && o.origin !== "player" && open(o.x, o.y));
+  const trees = course.obstacles.filter(o => o.type === "tree" && (o.origin !== "player" || managedTree(o)) && open(o.x, o.y));
   const roots = new Set(trees.map(t => t.y * width + t.x));
   const nearby = new Map<number, Crown[]>();
   const minerals = new Map<number, MineralFleck[]>();
@@ -80,7 +86,7 @@ export function buildWoodlandFloor(
     // footprints meet, without extending the texture's two-tile support.
     const spreadRadius = obstacle.origin === "natural" ? 1.08 + density * .88 : 1.45 + (hash(x, y) & 255) / 650;
     const radius = spreadRadius * (.4 + .3 * reach);
-    const tree = { x: x + 0.5, y: y + 0.5, radius };
+    const tree = { x: x + 0.5, y: y + 0.5, radius, evergreen: evergreenByCell?.get(y * width + x) };
     spread(x, y, tree);
   }
   // Each cluster shares one broken apron of moss, grit and chips, draped
@@ -136,10 +142,14 @@ export function buildWoodlandFloor(
         + Math.sin(wy * 3.1 - wx * 0.6) * 0.1;
       const groundY = wy + Math.sin(wy * 1.9 - wx * 0.9) * 0.22
         + Math.sin(wx * 2.8 + wy * 0.7) * 0.1;
-      let strongest = 0, second = 0, gravel = 0;
+      let strongest = 0, second = 0, gravel = 0, needles = 0, broadleaf = 0;
       for (const tree of crowns) {
         const power = tree.radius * tree.radius - (groundX - tree.x) ** 2 - (groundY - tree.y) ** 2;
         if (tree.stone) { gravel = Math.max(gravel, power); continue; }
+        if (power > 0) {
+          if (tree.evergreen) needles += power;
+          else broadleaf += power;
+        }
         if (power > strongest) { second = strongest; strongest = power; }
         else if (power > second) second = power;
       }
@@ -210,10 +220,14 @@ export function buildWoodlandFloor(
       // Moss and fine meadow growth soften the last litter into green rather
       // than outlining each group with a uniform copper capsule.
       const fringe = Math.max(0, 1 - density * 2.2);
-      const leaves = grain > 0.76 && grain <= 0.94 ? turning * (0.72 + drift * 0.28) : 0;
+      const pine = needles / (needles + broadleaf || 1);
+      // Needles and cool duff persist through autumn. Let only the nearby
+      // broadleaf share of a mixed canopy contribute fresh copper litter.
+      const leaves = grain > 0.76 && grain <= 0.94 ? turning * (0.72 + drift * 0.28) * (1 - pine) : 0;
+      const duff = pine * (grain > .89 ? 16 : -5);
       const rime = frost ? Math.max(0, 1 - density * 0.72 + drift * 0.42) : 0;
-      pixels[at] = Math.round(Math.min(255, red - fringe * 26 + light + 53 * leaves + 74 * rime) * alpha / 255);
-      pixels[at + 1] = Math.round(Math.min(255, green + fringe * 24 + light * 0.8 + 39 * leaves + 92 * rime) * alpha / 255);
+      pixels[at] = Math.round(Math.min(255, red - fringe * 26 + light + duff - pine * turning * 35 + 53 * leaves + 74 * rime) * alpha / 255);
+      pixels[at + 1] = Math.round(Math.min(255, green + fringe * 24 + light * 0.8 + duff * .65 + 39 * leaves + 92 * rime) * alpha / 255);
       pixels[at + 2] = Math.round(Math.min(255, blue + light * 0.45 + 121 * rime) * alpha / 255);
       pixels[at + 3] = alpha;
     }

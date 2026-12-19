@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fairwayUnderBank, bankExposure, BANK_RAMP_SIZE, parklandBunkerRamp } from "./parklandBankFinish";
+import { fairwayUnderBank, surroundingFairway, bankExposure, BANK_RAMP_SIZE, parklandBunkerRamp } from "./parklandBankFinish";
 import { DEEP_WEAVE_SIZE, buildDeepWeave } from "./parklandMeadowTurf";
 
 describe("connected terrain finishes", () => {
@@ -50,4 +50,18 @@ it("mows to a pond rim while leaving paths and mixed banks intact", () => {
     tiles[13] = other;
     expect(fairwayUnderBank(pond, tiles, 5)).toBeUndefined();
   }
+});
+
+it("backs a compact green with its surrounding fairway only on an intact plot", () => {
+  const turf = Array(25).fill("fairway"), cut = [6, 7, 11, 12];
+  cut.forEach(i => turf[i] = "green");
+  expect(surroundingFairway(cut, turf, 5, "green")).toBe(5);
+  expect(fairwayUnderBank(cut, turf, 5)).toBeUndefined();
+  for (const edge of ["water", "deep_rough", "path", "sand", "tee"]) {
+    turf[13] = edge;
+    expect(surroundingFairway(cut, turf, 5, "green")).toBeUndefined();
+  }
+  turf[13] = "fairway";
+  turf[7] = "rough";
+  expect(surroundingFairway(cut, turf, 5, "green")).toBeUndefined();
 });

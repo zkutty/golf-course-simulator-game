@@ -225,3 +225,19 @@ describe("Parkland woodland floor", () => {
     expect(floor(course)).toBeNull();
   });
 });
+
+it("joins an authored stand while keeping conifer litter cooler than turning broadleaf litter", () => {
+  const course = stand();
+  for (const tree of course.obstacles) tree.origin = "player";
+  const plan = deriveCourseSceneComposition({ course, seed });
+  const autumn = { emerging: 0, full: 0, turning: 1, dormant: 0, bloom: 0, frost: false };
+  const profiles = (pine: boolean) => new Map(course.obstacles.map(o => [o.y * course.width + o.x, pine]));
+  const surface = (pine: boolean) => buildWoodlandFloor(course, plan, "high", autumn, [], profiles(pine))!;
+  const oak = surface(false), conifer = surface(true);
+  expect(oak.cells).toEqual(conifer.cells);
+  expect(oak.pixels.filter((_, i) => i % 4 === 3)).toEqual(conifer.pixels.filter((_, i) => i % 4 === 3));
+  const reds = (data: WoodlandFloor) => data.pixels.reduce((total, c, i) => total + (i % 4 === 0 ? c : 0), 0);
+  expect(reds(oak)).toBeGreaterThan(reds(conifer) * 1.15);
+  course.obstacles.pop();
+  expect(surface(true)).toBeNull();
+});

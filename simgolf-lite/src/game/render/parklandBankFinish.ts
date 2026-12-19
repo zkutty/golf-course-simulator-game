@@ -33,9 +33,13 @@ export function bankExposure(dx: number, dy: number): number {
 export function fairwayUnderBank(cells: readonly number[], tiles: readonly string[], width: number) {
   const surface = tiles[cells[0]];
   if (surface !== "sand" && surface !== "water" && surface !== "wetland") return;
+  return surroundingFairway(cells, tiles, width, surface);
+}
+
+export function surroundingFairway(cells: readonly number[], tiles: readonly string[], width: number, surface: string) {
   let anchor: number | undefined;
   for (const i of cells) {
-    if (i % width === 0 || i % width === width - 1) return undefined;
+    if (tiles[i] !== surface || i % width === 0 || i % width === width - 1) return undefined;
     for (const n of [i - 1, i + 1, i - width, i + width]) {
       if (tiles[n] === surface) continue;
       if (tiles[n] !== "fairway") return undefined;

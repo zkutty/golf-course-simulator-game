@@ -2,6 +2,10 @@ import type { Terrain } from "../models/types";
 import { hashString } from "../geometry/bunkerContours";
 import type { LandscapeBounds } from "./landscapeGeometry";
 
+export function compactPuttingPlot(width: number, height: number, cells?: number) {
+  return cells === width * height && Math.min(width, height) >= 2 && Math.max(width, height) <= 3;
+}
+
 // One profile per connected surface. The same green keeps its shoulders,
 // waist and direction of cut through rotation and changes in detail.
 export function puttingDirection(key: string, bounds?: LandscapeBounds, cells?: number) {
@@ -9,7 +13,7 @@ export function puttingDirection(key: string, bounds?: LandscapeBounds, cells?: 
   const angle = [.16, -.28, 1.32, 1.77][seed % 4];
   const width = bounds ? bounds.maxX - bounds.minX : 1;
   const height = bounds ? bounds.maxY - bounds.minY : 1;
-  const compact = cells === width * height && Math.min(width, height) >= 2 && Math.max(width, height) <= 3;
+  const compact = compactPuttingPlot(width, height, cells);
   return { compact, x: Math.cos(angle), y: Math.sin(angle), width, height,
     cx: (bounds?.minX ?? 0) + width / 2, cy: (bounds?.minY ?? 0) + height / 2,
     shape: seed >>> 12 & 3, flip: seed & 16 ? 1 : -1, cross: !!(seed & 32) };
@@ -58,10 +62,12 @@ export function puttingUv(axis: ReturnType<typeof puttingDirection>, x: number, 
 }
 
 export function puttingPixel(u: number, v: number): [number, number, number, number] {
-  if (v < .22) return [63, 119, 58, 77];
+  if (v < .22) return [63, 119, 58, Math.round(60 * (v / .22) ** 2)];
   if (v < .41) return [35, 75, 31, 132];
   const light = Math.tanh(Math.sin(u * Math.PI * 2) * 3.5);
   const blend = Math.min(1, (v - .41) * 2.6);
-  return [Math.round(88 + 105 * blend), Math.round(139 + 86 * blend), 83,
-    Math.round(76 + blend * (22 + light * 28))];
+  // Leave a little underlying turf grain, but keep the fairway stripe
+  // beneath the putting cut from reading as a second set of mower passes.
+  return [Math.round(88 + (41 + 9 * light) * blend), Math.round(139 + (35 + 7 * light) * blend), 72,
+    Math.round(94 + 121 * blend)];
 }

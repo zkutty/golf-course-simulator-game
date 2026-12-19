@@ -1,4 +1,5 @@
-import { fairwayUnderBank } from "./parklandBankFinish";
+import { compactPuttingPlot } from "./puttingCut";
+import { fairwayUnderBank, surroundingFairway } from "./parklandBankFinish";
 import { destroySceneSubtree } from "./destroySceneSubtree";
 import * as PIXI from "pixi.js";
 import type { ParklandOrderedMesh } from "./parklandOrderedSelection";
@@ -1046,6 +1047,17 @@ export function appendParklandComposablePresentation(
     const backing: number[] = [];
     const cut: number[] = [];
     for (const part of components) {
+      // Carry the surrounding mower pass beneath a compact putting cut.
+      // A mixed edge (path, bunker, rough) must keep its own material.
+      if (part.terrain === "green" && semanticFields && standardColorVision) {
+        const w = part.bounds.maxX - part.bounds.minX, h = part.bounds.maxY - part.bounds.minY;
+        if (!compactPuttingPlot(w, h, part.cells.length)) continue;
+        const anchor = surroundingFairway(part.cells, authoritativeTiles, course.width, "green");
+        if (anchor === undefined) continue;
+        inset.set(anchor, [...(inset.get(anchor) ?? []), ...part.cells]);
+        cut.push(...part.cells);
+        continue;
+      }
       if (part.terrain === "sand" || part.terrain === "water" || part.terrain === "wetland") {
         const anchor = fairwayUnderBank(part.cells, authoritativeTiles, course.width);
         if (anchor !== undefined) {

@@ -85,6 +85,18 @@ function authorityFor(course: Course) {
   }
   return cached.value;
 }
+// Leave the bridge queue in sole control of the approach and exit.
+// Measure from the walker's booked feet so a lane never changes its own weight.
+export function bridgeLaneRoom(course: Course, point: Point) {
+  let nearest = 8;
+  for (const cell of authorityFor(course).bridges) {
+    const dx = point.x - cell % course.width, dy = point.y - Math.floor(cell / course.width);
+    if (Math.abs(dx) >= nearest || Math.abs(dy) >= nearest) continue;
+    nearest = Math.min(nearest, Math.hypot(dx, dy));
+  }
+  return smooth((nearest - 5) / 3);
+}
+
 function clearance(course: Course, run: WalkRun, extent: number): Clearance {
   const cached = clearances.get(run);
   if (cached?.course === course && cached.tiles === course.tiles && cached.obstacles === course.obstacles

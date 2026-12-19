@@ -1,7 +1,7 @@
 import type { Course } from "../models/types";
 import type { Golfer, GolferRenderData } from "./types";
 import { companyGround, companyPath } from "./companyGround";
-import { companyWalkRun, sampleCompanyWalker, sharesCompanyWalk, companyWalkDeparture, needsCompanyQueue } from "./pathCompany";
+import { bridgeLaneRoom, companyWalkRun, sampleCompanyWalker, sharesCompanyWalk, companyWalkDeparture, needsCompanyQueue } from "./pathCompany";
 import { cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 
 /** Keep a party's booked order across the whole walk, including real turns.
@@ -43,6 +43,81 @@ export function separateSharedWalkers(
       r.x = sample.point.x; r.y = sample.point.y;
       r.dirX = sample.direction.x; r.dirY = sample.direction.y;
     }
+    spreadFairwayLanes(course, golfers, display, members);
+  }
+}
+
+const easeLane = (value: number) => {
+  const t = Math.max(0, Math.min(1, value));
+  return t * t * (3 - 2 * t);
+};
+
+// Separate adjacent lanes in both isometric projections. Route queues and
+// independently routed partners sometimes reserve the same screen space.
+// Decide from the walking side, never the current camera or render order.
+function spreadFairwayLanes(course: Course, players: readonly Golfer[], rows: GolferRenderData[], members: number[]) {
+  const turf = (p: { x: number; y: number }) => {
+    const tile = course.tiles[Math.round(p.y) * course.width + Math.round(p.x)];
+    return tile === "fairway" || tile === "rough";
+  };
+  const walkers = members.flatMap(i => {
+    const g = players[i], r = rows[i], leg = g.segments[g.segIndex];
+    if (leg?.kind !== "walk" || leg.holeIndex < 0 || r.shot || g.detour || g.vendorOffer
+      || r.heldForGroup || r.shortWalk || !turf(g.pos) || !turf(r)) return [];
+    const span = Math.hypot(leg.to.x - leg.from.x, leg.to.y - leg.from.y);
+    const weight = easeLane((span * Math.min(r.segT, 1 - r.segT) - .15) / 2.6) * bridgeLaneRoom(course, g.pos);
+    return weight ? [{ row: r, hole: leg.holeIndex, weight, x: r.x, y: r.y }] : [];
+  }).sort((a, b) => a.row.id - b.row.id);
+  if (walkers.length < 2) return;
+  // Two sweeps allow the middle walker of a three-ball to make space on
+  // both sides. Ease back into the booked lane before corners and address.
+  for (let pass = 0; pass < 2; pass++) for (let i = 0; i < walkers.length; i++) {
+    const a = walkers[i], left = a.row;
+    for (let j = i + 1; j < walkers.length; j++) {
+      const b = walkers[j], right = b.row;
+      if (a.hole !== b.hole) continue;
+      const alignment = left.dirX * right.dirX + left.dirY * right.dirY;
+      const dx = right.x - left.x, dy = right.y - left.y;
+      const across = dy * left.dirX - dx * left.dirY;
+      const along = dx * left.dirX + dy * left.dirY;
+      const strength = Math.min(a.weight, b.weight) * easeLane((alignment - .83) / .15)
+        * easeLane((Math.abs(across) - .08) / .32) * easeLane((1.65 - Math.abs(along)) / .8);
+      if (!strength) continue;
+      for (const sign of [-1, 1]) {
+        const side = (sign * left.dirX - left.dirY) * Math.sign(across);
+        const order = Math.sign(side);
+        const gap = order * (b.x - a.x + sign * (b.y - a.y));
+        if (gap >= .735) continue;
+        const shift = order * (.735 - gap) * .25 * strength * easeLane(Math.abs(side) / .65);
+        a.x -= shift; a.y -= sign * shift;
+        b.x += shift; b.y += sign * shift;
+      }
+    }
+  }
+  for (const { row, x, y } of walkers) {
+    const dx = x - row.x, dy = y - row.y, distance = Math.hypot(dx, dy);
+    if (distance < .001) continue;
+    const scale = Math.min(1, .52 / distance);
+    // Look ahead and behind so a bank narrows the lane gradually in both
+    // directions, even when a frame advances across a tile boundary.
+    let room = scale;
+    for (const along of [0, -.4, .4, -.8, .8, -1.2, 1.2]) {
+      const base = { x: row.x + along * row.dirX, y: row.y + along * row.dirY };
+      const fits = (t: number) => {
+        const target = { x: base.x + dx * t, y: base.y + dy * t };
+        return turf(target) && companyPath(course, base, target);
+      };
+      if (fits(scale)) continue;
+      let low = 0, high = scale;
+      for (let step = 0; step < 5; step++) {
+        const mid = (low + high) / 2;
+        if (fits(mid)) low = mid;
+        else high = mid;
+      }
+      room = Math.min(room, low + (scale - low) * Math.abs(along) / 1.6);
+    }
+    const point = { x: row.x + dx * room, y: row.y + dy * room };
+    if (turf(point) && companyPath(course, row, point)) { row.x = point.x; row.y = point.y; }
   }
 }
 

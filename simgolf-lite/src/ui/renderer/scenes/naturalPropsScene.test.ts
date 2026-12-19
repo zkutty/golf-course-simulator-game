@@ -303,7 +303,9 @@ describe("natural props scene ownership", () => {
       expect(texture.destroyed).toBe(true);
       expect(destroy).toHaveBeenCalledTimes(1);
     }
-    for (const change of [{ firstFairway: false }, { showObstacles: false }, { graphicsQuality: "low" as const }]) {
+    scene.update?.({ ...frame, firstFairway: false });
+    expect(floors()).toHaveLength(1);
+    for (const change of [{ showObstacles: false }, { graphicsQuality: "low" as const }]) {
       scene.update?.({ ...frame, ...change });
       expect(floors()).toHaveLength(0);
     }
@@ -909,7 +911,9 @@ describe("natural props scene ownership", () => {
     )).toBe(false);
     expect(habitatMassBeds(decals.children)).toEqual([]);
     expect(scene.habitatMassDiagnostics()).toEqual([]);
-    expect(decals.children).toHaveLength(3);
+    const floors = decals.children.filter(item => (item as PIXI.Mesh).label === "parkland-woodland-floor");
+    expect(floors).toHaveLength(1);
+    expect(decals.children.filter(item => !floors.includes(item))).toHaveLength(3);
 
     const firstPlan = habitatMemberSprites(decals.children);
     scene.update!(snapshot({
