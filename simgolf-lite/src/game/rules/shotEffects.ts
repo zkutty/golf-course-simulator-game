@@ -51,6 +51,7 @@ export interface CalculatedFlightShape {
   effectiveLoftDegrees: number;
   launchAngleDegrees: number;
   apexHeightYards: number;
+  apexFraction?: number;
 }
 
 export interface CalculatedShotEffects {

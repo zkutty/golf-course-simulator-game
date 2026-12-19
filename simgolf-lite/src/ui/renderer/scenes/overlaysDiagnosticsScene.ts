@@ -494,7 +494,7 @@ export function createOverlaysDiagnosticsSceneSystem(
           const geometry = { version: 1 as const, from: path.from, to: path.landing,
             startHeightYards: physicalHeightAt(path.from) * ELEVATION_STEP_YARDS,
             endHeightYards: physicalHeightAt(path.landing) * ELEVATION_STEP_YARDS,
-            apexHeightYards: path.apexHeightYards, curve: { kind: "lateral_quadratic_v1" as const, lateralOffsetTiles: path.curveOffsetTiles } };
+            apexHeightYards: path.apexHeightYards, apexFraction: path.apexFraction, curve: { kind: "lateral_quadratic_v1" as const, lateralOffsetTiles: path.curveOffsetTiles } };
           // Sample the same curve and contact fraction as flight playback. Never
           // continue through the trunk to an unreachable landing or roll marker.
           const samples = Array.from({ length: 33 }, (_, index) =>

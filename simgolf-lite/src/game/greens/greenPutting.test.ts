@@ -233,7 +233,11 @@ describe("individual automatic putts", () => {
 
 it("plays the short fairway leave at either pin seam without gifting a make or putting through hazards", () => {
   const yards = Math.hypot(69 - 68.992761, 40 - 40.004202) * 10;
-  expect(isShortFringePutt("fairway", yards, "green", 0)).toBe(true);
+  const inspected = snapshot();
+  inspected.yardsPerTile = 10;
+  const pin = { x: 8, y: 3 }, rest = { x: 7.992761, y: 3.004202 };
+  expect(isShortFringePutt("fairway", yards, "green", 0, { snapshot: inspected, rest, pin })).toBe(true);
+  expect(isShortFringePutt("fairway", yards, "green", 0)).toBe(false);
   expect(isShortFringePutt("fairway", 1.01, "green", 0)).toBe(false);
   expect(isShortFringePutt("fairway", .2, "green", 1)).toBe(false);
   for (const lie of ["water", "wetland", "sand", "rough", "out_of_bounds"]) {
@@ -247,6 +251,29 @@ it("plays the short fairway leave at either pin seam without gifting a make or p
     expect(sequence.strokes![0].from.point).toEqual(rest);
     expect(sequence.strokes!.at(-1)!.events.at(-1)!.kind).toBe("hole_out");
   }
+});
+
+it("inspects short seam putts for rough, water, obstacles and raised banks", () => {
+  const value = snapshot();
+  value.yardsPerTile = 10;
+  const pin = { x: 8, y: 3 }, rest = { x: 7.94, y: 2.94 };
+  value.tiles[2 * value.width + 7] = "fairway";
+  const canPutt = () => isShortFringePutt("fairway", Math.hypot(rest.x - pin.x, rest.y - pin.y) * 10,
+    "green", 0, { snapshot: value, rest, pin });
+  expect(canPutt()).toBe(true);
+  for (const terrain of ["rough", "deep_rough", "water", "sand"]) {
+    value.tiles[2 * value.width + 7] = terrain;
+    expect(canPutt()).toBe(false);
+  }
+  value.tiles[2 * value.width + 7] = "fairway";
+  value.obstacles.push({ type: "rock", x: 8, y: 3 });
+  expect(canPutt()).toBe(false);
+  value.obstacles = [];
+  value.elevations[3 * value.width + 8] = 1;
+  expect(canPutt()).toBe(false);
+  value.elevations[3 * value.width + 8] = 0;
+  value.greenSnapshot!.surface.tiles = [{ x: 8, y: 3, offsets: new Array(16).fill(1024) }];
+  expect(canPutt()).toBe(false);
 });
 
 it("uses a longer fringe putt only across a clear, level shared edge", () => {

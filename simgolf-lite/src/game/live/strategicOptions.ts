@@ -2,6 +2,7 @@ import { isOwnedTile } from "../estate/estate";
 import { usesClubShotModel } from "../rules/shotModelSnapshot";
 import { calculateShotStyleEffects, shotStyleForTechnique, type ShotStyleId } from "../rules/shotStyles";
 import { createGreenRolloutContext } from "../greens/greenRollout";
+import { isShortFringePutt } from "../greens/greenPutting";
 import { plannerDistanceProfile, projectPlannerClubCarries } from "../rules/plannerClubProjection";
 import type { Course, Hole, Point } from "../models/types";
 import type { PlayerRoundCourseSnapshot } from "../models/playerProTypes";
@@ -465,7 +466,7 @@ function recoveryCandidate(args: {
     to: args.spec.target,
     flight: {
       profile: args.spec.flightProfile,
-      apexHeightYards: selection.effects.flight.apexHeightYards,
+      apexHeightYards: selection.effects.flight.apexHeightYards, apexFraction: selection.effects.flight.apexFraction,
     },
     width: args.course.width,
     height: args.course.height,
@@ -841,7 +842,7 @@ function withSelectedPreview(args: {
     lie: args.lie,
     intent: args.intent,
     seed: previewSeed,
-  });
+  }, args.intent.club === "Putter" && args.lie === "fairway" ? "individual" : "simplified");
   return {
     ...args.intent,
     shotSlope: preview.shotSlope,
@@ -1717,6 +1718,64 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
   return best?.intent ?? fallback?.intent ?? null;
 }
 
+// Under a crown, full low carry can repeatedly stop in heavy grass even
+// after clearing the wood. A small change of bearing can reach the nearby
+// fairway without asking for a longer swing through the same canopy.
+function refineTreeExitLie(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent | null {
+  const { snapshot, capabilities, from } = args;
+  const pin = args.hole.green, latest = args.recentOutcomes?.at(-1);
+  if (!snapshot || !pin || !usesClubShotModel(snapshot.shotModel)
+    || !latest || latest.sharedOutcome?.collision.kind !== "obstacle"
+    || latest.sharedOutcome.collision.obstacleType !== "tree" || distance(latest.rest, from) >= .1
+    || !["rough", "deep_rough"].includes(args.lie) || ordinary.club !== "Chip"
+    || ordinary.flightProfile !== "low" || ordinary.power < 1.08
+    || !ordinary.previewRest || terrainAt(args.course, ordinary.previewRest) !== "deep_rough") return null;
+  const yards = distance(from, pin) * snapshot.yardsPerTile;
+  if (yards <= 40 || yards > 80) return null;
+  const assess = (intent: ShotIntent, start: number, count: number) => {
+    let heavy = 0, leave = 0, cost = 0, contacts = 0;
+    for (let index = start; index < start + count; index++) {
+      const shot = resolveLivePlanningShot({ snapshot, capabilities,
+        holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1", shotNumber: args.shotNumber,
+        from, lie: args.lie, intent,
+        seed: (stableHash("tree-exit-lie") + Math.imul(index, 0x9e3779b9)) >>> 0 }, "individual");
+      if (shot.penaltyStrokes || !shot.holed && !["green", "fairway", "rough", "deep_rough", "tee"].includes(shot.lieAfter)) return null;
+      contacts += Number(shot.sharedOutcome?.collision.kind !== "none");
+      heavy += Number(shot.lieAfter === "deep_rough");
+      const remaining = distance(shot.rest, pin);
+      leave += remaining / count;
+      cost += (remaining + (shot.lieAfter === "deep_rough" ? .7 : shot.lieAfter === "rough" ? .2 : 0)) / count;
+    }
+    return { heavy, leave, cost, contacts };
+  };
+  const baseline = assess(ordinary, 0, 16);
+  if (!baseline || baseline.heavy < 12) return null;
+  const improves = (before: NonNullable<ReturnType<typeof assess>>, after: NonNullable<ReturnType<typeof assess>>, count: number) =>
+    !after.contacts && after.heavy <= before.heavy - count / 4
+    && after.leave < before.leave + .3 && after.cost < before.cost - .15;
+  const dx = ordinary.target.x - from.x, dy = ordinary.target.y - from.y;
+  const ranked: { intent: ShotIntent; cost: number }[] = [];
+  for (const degrees of [-7.5, 7.5, -15, 15, -22.5, 22.5]) {
+    const angle = degrees * Math.PI / 180;
+    const target = { x: from.x + dx * Math.cos(angle) - dy * Math.sin(angle),
+      y: from.y + dy * Math.cos(angle) + dx * Math.sin(angle) };
+    if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))) continue;
+    const intent = { ...ordinary, target, previewSeed: undefined, previewLanding: undefined, previewRest: undefined };
+    const check = assess(intent, 0, 16);
+    if (check && improves(baseline, check, 16)) ranked.push({ intent, cost: check.cost });
+  }
+  ranked.sort((a, b) => a.cost - b.cost);
+  const before = ranked.length ? assess(ordinary, 16, 64) : null;
+  if (!before) return null;
+  const best = ranked.slice(0, 2).find(candidate => {
+    const after = assess(candidate.intent, 16, 64);
+    return after && improves(before, after, 64);
+  });
+  return best ? withSelectedPreview({ ...args, intent: { ...best.intent,
+    facts: [...best.intent.facts.slice(0, 11),
+      { code: "context", detail: "escape:tree-exit-lie; independent-strikes:80" }] } }) : null;
+}
+
 // A sideways departure can also leave an open short approach aimed at a
 // rounded fringe point. Compare physical rollout at the green interior
 // before spending another stroke off the surface.
@@ -2437,8 +2496,9 @@ export function followUpIntent(args: FollowUpArgs): ShotIntent {
   // Long or heavy-lie chips can be legal while their full carry repeatedly
   // falls short. Check the final escape against a controlled wedge landing.
   const pin = args.hole.green;
-  return pin && (args.lie === "deep_rough" || distance(args.from, pin) * (args.snapshot?.yardsPerTile ?? args.course.yardsPerTile) > 40)
+  const refined = pin && (args.lie === "deep_rough" || distance(args.from, pin) * (args.snapshot?.yardsPerTile ?? args.course.yardsPerTile) > 40)
     && carry.club === "Chip" ? refineLongGreenChip(args, carry) ?? carry : carry;
+  return refineTreeExitLie(args, refined) ?? refined;
 }
 
 // A penalty drop beside the green can put the ball under another crown.
@@ -2936,7 +2996,9 @@ function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
     }
   }
   const target = { ...args.hole.green! };
-  if (args.lie === "green" && usesClubShotModel(args.snapshot?.shotModel)) {
+  const fringePutt = args.snapshot && isShortFringePutt(args.lie, leave * args.snapshot.yardsPerTile,
+    terrainAt(course, pin), 0, { snapshot: args.snapshot, rest: from, pin });
+  if ((args.lie === "green" || fringePutt) && usesClubShotModel(args.snapshot?.shotModel)) {
     const snapshot = args.snapshot ?? liveCourseSnapshot({ course: args.course, teeSet: "member", pinRotation: args.course.activePinRotation ?? "A" });
     const profile = profileFor(args.capabilities, args.course, snapshot);
     const club = chooseClub(args.course, "approach", args.from, target, args.capabilities, "green", snapshot);

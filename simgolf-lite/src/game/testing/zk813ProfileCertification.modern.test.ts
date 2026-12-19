@@ -22,10 +22,10 @@ describe("ZK-813 current modern physical stream", () => {
     expect(first.rows).toHaveLength(9);
     expect(first.campaign).toMatchObject({ chapterCount: 6, phaseEvidenceCount: 18, serializedReceipts: 6 });
     expect(first.longSession.uninterruptedHash).toBe(first.longSession.resumedHash);
-    // Longer chips now account for sidehill drift in the eight-day replay. The
-    // campaign and all nine profile reports are unchanged from b9983b6d.
-    expect(first.longSession.uninterruptedHash).toBe("d1b43953");
-    expect(first.determinismHash).toBe("ff36eaab");
+    // Flight geometry and short-game choices affect the eight-day replay. The
+    // campaign and all nine profile reports are unchanged from dcb746fc.
+    expect(first.longSession.uninterruptedHash).toBe("5d0c50b9");
+    expect(first.determinismHash).toBe("ed0ddcf5");
     expect(replay).toEqual(first);
   });
 

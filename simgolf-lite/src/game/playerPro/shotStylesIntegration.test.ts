@@ -16,6 +16,17 @@ const hit = (course: PlayerRoundCourseSnapshot, style: "straight_run" | "draw" |
 });
 
 describe("versioned shot styles through shared authority", () => {
+  it("plays the retained apex at the reported point on a full iron after reload", () => {
+    const outcome = JSON.parse(JSON.stringify(hit(snapshot()).sharedOutcome));
+    expect(isValidSharedShotOutcome(outcome)).toBe(true);
+    const { geometry, endTime } = outcome.motion.flight;
+    expect(geometry.apexFraction).toBeGreaterThan(.5);
+    expect(geometry.apexFraction).toBeLessThanOrEqual(.55);
+    const peak = sampleRetainedShotMotion(outcome.motion, endTime * geometry.apexFraction)!;
+    expect(peak.point).toEqual(outcome.flight.apexPosition);
+    expect(peak.heightYards).toBeCloseTo(geometry.apexHeightYards);
+  });
+
   it("retains coherent deterministic motion and independent style impacts", () => {
     for (const style of ["straight_run", "draw", "fade", "high_spin", "pitch"] as const) {
       const shot = hit(snapshot(), style);

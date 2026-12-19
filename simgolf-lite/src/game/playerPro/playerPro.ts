@@ -694,7 +694,7 @@ export interface PlayerShotPreview {
   impact?: ClubImpactV1;
   expectedWind?: SharedShotOutcome["appliedWind"];
   /** Unseeded aiming geometry; the boundary represents the central 68% dispersion. */
-  expectedFlight?: { from: PlayerProPoint; aimDirection?: PlayerProPoint; landing: PlayerProPoint; apexHeightYards: number; curveOffsetTiles: number; envelope: PlayerProPoint[];
+  expectedFlight?: { from: PlayerProPoint; aimDirection?: PlayerProPoint; landing: PlayerProPoint; apexHeightYards: number; apexFraction?: number; curveOffsetTiles: number; envelope: PlayerProPoint[];
     /** Only present on the interactive aiming overlay. Never a seeded result. */
     blockedAt?: number;
     groundPath?: readonly PlayerProPoint[];
@@ -910,7 +910,7 @@ export function previewPlayableShot(round: PlayerPlayableRound, skills: PlayerPr
       recommended: available && Math.abs(carryYards - targetTiles * round.course.yardsPerTile) < 35 && penalty < .35,
       flightProfile, shotEffects: calculated.effects, impact: selected.impact, ...(wind ? { expectedWind: wind } : {}), sharedOutcome: null, greenRollout: null,
       automaticPuttingEstimate: null, shotSlope,
-      ...(available ? { expectedFlight: { from: { ...round.ball }, aimDirection: { x: ux, y: uy }, landing, apexHeightYards: calculated.effects.flight.apexHeightYards,
+      ...(available ? { expectedFlight: { from: { ...round.ball }, aimDirection: { x: ux, y: uy }, landing, apexHeightYards: calculated.effects.flight.apexHeightYards, apexFraction: calculated.effects.flight.apexFraction,
         curveOffsetTiles: clamp(-curve * .5, -8, 8), envelope } } : {}) };
   }
   const resolved = evaluation.isValid
@@ -983,7 +983,7 @@ export function checkPlayerShotCenterline(
   const obstacles = obstacleInputFor(snapshot).filter(({ x, y }) => x >= left && x <= right && y >= top && y <= bottom);
   const { collision, clearance, retained } = resolveObstacleCollision({
     from: path.from, to: path.landing,
-    flight: { profile: preview.flightProfile, apexHeightYards: path.apexHeightYards,
+    flight: { profile: preview.flightProfile, apexHeightYards: path.apexHeightYards, apexFraction: path.apexFraction,
       curve: { kind: "lateral_quadratic_v1", lateralOffsetTiles: path.curveOffsetTiles } },
     endpointHeightsYards: { from: heightAt(path.from), to: heightAt(path.landing) },
     terrainHeightAtYards: heightAt, width: snapshot.width, height: snapshot.height,
@@ -1139,6 +1139,10 @@ export function resolvePlayableShot(args: {
   const weatherDispersion = args.snapshot.weather?.dispersionMultiplier ?? 1;
   const dispersionAuthority = decodeDispersionRoundSnapshotV1(args.snapshot.dispersionSnapshot);
   if (!dispersionAuthority.ok) throw new Error(`Invalid dispersion snapshot: ${dispersionAuthority.reason}`);
+  // An apron tap-in uses distance control, rather than the full-club spread.
+  // Keep the frozen green-putting and legacy models' established outcomes.
+  const fringePuttDispersion = club.name === "Putter" && args.lie === "fairway" && usesClubShotModel(args.snapshot.shotModel)
+    ? Math.min(1, intendedTiles * args.snapshot.yardsPerTile / 10) : 1;
   // Keep the scalar's historical multiplication and RNG inputs entirely
   // isolated. In bivariate mode the old club-skill scalar is never a base.
   const legacyDispersion = dispersionAuthority.value.mode === "legacy_scalar"
@@ -1149,7 +1153,8 @@ export function resolvePlayableShot(args: {
         * weatherDispersion
         * confidenceDispersionMultiplier(args.confidenceSnapshot)
         * (obstructionPenalty ? 1.55 : 1)
-        * performance.dispersion,
+        * performance.dispersion
+        * fringePuttDispersion,
     )
     : 0;
   const bivariateDispersion = dispersionAuthority.value.mode === "bivariate_v1"
@@ -1159,7 +1164,8 @@ export function resolvePlayableShot(args: {
         * weatherDispersion
         * confidenceDispersionMultiplier(args.confidenceSnapshot)
         * (obstructionPenalty ? 1.55 : 1)
-        * performance.dispersion,
+        * performance.dispersion
+        * fringePuttDispersion,
     )
     : 0;
   const dispersion = dispersionAuthority.value.mode === "bivariate_v1" ? bivariateDispersion : legacyDispersion;
@@ -1226,7 +1232,7 @@ export function resolvePlayableShot(args: {
   const heightAt = (point: PlayerProPoint) => frozenHeight(point) * 2.5;
   const physicalFlight: ObstacleCollisionResolution | null = newModel && club.name !== "Putter"
     ? resolveObstacleCollision({ from: args.from, to: landing,
-        flight: { profile: flightProfile, apexHeightYards: calculated.effects.flight.apexHeightYards,
+        flight: { profile: flightProfile, apexHeightYards: calculated.effects.flight.apexHeightYards, apexFraction: calculated.effects.flight.apexFraction,
           curve: { kind: "lateral_quadratic_v1", lateralOffsetTiles: clamp(-curve * .5, -8, 8) || 0 } },
         endpointHeightsYards: { from: heightAt(args.from), to: heightAt(landing) }, terrainHeightAtYards: heightAt,
         width: args.snapshot.width, height: args.snapshot.height, yardsPerTile: args.snapshot.yardsPerTile,
@@ -1627,7 +1633,7 @@ function recommendedSelection(round: PlayerPlayableRound, skills: PlayerProSkill
       const flightObstacles = obstacleInputFor(round.course).filter((obstacle) =>
         obstacle.x >= minX && obstacle.x <= maxX && obstacle.y >= minY && obstacle.y <= maxY);
       const flight = resolveObstacleCollision({ from: round.ball, to: expected.landing,
-        flight: { profile: preview.flightProfile, apexHeightYards: expected.apexHeightYards,
+        flight: { profile: preview.flightProfile, apexHeightYards: expected.apexHeightYards, apexFraction: expected.apexFraction,
           curve: { kind: "lateral_quadratic_v1", lateralOffsetTiles: expected.curveOffsetTiles } },
         endpointHeightsYards: { from: heightAt(round.ball), to: heightAt(expected.landing) }, terrainHeightAtYards: heightAt,
         width: round.course.width, height: round.course.height, yardsPerTile: round.course.yardsPerTile,

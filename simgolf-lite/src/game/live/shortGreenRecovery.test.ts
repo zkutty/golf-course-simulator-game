@@ -77,7 +77,7 @@ describe("small-green physical landing selection", () => {
   });
 
   it.each([["rough", 6.5], ["fairway", 6.1]] as const)(
-    "plays a softer chip from inside three feet in %s without choosing a lucky seed", (lie, maxMeanFeet) => {
+    "plays a legal short stroke from inside three feet in %s without choosing a lucky seed", (lie, maxMeanFeet) => {
       const args = fixture(lie);
       const pin = args.hole.green!;
       let arrivals = 0, leaveFeet = 0;
@@ -85,7 +85,7 @@ describe("small-green physical landing selection", () => {
       for (const from of [{ x: 15.96, y: 9.98 }, { x: 16.06, y: 9.94 }, { x: 15.95, y: 10.06 }]) {
         expect(Math.hypot(from.x - pin.x, from.y - pin.y) * args.course.yardsPerTile * 3).toBeLessThan(3);
         const intent = followUpIntent({ ...args, from });
-        expect(intent.club).toBe("Chip");
+        expect(intent.club).toBe(lie === "fairway" ? "Putter" : "Chip");
         expect(intent.power).toBeGreaterThanOrEqual(.25);
         const other = followUpIntent({ ...args, from,
           capabilities: { ...args.capabilities, seed: args.capabilities.seed + 73 } });
@@ -93,7 +93,7 @@ describe("small-green physical landing selection", () => {
         expect(other.power).toBe(intent.power);
         for (let seed = 6100; seed < 6180; seed++) {
           const shot = resolveLiveShot({ ...args, from, intent, seed, holeId: args.hole.id! });
-          arrivals += Number(shot.lieAfter === "green" || shot.holed);
+          arrivals += Number(shot.lieAfter === "green" || shot.holed || !!shot.greenPutting?.strokes?.at(-1)?.events.some(event => event.kind === "hole_out"));
           leaveFeet += Math.hypot(shot.rest.x - pin.x, shot.rest.y - pin.y) * args.course.yardsPerTile * 3;
           finishes.add(`${shot.rest.x},${shot.rest.y}`);
           expect(shot.penaltyStrokes).toBe(0);
@@ -104,7 +104,7 @@ describe("small-green physical landing selection", () => {
       }
       expect(arrivals).toBeGreaterThanOrEqual(225);
       expect(leaveFeet / 240).toBeLessThan(maxMeanFeet);
-      expect(finishes.size).toBeGreaterThan(200);
+      expect(finishes.size).toBeGreaterThan(lie === "fairway" ? 20 : 200);
     },
   );
 
@@ -164,7 +164,8 @@ describe("small-green physical landing selection", () => {
         for (let seed = 5500; seed < 5532; seed++) {
           const shot = resolveLiveShot({ ...args, from, intent, seed, holeId: args.hole.id! });
           expect(shot.penaltyStrokes).toBe(0);
-          if (shot.lieAfter !== "green" && !shot.holed) continue;
+          if (shot.lieAfter !== "green" && !shot.holed
+            && !shot.greenPutting?.strokes?.at(-1)?.events.some(event => event.kind === "hole_out")) continue;
           arrivals++;
           leaveYards += Math.hypot(shot.rest.x - pin.x, shot.rest.y - pin.y) * args.course.yardsPerTile;
         }
@@ -496,14 +497,14 @@ describe("independent short-green decision trials", () => {
         expect(args.course.tiles[Math.floor(from.y) * args.course.width + Math.floor(from.x)]).toBe(lie);
         const input = { ...args, capabilities, snapshot, from };
         const selected = followUpIntent(input);
-        expect(selected.club).toBe("Chip");
+        expect(lie === "rough" ? ["Chip"] : ["Chip", "Putter"]).toContain(selected.club);
         const identity = followUpIntent({ ...input, capabilities: { ...capabilities, seed: 733 } });
         expect(identity.target).toEqual(selected.target);
         expect(identity.power).toBe(selected.power);
         for (let seed = 8100; seed < 8140; seed++) {
           const shotArgs = { ...input, holeId: args.hole.id!, seed };
           const current = resolveLiveShot({ ...shotArgs, intent: selected });
-          held += Number(current.lieAfter === "green" || current.holed);
+          held += Number(current.lieAfter === "green" || current.holed || !!current.greenPutting?.strokes?.at(-1)?.events.some(event => event.kind === "hole_out"));
           trials++;
           expect(current.penaltyStrokes).toBe(0);
         }

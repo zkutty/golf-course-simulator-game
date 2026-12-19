@@ -1,0 +1,128 @@
+import { expect, it } from "vitest";
+import type { Course } from "../models/types";
+import { createGolferCapabilities } from "./capabilities";
+import type { LiveShotOutcome, ShotIntent } from "./m47Types";
+import { liveCourseSnapshot, resolveLiveShot } from "./livePhysics";
+import { followUpIntent } from "./strategicOptions";
+
+const cases = [
+  { name: "casual", seed: 3561289931,
+    personality: { skill: .45577884693630044, consistency: .414180131200701, patience: .4547076437063515,
+      spendPropensity: .6101429141033441, prefs: { difficulty: -.3011961836367846, scenery: .3714965326804668,
+        price: -.20089114787988366 }, pacePreference: .4858147544972599 },
+    from: { x: 91.892101, y: 42.913193 }, lie: "rough",
+    target: { x: 86.83304592140522, y: 46.27845900100579 } },
+  { name: "senior", seed: 754906331,
+    personality: { skill: .523171788873151, consistency: .6007018040399998, patience: .8025223194155842,
+      spendPropensity: .49712171142455197, prefs: { difficulty: -.20910575708840043, scenery: .6427943101152778,
+        price: -.0658703468972817 }, pacePreference: .47615903858095415 },
+    from: { x: 91.827784, y: 43.235397 }, lie: "deep_rough",
+    target: { x: 86.8410636868641, y: 46.29101301116418 } },
+];
+const personality = cases[0].personality;
+const capabilities = createGolferCapabilities({ personality, seed: cases[0].seed });
+function fixture(offset = { x: 0, y: 0 }) {
+  const course: Course = { name: "Wooded hole-nine return", width: 220, height: 140, yardsPerTile: 10,
+    tiles: new Array(220 * 140).fill("rough"), elevations: new Array(220 * 140).fill(1),
+    holes: [{ id: "wooded-return", tee: { x: 108, y: 46 }, green: { x: 86, y: 46 }, parMode: "MANUAL", parManual: 3 }],
+    obstacles: [
+      { x: 94, y: 50, type: "bush" }, { x: 82, y: 48, type: "bush" }, { x: 92, y: 36, type: "bush" },
+      { x: 89, y: 43, type: "tree", origin: "natural" }, { x: 88, y: 42, type: "tree", origin: "natural" },
+      { x: 91, y: 43, type: "tree", origin: "natural" }, { x: 88, y: 44, type: "tree", origin: "natural" },
+    ],
+    buildings: [], baseGreenFee: 60, condition: .75 };
+  for (const [x, y] of [[88, 41], [87, 42], [88, 42], [89, 42], [88, 43], [89, 43], [90, 43],
+    [91, 43], [92, 43], [88, 44], [89, 44], [90, 44], [88, 45]]) course.tiles[y * course.width + x] = "deep_rough";
+  for (let x = 88; x <= 106; x++) course.tiles[46 * course.width + x] = "fairway";
+  course.tiles[46 * course.width + 108] = "tee";
+  course.tiles[46 * course.width + 86] = "green";
+  const elevations = [
+    "221111122222222222211",
+    "211111111112222222111",
+    "211111111111111222111",
+    "111111111111111122111",
+    "111000001111111111111",
+    "111000000111111111111",
+    "111000000111111111111",
+    "111100001111111111111",
+    "111111111111111111111",
+    "111111111111111111112",
+    "111111111111111111112",
+    "111111111111111111112",
+    "111111111111111111112"
+  ];
+  elevations.forEach((row, j) => [...row].forEach((height, i) => {
+    course.elevations[(37 + j) * course.width + 80 + i] = Number(height);
+  }));
+  if (offset.x || offset.y) {
+    const tiles = [...course.tiles], elevations = [...course.elevations];
+    course.tiles.fill("rough"); course.elevations.fill(1);
+    for (let y = 0; y < course.height - offset.y; y++) for (let x = 0; x < course.width - offset.x; x++) {
+      course.tiles[(y + offset.y) * course.width + x + offset.x] = tiles[y * course.width + x];
+      course.elevations[(y + offset.y) * course.width + x + offset.x] = elevations[y * course.width + x];
+    }
+    for (const obstacle of course.obstacles) { obstacle.x += offset.x; obstacle.y += offset.y; }
+    const hole = course.holes[0];
+    hole.tee = { x: hole.tee!.x + offset.x, y: hole.tee!.y + offset.y };
+    hole.green = { x: hole.green!.x + offset.x, y: hole.green!.y + offset.y };
+  }
+  const snapshot = liveCourseSnapshot({ course, capabilities, teeSet: "member", pinRotation: "A", modernShotModel: true,
+    weather: { kind: "rain", temperatureF: 53, windMph: 11, rainInches: .12, carryMultiplier: .9603,
+      dispersionMultiplier: 1.1004, paceMultiplier: 1.08,
+      environment: { version: 1, mode: "directional", speedMph: 11, bearingDegrees: 36 } } });
+  return { course, hole: course.holes[0], snapshot, personality, capabilities };
+}
+
+it.each(cases.flatMap(entry => [
+  { ...entry, offset: { x: 0, y: 0 } },
+  { ...entry, name: `${entry.name} on translated terrain`, offset: { x: 17, y: 9 } },
+]))("uses nearby turf for a clear low $name departure before repeating heavy-rough chips", entry => {
+  const args = fixture(entry.offset);
+  const shift = (point: { x: number; y: number }) => ({ x: point.x + entry.offset.x, y: point.y + entry.offset.y });
+  const from = shift(entry.from);
+  const capabilities = createGolferCapabilities({ personality: entry.personality, seed: entry.seed });
+  const snapshot = liveCourseSnapshot({ course: args.course, capabilities, teeSet: "member", pinRotation: "A",
+    modernShotModel: true, weather: args.snapshot.weather });
+  const previous = { from: { x: 95, y: 42 }, rest: from, lieAfter: entry.lie,
+    club: "Pitching Wedge", penaltyStrokes: 0, sharedOutcome: { collision: { kind: "obstacle", obstacleType: "tree" } } } as LiveShotOutcome;
+  const input = { ...args, personality: entry.personality, capabilities, snapshot, from,
+    lie: entry.lie, shotNumber: 2, recentOutcomes: [previous] };
+  const selected = followUpIntent(input);
+  expect(selected.facts).toContainEqual({ code: "context", detail: "escape:tree-exit-lie; independent-strikes:80" });
+  expect(followUpIntent(input)).toEqual(selected);
+  const changedHistoricalSeed = { ...previous, seed: 123 };
+  expect(followUpIntent({ ...input, recentOutcomes: [changedHistoricalSeed] })).toEqual(selected);
+  // The former full low punch already escaped the wood, but repeatedly
+  // stopped on the inside of the heavy-grass boundary.
+  const former: ShotIntent = { ...selected, target: shift(entry.target), power: 1.15,
+    flightProfile: "low", technique: "punch", style: "punch" };
+  const trials = (intent: ShotIntent) => Array.from({ length: 256 }, (_, index) => resolveLiveShot({
+    ...input, intent, holeId: args.hole.id!, shotNumber: 3,
+    seed: (0x17aa01ff + Math.imul(index, 0x9e3779b9)) >>> 0,
+  }));
+  const before = trials(former), after = trials(selected);
+  const heavy = (shots: LiveShotOutcome[]) => shots.filter(shot => shot.lieAfter === "deep_rough").length;
+  const leave = (shots: LiveShotOutcome[]) => shots.reduce((sum, shot) =>
+    sum + Math.hypot(shot.rest.x - args.hole.green!.x, shot.rest.y - args.hole.green!.y), 0) / shots.length;
+  expect(heavy(after)).toBeLessThan(heavy(before) / 3);
+  expect(leave(after)).toBeLessThan(leave(before) + .3);
+  for (const shot of after) {
+    expect(shot.penaltyStrokes).toBe(0);
+    expect(shot.sharedOutcome?.collision.kind).toBe("none");
+    expect(shot.rest).toEqual(shot.sharedOutcome?.physicalRest);
+  }
+  // A separate pair of strike streams checks whether the better lie also
+  // helps the following approach rather than just changing the terrain label.
+  const pairs = (intent: ShotIntent) => Array.from({ length: 64 }, (_, index) => {
+    const first = resolveLiveShot({ ...input, holeId: args.hole.id!, intent, shotNumber: 3,
+      seed: (0x897be312 + Math.imul(index, 0x9e3779b9)) >>> 0 });
+    const next = { ...input, from: first.rest, lie: first.lieAfter, shotNumber: 3,
+      recentOutcomes: [previous, first], obstacleRecoveryContext: false };
+    return resolveLiveShot({ ...next, holeId: args.hole.id!, intent: followUpIntent(next), shotNumber: 4,
+      seed: (0x42593dce + Math.imul(index, 0x73f2ad23)) >>> 0 });
+  });
+  const beforePair = pairs(former), afterPair = pairs(selected);
+  const greens = (shots: LiveShotOutcome[]) => shots.filter(shot => shot.holed || shot.lieAfter === "green").length;
+  expect(greens(afterPair)).toBeGreaterThanOrEqual(greens(beforePair));
+  expect(leave(afterPair)).toBeLessThanOrEqual(leave(beforePair) + .05);
+});

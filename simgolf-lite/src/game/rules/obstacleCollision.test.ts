@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ObstacleType } from "../models/types";
 import {
   MAX_FLIGHT_CURVE_TILES,
+  flightPeakProgress,
   isValidAuthoritativeFlightGeometryV1,
   resolveObstacleCollision,
   sampleAuthoritativeFlightGeometry,
@@ -24,6 +25,29 @@ function resolve(args: Partial<Parameters<typeof resolveObstacleCollision>[0]> =
 }
 
 describe("authoritative obstacle flight collision", () => {
+  it("keeps a late summit through serialization and adjusts it for uphill and downhill carries", () => {
+    const geometry = resolve({ retainGeometry: true, flight: { profile: "standard", apexHeightYards: 20, apexFraction: .56 } }).retained!.geometry;
+    const copy = JSON.parse(JSON.stringify(geometry));
+    expect(isValidAuthoritativeFlightGeometryV1(copy)).toBe(true);
+    for (const rise of [-12, 0, 12]) {
+      const slope = { ...copy, endHeightYards: rise };
+      const peak = flightPeakProgress(slope);
+      const altitude = (t: number) => sampleAuthoritativeFlightGeometry(slope, t).pathHeightYards;
+      expect(altitude(0)).toBe(0);
+      expect(altitude(1)).toBe(rise);
+      expect(altitude(peak)).toBeGreaterThan(altitude(peak - .01));
+      expect(altitude(peak)).toBeGreaterThan(altitude(peak + .01));
+      expect(Math.sign(peak - .56)).toBe(Math.sign(rise));
+    }
+    for (const apexFraction of [0, .49, .563, 1, NaN, Infinity]) {
+      expect(isValidAuthoritativeFlightGeometryV1({ ...copy, apexFraction })).toBe(false);
+      expect(() => resolve({ flight: { profile: "high", apexHeightYards: 20, apexFraction } })).toThrow(RangeError);
+    }
+    const legacy = resolve({ retainGeometry: true }).retained!.geometry;
+    expect(legacy).not.toHaveProperty("apexFraction");
+    expect(sampleAuthoritativeFlightGeometry(legacy, .25).pathHeightYards).toBe(3);
+  });
+
   it("keeps a clear flight unchanged and explains the route around an obstacle", () => {
     const result = resolve({ obstacles: [{ type: "tree", x: 6, y: 8 }] });
 

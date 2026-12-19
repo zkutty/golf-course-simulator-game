@@ -26,6 +26,8 @@ export interface AuthoritativeFlightGeometryV1 {
   startHeightYards: number;
   endHeightYards: number;
   apexHeightYards: number;
+  /** Peak along the level carry. Absent on symmetric legacy arcs. */
+  apexFraction?: number;
   curve?: FlightCurveV1;
 }
 
@@ -87,6 +89,7 @@ export interface ObstacleCollisionInput {
   flight: {
     profile: ShotFlightProfile;
     apexHeightYards: number;
+    apexFraction?: number;
     curve?: FlightCurveV1;
   };
   width: number;
@@ -246,14 +249,19 @@ export function isValidFlightCurveV1(value: unknown): value is FlightCurveV1 {
     && boundedNumber(curve.lateralOffsetTiles, -MAX_FLIGHT_CURVE_TILES, MAX_FLIGHT_CURVE_TILES);
 }
 
+// Beyond this peak the descending cubic would develop an inflection
+// near touchdown, making the peak on a steep grade ambiguous.
+export const MAX_APEX_FRACTION = .5625;
+
 export function isValidAuthoritativeFlightGeometryV1(value: unknown): value is AuthoritativeFlightGeometryV1 {
   if (!geometryRecord(value)) return false;
   const geometry = value;
-  if (!Object.keys(geometry).every((key) => ["version", "from", "to", "startHeightYards", "endHeightYards", "apexHeightYards", "curve"].includes(key))
+  if (!Object.keys(geometry).every((key) => ["version", "from", "to", "startHeightYards", "endHeightYards", "apexHeightYards", "apexFraction", "curve"].includes(key))
     || geometry.version !== 1 || !geometryPoint(geometry.from) || !geometryPoint(geometry.to)
     || !boundedNumber(geometry.startHeightYards, -1_000_000, 1_000_000)
     || !boundedNumber(geometry.endHeightYards, -1_000_000, 1_000_000)
     || !boundedNumber(geometry.apexHeightYards, 0, 10_000)
+    || (geometry.apexFraction !== undefined && !boundedNumber(geometry.apexFraction, .5, MAX_APEX_FRACTION))
     || (geometry.curve !== undefined && !isValidFlightCurveV1(geometry.curve))) return false;
   const travelBound = Math.hypot(geometry.to.x - geometry.from.x, geometry.to.y - geometry.from.y)
     + 4 * Math.abs((geometry.curve as FlightCurveV1 | undefined)?.lateralOffsetTiles ?? 0);
@@ -264,6 +272,9 @@ export function isValidAuthoritativeFlightGeometryV1(value: unknown): value is A
 }
 
 export function createAuthoritativeFlightGeometry(args: ObstacleCollisionInput): AuthoritativeFlightGeometryV1 {
+  if (args.flight.apexFraction !== undefined && !boundedNumber(args.flight.apexFraction, .5, MAX_APEX_FRACTION)) {
+    throw new RangeError("Invalid authoritative flight apex fraction");
+  }
   if (args.flight.curve !== undefined && !isValidFlightCurveV1(args.flight.curve)) {
     throw new RangeError("Invalid authoritative flight curve");
   }
@@ -280,8 +291,35 @@ export function createAuthoritativeFlightGeometry(args: ObstacleCollisionInput):
     startHeightYards: args.endpointHeightsYards?.from ?? terrainAt(args, args.from).elevationYards,
     endHeightYards: args.endpointHeightsYards?.to ?? terrainAt(args, args.to).elevationYards,
     apexHeightYards: Math.max(0, args.flight.apexHeightYards),
+    ...(args.flight.apexFraction !== undefined ? { apexFraction: args.flight.apexFraction } : {}),
     ...(args.flight.curve ? { curve: { ...args.flight.curve } } : {}),
   };
+}
+
+// Preserve the calibrated launch and touchdown portions. Stretch the
+// middle half of the carry toward the summit and shorten its descent.
+const LIFT_START = .25;
+const LIFT_WIDTH = 1 - 2 * LIFT_START;
+
+/** The endpoint grade tilts both halves of the arc. Solve for zero slope
+ * on the rising half for downhill shots and the falling half for uphill shots. */
+export function flightPeakProgress(geometry: AuthoritativeFlightGeometryV1): number {
+  const peak = geometry.apexFraction ?? .5;
+  const rise = geometry.endHeightYards - geometry.startHeightYards;
+  if (!geometry.apexHeightYards) return rise > 0 ? 1 : 0;
+  if (!rise) return peak;
+  const ordinary = .5 + rise / (8 * geometry.apexHeightYards);
+  if (peak === .5 || ordinary <= LIFT_START || ordinary >= 1 - LIFT_START) {
+    return Math.max(0, Math.min(1, ordinary));
+  }
+  const span = ((rise > 0 ? 1 - peak : peak) - LIFT_START) / LIFT_WIDTH;
+  const slope = Math.abs(rise) * span / (geometry.apexHeightYards * LIFT_WIDTH);
+  // For v = distance from the peak / span, the local slope is
+  // v * (2 - 2k + 3kv). Use the root that is stable near level ground.
+  const k = 4 * span - 2;
+  const b = 2 - 2 * k;
+  const v = 2 * slope / (b + Math.sqrt(b * b + 12 * k * slope));
+  return peak + Math.sign(rise) * LIFT_WIDTH * span * v;
 }
 
 /** The sole airborne geometry function, shared by collision and retained playback. */
@@ -290,6 +328,16 @@ export function sampleAuthoritativeFlightGeometry(geometry: AuthoritativeFlightG
   const dx = geometry.to.x - geometry.from.x;
   const dy = geometry.to.y - geometry.from.y;
   const distance = Math.hypot(dx, dy);
+  // Hermite segments meet at a level summit. Keeping both endpoint
+  // tangents preserves initial clearance and the calibrated rebound speed.
+  const peak = geometry.apexFraction;
+  let lift = geometry.apexHeightYards * 4 * t * (1 - t);
+  if (peak !== undefined && t > LIFT_START && t < 1 - LIFT_START) {
+    const span = ((t <= peak ? peak : 1 - peak) - LIFT_START) / LIFT_WIDTH;
+    const u = ((t <= peak ? t : 1 - t) - LIFT_START) / (span * LIFT_WIDTH);
+    const arc = u * (2 - u + (4 * span - 2) * (1 - u) ** 2);
+    lift = geometry.apexHeightYards * (1 - LIFT_WIDTH ** 2 * (1 - arc));
+  }
   const offset = (geometry.curve?.lateralOffsetTiles ?? 0) * 4 * t * (1 - t);
   const x = geometry.from.x + dx * t;
   const y = geometry.from.y + dy * t;
@@ -300,7 +348,7 @@ export function sampleAuthoritativeFlightGeometry(geometry: AuthoritativeFlightG
     },
     t: rounded(t),
     pathHeightYards: rounded(geometry.startHeightYards + (geometry.endHeightYards - geometry.startHeightYards) * t
-      + geometry.apexHeightYards * 4 * t * (1 - t)),
+      + lift),
   };
 }
 

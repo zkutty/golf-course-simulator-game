@@ -3,7 +3,8 @@ import { resolvePuttSequence, validPuttSequence, type Gimme, type PuttFallback, 
 import type { Point } from "../models/types";
 import type { PlayerRoundCourseSnapshot, PlayerProSkills } from "../models/playerProTypes";
 import { mulberry32 } from "../../utils/rng";
-import { sampleGreenRolloutSurface, type GreenRolloutV1 } from "./greenRollout";
+import { createGreenRolloutSurfaceSampler, sampleGreenRolloutSurface, type GreenRolloutV1 } from "./greenRollout";
+import { overlapsGroundObstacle, ELEVATION_STEP_YARDS } from "../rules/obstacleCollision";
 
 /** Immutable automatic-putting result retained with the shot that reached green. */
 export interface GreenPuttingV1 {
@@ -188,20 +189,33 @@ export function isShortFringePutt(
   lie: string, distanceYards: number, pinLie: string, penaltyStrokes: number,
   line?: { snapshot: PlayerRoundCourseSnapshot; rest: Point; pin: Point },
 ): boolean {
-  if (lie !== "fairway" || pinLie !== "green" || penaltyStrokes !== 0 || !(distanceYards >= 0)) return false;
-  if (distanceYards <= 1) return true;
+  if (lie !== "fairway" || pinLie !== "green" || penaltyStrokes !== 0 || !Number.isFinite(distanceYards) || distanceYards < 0 || !line) return false;
   // A longer putt needs an unobstructed, level apron sharing a full edge
   // with the cup tile. Never cut diagonally over an uninspected third lie.
-  if (!line || distanceYards > Math.min(5, line.snapshot.yardsPerTile / 2)) return false;
+  if (distanceYards > Math.min(5, line.snapshot.yardsPerTile / 2)) return false;
   const { pin, rest, snapshot } = line;
   const x = Math.floor(rest.x), y = Math.floor(rest.y);
   const px = Math.floor(pin.x), py = Math.floor(pin.y);
-  if (Math.abs(px - x) + Math.abs(py - y) !== 1) return false;
+  if (distanceYards > 1 && Math.abs(px - x) + Math.abs(py - y) !== 1) return false;
   // Do not start along a second seam where even a small miss hits rough.
   const across = x === px ? rest.x - x : rest.y - y;
-  if (Math.min(across, 1 - across) * snapshot.yardsPerTile < .5) return false;
+  if (distanceYards > 1 && Math.min(across, 1 - across) * snapshot.yardsPerTile < .5) return false;
   if (snapshot.elevations[y * snapshot.width + x] !== snapshot.elevations[py * snapshot.width + px]) return false;
-  const mx = (rest.x + pin.x) / 2, my = (rest.y + pin.y) / 2;
-  const halfSpan = distanceYards / (2 * snapshot.yardsPerTile);
-  return !snapshot.obstacles.some(o => Math.hypot(o.x - mx, o.y - my) <= halfSpan + (o.type === "tree" ? .3 : .75));
+  const sample = createGreenRolloutSurfaceSampler({ ...snapshot, holes: [{ id: "fringe", green: pin }] }, snapshot.greenSnapshot?.surface);
+  // Even a tap-in must inspect the actual ground. A short diagonal may cross
+  // a third tile, and fine green sculpting can hide a lip on otherwise level tiles.
+  const count = Math.max(2, Math.ceil(distanceYards / .1));
+  for (let index = 0; index <= count; index++) {
+    const point = { x: rest.x + (pin.x - rest.x) * index / count, y: rest.y + (pin.y - rest.y) * index / count };
+    if (point.x < 0 || point.y < 0 || point.x >= snapshot.width || point.y >= snapshot.height) return false;
+    const tile = snapshot.tiles[Math.floor(point.y) * snapshot.width + Math.floor(point.x)];
+    const surface = sample(point);
+    if (tile !== "fairway" && tile !== "green"
+      || surface.terrain !== "fairway" && surface.terrain !== "green"
+      || Math.hypot(surface.gradient.x, surface.gradient.y) * ELEVATION_STEP_YARDS / snapshot.yardsPerTile > .08
+      || snapshot.obstacles.some(obstacle => obstacle.type === "tree" || obstacle.type === "bush" || obstacle.type === "rock"
+        ? overlapsGroundObstacle(point, obstacle, obstacle.type)
+        : Math.hypot(point.x - obstacle.x, point.y - obstacle.y) <= .75)) return false;
+  }
+  return true;
 }

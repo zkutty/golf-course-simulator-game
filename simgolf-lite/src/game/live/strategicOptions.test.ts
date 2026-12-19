@@ -700,7 +700,13 @@ describe("short chips to a single-cell green", () => {
       const outcomes = Array.from({ length: 64 }, (_, index) => resolveLiveShot({ snapshot,
         capabilities: args.capabilities, holeId: args.hole.id!, shotNumber: 2, from, lie, intent, seed: 7301 + index }));
       expect(outcomes.every(outcome => outcome.penaltyStrokes === 0 && outcome.sharedOutcome?.collision.kind === "none")).toBe(true);
-      expect(outcomes.filter(outcome => outcome.holed || outcome.lieAfter === "green").length).toBeGreaterThanOrEqual(63);
+      // A dying fringe putt can finish inches short of this corner cup.
+      // Its retained follow-up is a real, separately counted stroke.
+      expect(outcomes.filter(outcome => outcome.holed || outcome.lieAfter === "green"
+        || intent.club === "Putter" && outcome.greenPutting?.strokes?.at(-1)?.events.some(event => event.kind === "hole_out"))
+        .length).toBeGreaterThanOrEqual(63);
+      if (intent.club === "Putter") expect(outcomes.every(outcome =>
+        Math.hypot(outcome.rest.x - pin.x, outcome.rest.y - pin.y) * 10 < .5)).toBe(true);
       expect(outcomes.every(outcome => Math.hypot(outcome.rest.x - pin.x, outcome.rest.y - pin.y) * 10 < 5)).toBe(true);
     }
   });

@@ -24,6 +24,7 @@ import type {
 import {
   resolveObstacleCollision,
   sampleAuthoritativeFlightGeometry,
+  flightPeakProgress,
   type ObstacleCollisionInput,
 } from "./obstacleCollision";
 import {
@@ -315,13 +316,14 @@ export function createSharedShotOutcome(args: {
       flight: {
         profile: effects.flight.profile,
         apexHeightYards: effects.flight.apexHeightYards,
+        apexFraction: effects.flight.apexFraction,
       },
     })
     : null);
   const retained = obstacleResolution?.retained;
   const geometry = retained?.geometry;
   const apexTime = geometry && geometry.apexHeightYards > 0
-    ? Math.max(0, Math.min(retained!.endSampleIndex / retained!.sampleDivisions, .5 + (geometry.endHeightYards - geometry.startHeightYards) / (8 * geometry.apexHeightYards))) : 0;
+    ? Math.max(0, Math.min(retained!.endSampleIndex / retained!.sampleDivisions, flightPeakProgress(geometry))) : 0;
   return {
     rulesVersion: 1,
     lieEffect: effects.lieEffect,
