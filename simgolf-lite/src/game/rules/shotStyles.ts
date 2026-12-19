@@ -220,6 +220,20 @@ export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotSt
   const modifiers = stinger ? { ...calculated.value.modifiers,
     carryMultiplier: .94, dispersionMultiplier: rounded(calculated.value.modifiers.dispersionMultiplier * 1.2),
   } : calculated.value.modifiers;
+  // Full wedges fly in the same height window as irons, over a much
+  // shorter carry. These are balance targets, not Tour measurements.
+  // https://www.trackman.com/blog/apex-height
+  let apex = calculated.value.flight.apexHeightYards * Math.sqrt(power);
+  if (club.family === "wedge" && (selection.lie === "fairway" || selection.lie === "tee")) {
+    const fullHeight = club.id === "pitching_wedge" ? 30 : 27;
+    // Pitch has its own partial swing. Preserve the lower recovery window
+    // on abbreviated swings, then build lift as the club reaches full speed.
+    if (style.id === "pitch") apex = fullHeight * power;
+    else if (flightProfile === "standard") {
+      const lift = bounded((power - .65) / .35, 0, 0, 1);
+      apex += (fullHeight - club.nativeApexHeightYards) * lift;
+    }
+  }
   const impact: ClubImpactV1 = {
     version: CLUB_IMPACT_VERSION, clubId: club.id, style: style.id, power,
     launchAngleDegrees, landingAngleDegrees, spinControl, stoppingPotential,
@@ -238,7 +252,7 @@ export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotSt
           ...calculated.value.flight,
           effectiveLoftDegrees: calculated.value.flight.effectiveLoftDegrees - (stinger ? 5 : 0),
           launchAngleDegrees,
-          apexHeightYards: rounded(calculated.value.flight.apexHeightYards * Math.sqrt(power) * (stinger ? .62 : 1)),
+          apexHeightYards: rounded(apex * (stinger ? .62 : 1)),
         },
         // This is the complete pre-surface budget; do not multiply it by legacy
         // effects.modifiers.rollMultiplier or equipment spin a second time.
