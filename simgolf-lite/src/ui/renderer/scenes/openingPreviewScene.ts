@@ -68,7 +68,7 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
           ? greenMotionRenderPoint(lieCourse, motion.events, point, time, snapshot.graphicsQuality)
           : greenShotRenderPoint(lieCourse, point, snapshot.graphicsQuality);
         return tileCenterIso(adjusted.x, adjusted.y,
-          snapshot.surfaceHeightAt(point.x + 0.5, point.y + 0.5), snapshot.rotation);
+          snapshot.surfaceHeightAt(adjusted.x + 0.5, adjusted.y + 0.5), snapshot.rotation);
       };
       const targets = snapshot.openingTargets ?? [];
       for (const target of targets) {

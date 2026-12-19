@@ -5,7 +5,9 @@ import { pointToSegmentDistance } from "../geometry/componentRings";
 import { buildLandscapeComponents, pointInLandscapeRing, type LandscapeComponent } from "./landscapeGeometry";
 
 type Quality = "high" | "medium" | "low";
-const CLEARANCE = .12;
+// Leave room for the white ball and the softened fringe at isometric depth.
+const GREEN_CLEARANCE = .24;
+const TURF_CLEARANCE = .12;
 const contours = new WeakMap<readonly string[], Map<string, readonly LandscapeComponent[]>>();
 const motionOffsets = new WeakMap<readonly ShotMotionEventV1[], WeakMap<readonly string[], Map<string, readonly Point[]>>>();
 const endpointOffsets = new WeakMap<readonly string[], Map<string, Point>>();
@@ -67,15 +69,16 @@ function resolveGreenShotRenderPoint(course: BallCourse, point: Point, quality: 
       && point.y + .5 >= bounds.minY - 1 && point.y + .5 <= bounds.maxY + 1;
   });
   const direction = lie === "green" ? 1 : -1;
+  const clearance = lie === "green" ? GREEN_CLEARANCE : TURF_CLEARANCE;
   const world = { x: point.x + .5, y: point.y + .5 };
-  if (greenDistance(components, world) * direction >= CLEARANCE) return point;
+  if (greenDistance(components, world) * direction >= clearance) return point;
   const center = { x: col + .5, y: row + .5 };
-  if (greenDistance(components, center) * direction < CLEARANCE) return point;
+  if (greenDistance(components, center) * direction < clearance) return point;
   let low = 0, high = 1;
   for (let iteration = 0; iteration < 14; iteration++) {
     const t = (low + high) / 2;
     const at = { x: world.x + (center.x - world.x) * t, y: world.y + (center.y - world.y) * t };
-    if (greenDistance(components, at) * direction >= CLEARANCE) high = t;
+    if (greenDistance(components, at) * direction >= clearance) high = t;
     else low = t;
   }
   return { x: point.x + (col - point.x) * high, y: point.y + (row - point.y) * high };
@@ -138,4 +141,20 @@ export function greenAddressRenderPoint(course: BallCourse, point: Point, addres
   const t = Math.max(0, 1 - Math.hypot(point.x - address.x, point.y - address.y) / 1.5);
   const blend = t * t * (3 - 2 * t);
   return { x: point.x + (adjusted.x - address.x) * blend, y: point.y + (adjusted.y - address.y) * blend };
+}
+
+/** Rebase presentation onto its adjusted ground while retaining the saved
+ * height above that ground. Heights and surface samples use elevation steps;
+ * the sampler takes world coordinates (shot coordinates plus half a tile).
+ * A supplied physical datum handles discrete saved ground heights which
+ * differ from the interpolated presentation surface.
+ * Fixed scenery/cup anchors return the exact retained height without sampling.
+ */
+export function greenRenderElevation(
+  point: Point, rendered: Point, elevation: number, surfaceHeightAt: (x: number, y: number) => number,
+  physicalGround?: number,
+): number {
+  if (rendered.x === point.x && rendered.y === point.y) return elevation;
+  return elevation + surfaceHeightAt(rendered.x + .5, rendered.y + .5)
+    - (physicalGround ?? surfaceHeightAt(point.x + .5, point.y + .5));
 }

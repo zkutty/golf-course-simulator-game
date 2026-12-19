@@ -384,7 +384,7 @@ export function openingGolferPose(
   const facing = waiting ? walk?.forward ?? (marker.pair ? forward : bearing(foot, move(shot.from, target, face * 3))) : walk ? faceBetween(target, forward, walk.departure) : target;
   const project = (p: Point) => {
     const adjusted = ground.renderPoint?.(p) ?? p;
-    return tileCenterIso(adjusted.x, adjusted.y, ground.surfaceHeightAt(p.x + .5, p.y + .5), ground.rotation);
+    return tileCenterIso(adjusted.x, adjusted.y, ground.surfaceHeightAt(adjusted.x + .5, adjusted.y + .5), ground.rotation);
   };
   const center = project(base);
   // Vertical dimensions in logical pixels. Only the soles and ball sample the

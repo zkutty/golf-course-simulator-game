@@ -20,14 +20,16 @@ function snapshot(revision: number, overrides: Partial<RenderSnapshot> = {}): Re
 }
 
 describe("Opening preview endpoint markers", () => {
-  it.each([0, 90, 180, 270] as const)("places either resting lie on its own side of the rounded green at %s degrees", rotation => {
+  it.each([0, 90, 180, 270].flatMap(rotation => [-4, 0, 4].map(slope => [rotation, slope] as const)))("grounds either green lie at %s degrees on slope %s", (rotationValue, slope) => {
+    const rotation = rotationValue as 0 | 90 | 180 | 270;
+    const surfaceHeightAt = (x: number, y: number) => 2 + slope * (x - 4.5) + slope / 2 * (y - 3.5);
     const layer = new PIXI.Container();
     const host = new SceneSystemHost([createOpeningPreviewSceneSystem(layer)]);
     const course = { ...DEFAULT_STATE.course, tiles: DEFAULT_STATE.course.tiles.map(() => "rough" as const) as typeof DEFAULT_STATE.course.tiles };
     course.tiles[3 * course.width + 4] = "green";
     const rest = { x: 4.941, y: 3.03 };
     const frame = (revision: number, point: typeof rest) => snapshot(revision, { course, effectiveTiles: course.tiles,
-      rotation, openingMarker: { previewId: "preview", golferId: "first", golferName: "Lee", shotId: "chip",
+      rotation, surfaceHeightAt, openingMarker: { previewId: "preview", golferId: "first", golferName: "Lee", shotId: "chip",
         shot: { shotNumber: 2, club: "Chip", intent: "approach", from: { x: 1, y: 3 }, landing: point, rest: point,
           lieAfter: "green", penaltyStrokes: 0 }, index: 1, total: 2, progress: 1,
         golfer: point, ball: point, landing: point, rest: point, complete: false } });
@@ -38,7 +40,7 @@ describe("Opening preview endpoint markers", () => {
       const point = { x, y: rest.y };
       host.sync(frame(x === 4.941 ? 2 : 3, point));
       const adjusted = greenShotRenderPoint(course, point);
-      const projected = tileCenterIso(adjusted.x, adjusted.y, 0, rotation);
+      const projected = tileCenterIso(adjusted.x, adjusted.y, surfaceHeightAt(adjusted.x + .5, adjusted.y + .5), rotation);
       expect(circle).toHaveBeenCalledWith(projected.x, projected.y - 4, 2.45);
     }
     expect(rest).toEqual({ x: 4.941, y: 3.03 });

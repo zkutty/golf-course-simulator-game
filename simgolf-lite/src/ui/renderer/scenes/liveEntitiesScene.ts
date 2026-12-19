@@ -4,7 +4,8 @@ import { translateCurrent } from "../../../i18n/core";
 import { arrivalNote } from "../../courseEncounterNotes";
 import { ballTerrainAt } from "../../../game/render/bunkerContact";
 import type { BallCourse } from "../../../game/geometry/bunkerContact";
-import { greenAddressRenderPoint, greenMotionRenderPoint, greenShotRenderPoint } from "../../../game/render/greenShotAlignment";
+import { greenAddressRenderPoint, greenMotionRenderPoint, greenRenderElevation, greenShotRenderPoint } from "../../../game/render/greenShotAlignment";
+import { createGreenRolloutHeightSampler } from "../../../game/greens/greenRollout";
 import { crossingSurface } from "../../../game/render/crossingSurface";
 import { destroySceneSubtree } from "../../../game/render/destroySceneSubtree";
 import * as PIXI from "pixi.js";
@@ -129,6 +130,7 @@ interface LiveEntityAuthority {
   readonly rotation: IsoRotation;
   readonly deckHeightAt: RenderSnapshot["surfaceHeightAt"];
   readonly surfaceHeightAt: RenderSnapshot["surfaceHeightAt"];
+  readonly physicalHeightAt: (point: { x: number; y: number }) => number;
   readonly reducedMotion: boolean;
   readonly graphicsQuality: RenderSnapshot["graphicsQuality"];
 }
@@ -312,13 +314,20 @@ export function createLiveEntitiesSceneSystem(
   let impacts: Array<{ kind: "sand" | "grass" | "check"; x: number; y: number; e: number; t0: number }> = [];
   let effectGraphics: PIXI.Graphics | null = null;
 
+  let physicalCourse: RenderSnapshot["course"] | null = null;
+  let physicalSurface: ReturnType<typeof createGreenRolloutHeightSampler> | null = null;
   const cacheAuthority = (snapshot: RenderSnapshot) => {
+    if (physicalCourse !== snapshot.course) { physicalCourse = snapshot.course; physicalSurface = null; }
     authority = {
       course: snapshot.course,
       effectiveTiles: snapshot.effectiveTiles,
       rotation: snapshot.rotation,
       deckHeightAt: crossingSurface(snapshot.course, snapshot.surfaceHeightAt),
       surfaceHeightAt: snapshot.surfaceHeightAt,
+      physicalHeightAt: point => {
+        physicalSurface ??= createGreenRolloutHeightSampler(snapshot.course, snapshot.course.greenSurface);
+        return physicalSurface(point);
+      },
       reducedMotion: snapshot.reducedMotion,
       graphicsQuality: snapshot.graphicsQuality,
     };
@@ -453,7 +462,7 @@ export function createLiveEntitiesSceneSystem(
 
   function tickGolferEntities(
     input: LiveEntityTickInput,
-    { course, effectiveTiles, rotation, surfaceHeightAt, deckHeightAt, reducedMotion, graphicsQuality }: LiveEntityAuthority,
+    { course, effectiveTiles, rotation, surfaceHeightAt, deckHeightAt, physicalHeightAt, reducedMotion, graphicsQuality }: LiveEntityAuthority,
     golfers: readonly GolferRenderData[],
     trackPopulation: boolean,
   ) {
@@ -734,10 +743,11 @@ export function createLiveEntitiesSceneSystem(
           if (!fx || entry.motionLastImpact === key) continue;
           entry.motionLastImpact = key;
           if (!animationsEnabled) continue;
-          if (fx === "splash") appendBoundedEffect(ripples, { x: renderedContact.x, y: renderedContact.y, e: event.heightYards / ELEVATION_STEP_YARDS, t0: nowMs }, MAX_ACTIVE_RIPPLES);
+          if (fx === "splash") appendBoundedEffect(ripples, { x: renderedContact.x, y: renderedContact.y, e: greenRenderElevation(event.point, renderedContact, event.heightYards / ELEVATION_STEP_YARDS, surfaceHeightAt, event.heightYards / ELEVATION_STEP_YARDS), t0: nowMs }, MAX_ACTIVE_RIPPLES);
           else appendBoundedEffect(impacts, {
             kind: fx, x: renderedContact.x, y: renderedContact.y,
-            e: terrain === "sand" ? surfaceHeightAt(event.point.x + .5, event.point.y + .5) : event.heightYards / ELEVATION_STEP_YARDS,
+            e: terrain === "sand" ? surfaceHeightAt(renderedContact.x + .5, renderedContact.y + .5)
+              : greenRenderElevation(event.point, renderedContact, event.heightYards / ELEVATION_STEP_YARDS, surfaceHeightAt, event.heightYards / ELEVATION_STEP_YARDS),
             t0: nowMs,
           }, MAX_ACTIVE_IMPACTS);
           showEmote(hazardEmote(fx));
@@ -818,13 +828,16 @@ export function createLiveEntitiesSceneSystem(
             startleAtmosphere(impact, nowMs);
           }
         }
-        const elevation = surfaceHeightAt(x + 0.5, y + 0.5);
         const renderedBall = retainedMotion?.active
           ? greenMotionRenderPoint(lieCourse, retainedMotion.events, { x, y }, retainedMotion.pose.time, graphicsQuality)
           : greenShotRenderPoint(lieCourse, { x, y }, graphicsQuality);
+        const elevation = surfaceHeightAt(renderedBall.x + .5, renderedBall.y + .5);
         const ground = tileCenterIso(renderedBall.x, renderedBall.y, elevation, rotation);
         const ballPosition = retainedMotion?.active
-          ? tileCenterIso(renderedBall.x, renderedBall.y, retainedMotion.pose.heightYards / ELEVATION_STEP_YARDS, rotation)
+          ? tileCenterIso(renderedBall.x, renderedBall.y,
+            greenRenderElevation({ x, y }, renderedBall, retainedMotion.pose.heightYards / ELEVATION_STEP_YARDS, surfaceHeightAt,
+              ["launch", "first_contact", "rollout", "rest"].includes(retainedMotion.pose.phase)
+                ? retainedMotion.pose.heightYards / ELEVATION_STEP_YARDS : physicalHeightAt({ x, y })), rotation)
           : { x: ground.x, y: ground.y - heightPx };
         if (retainedMotion?.active) {
           const phase = retainedMotion.pose.phase;
@@ -851,7 +864,7 @@ export function createLiveEntitiesSceneSystem(
           entry.ballCover = cover;
         }
         entry.ball.position.set(ballPosition.x, ballPosition.y);
-        const depth = Math.round(entityDepth(x, y, elevation, rotation) * 10) / 10;
+        const depth = Math.round(entityDepth(renderedBall.x, renderedBall.y, elevation, rotation) * 10) / 10;
         if (entry.ball.zIndex !== depth) entry.ball.zIndex = depth;
         entry.ball.visible = !hidden;
         entry.ballShadow.position.set(ground.x, ground.y);

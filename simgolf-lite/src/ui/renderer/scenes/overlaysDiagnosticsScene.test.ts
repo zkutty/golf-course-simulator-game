@@ -481,39 +481,41 @@ describe("overlay and diagnostics scene ownership", () => {
     scene.system.destroy!();
   });
 
-  it.each(ISO_ROTATIONS)("keeps a corrected Pro rest, its trace, and the following putt start together at %s degrees", rotation => {
+  it.each(ISO_ROTATIONS.flatMap(rotation => [-4, 0, 4].map(slope => [rotation, slope] as const)))("grounds Pro rest, trace and next putt at %s degrees on slope %s", (rotation, slope) => {
     const scene = fixture({ atlasReady: () => true });
     const { round, shot, motion: original } = playerShot();
     const rest = { x: 12.941, y: 6.03 }, cup = { x: 12, y: 6 };
     const tiles = Array(256).fill("rough");
     tiles[6 * 16 + 12] = "green";
-    round.course = { width: 16, height: 16, elevations: Array(256).fill(2), tiles, holes: [] } as unknown as PlayerPlayableRound["course"];
-    const at = (point: { x: number; y: number }) => ({ point, heightYards: 5 });
+    round.course = { width: 16, height: 16, elevations: Array.from({ length: 256 }, (_, index) => 2 + slope * (index % 16 - 12)), tiles, holes: [] } as unknown as PlayerPlayableRound["course"];
+    const surface = createGreenRolloutSurfaceSampler({ ...round.course, holes: [] }, undefined);
+    const surfaceHeightAt = (x: number, y: number) => 3 + slope * (x - 12.5) + slope / 2 * (y - 6.5);
+    const at = (point: { x: number; y: number }) => ({ point, heightYards: surface(point).height * ELEVATION_STEP_YARDS });
     const motion = createRetainedShotMotion({ identity: original.identity, yardsPerTile: 10,
       from: original.from, landing: original.landing, physicalRest: at(rest), flight: { geometry: original.flight!.geometry, sampleDivisions: original.flight!.sampleDivisions,
         endSampleIndex: original.flight!.endSampleIndex, collision: original.flight!.collision },
       rollPath: [original.landing, at(rest)], holed: false })!;
     const pending = { ...shot, rest, penaltyStrokes: 0, sharedOutcome: { motion } } as PlayerShotTrace;
     const adjusted = greenShotRenderPoint(round.course, rest);
-    const expected = worldToIso(adjusted.x + .5, adjusted.y + .5, 2, rotation);
-    scene.system.create!({ ...snapshot(), rotation, playerRound: { ...round, pendingShot: pending } });
-    scene.system.tick(tickInput({ rotation, playerShotPlayback: playerShotPlaybackFrame("s1", 1) }));
+    const expected = worldToIso(adjusted.x + .5, adjusted.y + .5, surfaceHeightAt(adjusted.x + .5, adjusted.y + .5), rotation);
+    scene.system.create!({ ...snapshot(), rotation, surfaceHeightAt, playerRound: { ...round, pendingShot: pending } });
+    scene.system.tick(tickInput({ rotation, surfaceHeightAt, playerShotPlayback: playerShotPlaybackFrame("s1", 1) }));
     expect(scene.system.playerShotPlayback()!.ball).toEqual(expected);
     expect(scene.system.playerShotPlayback()!.shadow).toEqual(expected);
-    scene.system.update!({ ...snapshot(2), rotation, playerRound: { ...round, phase: "awaiting_shot", pendingShot: null, shots: [pending], ball: rest } });
+    scene.system.update!({ ...snapshot(2), rotation, surfaceHeightAt, playerRound: { ...round, phase: "awaiting_shot", pendingShot: null, shots: [pending], ball: rest } });
     const ink = scene.graphics.at(-1)!;
     expect(ink.circle).toHaveBeenCalledWith(expected.x, expected.y - 2, 3);
     expect(ink.lineTo).toHaveBeenLastCalledWith(expected.x, expected.y - 5);
     const putt = createRetainedShotMotion({ identity: { ...motion.identity, club: "Putter" }, yardsPerTile: 10,
       from: at(rest), landing: at(rest), physicalRest: at(cup), flight: null,
       rollPath: [at(rest), at(cup)], holed: true })!;
-    scene.system.update!({ ...snapshot(3), rotation, playerRound: { ...round,
+    scene.system.update!({ ...snapshot(3), rotation, surfaceHeightAt, playerRound: { ...round,
       pendingShot: { ...pending, from: rest, sharedOutcome: { motion: putt } } as PlayerShotTrace } });
-    scene.system.tick(tickInput({ rotation, playerShotPlayback: playerShotPlaybackFrame("s1", 0) }));
+    scene.system.tick(tickInput({ rotation, surfaceHeightAt, playerShotPlayback: playerShotPlaybackFrame("s1", 0) }));
     expect(scene.system.playerShotPlayback()!.ball).toEqual(expected);
     expect(scene.sprites[0].position).toMatchObject({ x: expected.x - 5, y: expected.y });
-    scene.system.tick(tickInput({ rotation, playerShotPlayback: playerShotPlaybackFrame("s1", 1) }));
-    expect(scene.system.playerShotPlayback()!.ball).toEqual(worldToIso(cup.x + .5, cup.y + .5, 2, rotation));
+    scene.system.tick(tickInput({ rotation, surfaceHeightAt, playerShotPlayback: playerShotPlaybackFrame("s1", 1) }));
+    expect(scene.system.playerShotPlayback()!.ball).toEqual(worldToIso(cup.x + .5, cup.y + .5, surface(cup).height, rotation));
     expect(motion.physicalRest.point).toEqual(rest);
     scene.system.destroy!();
   });

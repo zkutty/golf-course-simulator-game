@@ -292,13 +292,15 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
     expect(mobility).toHaveBeenCalledOnce();
   });
 
-  it.each([0, 90, 180, 270] as const)("aligns either side of the green cut for watched and ordinary balls at %s degrees", rotation => {
+  it.each([0, 90, 180, 270].flatMap(rotation => [-4, 0, 4].map(slope => [rotation, slope] as const)))("aligns both green lies at %s degrees on slope %s", (rotationValue, slope) => {
+    const rotation = rotationValue as 0 | 90 | 180 | 270;
     const scene = fixture();
     const tiles = DEFAULT_COURSE.tiles.map(() => "rough" as const);
     const greenTiles = [...tiles] as typeof DEFAULT_COURSE.tiles;
     greenTiles[6 * DEFAULT_COURSE.width + 4] = "green";
     const course = { ...DEFAULT_COURSE, tiles: greenTiles };
-    scene.system.create!(snapshot(1, { rotation, effectiveTiles: greenTiles, course }));
+    const surfaceHeightAt = (x: number, y: number) => 2 + slope * (x - 4.5) + slope / 2 * (y - 6.5);
+    scene.system.create!(snapshot(1, { rotation, effectiveTiles: greenTiles, course, surfaceHeightAt }));
     const input = { nowMs: 1000, animationsEnabled: true, selectedGolferId: 3, followSelected: true,
       cullBounds: unbounded, worldPointToScreen: (x: number, y: number) => ({ x, y }),
       followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() };
@@ -307,7 +309,7 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
         const point = { x, y: 6.03 };
         scene.system.tickEntities({ ...input, followSelected, golfers: [golfer(3, { ballX: x, ballY: point.y })] });
         const render = greenShotRenderPoint(course, point);
-        const expected = tileCenterIso(render.x, render.y, 2, rotation);
+        const expected = tileCenterIso(render.x, render.y, surfaceHeightAt(render.x + .5, render.y + .5), rotation);
         expect(scene.objects.children[1].position).toMatchObject(expected);
         expect(scene.terrainDecals.children[0].position).toMatchObject(expected);
         expect(render.x).toBeLessThan(x);
@@ -464,6 +466,35 @@ function retainedGolfer(progress: number, terrain = "fairway", active = true, gr
 }
 
 describe("retained live ball rendering", () => {
+  it.each([-4, 4])("preserves retained airborne lift over the adjusted shadow on slope %s", slope => {
+    const scene = fixture();
+    const tiles = DEFAULT_COURSE.tiles.map(() => "rough" as const) as typeof DEFAULT_COURSE.tiles;
+    tiles[6 * DEFAULT_COURSE.width + 4] = "green";
+    const course = { ...DEFAULT_COURSE, tiles, elevations: tiles.map(() => 2) };
+    const surfaceHeightAt = (x: number, y: number) => 2 + slope * (x - 4.5) + slope / 2 * (y - 6.5);
+    const point = { x: 4.941, y: 6.03 };
+    const adjusted = greenShotRenderPoint(course, point);
+    const original = retainedGolfer(.36);
+    for (const rotation of [0, 90, 180, 270] as const) {
+      scene.system.update!(snapshot(rotation + 1, { rotation, course, effectiveTiles: tiles, surfaceHeightAt }));
+      for (const lift of [0, 6]) {
+        const motion = { ...original.ballMotion!,
+          events: original.ballMotion!.events.map(event => ({ ...event, point })),
+          pose: { ...original.ballMotion!.pose, point, heightYards: (2 + lift) * 2.5 } };
+        const value = { ...original, ballX: point.x, ballY: point.y, ballMotion: motion };
+        const saved = structuredClone(value);
+        tick(scene, [value]);
+        const ground = surfaceHeightAt(adjusted.x + .5, adjusted.y + .5);
+        expect(scene.terrainDecals.children[0].position).toMatchObject(tileCenterIso(adjusted.x, adjusted.y, ground, rotation));
+        const expectedBall = tileCenterIso(adjusted.x, adjusted.y, ground + lift, rotation);
+        expect(scene.objects.children[1].position.x).toBeCloseTo(expectedBall.x);
+        expect(scene.objects.children[1].position.y).toBeCloseTo(expectedBall.y);
+        expect(value).toEqual(saved);
+      }
+    }
+    scene.system.destroy!();
+  });
+
   it("seats only a stopped ball in the current cut and clears the pooled ink on takeoff", () => {
     const scene = fixture();
     const tiles = DEFAULT_COURSE.tiles.slice();

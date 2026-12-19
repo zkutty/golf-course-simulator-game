@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Point, Terrain } from "../models/types";
 import { ballTerrainAt } from "../geometry/bunkerContact";
 import type { ShotMotionEventV1 } from "../rules/shotMotion";
-import { greenAddressRenderPoint, greenMotionRenderPoint, greenShotRenderPoint } from "./greenShotAlignment";
+import { greenAddressRenderPoint, greenMotionRenderPoint, greenRenderElevation, greenShotRenderPoint } from "./greenShotAlignment";
 import { buildLandscapeComponents, pointInLandscapeRing } from "./landscapeGeometry";
 import { isoToWorld, tileCenterIso } from "./iso";
 
@@ -98,4 +98,28 @@ describe("green shot presentation alignment", () => {
       expect(greenShotRenderPoint(value, point)).toEqual(point);
     }
   });
+  it.each([-4, 4])("rebases retained heights on slope %s while preserving lift and fixed anchors", slope => {
+    const value = course([{ x: 4, y: 4 }]);
+    const point = { x: 4.941, y: 4.03 };
+    const adjusted = greenShotRenderPoint(value, point);
+    const surface = (x: number, y: number) => 2 + slope * (x - 4.5) + slope / 2 * (y - 4.5);
+    const physicalGround = surface(point.x + .5, point.y + .5);
+    const adjustedGround = surface(adjusted.x + .5, adjusted.y + .5);
+    expect(Math.abs(adjustedGround - physicalGround)).toBeGreaterThan(1);
+    for (const lift of [0, .5, 12]) {
+      const elevation = greenRenderElevation(point, adjusted, physicalGround + lift, surface);
+      expect(elevation).toBeCloseTo(adjustedGround + lift);
+      for (const rotation of [0, 90, 180, 270] as const) {
+        const shadow = tileCenterIso(adjusted.x, adjusted.y, adjustedGround, rotation);
+        const ball = tileCenterIso(adjusted.x, adjusted.y, elevation, rotation);
+        expect(shadow.y - ball.y).toBeCloseTo(lift * 8);
+      }
+    }
+    for (const kind of ["collision", "hole_out"] as const) {
+      const events = [event("launch", { x: 2, y: 4 }, 0), event(kind, point, 1)];
+      const fixed = greenMotionRenderPoint(value, events, point, 1);
+      expect(greenRenderElevation(point, fixed, 17, () => { throw Error("fixed anchor sampled"); })).toBe(17);
+    }
+  });
+
 });
