@@ -2,7 +2,7 @@ import type { Container } from "pixi.js";
 import { LIVE } from "../../../game/live/liveConfig";
 import { isoDepth, worldToIso } from "../../../game/render/iso";
 import type { RenderSnapshot } from "../RenderSnapshot";
-import { createParkingCar } from "./parkingCarArt";
+import { createParkingCar, type createParkingArtCache } from "./parkingCarArt";
 import type { ParkingLayout } from "./parkingLayout";
 import { parkingVisits, visitPose, type ParkingClock, type ParkingDay } from "./parkingVisits";
 
@@ -14,7 +14,7 @@ interface CarEntry {
 
 /** Driven by the existing Pixi ticker, on the same clock as the golfers.
  * Only visible vehicles have a raster. A stationary sprite keeps its texture. */
-export function createParkingTraffic(objects: Container) {
+export function createParkingTraffic(objects: Container, art: ReturnType<typeof createParkingArtCache>) {
   const cars = new Map<string, CarEntry>();
   let lot: { layout: ParkingLayout; elevation: number; snapshot: RenderSnapshot } | undefined;
   let day: ParkingDay | undefined;
@@ -65,7 +65,7 @@ export function createParkingTraffic(objects: Container) {
       let entry = cars.get(key);
       if (!entry || entry.style !== visit.style) {
         entry?.car.destroy();
-        const car = createParkingCar(visit.style, graphicsQuality);
+        const car = createParkingCar(visit.style, graphicsQuality, art);
         entry = { car, style: visit.style, frame };
         cars.set(key, entry);
         objects.addChild(car.sprite);

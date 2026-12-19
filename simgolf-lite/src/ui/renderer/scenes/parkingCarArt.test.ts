@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createParkingCar, parkingCarLength } from "./parkingCarArt";
+import { createParkingArtCache, createParkingCar, parkingCarLength } from "./parkingCarArt";
 
 type ParkingCar = ReturnType<typeof createParkingCar>;
 
@@ -108,8 +108,11 @@ describe("clubhouse parking artwork", () => {
   });
 
   it("does not overwrite another car when sharing a model and scratch buffers", () => {
-    const first = createParkingCar(2, "medium");
-    const second = createParkingCar(8, "medium");
+    const cache = createParkingArtCache();
+    const first = createParkingCar(2, "medium", cache);
+    const second = createParkingCar(8, "medium", cache);
+    expect(cache.models.size).toBe(1);
+    expect(cache.rasters.size).toBe(1);
     try {
       first.pose(.01, false, false, 0, 0);
       const saved = pixels(first).slice();
@@ -119,6 +122,9 @@ describe("clubhouse parking artwork", () => {
     } finally {
       first.destroy();
       second.destroy();
+      cache.clear();
     }
+    expect(cache.models.size).toBe(0);
+    expect(cache.rasters.size).toBe(0);
   });
 });

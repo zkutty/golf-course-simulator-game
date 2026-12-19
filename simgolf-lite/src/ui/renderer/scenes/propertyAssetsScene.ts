@@ -7,6 +7,7 @@ import { drawPropertyArchitecture } from "./propertyArchitecture";
 import { drawPracticeDetails, drawPropertyFooting, drawSafetyDetails, drawShuttle } from "./propertyDetails";
 import { drawPropertyGround } from "./propertyGround";
 import { drawParkingGround, drawAccessBarrier } from "./parkingGround";
+import { createParkingArtCache } from "./parkingCarArt";
 import { createParkingTraffic } from "./parkingTraffic";
 import { parkingLayout } from "./parkingLayout";
 import { drawFirstFairwayArrival, drawClubhouseWalk, drawValet } from "./firstFairwayArrival";
@@ -30,6 +31,7 @@ export function createPropertyAssetsSceneSystem(
   const createGraphics = dependencies.createGraphics ?? (() => new PIXI.Graphics());
   let graphics: PIXI.Graphics[] = [];
   let assetCount = 0;
+  const parkingArt = createParkingArtCache();
   const lots = new Map<string, ReturnType<typeof createParkingTraffic>>();
 
   const clear = () => {
@@ -76,7 +78,7 @@ export function createPropertyAssetsSceneSystem(
           drawParkingGround(graphic, snapshot, asset, elevation, layout);
           if (asset.pedestrianRoute) drawClubhouseWalk(graphic, snapshot, asset, elevation);
           if (open && layout.bays.length) {
-            const traffic = lots.get(asset.id) ?? createParkingTraffic(objects);
+            const traffic = lots.get(asset.id) ?? createParkingTraffic(objects, parkingArt);
             lots.set(asset.id, traffic);
             active.add(asset.id);
             traffic.setLot(snapshot, layout, elevation);
@@ -229,6 +231,7 @@ export function createPropertyAssetsSceneSystem(
       traffic.clear();
       lots.delete(id);
     }
+    if (!lots.size) parkingArt.clear();
   };
 
   return {
@@ -238,7 +241,7 @@ export function createPropertyAssetsSceneSystem(
     tickParking: (...args) => {
       for (const traffic of lots.values()) traffic.tick(...args);
     },
-    destroy: () => { for (const traffic of lots.values()) traffic.clear(); lots.clear(); clear(); },
+    destroy: () => { for (const traffic of lots.values()) traffic.clear(); lots.clear(); parkingArt.clear(); clear(); },
     contentCount: () => assetCount,
   };
 }

@@ -191,7 +191,6 @@ function buildModel(car: Car) {
   return faces;
 }
 
-const models = new Map<Car, Face[]>();
 const resolutions = { low: 32, medium: 48, high: 76 } as const;
 
 // Share the depth and sample planes across sequential paints. Only the
@@ -287,11 +286,18 @@ function createRaster(scale: number) {
   }
   return { paint, size };
 }
-const rasters = new Map<number, ReturnType<typeof createRaster>>();
+// One owner per property scene. Lots can share geometry and scratch planes
+// without retaining a course's fleet after the last lot or scene goes away.
+export function createParkingArtCache() {
+  const models = new Map<Car, Face[]>();
+  const rasters = new Map<number, ReturnType<typeof createRaster>>();
+  return { models, rasters, clear() { models.clear(); rasters.clear(); } };
+}
 
 /** Caller owns positioning and depth. Supply the heading in view space,
  * including camera rotation, and the distance traveled in course tiles. */
-export function createParkingCar(index: number, quality: keyof typeof resolutions) {
+export function createParkingCar(index: number, quality: keyof typeof resolutions, cache = createParkingArtCache()) {
+  const { models, rasters } = cache;
   const car = styleAt(index);
   const model = models.get(car) ?? buildModel(car);
   models.set(car, model);
