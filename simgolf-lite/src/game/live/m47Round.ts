@@ -18,6 +18,7 @@ import type { ControlledRoundSnapshotV2 } from "../rules/roundSnapshot";
 import { TimedItineraryBuilder } from "../m51/timedItinerary";
 import type { PlayerRoundCourseSnapshot } from "../models/playerProTypes";
 import { committedShotStrokeCost } from "../rules/shotTruth";
+import { enableOwnedPlanningShotSurface } from "../playerPro/playerPro";
 
 function distance(a: Point, b: Point): number { return Math.hypot(a.x - b.x, a.y - b.y); }
 
@@ -133,6 +134,9 @@ export function buildStrategicGolferRound(args: {
     snapshot.rulesSnapshot = prepareRoundRules(snapshot.rulesSnapshot);
     if (!args.rulesSnapshot) args.editRules?.set(course, snapshot.rulesSnapshot);
   }
+  // This builder owns its snapshot. External previews keep a fresh surface
+  // per request so editing a caller-supplied snapshot cannot leave stale data.
+  enableOwnedPlanningShotSurface(snapshot);
   const practice = course.holes.length === 1 ? args.practice : undefined;
   const summary = practice ? { holes: [{ isComplete: true, isValid: true, par: practice.par }] }
     : manualStrategicRoundHoleSummary(args.course, course, teeSet, pinRotation) ?? scoreCourseHoles(course);

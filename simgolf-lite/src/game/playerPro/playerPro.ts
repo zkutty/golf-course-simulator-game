@@ -635,10 +635,16 @@ interface PlanningShotSurface {
   rollout: ReturnType<typeof createFrozenGreenRolloutContext>;
 }
 
-const planningShotSurfaces = new WeakMap<PlayerRoundCourseSnapshot, PlanningShotSurface>();
+const planningShotSurfaces = new WeakMap<PlayerRoundCourseSnapshot, PlanningShotSurface | null>();
 
-function planningShotSurface(snapshot: PlayerRoundCourseSnapshot): PlanningShotSurface {
+/** Allow reuse only for the private snapshot owned by one synchronous round build. */
+export function enableOwnedPlanningShotSurface(snapshot: PlayerRoundCourseSnapshot): void {
+  planningShotSurfaces.set(snapshot, null);
+}
+
+function planningShotSurface(snapshot: PlayerRoundCourseSnapshot): PlanningShotSurface | undefined {
   const cached = planningShotSurfaces.get(snapshot);
+  if (cached === undefined) return undefined;
   if (cached) return cached;
   const course = courseFromSnapshot(snapshot);
   const sampleHeight = createGreenRolloutHeightSampler(course, course.greenSurface);
