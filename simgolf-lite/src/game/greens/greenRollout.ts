@@ -444,10 +444,7 @@ function prepareGreenRollout(course: FrozenGreenRolloutCourse): PreparedGreenRol
  * into the closure so caller edits cannot invalidate a previously prepared
  * candidate batch. Results still come from the same ground resolver below.
  */
-export function createGreenRolloutContext(course: FrozenGreenRolloutCourse): {
-  sampleSurface: (point: Point) => SurfaceSample;
-  resolve: (input: Omit<ResolveGreenRolloutInput, "course">) => GreenRolloutV1;
-} {
+export function createGreenRolloutContext(course: FrozenGreenRolloutCourse) {
   const captured: FrozenGreenRolloutCourse = {
     width: course.width,
     height: course.height,
@@ -456,14 +453,19 @@ export function createGreenRolloutContext(course: FrozenGreenRolloutCourse): {
     elevations: course.elevations?.slice(),
     holes: course.holes.map((hole) => ({ id: hole.id, green: hole.green ? { ...hole.green } : null })),
   };
-  const prepared = prepareGreenRollout({ ...captured,
+  return createFrozenGreenRolloutContext({ ...captured,
     greenSurface: course.greenSurface,
     greenProgram: course.greenProgram,
     greenLocalState: course.greenLocalState,
   });
+}
+
+/** Borrow inputs already owned by an immutable shot snapshot. */
+export function createFrozenGreenRolloutContext(course: FrozenGreenRolloutCourse) {
+  const prepared = prepareGreenRollout(course);
   return Object.freeze({
     sampleSurface: prepared.sampleSurface,
-    resolve: (input: Omit<ResolveGreenRolloutInput, "course">) => resolvePreparedGreenRollout({ ...input, course: captured }, prepared),
+    resolve: (input: Omit<ResolveGreenRolloutInput, "course">) => resolvePreparedGreenRollout({ ...input, course }, prepared),
   });
 }
 

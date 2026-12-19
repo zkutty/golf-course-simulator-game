@@ -74,10 +74,12 @@ import {
   createGreenRolloutSurfaceSampler,
   createGreenRolloutHeightSampler,
   createGreenRolloutContext,
+  createFrozenGreenRolloutContext,
   resolveGreenRollout,
   resolveRolloutRebound,
   type GreenRolloutV1,
   type GreenRolloutSpin,
+  type ResolveGreenRolloutInput,
 } from "../greens/greenRollout";
 import {
   estimateAutomaticPutts,
@@ -627,6 +629,28 @@ function courseFromSnapshot(snapshot: PlayerRoundCourseSnapshot): Course {
   });
 }
 
+interface PlanningShotSurface {
+  course: Course;
+  heightAt: (point: PlayerProPoint) => number;
+  rollout: ReturnType<typeof createFrozenGreenRolloutContext>;
+}
+
+const planningShotSurfaces = new WeakMap<PlayerRoundCourseSnapshot, PlanningShotSurface>();
+
+function planningShotSurface(snapshot: PlayerRoundCourseSnapshot): PlanningShotSurface {
+  const cached = planningShotSurfaces.get(snapshot);
+  if (cached) return cached;
+  const course = courseFromSnapshot(snapshot);
+  const sampleHeight = createGreenRolloutHeightSampler(course, course.greenSurface);
+  const surface = {
+    course,
+    heightAt: (point: PlayerProPoint) => sampleHeight(point) * ELEVATION_STEP_YARDS,
+    rollout: createFrozenGreenRolloutContext(course),
+  };
+  planningShotSurfaces.set(snapshot, surface);
+  return surface;
+}
+
 function lieAt(snapshot: PlayerRoundCourseSnapshot, pointValue: PlayerProPoint): string {
   return ballTerrainAt(snapshot, pointValue);
 }
@@ -1062,7 +1086,7 @@ export function resolvePlayableShot(args: {
   individualPlayback?: boolean;
   /** Set only when building an ordinary public golfer’s itinerary. */
   allowPublicGimme?: boolean;
-  /** Internal candidate probes consume only terminal outcomes and rulings. */
+  /** Internal candidate probes consume terminal outcomes and rulings, without career skill evidence. */
   planningProbe?: true;
   snapshot: PlayerRoundCourseSnapshot;
   rulesSnapshot?: unknown;
@@ -1081,39 +1105,38 @@ export function resolvePlayableShot(args: {
   dispersionConsistency?: number;
   seed: number;
 }): PlayerShotTrace {
-  if (usesClubShotModel(args.snapshot.shotModel) && (!CLUBS.some((club) => club.name === args.selection.club)
+  const newModel = usesClubShotModel(args.snapshot.shotModel);
+  if (newModel && (!CLUBS.some((club) => club.name === args.selection.club)
     || !point(args.from) || !point(args.selection.aim) || !Number.isFinite(args.selection.power)
     || args.selection.aim.x < 0 || args.selection.aim.y < 0 || args.selection.aim.x >= args.snapshot.width || args.selection.aim.y >= args.snapshot.height)) {
     throw new Error("Invalid modern shot selection");
   }
   const selected = selectedShotEffects(args.snapshot, args.skills, args.lie, args.selection, args.performanceLoadout);
-  if (usesClubShotModel(args.snapshot.shotModel) && selected.blocker) throw new Error(`Unavailable shot style: ${selected.blocker}`);
+  if (newModel && selected.blocker) throw new Error(`Unavailable shot style: ${selected.blocker}`);
   args = { ...args, selection: selected.selection };
   const club = CLUBS.find((candidate) => candidate.name === args.selection.club) ?? CLUBS[4];
   const flightProfile = flightProfileForTechnique(args.selection.technique, args.selection.flightProfile);
   const clubId = shotClubIdForLabel(club.name) ?? "pitching_wedge";
   const performance = resolvePerformanceModifiers(args.performanceLoadout, { clubId, lie: args.lie, flightProfile });
-  const legacyCalculated = calculatePlayerShotEffects({
+  const calculated = newModel ? selected : calculatePlayerShotEffects({
     club: club.name,
     lie: args.lie,
     recoverySkill: clamp(args.skills.recovery * performance.recovery, 0, 100),
     technique: args.selection.technique,
     flightProfile,
   });
-  const calculated = usesClubShotModel(args.snapshot.shotModel) ? selected : legacyCalculated;
-  const course = courseFromSnapshot(args.snapshot);
-  const profile = profileForPlayer(args.snapshot, args.skills, club);
-  const adjustedClub = profile.clubs[0];
+  const plannedSurface = args.planningProbe ? planningShotSurface(args.snapshot) : undefined;
+  const course = plannedSurface?.course ?? courseFromSnapshot(args.snapshot);
   const power = clamp(args.selection.power, 0.25, 1.15);
   const dx = args.selection.aim.x - args.from.x;
   const dy = args.selection.aim.y - args.from.y;
   const aimDistance = Math.max(0.001, Math.hypot(dx, dy));
   const ux = dx / aimDistance;
   const uy = dy / aimDistance;
-  const obstacleClose = args.snapshot.obstacles.some((obstacle) => Math.hypot(obstacle.x - args.from.x, obstacle.y - args.from.y) < 1.6);
-  const obstructionPenalty = !usesClubShotModel(args.snapshot.shotModel) && obstacleClose && args.selection.technique !== "punch" && club.name !== "Sand Wedge" && club.name !== "Chip";
+  const obstructionPenalty = !newModel && args.selection.technique !== "punch" && club.name !== "Sand Wedge" && club.name !== "Chip"
+    && args.snapshot.obstacles.some((obstacle) => Math.hypot(obstacle.x - args.from.x, obstacle.y - args.from.y) < 1.6);
   const weatherCarry = args.snapshot.weather?.carryMultiplier ?? 1;
-  const powerScale = usesClubShotModel(args.snapshot.shotModel) ? 1 : 0.82 + args.skills.power / 500;
+  const powerScale = newModel ? 1 : 0.82 + args.skills.power / 500;
   const unweatheredCarryYards = calculated.effects.carryYards * powerScale * power * performance.carry;
   const appliedWind = resolveAppliedShotWindV1({
     environment: normalizeShotEnvironmentV1(args.snapshot.weather?.environment, args.snapshot.weather?.windMph ?? 0),
@@ -1138,7 +1161,6 @@ export function resolvePlayableShot(args: {
   });
   const maxTiles = elevationAdjustedCarryYards(nominalPhysicalCarryYards, shotSlope) / args.snapshot.yardsPerTile;
   const intendedTiles = Math.min(aimDistance, maxTiles);
-  const evaluation = evalShotExpectedCost({ course, from: args.from, to: args.selection.aim, golfer: profile, club: adjustedClub, shotSlope });
   const clubSkill = args.skills[skillForClub(club.name, args.lie)];
   const weatherDispersion = args.snapshot.weather?.dispersionMultiplier ?? 1;
   const dispersionAuthority = decodeDispersionRoundSnapshotV1(args.snapshot.dispersionSnapshot);
@@ -1172,7 +1194,7 @@ export function resolvePlayableShot(args: {
     shotLengthTiles: intendedTiles,
     club: club.name,
     technique: args.selection.technique,
-    shapeRetention: usesClubShotModel(args.snapshot.shotModel)
+    shapeRetention: newModel
       ? lieSpinRetention(calculated.effects.lie, calculated.effects.recoverySkill) : 1,
   }).combinedCurveTiles;
   let appliedDispersion: SharedShotOutcome["appliedDispersion"];
@@ -1224,10 +1246,11 @@ export function resolvePlayableShot(args: {
       y: args.from.y + uy * (intendedTiles + longitudinal) + ux * (lateral + curve + (appliedWind?.lateralCenterlineTiles ?? 0)),
     };
   }
-  const newModel = usesClubShotModel(args.snapshot.shotModel);
   if (newModel) landing = roundedPoint(landing);
-  const frozenHeight = createGreenRolloutHeightSampler(course, course.greenSurface);
-  const heightAt = (point: PlayerProPoint) => frozenHeight(point) * 2.5;
+  const heightAt = plannedSurface?.heightAt ?? (() => {
+    const sampleHeight = createGreenRolloutHeightSampler(course, course.greenSurface);
+    return (point: PlayerProPoint) => sampleHeight(point) * ELEVATION_STEP_YARDS;
+  })();
   const physicalFlight: ObstacleCollisionResolution | null = newModel && club.name !== "Putter"
     ? resolveObstacleCollision({ from: args.from, to: landing,
         flight: { profile: flightProfile, apexHeightYards: calculated.effects.flight.apexHeightYards,
@@ -1269,12 +1292,8 @@ export function resolvePlayableShot(args: {
         ? "fade"
         : "neutral";
   const individual = newModel && args.individualPlayback !== false;
-  const greenRollout = resolveGreenRollout({
+  const rolloutInput: Omit<ResolveGreenRolloutInput, "course"> = {
     ...(individual && club.name === "Putter" ? { puttCup: hole.pin } : {}),
-    course: {
-      ...course,
-      holes: course.holes.map((candidate) => ({ id: candidate.id, green: candidate.green })),
-    },
     holeId: args.holeId,
     landing: rolloutLanding,
     direction: rolloutDirection,
@@ -1290,7 +1309,13 @@ export function resolvePlayableShot(args: {
     weather: args.snapshot.weather,
     drainageLevel: args.snapshot.greenDrainageLevel,
     seed: args.seed,
-  });
+  };
+  const greenRollout = plannedSurface
+    ? plannedSurface.rollout.resolve(rolloutInput)
+    : resolveGreenRollout({
+      ...rolloutInput,
+      course: { ...course, holes: course.holes.map((candidate) => ({ id: candidate.id, green: candidate.green })) },
+    });
   const rawRest = greenRollout.rest;
   const puttingSkill = clamp(args.skills.putting * performance.putting, 0, 100);
   const cupRadius = individual ? CUP_RADIUS_YARDS / args.snapshot.yardsPerTile
@@ -1320,27 +1345,34 @@ export function resolvePlayableShot(args: {
   const finalInBounds = finalPosition.x >= 0 && finalPosition.y >= 0
     && finalPosition.x < args.snapshot.width && finalPosition.y < args.snapshot.height;
   const lieAfter = holed ? "cup" : finalInBounds ? lieAt(args.snapshot, rest) : "out_of_bounds";
-  const demonstratedSkill = skillForClub(club.name, args.lie);
-  const successful = rules.ruling.penaltyStrokes === 0
-    && (lieAfter === "green" || lieAfter === "cup" || evaluation.expectedShotCost < 1.55);
-  const evidence: PlayerSkillEvidence[] = [{
-    id: `evidence-${args.holeId}-${args.shotNumber}-${demonstratedSkill}`,
-    skill: demonstratedSkill,
-    amount: successful ? 3 : 1,
-    reason: `${club.name}:${args.lie}->${lieAfter}`,
-    holeId: args.holeId,
-    shotNumber: args.shotNumber,
-    successful,
-  }];
-  if (club.name === "Driver" && successful) evidence.push({
-    id: `evidence-${args.holeId}-${args.shotNumber}-power`,
-    skill: "power",
-    amount: 2,
-    reason: `carry:${Math.round(intendedTiles * args.snapshot.yardsPerTile)}`,
-    holeId: args.holeId,
-    shotNumber: args.shotNumber,
-    successful: true,
-  });
+  const evidence: PlayerSkillEvidence[] = [];
+  if (!args.planningProbe) {
+    let successful = rules.ruling.penaltyStrokes === 0;
+    if (successful && lieAfter !== "green" && lieAfter !== "cup") {
+      const golfer = profileForPlayer(args.snapshot, args.skills, club);
+      const evaluation = evalShotExpectedCost({ course, from: args.from, to: args.selection.aim, golfer, club: golfer.clubs[0], shotSlope });
+      successful = evaluation.expectedShotCost < 1.55;
+    }
+    const demonstratedSkill = skillForClub(club.name, args.lie);
+    evidence.push({
+      id: `evidence-${args.holeId}-${args.shotNumber}-${demonstratedSkill}`,
+      skill: demonstratedSkill,
+      amount: successful ? 3 : 1,
+      reason: `${club.name}:${args.lie}->${lieAfter}`,
+      holeId: args.holeId,
+      shotNumber: args.shotNumber,
+      successful,
+    });
+    if (club.name === "Driver" && successful) evidence.push({
+      id: `evidence-${args.holeId}-${args.shotNumber}-power`,
+      skill: "power",
+      amount: 2,
+      reason: `carry:${Math.round(intendedTiles * args.snapshot.yardsPerTile)}`,
+      holeId: args.holeId,
+      shotNumber: args.shotNumber,
+      successful: true,
+    });
+  }
   const trace: PlayerShotTrace = {
     id: `${args.practicePartnerShot ? "partner-" : ""}shot-${args.holeId}-${args.shotNumber}`,
     holeId: args.holeId,
