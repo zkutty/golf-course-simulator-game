@@ -209,6 +209,28 @@ function ballArc(segment: Segment, t: number): Point {
   return retainedPathPoint(path, rolloutStart >= 1 ? 1 : (t - rolloutStart) / Math.max(0.0001, 1 - rolloutStart));
 }
 
+/** A presentation cursor may round a continuous path corner, but it cannot
+ * start a shot, cross a hole boundary, buy something or score a stroke. */
+export function sampleGolferBetweenSteps(g: Golfer, minutes: number): Golfer {
+  let segIndex = g.segIndex;
+  let seg = g.segments[segIndex];
+  if (!seg || g.finished || seg.dur <= 0 || minutes <= 0) return g;
+  let segElapsed = g.segElapsed + minutes;
+  while (seg.kind === "walk" && segElapsed > seg.dur) {
+    const next = g.segments[segIndex + 1];
+    if (next?.kind !== "walk" || next.dur <= 0 || next.holeIndex !== seg.holeIndex
+      || seg.concession || next.concession || next.from.x !== seg.to.x || next.from.y !== seg.to.y) break;
+    segElapsed -= seg.dur;
+    segIndex++;
+    seg = next;
+  }
+  segElapsed = Math.min(seg.dur, segElapsed);
+  const t = segElapsed / seg.dur;
+  return { ...g, segIndex, segElapsed,
+    pos: seg.kind === "walk" ? lerp(seg.from, seg.to, t) : seg.from,
+    ball: seg.kind === "flight" ? ballArc(seg, t) : null };
+}
+
 // Advance a single golfer by `dtMin` game-minutes, walking through its segment
 // itinerary. Updates position, ball, running score, and mood. Returns the
 // golfer (mutated in place for the caller's array).

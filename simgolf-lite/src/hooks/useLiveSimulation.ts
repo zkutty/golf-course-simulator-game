@@ -14,6 +14,7 @@ import {
   courseCanReceiveLiveArrivals,
   ensureOpeningDayArrivals,
   liveRenderData,
+  livePresentationState,
   reconcileGolfers,
   roundReactions,
   shouldHoldUnopenedLiveDay,
@@ -412,7 +413,8 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const clockRemainderRef = useRef(0);
   const readParkingClock = useCallback(() => {
     const day = liveRef.current;
-    return day ? { day, minute: day.dayMinute + clockRemainderRef.current } : null;
+    return day ? { day, minute: day.dayMinute + clockRemainderRef.current,
+      relaxed: worldRef.current.experienceProfile === "relaxed" } : null;
   }, []);
   const trainingTimeRef = useRef<TrainingTimeRemainder | undefined>(undefined);
   const weekLedgerRef = useRef(createWeekLedger(world.week));
@@ -466,9 +468,10 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     return courseCanReceiveArrivalsRef.current;
   }, []);
 
-  const buildRenderData = useCallback((live: LiveState) => {
+  const buildRenderData = useCallback((live: LiveState, betweenSteps = false) => {
     renderBufferIndexRef.current = renderBufferIndexRef.current === 0 ? 1 : 0;
-    return liveRenderData(live, renderBuffersRef.current[renderBufferIndexRef.current], courseRef.current);
+    const view = betweenSteps ? livePresentationState(live, clockRemainderRef.current) : live;
+    return liveRenderData(view, renderBuffersRef.current[renderBufferIndexRef.current], courseRef.current);
   }, []);
 
   useCommitLiveInputs(args, {
@@ -755,8 +758,11 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     return ev;
   }, [setWorld]);
 
-  const advanceSteps = useCallback((live: LiveState, steps: number, watchId?: number): number => {
-    if (steps === 0) return 0;
+  const advanceSteps = useCallback((live: LiveState, steps: number, watchId?: number, smooth = false): number => {
+    if (steps === 0) {
+      if (smooth && live.golfers.length) publishRenderPopulation(live, buildRenderData(live, true));
+      return 0;
+    }
     const previousRender = golfersRef.current;
     // A user can select Follow halfway through an ordinary shot. Never wind
     // that shot back to contact or repeat its launch event.
@@ -774,7 +780,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
         break;
       }
     }
-    const nextRender = buildRenderData(live);
+    const nextRender = buildRenderData(live, smooth && !focusRef.current);
     if (focusRef.current) projectFocusedShot(focusRef.current, nextRender);
     publishRenderPopulation(live, nextRender);
     const eventCap = speedRef.current === "4x" ? 2 : speedRef.current === "2x" ? 3 : 6;
@@ -872,9 +878,11 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       clockRemainderRef.current = 0;
       return;
     }
-    const clock = consumeClock(realMs, speedRef.current, clockRemainderRef.current);
+    const relaxed = worldRef.current.experienceProfile === "relaxed";
+    const clock = consumeClock(realMs, speedRef.current, clockRemainderRef.current,
+      relaxed ? LIVE.relaxedMinuteRate : LIVE.speed["1x"]);
     clockRemainderRef.current = clock.remainderMinutes;
-    advanceSteps(live, clock.steps, watchId);
+    advanceSteps(live, clock.steps, watchId, relaxed && speedRef.current !== "paused");
   }, [advanceSteps, buildRenderData, cancelDayAdvance, canReceiveArrivals, clearFocus, editPlanner, publishRenderPopulation, publishStatus, step]);
 
   // Main clock loop.
@@ -1009,12 +1017,13 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     focusRef.current = restoreFocusedShot(restored.focusedShot, restored.state);
     setWatchingShot(Boolean(focusRef.current));
     statusDirtyRef.current = true;
+    clockRemainderRef.current = restored.clockRemainderMinutes;
     liveRef.current = restored.state;
-    publishRenderPopulation(restored.state, buildRenderData(restored.state));
+    publishRenderPopulation(restored.state, buildRenderData(restored.state,
+      worldRef.current.experienceProfile === "relaxed" && !focusRef.current));
     if (focusRef.current) projectFocusedShot(focusRef.current, golfersRef.current);
     setPractice(localPracticeView(restored.state.localPractice));
     pendingCashRef.current = restored.pendingCash;
-    clockRemainderRef.current = restored.clockRemainderMinutes;
     trainingTimeRef.current = restored.trainingTime;
     weekLedgerRef.current = restored.weekLedger.days.length === 0 && restored.weekLedger.week === 1 && worldWeek !== 1
       ? createWeekLedger(worldWeek)

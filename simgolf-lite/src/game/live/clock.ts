@@ -21,11 +21,12 @@ export function consumeClock(
   realMs: number,
   speed: SpeedName,
   remainderMinutes = 0,
+  minuteRate = LIVE.speed["1x"],
 ): ClockAdvance {
   if (!Number.isFinite(realMs) || realMs <= 0 || speed === "paused") {
     return { steps: 0, remainderMinutes };
   }
-  const available = remainderMinutes + (realMs / 1000) * LIVE.speed[speed];
+  const available = remainderMinutes + (realMs / 1000) * LIVE.speed[speed] * (minuteRate / LIVE.speed["1x"]);
   const steps = Math.floor((available + 1e-9) / FIXED_GAME_STEP_MINUTES);
   return {
     steps,

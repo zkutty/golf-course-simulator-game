@@ -13,6 +13,10 @@ export const LIVE = {
     "4x": 11.2,
   } as Record<SpeedName, number>,
 
+  // Wall time only. The relaxed clubhouse runs at 7 simulation ticks/s.
+  // At 0.15 game minutes per tile, a walker covers 2⅓ tiles per second.
+  relaxedMinuteRate: .35,
+
   day: {
     openMinute: 0, // 0 == 6:00 AM (display offset applied in UI)
     displayStartHour: 6, // 6 AM

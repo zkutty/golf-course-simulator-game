@@ -3,8 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { DEFAULT_WORLD } from "../game/models/defaults";
 import { createPlayerProReferenceCourse } from "../game/testing/referenceCourse";
-import { createLiveState } from "../game/live/simulation";
-import { snapshotLiveSimulation, type LiveSimulationSnapshotV1 } from "../game/live/persistence";
+import { createLiveState, livePresentationState } from "../game/live/simulation";
+import { restoreLiveSimulation, snapshotLiveSimulation, type LiveSimulationSnapshotV1 } from "../game/live/persistence";
 import { createWeekLedger } from "../game/live/weeklyLedger";
 import { LIVE, type SpeedName } from "../game/live/liveConfig";
 import { CURRENT_SAVE_SCHEMA_VERSION, normalizeLoadedSaveResult } from "../utils/save";
@@ -125,4 +125,65 @@ it("holds Monday through a validated Sunday reload and acknowledges exactly once
   expect(restored.clock.getSnapshot()?.state.dayMinute).toBeCloseTo(2.8);
   expect(restored.clock.getSnapshot()?.weekReportPending).toBeUndefined();
   expect(restored.committed).not.toHaveBeenCalled();
+});
+
+it("moves relaxed walkers and cars on the same fractional clock, including pause and reload", () => {
+  const options = { world: { ...structuredClone(DEFAULT_WORLD), experienceProfile: "relaxed" as const }, followSelected: false };
+  const { clock } = mount(opening("1x"), options);
+  expect(clock.startDayAdvance("next-event")).toBe(true);
+  for (let i = 0; i < 50 && !clock.golfersRef.current.length; i++) clock.advanceTime(16);
+  expect(clock.golfersRef.current[0].segKind).toBe("walk");
+  const before = clock.getSnapshot()!;
+  const origin = clock.readParkingClock()!.minute;
+  const position = () => {
+    const { x, y } = clock.golfersRef.current[0];
+    return { x, y };
+  };
+  const start = position();
+  for (let i = 1; i <= 6; i++) {
+    clock.advanceTime(16);
+    expect(clock.readParkingClock()!.minute).toBeCloseTo(origin + .016 * i * LIVE.relaxedMinuteRate, 8);
+    expect(Math.hypot(position().x - start.x, position().y - start.y))
+      .toBeCloseTo(.016 * i * LIVE.relaxedMinuteRate / LIVE.pace.walkPerTile, 6);
+  }
+  const frame = position();
+  clock.setSpeed("paused");
+  const saved = clock.getSnapshot()!;
+  expect(saved.state).toEqual(before.state);
+  clock.advanceTime(1500);
+  expect(position()).toEqual(frame);
+  const restored = mount(JSON.parse(JSON.stringify(saved)), options).clock;
+  expect(restored.golfersRef.current[0]).toMatchObject(frame);
+  expect(restored.readParkingClock()!.minute).toBeCloseTo(clock.readParkingClock()!.minute, 9);
+  for (const mult of [1, 2, 4] as const) {
+    restored.setSpeed(`${mult}x`);
+    const at = restored.readParkingClock()!.minute;
+    restored.advanceTime(1000);
+    expect(restored.readParkingClock()!.minute - at).toBeCloseTo(mult * LIVE.relaxedMinuteRate, 8);
+  }
+  expect(restored.getSnapshot()!.state.greenFeeCollected).toBe(before.state.greenFeeCollected);
+});
+
+it("rounds path corners without advancing held golfers, scores or purchases", () => {
+  const { clock } = mount(opening("1x"));
+  clock.startDayAdvance("next-event");
+  for (let i = 0; i < 50 && !clock.golfersRef.current.length; i++) clock.advanceTime(16);
+  const { state } = restoreLiveSimulation(clock.getSnapshot())!;
+  const g = state.golfers[0];
+  g.segIndex = 0;
+  g.segElapsed = .14;
+  g.pos = { x: .14 / .15, y: 0 };
+  g.segments = [
+    { kind: "walk", from: { x: 0, y: 0 }, to: { x: 1, y: 0 }, holeIndex: 0, dur: .15 },
+    { kind: "walk", from: { x: 1, y: 0 }, to: { x: 1, y: 1 }, holeIndex: 0, dur: .15 },
+  ];
+  const before = structuredClone(g);
+  const sample = livePresentationState(state, .04).golfers[0];
+  expect(sample.pos.x).toBe(1);
+  expect(sample.pos.y).toBeCloseTo(.2);
+  expect(g).toEqual(before);
+  g.segments[1].holeIndex++;
+  expect(livePresentationState(state, .04).golfers[0]).toMatchObject({ segIndex: 0, pos: { x: 1, y: 0 } });
+  g.hospitalityDelay = .5;
+  expect(livePresentationState(state, .04).golfers[0]).toBe(g);
 });

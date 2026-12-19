@@ -13,7 +13,7 @@ import { economicPressureForWorld, getEconomicPressure } from "../balance/experi
 import { buildGolferRound, entryPoint, planFromHole, type BuiltRound } from "./golfer";
 import { buildStrategicGolferRound } from "./m47Round";
 import type { ControlledRoundSnapshotV2 } from "../rules/roundSnapshot";
-import { advanceGolfer } from "./golfer";
+import { advanceGolfer, sampleGolferBetweenSteps } from "./golfer";
 import { planEstateDay } from "./spawn";
 import { createPathWalkingRouter as makeRouter } from "../paths/pathMovementAdapter";
 import { LIVE } from "./liveConfig";
@@ -584,8 +584,7 @@ export function stepLive(
     list.push(golfer); activeByGroup.set(id, list);
     // Pause a staged group on the same tick so its existing turns stay in
     // sync when only one golfer is served between holes.
-    if (!golfer.finished && golfer.groupId && (golfer.hospitalityDelay ?? 0) > 0 &&
-      golfer.segments.some((segment, index) => index >= golfer.segIndex && segment.motion)) {
+    if (golfer.groupId && holdsPartyAtStop(golfer)) {
       groupsAtBeverageStop.add(golfer.groupId);
     }
   }
@@ -935,6 +934,24 @@ function shotRecordFromOutcome(outcome: LiveShotOutcome): NonNullable<CompletedR
     greenRollout: outcome.greenRollout,
     greenPutting: outcome.greenPutting,
   };
+}
+
+function holdsPartyAtStop(g: Golfer) {
+  return !g.finished && (g.hospitalityDelay ?? 0) > 0
+    && g.segments.some((segment, index) => index >= g.segIndex && segment.motion);
+}
+
+/** Project sub-tick travel before applying the shared-walk, tee, bridge and
+ * arrival rules, so those displays follow the same clock as the cars. */
+export function livePresentationState(state: LiveState, minutes: number): LiveState {
+  if (minutes <= 0 || state.dayOver) return state;
+  const held = new Set(state.groups?.filter(group => group.blocked).map(group => group.id));
+  for (const g of state.golfers) {
+    if (g.groupId && holdsPartyAtStop(g)) held.add(g.groupId);
+  }
+  return { ...state, dayMinute: state.dayMinute + minutes,
+    golfers: state.golfers.map(g => (g.groupId && held.has(g.groupId)) || (g.hospitalityDelay ?? 0) > 0
+      ? g : sampleGolferBetweenSteps(g, minutes)) };
 }
 
 export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], course?: Course): GolferRenderData[] {

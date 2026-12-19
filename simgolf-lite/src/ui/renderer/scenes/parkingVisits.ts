@@ -2,7 +2,7 @@ import { LIVE } from "../../../game/live/liveConfig";
 import type { Arrival, TeeGroupState } from "../../../game/live/types";
 import { parkingCarLength } from "./parkingCarArt";
 import type { ParkingBay, ParkingLayout } from "./parkingLayout";
-import { parkedPose, parkingApproach, parkingManeuver } from "./parkingMotion";
+import { classicTraffic, relaxedTraffic, parkedPose, parkingApproach, parkingManeuver } from "./parkingMotion";
 
 export interface ParkingDay {
   arrivals: readonly Pick<Arrival, "groupId" | "atMinute" | "courseId">[];
@@ -13,6 +13,7 @@ export interface ParkingDay {
 export interface ParkingClock {
   day: ParkingDay;
   minute: number;
+  relaxed?: boolean;
 }
 
 type Trip = NonNullable<ReturnType<typeof parkingManeuver>>;
@@ -38,7 +39,9 @@ export function visitPose(visit: ParkingVisit, seconds: number, animate: boolean
 /** A small lot illustrates a subset of the tee sheet. Never delay a booking,
  * charge for parking, or assign gameplay capacity from a painted stall.
  * Times are absolute 1× seconds so seeking, pausing and restoring agree. */
-export function parkingVisits(layout: ParkingLayout, day?: ParkingDay) {
+export function parkingVisits(layout: ParkingLayout, day?: ParkingDay, relaxed = false) {
+  const pace = relaxed ? relaxedTraffic : classicTraffic;
+  const minuteRate = relaxed ? LIVE.relaxedMinuteRate : LIVE.speed["1x"];
   const visits: ParkingVisit[] = [];
   const approach = parkingApproach(layout);
   const bays = layout.bays;
@@ -64,18 +67,18 @@ export function parkingVisits(layout: ParkingLayout, day?: ParkingDay) {
   const arrivals = new Map<string, number>();
   for (const [i, a] of day.arrivals.entries()) {
     const id = a.groupId ?? `${a.courseId ?? "course"}-solo-${i}`;
-    if (!arrivals.has(id)) arrivals.set(id, a.atMinute / LIVE.speed["1x"]);
+    if (!arrivals.has(id)) arrivals.set(id, a.atMinute / minuteRate);
   }
   const groups = new Map(day.groups?.map(g => [g.id, g]));
   const events: { id: string; time: number; departure: boolean }[] = [];
   // Reserve the through lane before each appointment. All bays have the
   // same lead window, so finishing a round cannot reorder earlier visits.
-  const lead = (approach.at(-1)?.distance ?? 0) / 2.1 + 6.4;
+  const lead = (approach.at(-1)?.distance ?? 0) / pace.road + 6.4;
   for (const [id, booked] of arrivals) {
     const group = groups.get(id);
 
     events.push({ id, time: booked - lead, departure: false });
-    if (group?.finishedAt != null) events.push({ id, time: group.finishedAt / LIVE.speed["1x"], departure: true });
+    if (group?.finishedAt != null) events.push({ id, time: group.finishedAt / minuteRate, departure: true });
   }
   events.sort((a, b) => a.time - b.time);
   const occupied = new Map<ParkingBay, ParkingVisit>();
@@ -97,8 +100,8 @@ export function parkingVisits(layout: ParkingLayout, day?: ParkingDay) {
     if (!bay) continue;
     const style = [5, 1, 2, 3, 0, 4][index++ % 6];
     const length = parkingCarLength(style);
-    const enter = parkingManeuver(layout, approach, bay, length, false);
-    const leave = parkingManeuver(layout, approach, bay, length, true);
+    const enter = parkingManeuver(layout, approach, bay, length, false, pace);
+    const leave = parkingManeuver(layout, approach, bay, length, true, pace);
     if (!enter || !leave) continue;
     const parked = event.time + enter.duration;
     const visit = { bay, style, group: event.id, enter, leave, start: event.time, parked, depart: Infinity, end: Infinity };

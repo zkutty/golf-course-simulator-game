@@ -67,7 +67,7 @@ describe("ZK-1498 coherent render population publication", () => {
       "liveRef.current = next;\n    publishRenderPopulation(next, []);",
       "liveRef.current = initial;\n      publishRenderPopulation(initial, []);",
       "liveRef.current = null;\n      publishRenderPopulation(null, []);",
-      "liveRef.current = restored.state;\n    publishRenderPopulation(restored.state, buildRenderData(restored.state));",
+      'clockRemainderRef.current = restored.clockRemainderMinutes;\n    liveRef.current = restored.state;\n    publishRenderPopulation(restored.state, buildRenderData(restored.state,\n      worldRef.current.experienceProfile === "relaxed" && !focusRef.current));',
       "liveRef.current = live;\n    if (created) publishRenderPopulation(live, []);",
     ]) expect(source).toContain(pair);
     expect(source).toContain("const created = liveRef.current !== live;");
