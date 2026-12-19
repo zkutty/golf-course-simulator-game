@@ -7,6 +7,7 @@ import { TILE_W, worldToIso } from "../../src/game/render/iso";
 import { createStructuresPropsSceneSystem } from "../../src/ui/renderer/scenes/structuresPropsScene";
 import type { RenderSnapshot } from "../../src/ui/renderer/RenderSnapshot";
 import { crossingCapture, crossingMask } from "./zk1159-crossing";
+import { verifyPlantingArt } from "./zk1159-planting";
 import { getPropFrame, loadAtlases } from "../../src/render/atlas";
 
 const params = new URLSearchParams(location.search);
@@ -63,7 +64,7 @@ function checkAlpha(kind: string, raster: HTMLCanvasElement, mask: HTMLCanvasEle
   if(outsidePixels || !opaquePixels)throw new Error(`${kind}: ${outsidePixels} GPU pixels outside independent alpha, ${opaquePixels} opaque`);
   return { outsidePixels, opaquePixels };
 }
-async function spritePixels(sprite: PIXI.Sprite, objects: PIXI.Container, zoom: number, frame: string) {
+async function spritePixels(sprite: PIXI.Sprite, objects: PIXI.Container, zoom: number, frame: string, source?: HTMLCanvasElement) {
   const nativeScale = {x:sprite.scale.x,y:sprite.scale.y};
   sprite.scale.set(nativeScale.x * zoom, nativeScale.y * zoom);
   const raster = app.renderer.extract.canvas({target: objects, resolution});
@@ -72,9 +73,27 @@ async function spritePixels(sprite: PIXI.Sprite, objects: PIXI.Container, zoom: 
   const context = mask.getContext("2d")!;
   context.imageSmoothingEnabled = sprite.texture.source.style.scaleMode !== "nearest";
   if(sprite.scale.x < 0) {context.translate(mask.width, 0);context.scale(-1, 1);}
-  context.drawImage(await sourceMask(frame), 0, 0, mask.width, mask.height);
+  context.drawImage(source ?? await sourceMask(frame), 0, 0, mask.width, mask.height);
   const expected = context.getImageData(0,0,mask.width,mask.height).data;
   return checkAlpha(frame, raster as HTMLCanvasElement, mask, expected);
+}
+
+async function legacyPlantingPixels(snapshot: RenderSnapshot, frame: Parameters<typeof getPropFrame>[2], zoom: number) {
+  const objects = new PIXI.Container(), decals = new PIXI.Container();
+  // Exercise the scene's real atlas fallback when a procedural canvas is unavailable.
+  const system = createStructuresPropsSceneSystem(objects, decals, undefined, { createBedTexture: () => null });
+  try {
+    system.create!(snapshot);
+    const [sprite] = objects.children;
+    if (!(sprite instanceof PIXI.Sprite) || sprite.texture !== getPropFrame(snapshot.course.theme, snapshot.graphicsQuality, frame)) {
+      throw new Error(`${frame}: missing legacy atlas fallback`);
+    }
+    return await spritePixels(sprite, objects, zoom, frame);
+  } finally {
+    system.destroy!();
+    objects.destroy();
+    decals.destroy();
+  }
 }
 
 let revision = 0;
@@ -160,11 +179,17 @@ async function run(theme: LandTheme, quality: "high" | "medium" | "low", seasonI
     // Gallery parent translation does not alter authoritative object coordinates.
     objects.position.set(-sprite.x, -sprite.y);decals.position.copyFrom(objects.position);
     cell.scale.set(zoom);
-    let outsidePixels = 0, opaquePixels = 0;
+    const frame = `${theme}_${kind}` as const;
+    const art = kind === "flower_bed" || kind === "planter"
+      ? await verifyPlantingArt(theme, kind, seasonIndex, sprite.texture.source.resource) : null;
+    let outsidePixels = 0, opaquePixels = 0, atlasPixels;
     if(pixelCheck) {
-      ({ outsidePixels, opaquePixels } = await spritePixels(sprite, objects, zoom, `${theme}_${kind}`));
+      ({ outsidePixels, opaquePixels } = await spritePixels(sprite, objects, zoom, art?.key ?? frame, art?.source));
+      if (art && (kind === "flower_bed" || kind === "planter")) {
+        atlasPixels = await legacyPlantingPixels(snapshot, `${theme}_${kind}`, zoom);
+      }
     }
-    records.push({kind,anchor:{x:sprite.x,y:sprite.y},shadow:{x:shadow.x,y:shadow.y},frame:sprite.texture.frame,orig:sprite.texture.orig,trim:sprite.texture.trim,opaquePixels,outsidePixels});
+    records.push({kind,anchor:{x:sprite.x,y:sprite.y},shadow:{x:shadow.x,y:shadow.y},frame:sprite.texture.frame,orig:sprite.texture.orig,trim:sprite.texture.trim,opaquePixels,outsidePixels, artwork: art?.key, atlasPixels});
   }
   app.renderer.render(app.stage);
   document.getElementById("status")!.textContent = `${theme} / ${quality} / ${seasonal.climate.calendar.season} / ${rotation}° / ${zoom}× / DPR ${resolution}`;

@@ -2,21 +2,49 @@ import * as PIXI from "pixi.js";
 import type { LandTheme, Point } from "../../src/game/models/types";
 import { worldToIso, type IsoRotation } from "../../src/game/render/iso";
 
-// The accepted 380223d6 decks use vectors instead of a single billboard.
-// Pin their exact projected vertices, colors, line widths, shadow and depth.
+// The 380223d6 deck vertices and rails are unchanged. 40a408df adds
+// site-specific timber finishes and an arch-following cast shadow.
 const expected = {
-  bridge: [
-    "7ed78363d397373ba98161a846738d53a8e043221461220be8b20bbc6c99dd78",
-    "b37c02e2b3603561f0181747c44d034416eb399e8fd689ab9fc7c448105505f8",
-    "a5b20d726a1c88ca150a0aeefe8431ddd36def2f1be5cb1c9521703e42c274d4",
-    "d35e248e707750fd22a47d7ef42b9ce0ea9d06603b43206da21e16cd45264166",
-  ],
-  boardwalk: [
-    "988b7940a6e05b0a09de53a2817bc07680d56d8596c9896209264ff0b53c006a",
-    "81b5497cdd1016f51fa47c446cc68049133c5895540c94f3e64ed7c727e4a40c",
-    "7ab1302ec7bb28046bcbb098922037ec48640e0fe4bf481b08a616389d2ea16c",
-    "d0a80f44df871ac94c5c02ce495625bb250f00e5e2e27e8da7869826ac55a5b8",
-  ],
+  bridge: {
+    parkland: [
+      "9e6dddd4a790f8351944aabb9fd9d128347c42f66eb1a5b18b94b39c23b5ec27",
+      "e0ed9fc08b20e2c307267949f6da2f25cebd8b58dc228320751f94b95b57e0db",
+      "7a19a2541187db1c492806db74e6afda6b787a273fd6c2abd96ec400a51df5c2",
+      "2b720fe1d4f3f4b5fff63ca7291a7cb12741fe626f14bf57496f2984f1137d38",
+    ],
+    links: [
+      "0b83f294fa684d3aae6681cdcbe312a47e21fa02fda8e67835dea110fa44d435",
+      "f74d6ce9f5427f383479bc92f6b1de73d2f8f97a445655febd95d8cf9755c919",
+      "f1a85e07ecd81f991c460f5057748c92938c88028e823d95678f34f6bd1ed49c",
+      "e6065c2c3435af20f3569875f4e30cc4568476ed304717d6662a1e91f19237e7",
+    ],
+    desert: [
+      "edbe9da746b9cb4c8492d2806c705358c660acac925fe7b25af07f57a7ae4a30",
+      "62dcb8685318508bf08ab9845fadc96c96376bab4bd6406e20a63d036a76ea44",
+      "c9c4879d9e155cb0fbac18f3e4a8768755d301cc18144b2d4d3968afbd9178d4",
+      "82b98b96c2371c6d4a95bcc09f77a2a7ac8717243856c1e81a028127ad93e80f",
+    ],
+  },
+  boardwalk: {
+    parkland: [
+      "7729ac49a818afbf00c4dc904a37a37e90b3f743bd3181db9728ebeec7d32833",
+      "3a916b0b538550b43f6febcf4076a672f4ca44ea2a3da21a038e35f7b8621930",
+      "a063795a317b1371c12c47c2f64a0eca2aecf71035c47b86c4c199f5a9ffb527",
+      "a51b20ab8e3f2f5e8886eaaf378e834023fe4d8294a69a8658971e68a22bd9df",
+    ],
+    links: [
+      "71d44d31b9769ca8505c8622eaf26b8818f9a2f27f753737ecd0c6b8e1a56627",
+      "727fd4a537c0f65c78aaca31f7148d73a3ae3dd24d4facaa3851196076c960b3",
+      "d7c233164bb968d4c4547dfb5e09f0efcdc0160fd33b5ca8b92b98bd04574e39",
+      "6193a565b8ed244c8033f2479a7e260dc09d872ed5a85f23536876e468f556f0",
+    ],
+    desert: [
+      "e1bb8fcd9cec29ba433e196345f32b3a486fb6adb5c02b41dae2fe39de6fa596",
+      "c5c744d26d35fef6f8e767b7a3b6a344e42a106fe2444d86ca31f0988ed8b445",
+      "c6dbdcdb0bb1f192a70132c421b137d747f797cc666139ae5e00671dafb7ba0c",
+      "bfe5ebbe4b0b541d5099cf491f5a1045b759a3a3b653cf27633fb14d69a2f50e",
+    ],
+  },
 };
 
 type Layer = "deck" | "shadow";
@@ -84,7 +112,7 @@ export function crossingCapture() {
     const bytes = new TextEncoder().encode(JSON.stringify([deck.zIndex, commands]));
     const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
       byte => byte.toString(16).padStart(2, "0")).join("");
-    if (digest !== expected[kind][rotation / 90]) throw new Error(kind + ": changed crossing geometry " + digest);
+    if (digest !== expected[kind][ground.theme][rotation / 90]) throw new Error(kind + ": changed crossing geometry " + digest);
     return { deck, shadow, commands, digest, approachCommands: approachCommands.length };
   }
   return { createGraphics, verify };
