@@ -66,6 +66,12 @@ export function placeLandingReadout({ geometry, viewport, label, obstacles = [] 
     ...(rollEnd ? [{ left: rollEnd.x - 12, top: rollEnd.y - 12, width: 24, height: 24 }] : []),
   ];
   const paths = [geometry.flight, geometry.groundFlight ?? [from, landing], geometry.groundPath];
+  const exclusions = [...markers, ...obstacles];
+  const clear = (rect: ReadoutRect) =>
+    rect.left >= margin && rect.top >= margin && rect.left + rect.width <= viewport.width - margin
+    && rect.top + rect.height <= viewport.height - margin
+    && !exclusions.some(obstacle => overlaps(rect, obstacle))
+    && !paths.some(points => points.some((point, index) => index > 0 && crosses(points[index - 1], point, rect)));
   // Start on the side perpendicular to the incoming shot, then try both sides
   // and the remaining compass directions at increasing distance.
   const normal = Math.atan2(landing.y - from.y, landing.x - from.x) - Math.PI / 2;
@@ -77,11 +83,17 @@ export function placeLandingReadout({ geometry, viewport, label, obstacles = [] 
         top: Math.round(landing.y + dy * (gap + label.height / 2) - label.height / 2),
         ...label,
       };
-      if (rect.left < margin || rect.top < margin || rect.left + rect.width > viewport.width - margin
-        || rect.top + rect.height > viewport.height - margin) continue;
-      if ([...markers, ...obstacles].some(obstacle => overlaps(rect, obstacle))) continue;
-      if (paths.some(points => points.some((point, index) => index > 0 && crosses(points[index - 1], point, rect)))) continue;
-      return rect;
+      if (clear(rect)) return rect;
+    }
+  }
+  // On narrow screens the slider can leave a gap only as tall as the
+  // readout. Try the corners just above the controls without covering the arc.
+  if (viewport.width < 360) {
+    const bottom = Math.min(viewport.height - margin, ...obstacles
+      .filter(obstacle => obstacle.top > landing.y).map(obstacle => obstacle.top - 6));
+    for (const left of [margin, viewport.width - margin - label.width]) {
+      const rect = { left, top: Math.floor(Math.min(landing.y, bottom - label.height)), ...label };
+      if (Math.abs(left + label.width / 2 - landing.x) <= 120 && clear(rect)) return rect;
     }
   }
   return null;

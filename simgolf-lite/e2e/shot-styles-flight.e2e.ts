@@ -843,7 +843,30 @@ test.describe("Phone aiming", () => {
     await enterRound(page, true, false, false);
     const play = page.getByTestId("commit-player-shot");
     const toggle = page.getByTestId("player-shot-power-toggle");
+    const navigation = page.getByRole("navigation", { name: "Primary game workspaces" });
+    const workspaceTabs = navigation.locator(".cc-workspace-tabs");
+    const tabsBefore = await workspaceTabs.boundingBox();
+    for (const workspace of ["design", "operate", "legacy"]) {
+      await expect(page.getByTestId(`workspace-${workspace}`)).toBeInViewport({ ratio: 1 });
+    }
+    const moreNavigation = navigation.getByRole("button", { name: "More navigation" });
+    await expect(moreNavigation).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("open-contextual-inspector")).not.toBeVisible();
+    await moreNavigation.tap();
+    await expect(moreNavigation).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("open-contextual-inspector")).toHaveAccessibleName("Inspect");
+    for (const action of ["open-contextual-inspector", "open-player-pro", "open-tournaments", "open-property-management"]) {
+      await expect(page.getByTestId(action)).toBeInViewport({ ratio: 1 });
+    }
+    expect(await workspaceTabs.boundingBox()).toEqual(tabsBefore);
+    await page.keyboard.press("Escape");
+    await expect(moreNavigation).toHaveAttribute("aria-expanded", "false");
+    await expect(moreNavigation).toBeFocused();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(play).toBeInViewport({ ratio: 1 });
+    for (const summary of await page.getByTestId("player-shot-hud").locator(".cc-shot-disclosures > details > summary").all()) {
+      await expect(summary).toBeInViewport({ ratio: 1 });
+    }
     await expect(toggle).toHaveAccessibleName(/Automatic power/);
     // Wait for the shot camera to replace the whole-course view and settle.
     await page.waitForFunction(() => {
@@ -859,6 +882,13 @@ test.describe("Phone aiming", () => {
     await expect(toggle).toContainText("96%");
     const power = await manualPower(page, true);
     await power.fill("90");
+    const readout = page.getByTestId("player-shot-landing-readout");
+    await expect(readout).toBeVisible();
+    await expect(readout).toContainText("131 yd");
+    await expect(readout).toContainText("9.6 yd");
+    await expect(power).toBeInViewport({ ratio: 1 });
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("player-shot-hud")).toHaveJSProperty("scrollTop", 0);
     await toggle.tap();
     await expect(toggle).toHaveAccessibleName("Manual power 90%");
     await selectIllustratedShot(page, "draw", true);
@@ -880,6 +910,10 @@ test.describe("Phone aiming", () => {
     await enterRound(page, true, false, false);
     const panel = page.getByTestId("player-shot-hud");
     const stage = page.locator(".cc-pixi-stage");
+    for (const workspace of ["design", "operate", "legacy"]) {
+      await expect(page.getByTestId(`workspace-${workspace}`)).toBeInViewport({ ratio: 1 });
+    }
+    await expect(page.getByRole("button", { name: "More navigation" })).toBeInViewport({ ratio: 1 });
     await expect.poll(async () => {
       const hud = await panel.boundingBox(), course = await stage.boundingBox();
       return hud && course ? (hud.y - course.y) / course.height : 0;

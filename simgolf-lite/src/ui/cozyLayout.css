@@ -269,6 +269,8 @@
   font-size: 12px;
 }
 
+.cc-workspace-secondary { display: contents; }
+
 .cc-workspace-nav-strip {
   display: flex;
   align-items: stretch;
@@ -735,5 +737,76 @@
 @media (min-width: 769px) {
   .cc-app.cc-watch-mode:has(.cc-news) .cc-news {
     right: calc(var(--cc-shell-padding) + 4px) !important;
+  }
+}
+
+/* During phone play, keep every workspace name visible in one row. The
+   explicit More button opens the complete action list without narrowing it. */
+@media (max-width: 600px) {
+  .cc-workspace-nav[data-compact-play="true"] {
+    display: block;
+    width: calc(100% - 20px);
+    max-width: calc(100% - 20px);
+    overflow: visible;
+  }
+  .cc-workspace-nav[data-compact-play="true"] .cc-workspace-nav-strip {
+    display: block;
+    width: 100%;
+    padding: 0;
+    overflow: visible;
+  }
+  .cc-workspace-nav[data-compact-play="true"] .cc-workspace-tabs {
+    width: calc(100% - 62px);
+    box-sizing: border-box;
+    gap: 1px;
+    padding: 3px;
+  }
+  .cc-workspace-nav[data-compact-play="true"] .cc-workspace-tabs button {
+    flex: 1;
+    justify-content: center;
+    min-width: 0;
+    min-height: 44px;
+    padding: 5px 3px;
+  }
+  .cc-workspace-nav[data-compact-play="true"] .cc-workspace-tabs button svg { display: none; }
+  .cc-workspace-nav[data-compact-play="true"] .cc-workspace-tabs button span { white-space: normal; }
+  .cc-workspace-nav[data-compact-play="true"] .cc-workspace-secondary { display: none; }
+  .cc-workspace-nav[data-compact-play="true"][data-navigation-open="true"] .cc-workspace-secondary {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 5px;
+    border: 1px solid rgba(255,255,255,.32);
+    border-radius: 10px;
+    background: #26352b;
+    box-shadow: 0 12px 30px rgba(0,0,0,.35);
+  }
+  .cc-workspace-nav[data-compact-play="true"] .cc-workspace-secondary button {
+    min-height: 44px;
+    width: 100%;
+  }
+  .cc-workspace-nav[data-compact-play="true"] .cc-workspace-actions {
+    flex-direction: column;
+    border: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+  .cc-workspace-nav[data-compact-play="true"] .cc-workspace-more > div {
+    position: static;
+    min-width: 0;
+    box-shadow: none;
+  }
+  .cc-workspace-nav[data-compact-play="true"] .cc-workspace-scroll-cue {
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 58px;
+    min-height: 52px;
+    justify-content: center;
+    padding: 5px;
   }
 }

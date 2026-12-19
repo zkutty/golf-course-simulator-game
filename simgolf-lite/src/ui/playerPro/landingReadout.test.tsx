@@ -89,6 +89,19 @@ describe("landing readout placement", () => {
     expect(box!.left + box!.width).toBeLessThanOrEqual(382);
   });
 
+  it("fits the estimates beside a 90% iron shot above the 320px manual slider", () => {
+    const from = { x: 17, y: 100 }, landing = { x: 143, y: 166 }, rollEnd = { x: 150, y: 170 };
+    const box = placeLandingReadout({
+      geometry: { from, landing, rollEnd, flight: [from, { x: 85, y: 105 }, landing], groundPath: [landing, rollEnd] },
+      viewport: { width: 274, height: 544 }, label: { width: 101, height: 45 },
+      obstacles: [{ left: 10, top: 10, width: 254, height: 52 }, { left: 4, top: 216, width: 266, height: 316 },
+        { left: 222, top: 68, width: 38, height: 34 }],
+    });
+    expect(box).not.toBeNull();
+    expect(box!.top + box!.height).toBeLessThanOrEqual(210);
+    expect(box!.left + box!.width).toBeLessThanOrEqual(125);
+  });
+
   it("rejects a flight segment crossing a candidate even with endpoints outside the label", () => {
     const clear = { ...geometry, from: { x: 100, y: 240 }, rollEnd: null, flight: [], groundPath: [] };
     const first = placeLandingReadout({ geometry: clear, viewport, label })!;

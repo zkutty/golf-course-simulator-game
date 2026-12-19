@@ -336,3 +336,20 @@
     [data-quick-shot="true"] .cc-shot-setup { flex-direction: row; }
   }
 }
+
+@media (max-width: 375px) {
+  /* Leave room for both disclosures while keeping the tee readout above us. */
+  [data-quick-shot="true"] .cc-shot-form { gap: 2px !important; margin-top: 0 !important; }
+  [data-quick-shot="true"] .cc-shot-illustrations button svg { height: 20px; }
+  [data-quick-shot="true"] .cc-shot-disclosures summary { padding-block: 4px; }
+  /* Opening manual power adds one control row without cutting off Play shot. */
+  [data-testid="player-shot-hud"][data-quick-shot="true"]:has(.cc-shot-power) {
+    max-height: calc(50% + 44px) !important;
+  }
+  [data-testid="player-shot-hud"][data-quick-shot="true"]:has(.cc-shot-alternatives[open]) {
+    max-height: 65% !important;
+  }
+  [data-testid="player-shot-hud"][data-quick-shot="true"]:has(.cc-shot-disclosures > details[open]) {
+    max-height: 80% !important;
+  }
+}
