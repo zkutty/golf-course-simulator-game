@@ -1706,6 +1706,55 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
   return best?.intent ?? fallback?.intent ?? null;
 }
 
+// A sideways departure can also leave an open, overpowered chip. Compare
+// the remaining physical rollout before spending another stroke off the green.
+function escapedChipApproach(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent | null {
+  const { snapshot, capabilities, from } = args;
+  const pin = args.hole.green;
+  if (!snapshot || !pin || ordinary.club !== "Chip" || !["rough", "fairway"].includes(args.lie)) return null;
+  const yards = distance(from, pin) * snapshot.yardsPerTile;
+  if (yards <= 20 || yards > 75) return null;
+  const assess = (intent: ShotIntent, start: number, count: number) => {
+    let greens = 0, leave = 0;
+    for (let index = start; index < start + count; index++) {
+      const shot = resolveLivePlanningShot({ snapshot, capabilities,
+        holeId: args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1", shotNumber: args.shotNumber,
+        from, lie: args.lie, intent, seed: stableHash(`escaped-chip-approach:${index}`) });
+      if (shot.penaltyStrokes || shot.sharedOutcome?.collision.kind !== "none"
+        || !shot.holed && !playable.has(shot.lieAfter) || shot.lieAfter === "sand") return null;
+      greens += Number(shot.holed || shot.lieAfter === "green");
+      leave += distance(shot.rest, pin) / count;
+    }
+    return { greens, leave };
+  };
+  const baseline = assess(ordinary, 0, 12);
+  if (!baseline || baseline.greens >= 10) return null;
+  const target = { x: Math.floor(pin.x) + .5, y: Math.floor(pin.y) + .5 };
+  if (!inBounds(args.course, target) || terrainAt(args.course, target) !== "green") return null;
+  const improves = (before: NonNullable<ReturnType<typeof assess>>, after: NonNullable<ReturnType<typeof assess>>, gain: number) =>
+    after.greens >= before.greens + gain && after.leave < before.leave + .5;
+  const candidates: { intent: ShotIntent; greens: number; leave: number }[] = [];
+  // Retain the clear low corridor and reduce only the effort that rolls
+  // past it. Four candidates keep this correction bounded to an open chip.
+  for (const factor of [.75, .85, .95, 1]) {
+    const intent: ShotIntent = { ...ordinary, target, power: clamp(ordinary.power * factor, .25, 1.15),
+      previewSeed: undefined, previewLanding: undefined, previewRest: undefined };
+    const check = assess(intent, 0, 12);
+    if (check && improves(baseline, check, 3)) candidates.push({ intent, ...check });
+  }
+  candidates.sort((a, b) => b.greens - a.greens || a.leave - b.leave);
+  if (!candidates.length) return null;
+  const before = assess(ordinary, 12, 24);
+  if (!before) return null;
+  const best = candidates.slice(0, 2).find(candidate => {
+    const after = assess(candidate.intent, 12, 24);
+    return after && improves(before, after, 4) && !!assess(candidate.intent, 36, 48);
+  });
+  return best ? withSelectedPreview({ ...args, intent: { ...best.intent,
+    facts: [...best.intent.facts.slice(0, 11),
+      { code: "context", detail: "escape:tree-return-rollout; independent-strikes:84" }] } }) : null;
+}
+
 // A clear escape can leave the next launch beside a crown, and a long
 // follow-up can cross another tree farther down the hole. Check physical
 // strikes only when the realized escape or the planned corridor warrants it.
@@ -1767,6 +1816,7 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
   const outcomes = probes.map(seed => simulate(ordinary, seed));
   const contact = (shot: LiveShotOutcome) => shot.sharedOutcome?.collision.kind === "obstacle";
   const contacts = outcomes.filter(contact).length;
+  if (escaped && !contacts) return escapedChipApproach(ordinary, args);
   // Isolated clips in the wider sample matter most when trying to carry
   // back from rough. Preserve the usual chip and open fairway lines.
   if (!contacts || (contacts < 3 && (args.lie !== "rough" || ordinary.club === "Chip")
@@ -2519,7 +2569,8 @@ function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent): ShotInte
   const yards = distance(from, pin) * snapshot.yardsPerTile;
   const heavyOrLong = args.lie === "deep_rough" || yards > 40;
   if (yards <= 20 || yards > 75 || ordinary.club !== "Chip"
-    || (!heavyOrLong && (ordinary.power < 1.08 || args.obstacleRecoveryContext || routeObstacle(args.course, from, pin)))) return null;
+    || (!heavyOrLong && ((args.lie !== "rough" && ordinary.power < 1.08)
+      || args.obstacleRecoveryContext || routeObstacle(args.course, from, pin)))) return null;
   if (yards > 40 && args.lie !== "deep_rough" && !snapshot.obstacles.some(obstacle => obstacle.type === "tree"
     && segmentDistance(obstacle, from, pin).distance <= 3)) return null;
   const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
@@ -2563,7 +2614,33 @@ function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent): ShotInte
       if (finalists.length > (heavyOrLong ? 4 : 1)) finalists.pop();
     }
   };
-  // A full-effort chip may not physically reach the inset. Compare just two
+  // From ordinary rough, verify the softer chip with real carry and roll.
+  // Landing-only ranking can favor a bump whose actual spread misses the seam.
+  if (!heavyOrLong && args.lie === "rough") {
+    const selection = legalRecoverySelection({ ...args, snapshot, lie: args.lie as ShotLie, target: center,
+      route: "safe", technique: "normal", flightProfile: "high", club: "Chip", yardsPerTile: snapshot.yardsPerTile });
+    let intent = ordinary;
+    let check = baseline;
+    if (ordinary.flightProfile !== "high" && selection) {
+      intent = { ...ordinary, target: center, power: selection.power, flightProfile: "high", style: "straight_run",
+        previewSeed: undefined, previewLanding: undefined, previewRest: undefined };
+      check = assess(intent, 0, 12, baseline.adverse);
+      consider(intent, check);
+    }
+    for (let iteration = 0; iteration < 2 && check.adverse <= baseline.adverse; iteration++) {
+      const target = { x: intent.target.x + clamp(center.x - check.meanRest.x, -.5, .5),
+        y: intent.target.y + clamp(center.y - check.meanRest.y, -.5, .5) };
+      if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))
+        || routeObstacle(args.course, from, target)) break;
+      const power = intent.power * clamp(distance(from, center) / Math.max(.1, distance(from, check.meanRest)), .85, 1.15);
+      intent = { ...intent, target, power: clamp(power, .25, 1.15),
+        previewSeed: undefined, previewLanding: undefined, previewRest: undefined };
+      check = assess(intent, 0, 12, baseline.adverse);
+      consider(intent, check);
+      if (check.greens >= 11) break;
+    }
+  }
+  // A reach-limited or dispersed chip can need more loft. Compare just two
   // proportionate wedge flights, each with one correction for its mean rest.
   for (const flightProfile of ["standard", "high"] as const) {
     const selection = legalRecoverySelection({ ...args, snapshot, lie: args.lie as ShotLie, target: center,
