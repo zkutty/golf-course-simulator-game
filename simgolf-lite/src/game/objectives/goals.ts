@@ -1,3 +1,4 @@
+import { CLUB_PRICES } from "../balance/clubPricing";
 import type { GoalDefinition } from "../models/objectives";
 
 // Authored goal sets (ZKU-163). Data only — scenarios (ZKU-164) compose their
@@ -36,6 +37,21 @@ export const CHALLENGE_GOALS: GoalDefinition[] = [
     conditions: [{ metric: "profitStreak", comparator: ">=", target: 4 }],
   },
 ];
+
+/** New club challenges only. Existing saves retain their exact goals. */
+export const CLUB_CHALLENGE_GOALS: GoalDefinition[] = CHALLENGE_GOALS.map((goal) => {
+  if (goal.id === "build-a-bankroll") return {
+    ...goal, description: "Keep a reserve at closing.", descriptionKey: "objectives.clubReserveHelp",
+    conditions: [{ metric: "cash", comparator: ">=", target: CLUB_PRICES.reserve }],
+  };
+  if (goal.id === "run-it-well") return {
+    id: "profitable-nine-day", label: "Turn a daily profit", labelKey: "objectives.profitableNine",
+    description: "Finish a public round on a playable nine or longer and close the day in profit.",
+    descriptionKey: "objectives.profitableNineHelp",
+    conditions: [{ metric: "profitableNineDay", comparator: ">=", target: 1 }],
+  };
+  return goal;
+});
 
 /** Optional late-game goals used by expansion scenarios and custom runs. */
 export const EXPANSION_GOALS: GoalDefinition[] = [

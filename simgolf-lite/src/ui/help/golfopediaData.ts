@@ -8,7 +8,7 @@ import {
 import { terrainCostMult } from "../../game/balance/experience";
 import type { Translator } from "../../i18n/context";
 import { translate } from "../../i18n/core";
-import { formatCurrency, formatNumber } from "../../i18n/format";
+import { formatNumber, formatQuote } from "../../i18n/format";
 import type { MessageKey } from "../../i18n/catalog";
 
 export type GolfopediaSection = "Terrain" | "Golfers" | "Management" | "Controls";
@@ -32,14 +32,15 @@ export function buildGolfopediaEntries(
   t: Translator,
   theme: LandTheme = "parkland",
   economicPressure: EconomicPressure = "balanced",
+  priceBook?: import("../../game/balance/clubPricing").PriceBook,
 ): readonly GolfopediaEntry[] {
-  const costMult = terrainCostMult(economicPressure);
+  const costMult = terrainCostMult(economicPressure, priceBook);
   const terrainEntries = (Object.keys(terrainKeys) as Terrain[]).map((terrain) => ({
     id: `terrain-${terrain}`, section: "Terrain" as const, title: t(terrainKeys[terrain].title), summary: t(terrainKeys[terrain].summary),
     details: [t("golfopedia.terrain.balance"), t("golfopedia.terrain.maintenance", { weight: terrainMaintenanceWeight(terrain, theme).toFixed(2) })],
     facts: [
-      { label: t("golfopedia.fact.build"), value: t("golfopedia.value.perTile", { value: formatCurrency(terrainConstructionUnitCost(terrain, theme, costMult)) }) },
-      { label: t("golfopedia.fact.salvage"), value: t("golfopedia.value.perTile", { value: formatCurrency(terrainSalvageUnitValue(terrain, theme, costMult)) }) },
+      { label: t("golfopedia.fact.build"), value: t("golfopedia.value.perTile", { value: formatQuote(terrainConstructionUnitCost(terrain, theme, costMult)) }) },
+      { label: t("golfopedia.fact.salvage"), value: t("golfopedia.value.perTile", { value: formatQuote(terrainSalvageUnitValue(terrain, theme, costMult)) }) },
       { label: t("golfopedia.fact.upkeep"), value: `${terrainMaintenanceWeight(terrain, theme).toFixed(2)}×` },
     ],
   }));

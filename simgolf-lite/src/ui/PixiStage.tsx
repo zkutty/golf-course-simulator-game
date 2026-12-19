@@ -62,7 +62,7 @@ import type {
   FineGreenRadius,
   FineGreenSculptPreview,
 } from "../game/greens/fineGreenSculpt";
-import { formatCurrency } from "../i18n/format";
+import { formatQuote } from "../i18n/format";
 import type { MessageKey } from "../i18n/catalog";
 import { useI18n } from "../i18n/useI18n";
 import { ELEVATION_MAX, getElevation } from "../game/models/elevation";
@@ -4655,15 +4655,15 @@ export function PixiStage(requestedProps: PixiStageProps) {
           </div>
           <div className="cc-quote-detail">
             {t("terrainStroke.constructionDetail", {
-              construction: formatCurrency(terrainStrokePreview.constructionCost),
-              salvage: formatCurrency(terrainStrokePreview.terrainSalvage),
+              construction: formatQuote(terrainStrokePreview.constructionCost),
+              salvage: formatQuote(terrainStrokePreview.terrainSalvage),
             })}
           </div>
           {(terrainStrokePreview.naturalClearingCost > 0 || terrainStrokePreview.naturalSalvage > 0) && (
             <div className="cc-quote-detail">
               {t("terrainStroke.naturalDetail", {
-                clearing: formatCurrency(terrainStrokePreview.naturalClearingCost),
-                salvage: formatCurrency(terrainStrokePreview.naturalSalvage),
+                clearing: formatQuote(terrainStrokePreview.naturalClearingCost),
+                salvage: formatQuote(terrainStrokePreview.naturalSalvage),
               })}
             </div>
           )}
@@ -4671,7 +4671,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
             <div>
               {t("terrainStroke.earthwork", {
                 steps: terrainStrokePreview.earthworkSteps,
-                cost: formatCurrency(terrainStrokePreview.earthworkCost),
+                cost: formatQuote(terrainStrokePreview.earthworkCost),
               })}
             </div>
           )}
@@ -4690,7 +4690,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           </div>
           <div className="cc-quote-detail">
             {t("terrainStroke.irrigationDetail", {
-              cost: `${terrainStrokePreview.weeklyIrrigationCostDelta >= 0 ? "+" : "-"}${formatCurrency(Math.abs(terrainStrokePreview.weeklyIrrigationCostDelta))}`,
+              cost: `${terrainStrokePreview.weeklyIrrigationCostDelta >= 0 ? "+" : "-"}${formatQuote(Math.abs(terrainStrokePreview.weeklyIrrigationCostDelta))}`,
               season: terrainStrokePreview.irrigationMultipliers.seasonal.toFixed(2),
               weather: terrainStrokePreview.irrigationMultipliers.weather.toFixed(2),
               scarcity: terrainStrokePreview.irrigationMultipliers.scarcity.toFixed(2),
@@ -4699,7 +4699,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           </div>
           <div className="cc-quote-detail">
             {t("terrainStroke.plantCareDetail", {
-              cost: `${terrainStrokePreview.weeklyPlantCareCostDelta >= 0 ? "+" : "-"}${formatCurrency(Math.abs(terrainStrokePreview.weeklyPlantCareCostDelta))}`,
+              cost: `${terrainStrokePreview.weeklyPlantCareCostDelta >= 0 ? "+" : "-"}${formatQuote(Math.abs(terrainStrokePreview.weeklyPlantCareCostDelta))}`,
             })}
           </div>
           {terrainStrokePreview.climateWarnings.map((warning, index) => (
@@ -4727,9 +4727,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
             </div>
           )}
           <div className="cc-stroke-summary__net" style={{ fontWeight: 700 }}>
-            {t("terrainStroke.net", { net: terrainStrokePreview.net >= 0 ? formatCurrency(terrainStrokePreview.net) : t("terrainStroke.refund", { amount: formatCurrency(-terrainStrokePreview.net) }) })}
+            {t("terrainStroke.net", { net: terrainStrokePreview.net >= 0 ? formatQuote(terrainStrokePreview.net) : t("terrainStroke.refund", { amount: formatQuote(-terrainStrokePreview.net) }) })}
           </div>
-          <div className="cc-stroke-summary__cash">{t("terrainStroke.cash", { cash: formatCurrency(terrainStrokePreview.cash), projected: formatCurrency(terrainStrokePreview.projectedCash) })}</div>
+          <div className="cc-stroke-summary__cash">{t("terrainStroke.cash", { cash: formatQuote(terrainStrokePreview.cash), projected: formatQuote(terrainStrokePreview.projectedCash) })}</div>
           {(terrainStrokePreview.excludedCount > 0 || terrainStrokePreview.unchangedCount > 0 || terrainStrokePreview.duplicateCount > 0) && (
             <div className={terrainStrokePreview.excludedCount ? undefined : "cc-quote-detail"} style={{ opacity: 0.88 }}>
               {t("terrainStroke.exclusionsDetailed", {
@@ -4748,7 +4748,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           )}
           {!terrainStrokePreview.affordable && (
             <div style={{ marginTop: 4, fontWeight: 800 }}>
-              {t("terrainStroke.insufficient", { shortfall: formatCurrency(terrainStrokePreview.shortfall) })}
+              {t("terrainStroke.insufficient", { shortfall: formatQuote(terrainStrokePreview.shortfall) })}
             </div>
           )}
           <div style={{ opacity: 0.65, marginTop: 3 }}>
@@ -4784,7 +4784,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           <div style={{ fontWeight: 800, fontSize: 14 }}>
             {t("greenSculpt.previewTitle", { count: fineGreenStrokePreview.changedSamples })}
           </div>
-          <div>{t("greenSculpt.previewCost", { cost: formatCurrency(fineGreenStrokePreview.netCost) })}</div>
+          <div>{t("greenSculpt.previewCost", { cost: formatQuote(fineGreenStrokePreview.netCost) })}</div>
           {fineGreenStrokePreview.clippedPoints > 0 && (
             <div>{t("greenSculpt.previewClipped", { count: fineGreenStrokePreview.clippedPoints })}</div>
           )}

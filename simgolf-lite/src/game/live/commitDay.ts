@@ -308,6 +308,7 @@ export function commitDay(args: {
   const objectiveWorld = withEvaluatedObjectives(conditionCourse, historyWorld, {
     rounds,
     profit,
+    finishedByCourse: args.perCourse,
     ...(closesWeek ? { weekCompleted: operatingWorld.week } : {}),
   });
   const livingClubCommit = advanceLivingClubDay(conditionCourse, objectiveWorld, dayIndex ?? 0);

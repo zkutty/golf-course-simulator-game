@@ -1,3 +1,4 @@
+import { permitPrice, type PriceBook } from "../balance/clubPricing";
 import type {
   Building,
   BuildingSiteGradeRecordV1,
@@ -247,9 +248,10 @@ export function quoteBuildingPlacement(
   x: number,
   y: number,
   costMult = 1,
+  prices?: PriceBook,
 ): BuildingPlacementQuote {
   const spec = BUILDING_SPECS[type];
-  const buildingCost = spec.buildCost;
+  const buildingCost = permitPrice(course, type, prices) ?? spec.buildCost;
   if (x < 0 || y < 0 || x + spec.w > course.width || y + spec.d > course.height) {
     return blocked("out_of_bounds", "footprint is out of bounds", buildingCost);
   }
@@ -381,7 +383,7 @@ function estimateGrade(course: Course, building: Building): OriginalGrade {
 export function quoteBuildingRemoval(course: Course, building: Building, costMult = 1) {
   const spec = buildingSpec(building);
   const allowed = isConcession(building) && buildingTiles(building).every(({ x, y }) => isOwnedTile(course, x, y));
-  const salvage = Math.round((spec.buildCost + (building.siteGrade?.foundationCost ?? 0)) * 0.35);
+  const salvage = building.starterPermit ? 0 : Math.round((spec.buildCost + (building.siteGrade?.foundationCost ?? 0)) * 0.35);
   const original = validatedGrade(building);
   const mode = original ? "restore" as const : "blend" as const;
   const cells = (original ?? estimateGrade(course, building)).map(({ dx, dy, before, after, terrain }) => {

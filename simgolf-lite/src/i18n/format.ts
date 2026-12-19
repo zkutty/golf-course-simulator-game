@@ -23,6 +23,12 @@ export function formatCurrency(value: number, locale: Locale = "en", options?: I
   }).format(options?.maximumFractionDigits === 0 || options?.maximumFractionDigits == null ? Math.round(value) : value);
 }
 
+// Construction now includes sub-dollar amounts. Keep whole-dollar quotes compact.
+const quoteCurrency = new Intl.NumberFormat(intlLocale("en"), { style: "currency", currency: "USD" });
+export function formatQuote(value: number, locale: Locale = "en"): string {
+  return Number.isInteger(value) ? formatCurrency(value, locale) : quoteCurrency.format(value);
+}
+
 export function formatWeekLabel(week: number, locale: Locale = "en", prefix = "Week"): string {
   const label = `${prefix} ${formatNumber(week, locale)}`;
   return locale === "pseudo" ? `⟦${prefix === "week" ? "wëëk" : "Wëëk"} ${formatNumber(week, locale)} ···⟧` : label;

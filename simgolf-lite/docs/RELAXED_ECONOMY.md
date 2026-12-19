@@ -2,9 +2,50 @@
 
 19 December 2026 · ZK-1725 · [Daily results](relaxed-economy-days.json) · [Movement study](GROUNDS_REVIEW.md)
 
-Keep the current walk, car and golf speeds. Let players finish nine holes without waiting for money, make a normal new hole worth about 10–15 minutes of earnings, and aim for the first concession to repay its setup fee within a single 40-minute day. These are proposals. No live rules or player saves changed.
+## Friendly prices for new games
 
-## Revised decision after building holes 4–18
+Quick Start and new Friendly challenge and sandbox games use club prices by default. The player can select **Use original Friendly prices** in New Game → Details. A player can choose Friendly independently of the experience profile. Movement, day length, guest spending, green fees, loans and recurring care costs are unchanged.
+
+| Rule | Original Friendly | Club prices |
+| --- | ---: | ---: |
+| Starting cash before sandbox overrides | $200,000 | $7,250 |
+| Terrain, markers, clearing, earthwork and related salvage | Original rate | 1/40 of that rate |
+| First adjacent parcel | Appraisal | Up to $1,000 |
+| First active snack bar / pro shop | $4,500 / $8,000 | $50 / $125 |
+| Challenge cash reserve | $75,000 | $500 |
+| Challenge profit goal | Four profitable weeks | One profitable live day with a completed round on an open, playable nine or longer |
+
+Starter permits have zero resale value. Additional outlets cost full price. Removing the last outlet makes its permit available again. Site work is separate, the pro shop still requires 45 reputation, and further parcels retain their appraisal. The payback estimates below depend on sales. The reputation and course rating objectives still apply.
+
+### Fresh-start verification
+
+Nine unmodified starts used seeds 995463, 100 and 465. Each bought parcel 2 and built 160-, 200- and 240-yard holes with three-tile fairways and single-tile greens. All three holes were valid in each run. Remaining funds were $5,785–5,786 in Parkland, $5,806–5,807 in Links and $5,617 in Desert, before optional shops and paths.
+
+The longer test uses a different starter on wooded Parkland seed 995463. It starts at the default $65 fee, buys parcel 2, and builds three holes of 130, 170 and 290 yards. It then follows the [original route](relaxed-expansion.json) for holes 4–18. Both layouts published at nine and eighteen without loans, cash overrides or skipped weeks.
+
+| Fairway width from hole 4 | Cash at 3 | Cash at 9 | Income needed before the back nine | Cash at 18 |
+| --- | ---: | ---: | --- | ---: |
+| Three tiles | $5,790.96 | $4,200.39 | None | $1,696.93 |
+| Five tiles | $5,790.96 | $3,401.99 | One day, 36 starts, $707.86 profit | $331.39 |
+
+The wide route met the daily objective and retained it on reload. The day ran headlessly through the live simulation and settlement, equivalent to 40 minutes at 1×. The test measures waiting for operating income. Time spent designing, reviewing the close or adding optional facilities is excluded. Run `npx vitest run src/game/balance/clubPricing.test.ts` to repeat both routes, check the three themes on seed 995463, and exercise refunds, permits, original prices and save compatibility.
+
+### Does a $50 snack permit pay for itself?
+
+[Four operating weeks](club-price-weeks.json) compare each fresh nine with and without a level-one stand at (100, 58) near the second green. Each week served 244 paid starts and collected $15,028 in green fees. The stand had no grading costs and charged $9. Both tests kept automatic operations in control.
+
+| Layout | First day change in operating profit | First close covering $50 | Weekly snack sales | Extra cash after paying the permit |
+| --- | ---: | --- | ---: | ---: |
+| Three tiles | +$71.83 | Day 1 | $630 | +$336.72 |
+| Five tiles | −$31.98 | Day 2 | $621 | +$102.58 |
+
+On the wide course the stand generated $99 in first-day sales, but pace compensation rose from $416 to $520. Both stands paid for themselves within two closes. One-day payback depends on the site and traffic. Check how service stops affect congestion and forced pickups before lowering prices again. These figures cover one site and seed. The pro shop payback figures below remain estimates.
+
+### Rollback
+
+The local tag `coursecraft-pricing-before-zk1725` points to `0db1d3c9`. For a default rollback change `DEFAULT_FRIENDLY_PRICES` in `src/game/balance/clubPricing.ts` to `"original"` and update the new-game expectations. Keep the club price reader in place. New club saves carry `world.priceBook = "club-v1"`, while unversioned saves and authored scenarios retain the original rules. Loading an existing game never resets its cash.
+
+## Earlier trial with a three-hole save
 
 The earlier $900 and $1,600 counter proposal is withdrawn. It optimized how quickly the whole club could buy a shop and left the owner waiting several hours for the shop to earn its keep. The more important problem is whether play funds the next hole. [Expansion results](relaxed-expansion.json) contain the route coordinates, construction quotes, eight seven-day operating runs and six debt-free completion trials.
 
@@ -20,7 +61,7 @@ At $61, the starter and the new nine both served 252 golfers. Weekly profit **fe
 
 ### Trial for Friendly building costs
 
-The proposed reference budget is $5,700 **available after the first three holes and land**. This is a test balance. Never overwrite a saved wallet. Trial prices divide current Friendly terrain, marker, clearing and corresponding salvage quotes by 40. Daily costs, guest prices, speed and group count stay on existing rules. The three-tile holes now cost $180–349 each. At the measured $22.54 net per minute on the nine, that is 8–15½ minutes of earnings. The five-tile holes cost $257–537.
+The trial reference budget was $5,700 **available after the first three holes and land**. This is a test balance. Never overwrite a saved wallet. Trial prices divide current Friendly terrain, marker, clearing and corresponding salvage quotes by 40. Daily costs, guest prices, speed and group count stay on existing rules. The three-tile holes now cost $180–349 each. At the measured $22.54 net per minute on the nine, that is 8–15½ minutes of earnings. The five-tile holes cost $257–537.
 
 | Available after hole 3 | Three-tile route, days needed to finance the back nine | Five-tile route, days needed |
 | --- | ---: | ---: |
@@ -30,13 +71,13 @@ The proposed reference budget is $5,700 **available after the first three holes 
 
 Every trial published the nine immediately, then ran whole days on the nine only until it could pay for all nine remaining holes. At $5,700 the three-tile course finished with $1,580 left. The wide course earned $873 from 36 starts in one day and finished with $358 left. These are waiting times for funds. Design time, new land, extra paths, decorative planting, shops and major grading are excluded. The width of a player's fairways should be a design choice they can afford.
 
-* **Small businesses.** Test a $50 snack stand permit and a $125 merchandise counter with no cash resale. At measured incremental net on the starter, the expanded nine and the prior Links 18, simple payback is roughly 15–34 and 18–23 minutes respectively. This models unchanged sales at eligible sites. Lower sales lengthen it. The pro shop normally requires 45 reputation, above this save's 33.44. The merchandise result is conditional on unlocking access. Keep full upgrades meaningful and credit only what was actually paid.
-* **Land and progression.** The next adjacent plot on this save can cost $71,000–99,000. Test a first adjacent parcel near $1,000, roughly one good day, with no resale windfall. The four-profitable-week goal takes at least 18 hours 40 minutes at 1× without skips. Try a profitable day with a playable nine in the introductory challenge and keep the longer streak as a separate achievement.
-* **Before adoption.** Calibrate starting funds, reserve goals, furnishing prices, loans, site work and upgrades together. Keep economic pressure separate from animation speed. Use identical player quotes, actual charges and refunds, including undo and old-save transfers. Retest across seeds and themes. Do not scale recurring care charges with the construction discount. The $5,700 budget was set directly for the trial. A fresh run reaching this budget and the proposed land price have yet to be tested.
+* **Small businesses.** The trial modeled a $50 snack stand permit and a $125 merchandise counter with no cash resale. At measured incremental net on the starter, the expanded nine and the prior Links 18, simple payback is roughly 15–34 and 18–23 minutes respectively. This models unchanged sales at eligible sites. Lower sales lengthen it. The pro shop normally requires 45 reputation, above this save's 33.44. The merchandise result is conditional on unlocking access. Keep full upgrades meaningful and credit only what was actually paid.
+* **Land and progression.** The next adjacent plot on this save can cost $71,000–99,000. The proposed first adjacent parcel cost $1,000, roughly one good day. The four-profitable-week goal takes at least 18 hours 40 minutes at 1× without skips. This motivated the shorter profit goal above.
+* **Scope.** The earlier trial set $5,700 directly on a disposable copy. The fresh starts above exercise the actual opening budget and land price. Loans, full-price facilities and later land purchases still need longer-term balance checks.
 
 ### How to check the trial
 
-Use the hole coordinates in the expansion data with seed 995463, week 2, loaded at day opening. Use `PLACE_HOLE`, then `PAINT_TILES` with a straight corridor between markers. Stop before the green and place the three sand tiles two to four cells short of its center, offset three cells perpendicular to play. Use `addEstateHole` for draft slots 10–18 and `publishLayout` at nine and eighteen. Validate accepted coverage, reducer debits, playable holes and routing. The quote survey used extra test cash only to price unaffordable designs. The six completion runs reject unaffordable edits and use no extra deposits or loans. Revert the experimental construction multiplier during live play and settlement. Bank real receipts and reconcile each close using the method below. The eight additional operating weeks use the same seed, with 56 daily reconciliations.
+Use the hole coordinates in the expansion data with seed 995463, week 2, loaded at day opening. Use `PLACE_HOLE`, then `PAINT_TILES` with a straight corridor between markers. Stop before the green and place the three sand tiles two to four cells short of its center, offset three cells perpendicular to play. Use `addEstateHole` for draft slots 10–18 and `publishLayout` at nine and eighteen. Validate accepted coverage, reducer debits, playable holes and routing. The quote survey used extra test cash only to price unaffordable designs. The six completion runs reject unaffordable edits and use no extra deposits or loans. Use the saved club price selection for construction and the original operating rate for settlement. Bank real receipts and reconcile each close using the method below. The eight additional operating weeks use the same seed, with 56 daily reconciliations.
 
 ## Earlier operating study
 
@@ -52,7 +93,7 @@ Stone Meadows Links took in $3,050 from 50 golfers on Monday by 11.9 real minute
 | Links 18 | 331 | $8,895 | $31.61 | 10.5 |
 | Desert 18 | 350 | $9,507 | $33.28 | 10.5 |
 
-A 14-hour operating day takes 40 minutes at 1×, 20 at 2× and 10 at 4× before overtime, pauses or focused shots. At 1× a seven-day week takes at least 4 hours 40 minutes in these runs. Holding game events constant, changing a five-minute day to 40 cuts profit per real minute by 87.5%. Expenses and loan dates slow down too. A new Friendly run already has $200,000 in starting capital. The problem appears when a player wants **earnings to replace what they spent**. The times below exclude that initial cash.
+A 14-hour operating day takes 40 minutes at 1×, 20 at 2× and 10 at 4× before overtime, pauses or focused shots. At 1× a seven-day week takes at least 4 hours 40 minutes in these runs. Holding game events constant, changing a five-minute day to 40 cuts profit per real minute by 87.5%. Expenses and loan dates slow down too. Original Friendly runs started with $200,000. The problem appears when a player wants **earnings to replace what they spent**. The times below exclude that initial cash.
 
 ## Earlier concession trial (superseded)
 

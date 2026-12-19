@@ -4,7 +4,7 @@ import { movingTool, type PlacementContext, type PlacementReceipt } from "./game
 import { resetPathPreviewTelemetry } from "./game/render/pathPreviewTelemetry";
 import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, useCallback, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
-import { formatCurrency } from "./i18n/format";
+import { formatCurrency, formatQuote } from "./i18n/format";
 import { useI18n } from "./i18n/useI18n";
 import { perfProfiler } from "./utils/performanceProfiler";
 import { lastItem } from "./utils/array";
@@ -238,6 +238,7 @@ const PhotoModeOverlay = lazy(() => import("./ui/retention/PhotoModeOverlay").th
 import { platformServices } from "./platform";
 import { usePwa } from "./hooks/usePwa";
 
+import { newGamePrices, parcelPrice } from "./game/balance/clubPricing";
 import { isOwnedTile } from "./game/estate/estate";
 import { isWaterHazard } from "./game/models/terrainRules";
 import {
@@ -579,7 +580,8 @@ export default function App() {
   // Independent economy axis; the experience profile never changes balance.
   const economicPressure = economicPressureForWorld(world);
   const BALANCE = getEffectiveBalance(economicPressure);
-  const costMult = terrainCostMult(economicPressure);
+  const costMult = terrainCostMult(economicPressure, world.priceBook);
+  const operatingCostMult = terrainCostMult(economicPressure);
 
   const openingPeak = useRef(0);
   const [openedHole, setOpenedHole] = useState<number>();
@@ -1345,7 +1347,7 @@ export default function App() {
   const moveSelection = groundSelection?.phase === "move" ? groundSelection : undefined;
   const previewTool = moveSelection ? movingTool(course, moveSelection) : groundSelection ? undefined : placementTool;
   const placement = previewTool && !openingReadOnly && !playerRoundLocksEditing && !setupPlacement && !pendingTeePlacement && !photoMode
-    ? { tool: previewTool, movingFrom: moveSelection?.from, cash: world.cash, reputation: world.reputation, multiplier: costMult, seed: world.runSeed } : undefined;
+    ? { tool: previewTool, movingFrom: moveSelection?.from, cash: world.cash, reputation: world.reputation, multiplier: costMult, priceBook: world.priceBook, seed: world.runSeed } : undefined;
   useEffect(() => {
     if (!groundSelection) return;
     const cancel = (event: KeyboardEvent) => {
@@ -3279,6 +3281,7 @@ export default function App() {
       woodlandVersion: world.woodlandVersion ?? 1,
       experienceProfile: world.experienceProfile ?? "classic",
       economicPressure,
+      priceBook: world.priceBook,
       playerPro: world.playerPro ? {
         name: world.playerPro.identity.name,
         appearance: world.playerPro.identity.appearance,
@@ -3297,6 +3300,7 @@ export default function App() {
       starterWoodland: true,
       experienceProfile: "relaxed",
       economicPressure: "friendly",
+      priceBook: newGamePrices("friendly"),
     };
   }
 
@@ -3616,7 +3620,7 @@ export default function App() {
           ownedParcelIds: course.estate.ownedParcelIds,
           landOfficeOpen: showLandOffice,
           selectedParcelId,
-          parcels: course.estate.parcels.map((parcel) => ({ id: parcel.id, name: parcel.name, center: parcel.center, acreage: parcel.acreage, traits: parcel.traits, adjacent: parcel.adjacentParcelIds, owned: course.estate!.ownedParcelIds.includes(parcel.id), affordable: world.cash >= parcel.appraisal.total, price: parcel.appraisal.total })),
+          parcels: course.estate.parcels.map((parcel) => ({ id: parcel.id, name: parcel.name, center: parcel.center, acreage: parcel.acreage, traits: parcel.traits, adjacent: parcel.adjacentParcelIds, owned: course.estate!.ownedParcelIds.includes(parcel.id), affordable: world.cash >= parcelPrice(course.estate!, parcel, world.priceBook), price: parcelPrice(course.estate!, parcel, world.priceBook) })),
         } : null,
         property: (() => {
           const summary = propertySummary(course, world);
@@ -5204,13 +5208,14 @@ export default function App() {
         season: seasonalPresentation.climate.calendar.season,
         currentWeather: seasonalPresentation.weather,
         publishedForecast: world.seasonal?.forecast ?? [],
+        operatingCostMult,
         waterPolicy: world.seasonal?.operations.waterPolicy,
       },
     );
     if (preview.blockedBySite) { setPaintFeedback(t("grounds.terrain")); return false; }
     if (!preview.affordable) {
       setPaintFeedback(t("error.insufficientFunds", {
-        amount: formatCurrency(Math.ceil(preview.net)),
+        amount: formatQuote(preview.net),
       }));
       return false;
     }
@@ -5302,6 +5307,7 @@ export default function App() {
         season: seasonalPresentation.climate.calendar.season,
         currentWeather: seasonalPresentation.weather,
         publishedForecast: world.seasonal?.forecast ?? [],
+        operatingCostMult,
         waterPolicy: world.seasonal?.operations.waterPolicy,
       },
     );
@@ -5324,6 +5330,7 @@ export default function App() {
     world.constraints?.protectedTrees,
     world.seasonal?.forecast,
     world.seasonal?.operations.waterPolicy,
+    operatingCostMult,
     seasonalPresentation.climate.calendar.season,
     seasonalPresentation.weather,
   ]);
@@ -5334,8 +5341,8 @@ export default function App() {
     if (preview.blockedBySite) { setPaintFeedback(t("grounds.terrain")); return; }
     if (!preview.affordable) {
       setPaintFeedback(
-        `Terrain stroke needs ${formatCurrency(Math.ceil(preview.net))}; ` +
-        `${formatCurrency(Math.floor(preview.cash))} available (${formatCurrency(Math.ceil(preview.shortfall))} short).`
+        `Terrain stroke needs ${formatQuote(preview.net)}; ` +
+        `${formatQuote(preview.cash)} available (${formatQuote(preview.shortfall)} short).`
       );
       return;
     }
@@ -5413,7 +5420,7 @@ export default function App() {
     }
     if (preview.netCost > world.cash) {
       setPaintFeedback(t("error.earthworksFunds", {
-        amount: formatCurrency(Math.ceil(preview.netCost)),
+        amount: formatQuote(preview.netCost),
       }));
       return;
     }
@@ -5442,6 +5449,7 @@ export default function App() {
         season: seasonalPresentation.climate.calendar.season,
         currentWeather: seasonalPresentation.weather,
         publishedForecast: world.seasonal?.forecast ?? [],
+        operatingCostMult,
         waterPolicy: world.seasonal?.operations.waterPolicy,
       },
     );
@@ -5453,7 +5461,7 @@ export default function App() {
     const pathSource = { width: course.width, height: course.height, tiles: prepared.tiles, surfaceIntent: prepared.intent };
     return { ...prepared.preview, surfaceFeature: prepared.feature, surfaceCommitAllowed: prepared.commitAllowed, pathAffectedCoverage,
       pathSource, pathQuoteMs: performance.now() - startedAt };
-  }, [course, world.cash, world.reputation, world.constraints?.protectedTrees, world.seasonal?.forecast, world.seasonal?.operations.waterPolicy, costMult, seasonalPresentation.climate.calendar.season, seasonalPresentation.weather]);
+  }, [course, world.cash, world.reputation, world.constraints?.protectedTrees, world.seasonal?.forecast, world.seasonal?.operations.waterPolicy, costMult, operatingCostMult, seasonalPresentation.climate.calendar.season, seasonalPresentation.weather]);
 
   const commitSurfaceFeatureEdit = useCallback((feature: SurfaceFeature) => {
     const startedAt = performance.now();
@@ -5469,6 +5477,7 @@ export default function App() {
         season: seasonalPresentation.climate.calendar.season,
         currentWeather: seasonalPresentation.weather,
         publishedForecast: world.seasonal?.forecast ?? [],
+        operatingCostMult,
         waterPolicy: world.seasonal?.operations.waterPolicy,
       },
     );
@@ -5479,9 +5488,9 @@ export default function App() {
     }
     if (!prepared.preview.affordable) {
       setPaintFeedback(
-        `Terrain edit needs ${formatCurrency(Math.ceil(prepared.preview.net))}; ` +
-        `${formatCurrency(Math.floor(prepared.preview.cash))} available ` +
-        `(${formatCurrency(Math.ceil(prepared.preview.shortfall))} short).`,
+        `Terrain edit needs ${formatQuote(prepared.preview.net)}; ` +
+        `${formatQuote(prepared.preview.cash)} available ` +
+        `(${formatQuote(prepared.preview.shortfall)} short).`,
       );
       return;
     }
@@ -5515,6 +5524,7 @@ export default function App() {
     world.reputation,
     world.seasonal?.forecast,
     world.seasonal?.operations.waterPolicy,
+    operatingCostMult,
     seasonalPresentation.climate.calendar.season,
     seasonalPresentation.weather,
   ]);
@@ -5591,7 +5601,7 @@ export default function App() {
 
     // Check affordability
     if (totalNet > 0 && world.cash < totalNet) {
-      setPaintFeedback(t("error.insufficientFairway", { amount: formatCurrency(Math.ceil(totalNet)) }));
+      setPaintFeedback(t("error.insufficientFairway", { amount: formatQuote(totalNet) }));
       return;
     }
 
@@ -5672,7 +5682,7 @@ export default function App() {
     if (net > 0 && world.cash < net) {
       if (markerType === "tee") setDraftTee(oldPos);
       else setDraftGreen(oldPos);
-      setPaintFeedback(t("error.insufficientMove", { marker: markerType, amount: formatCurrency(Math.ceil(net)) }));
+      setPaintFeedback(t("error.insufficientMove", { marker: markerType, amount: formatQuote(net) }));
       return;
     }
     if (markerType === "tee") commitTeeEdit({ type: "MOVE_TEE", ...action, quotedNet: net });
@@ -5728,7 +5738,7 @@ export default function App() {
   }
 
   function commitTeeBox(holeIndex: number, teeSet: TeeSet, point: Point, netCost: number) {
-    if (netCost > world.cash) { setPaintFeedback(t("error.insufficientFunds", { amount: formatCurrency(Math.ceil(netCost)) })); return; }
+    if (netCost > world.cash) { setPaintFeedback(t("error.insufficientFunds", { amount: formatQuote(netCost) })); return; }
     commitTeeEdit({ type: "SET_TEE_BOX", holeIndex, teeSet, position: point, quotedNet: netCost });
   }
 
@@ -5873,7 +5883,7 @@ export default function App() {
         course.theme,
       ).net;
       if (cost > world.cash) {
-        setPaintFeedback(t("error.earthworksFunds", { amount: formatCurrency(cost) }));
+        setPaintFeedback(t("error.earthworksFunds", { amount: formatQuote(cost) }));
         return;
       }
       setPaintFeedback(null);
@@ -5899,7 +5909,7 @@ export default function App() {
           costMult,
         });
         if (removal.net > world.cash) {
-          setPaintFeedback(t("error.insufficientFunds", { amount: formatCurrency(removal.net) }));
+          setPaintFeedback(t("error.insufficientFunds", { amount: formatQuote(removal.net) }));
           return;
         }
         dispatch({ type: "REMOVE_OBSTACLE", x, y });
@@ -5925,7 +5935,7 @@ export default function App() {
           costMult,
         });
         if (!(plantId && globalThis.__ccRP?.eligible(playerPro, plantId, course.theme ?? "parkland")) && installation.net > world.cash) {
-          setPaintFeedback(t("error.insufficientFunds", { amount: formatCurrency(installation.net) }));
+          setPaintFeedback(t("error.insufficientFunds", { amount: formatQuote(installation.net) }));
           return;
         }
         setPaintFeedback(null);
@@ -5949,14 +5959,14 @@ export default function App() {
         setPaintFeedback(t("progression.locked", { reputation: concessionMinReputation(buildingType) }));
         return;
       }
-      const quote = quoteBuildingPlacement(course, buildingType, x, y, costMult);
+      const quote = quoteBuildingPlacement(course, buildingType, x, y, costMult, world.priceBook);
       if (!quote.ok) {
         setPaintFeedback(t("error.buildingPlacement", { building: BUILDING_SPECS[buildingType].name.toLowerCase(), reason: quote.reason ?? "unknown restriction" }));
         return;
       }
       const cost = quote.totalCost;
       if (world.cash < cost) {
-        setPaintFeedback(t("error.insufficientFunds", { amount: formatCurrency(cost) }));
+        setPaintFeedback(t("error.insufficientFunds", { amount: formatQuote(cost) }));
         return;
       }
       dispatch({ type: "PLACE_BUILDING", buildingType, x, y, quotedTotal: quote.totalCost });
@@ -5991,7 +6001,7 @@ export default function App() {
       const validation = canPlaceDecoration(course, decoration);
       if (!validation.ok) { setPaintFeedback(t("decor.invalid", { reason: validation.reason ?? "invalid placement" })); return; }
       const cost = decorationCost(decoration, course.theme, costMult);
-      if (!(semanticPlantId && globalThis.__ccRP?.eligible(playerPro, semanticPlantId, course.theme ?? "parkland")) && world.cash < cost) { setPaintFeedback(t("error.insufficientFunds", { amount: formatCurrency(cost) })); return; }
+      if (!(semanticPlantId && globalThis.__ccRP?.eligible(playerPro, semanticPlantId, course.theme ?? "parkland")) && world.cash < cost) { setPaintFeedback(t("error.insufficientFunds", { amount: formatQuote(cost) })); return; }
       dispatch({ type: "PLACE_DECORATION", decoration });
       setPaintFeedback(null);
       void audio.playSfx("confirm");
@@ -6744,6 +6754,7 @@ export default function App() {
           initialEntry={golfopediaEntry}
           theme={course.theme}
           economicPressure={economicPressure}
+          priceBook={world.priceBook}
           onClose={() => flowDispatch({ type: "CLOSE_TOP_LAYER" })}
         /></DeferredSurface>
       )}
@@ -7346,7 +7357,7 @@ export default function App() {
                       setEditorMode("HOLE_WIZARD");
                       setPaintFeedback(null);
                       setTeeSetupPrompt(null);
-                    }}>{t("courseSetup.offerBuild", { tee: teeSet[0].toUpperCase() + teeSet.slice(1), cost: formatCurrency(Math.max(0, estimate)) })}</button>;
+                    }}>{t("courseSetup.offerBuild", { tee: teeSet[0].toUpperCase() + teeSet.slice(1), cost: formatQuote(Math.max(0, estimate)) })}</button>;
                   })}
                   <button onClick={() => setTeeSetupPrompt(null)}>{t("courseSetup.notNow")}</button>
                 </div>
@@ -7373,8 +7384,8 @@ export default function App() {
             {pendingTeePlacement && !activeTutorial && (
               <div data-testid="tee-placement-confirm" role="dialog" aria-label={t("courseSetup.confirmAria")} className="cc-tycoon-panel" style={{ position: "absolute", zIndex: 150, bottom: 88, left: "50%", transform: "translateX(-50%)", width: 300, padding: 14 }}>
                 <strong>{t("courseSetup.confirmTitle", { action: t(getTeeBox(course.holes[pendingTeePlacement.holeIndex], pendingTeePlacement.teeSet) ? "courseSetup.actionMove" : "courseSetup.actionErect"), tee: pendingTeePlacement.teeSet })}</strong>
-                <div style={{ margin: "7px 0", fontSize: 12 }}>{pendingTeePlacement.netCost >= 0 ? t("courseSetup.placementCost", { cost: formatCurrency(pendingTeePlacement.netCost) }) : t("courseSetup.placementSalvage", { value: formatCurrency(-pendingTeePlacement.netCost) })}</div>
-                {pendingTeePlacement.netCost > world.cash && <div role="alert" style={{ color: "#8b2e1b", fontSize: 12, marginBottom: 7 }}>{t("courseSetup.shortfall", { amount: formatCurrency(pendingTeePlacement.netCost - world.cash) })}</div>}
+                <div style={{ margin: "7px 0", fontSize: 12 }}>{pendingTeePlacement.netCost >= 0 ? t("courseSetup.placementCost", { cost: formatQuote(pendingTeePlacement.netCost) }) : t("courseSetup.placementSalvage", { value: formatQuote(-pendingTeePlacement.netCost) })}</div>
+                {pendingTeePlacement.netCost > world.cash && <div role="alert" style={{ color: "#8b2e1b", fontSize: 12, marginBottom: 7 }}>{t("courseSetup.shortfall", { amount: formatQuote(pendingTeePlacement.netCost - world.cash) })}</div>}
                 <div style={{ display: "flex", gap: 6 }}>
                   <button disabled={pendingTeePlacement.netCost > world.cash} onClick={() => commitTeeBox(pendingTeePlacement.holeIndex, pendingTeePlacement.teeSet, pendingTeePlacement.point, pendingTeePlacement.netCost)}>{t("courseSetup.confirm")}</button>
                   <button onClick={() => { setSetupPlacement({ kind: "tee", key: pendingTeePlacement.teeSet }); setPendingTeePlacement(null); setPaintFeedback(null); }}>{t("courseSetup.chooseAnother")}</button>

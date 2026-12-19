@@ -4,6 +4,7 @@ import type { EconomicPressure, ExperienceProfile, LandTheme, PlayMode, Terrain 
 import type { GameSetup } from "../game/models/setup";
 import type { PlayerProAppearance, PlayerProBackground, PlayerProHandedness } from "../game/models/playerProTypes";
 import { SANDBOX_STARTING_CASH } from "../game/models/setup";
+import { newGamePrices } from "../game/balance/clubPricing";
 import { EXPERIENCE_PROFILES, startingCapitalForAxes } from "../game/balance/experience";
 import { COURSE_WIDTH, COURSE_HEIGHT, STARTER_PARCEL_HEIGHT, STARTER_PARCEL_WIDTH } from "../game/models/constants";
 import { generateNewGameLandscape } from "../game/gen/generateWildLand";
@@ -260,6 +261,7 @@ export function NewGameWizard(props: {
   const [theme, setTheme] = useState<LandTheme>(BIOME_KEYS[0]);
   const [experienceProfile, setExperienceProfile] = useState<ExperienceProfile>("classic");
   const [economicPressure, setEconomicPressure] = useState<EconomicPressure>("balanced");
+  const [originalPrices, setOriginalPrices] = useState(false);
   const [pressureIsExplicit, setPressureIsExplicit] = useState(false);
   const [candidateSeeds, setCandidateSeeds] = useState<number[]>(() =>
     Array.from({ length: 4 }, randomSeed)
@@ -274,7 +276,8 @@ export function NewGameWizard(props: {
   const [startingCash, setStartingCash] = useState(() => startingCapitalForAxes({ experienceProfile: "classic", economicPressure: "balanced" }));
 
   const seed = candidateSeeds[selectedSeedIdx] ?? candidateSeeds[0];
-  const selectedStartingCapital = startingCapitalForAxes({ experienceProfile, economicPressure });
+  const priceBook = newGamePrices(economicPressure, originalPrices);
+  const selectedStartingCapital = startingCapitalForAxes({ experienceProfile, economicPressure, priceBook });
   const stepIdx = step === "SCENARIOS" ? 1 : STEPS.indexOf(step);
   const contextualUiTheme = biomeUiTheme(theme);
 
@@ -288,6 +291,7 @@ export function NewGameWizard(props: {
     starterWoodland: supportsWoodland && starterWoodland,
     experienceProfile,
     economicPressure,
+    priceBook,
     playerPro: {
       name: proName.trim() || founderName.trim() || translateCurrent("playerPro.defaultName"),
       appearance: proAppearance,
@@ -319,13 +323,13 @@ export function NewGameWizard(props: {
       : EXPERIENCE_PROFILES[profile].defaultEconomicPressure;
     setExperienceProfile(profile);
     if (!pressureIsExplicit) setEconomicPressure(nextPressure);
-    setStartingCash(startingCapitalForAxes({ experienceProfile: profile, economicPressure: nextPressure }));
+    setStartingCash(startingCapitalForAxes({ experienceProfile: profile, economicPressure: nextPressure, priceBook: newGamePrices(nextPressure, originalPrices) }));
   };
 
   const selectEconomicPressure = (pressure: EconomicPressure) => {
     setEconomicPressure(pressure);
     setPressureIsExplicit(true);
-    setStartingCash(startingCapitalForAxes({ experienceProfile, economicPressure: pressure }));
+    setStartingCash(startingCapitalForAxes({ experienceProfile, economicPressure: pressure, priceBook: newGamePrices(pressure, originalPrices) }));
   };
 
   const setupReview = () => {
@@ -586,6 +590,17 @@ export function NewGameWizard(props: {
                 background: "rgba(255,255,255,0.9)",
               }}
             >
+              {economicPressure === "friendly" && (
+                <label style={{ fontSize: 13, color: "#3d4a3e" }}>
+                  <input type="checkbox" checked={originalPrices} data-testid="original-prices"
+                    onChange={event => {
+                      const original = event.target.checked;
+                      setOriginalPrices(original);
+                      setStartingCash(startingCapitalForAxes({ economicPressure, priceBook: newGamePrices(economicPressure, original) }));
+                    }} /> <T id="newGame.originalPrices" />
+                  <div><T id={priceBook === "club-v1" ? "newGame.clubRates" : "newGame.originalRates"} /></div>
+                </label>
+              )}
               {mode !== "sandbox" && (
                 <div style={{ fontSize: 13, fontWeight: 700, color: "#3d4a3e" }}>
                   <T id="auto.ui.newgamewizard.starting.cash" />{formatCurrency(selectedStartingCapital)}
@@ -688,9 +703,9 @@ export function NewGameWizard(props: {
                   <T id="auto.ui.newgamewizard.starting.cash" />{formatCurrency(startingCash)}
                   <input
                     type="range"
-                    min={SANDBOX_STARTING_CASH.min}
+                    min={priceBook === "club-v1" ? selectedStartingCapital : SANDBOX_STARTING_CASH.min}
                     max={SANDBOX_STARTING_CASH.max}
-                    step={SANDBOX_STARTING_CASH.step}
+                    step={priceBook === "club-v1" ? 250 : SANDBOX_STARTING_CASH.step}
                     value={startingCash}
                     onChange={(e) => setStartingCash(Number(e.target.value))}
                     style={{ display: "block", width: "100%", marginTop: 8 }}

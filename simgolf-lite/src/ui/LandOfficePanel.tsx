@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IconUi } from "../assets/icons";
 import type { Course, Point, World } from "../game/models/types";
+import { parcelPrice } from "../game/balance/clubPricing";
 import { canPurchaseParcel } from "../game/estate/estate";
-import { formatCurrency, formatNumber } from "../i18n/format";
+import { formatQuote, formatCurrency, formatNumber } from "../i18n/format";
 import { useI18n } from "../i18n/useI18n";
 import type { MessageKey } from "../i18n/catalog";
 import { ParcelSurvey } from "./ParcelSurvey";
@@ -28,14 +29,15 @@ export function LandOfficePanel(props: {
     [estate, props.selectedParcelId],
   );
   const purchase = selected
-    ? canPurchaseParcel(props.course, props.world.cash, selected.id)
+    ? canPurchaseParcel(props.course, props.world.cash, selected.id, props.world.priceBook)
     : { ok: false as const, reason: "missing" as const };
 
   useEffect(() => {
     closeRef.current?.focus();
   }, []);
 
-  const confirming = purchase.ok && quote !== null && selected?.id === quote.id && quote.price === selected.appraisal.total;
+  const price = selected && estate ? parcelPrice(estate, selected, props.world.priceBook) : 0;
+  const confirming = purchase.ok && quote !== null && selected?.id === quote.id && quote.price === price;
   useEffect(() => {
     if (confirming) detailsRef.current?.scrollIntoView({ block: "nearest" });
   }, [confirming]);
@@ -115,7 +117,7 @@ export function LandOfficePanel(props: {
                       <span>{t("land.owned")}</span>
                     </>
                   ) : adjacent ? (
-                    <span>{formatCurrency(parcel.appraisal.total, locale)}</span>
+                    <span>{formatCurrency(parcelPrice(estate, parcel, props.world.priceBook), locale)}</span>
                   ) : (
                     <>
                       <IconUi name="locked" size={15} />
@@ -165,16 +167,17 @@ export function LandOfficePanel(props: {
               {item(t("land.value.water"), selected.appraisal.waterValue)}
               {item(t("land.value.elevation"), selected.appraisal.elevationValue)}
               {item(t("land.value.pressure"), selected.appraisal.pressureValue)}
+              {price < selected.appraisal.total && item(t("land.firstDiscount"), price - selected.appraisal.total)}
             </ul>
           </>}
           <div className="cc-land-office__total">
             <strong>{t("land.total")}</strong>
-            <strong>{formatCurrency(selected.appraisal.total, locale)}</strong>
+            <strong>{formatCurrency(price, locale)}</strong>
           </div>
 
           {!owned && <dl className="cc-land-office__metrics cc-land-office__cash" data-testid="parcel-balance" aria-atomic="true">
-            <dt>{t("land.currentCash")}</dt><dd>{formatCurrency(props.world.cash, locale)}</dd>
-            <dt>{t("land.remainingCash")}</dt><dd>{formatCurrency(props.world.cash - selected.appraisal.total, locale)}</dd>
+            <dt>{t("land.currentCash")}</dt><dd>{formatQuote(props.world.cash, locale)}</dd>
+            <dt>{t("land.remainingCash")}</dt><dd>{formatQuote(props.world.cash - price, locale)}</dd>
           </dl>}
           {reason && (
             <p
@@ -192,11 +195,11 @@ export function LandOfficePanel(props: {
               disabled={!purchase.ok}
               onClick={() => confirming
                 ? props.onPurchase(selected.id)
-                : setQuote({ id: selected.id, price: selected.appraisal.total })}
+                : setQuote({ id: selected.id, price: price })}
             >
               {confirming
                 ? t("land.confirmPurchase", {
-                  amount: formatCurrency(selected.appraisal.total, locale),
+                  amount: formatCurrency(price, locale),
                 })
                 : t("land.purchase")}
             </button>

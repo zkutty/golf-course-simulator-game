@@ -12,7 +12,7 @@ import {
   reconcileSystemControlWorld,
   resolveSystemControlPolicy,
 } from "../experience/systemControl";
-import { economicPressureForWorld, terrainCostMult } from "../balance/experience";
+import { constructionRate } from "../balance/experience";
 import { quoteDrainageImprovement } from "../models/terrainEconomics";
 import { scalarWindCarryMultiplier } from "../rules/shotEnvironment";
 import {
@@ -851,7 +851,7 @@ export function previewSeasonCommand(course: Course, world: World, command: Seas
     cost = quoteDrainageImprovement(
       course.theme,
       state.operations.drainageLevel,
-      terrainCostMult(economicPressureForWorld(world)),
+      constructionRate(world),
     );
     days = 7 + state.operations.drainageLevel * 3;
     riskReduction = 0.11;

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import type { Action } from "../core/actions";
 import type { TeeGroundQuote, TeeSurface } from "../game/editor/teeGround";
 import type { MessageKey } from "../i18n/catalog";
-import { formatCurrency } from "../i18n/format";
+import { formatQuote } from "../i18n/format";
 import { useI18n } from "../i18n/useI18n";
 import "./BuildingSiteDialog.css";
 
@@ -38,8 +38,8 @@ export function TeeGroundDialog({ review, cash, onChoose, onCancel }: {
       onClick={() => onChoose({ ...action, quotedNet: net, restoreTeeGround: terrain })}>
       <strong>{terrain ? t("teeGround.prior", { surface: t(SURFACES[terrain]) })
         : t(quote.retired === undefined ? "courseSetup.confirm" : "teeGround.rough")}</strong>
-      {t(net < 0 ? "buildingSite.receive" : "buildingSite.pay", { amount: formatCurrency(Math.abs(net), locale) })}
-      {net > 0 && net > cash && <div>{t("courseSetup.shortfall", { amount: formatCurrency(net - cash, locale) })}</div>}
+      {t(net < 0 ? "buildingSite.receive" : "buildingSite.pay", { amount: formatQuote(Math.abs(net), locale) })}
+      {net > 0 && net > cash && <div>{t("courseSetup.shortfall", { amount: formatQuote(net - cash, locale) })}</div>}
     </button>
   );
   return (

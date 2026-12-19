@@ -5,7 +5,7 @@ import { decorationAtTile, decorationRemovalQuote, decorationTiles } from "../ga
 import { naturalFeatureRemovalQuote } from "../game/models/plantRegistry";
 import { isOwnedTile } from "../game/estate/estate";
 import type { Course, Point } from "../game/models/types";
-import { formatCurrency } from "../i18n/format";
+import { formatQuote } from "../i18n/format";
 import { useI18n } from "../i18n/useI18n";
 import { DECOR_LABEL_KEYS, PLANT_LABEL_KEYS, TERRAIN_LABEL_KEYS } from "./designCatalog";
 
@@ -28,7 +28,7 @@ export function GroundObjectDialog({ course, point, cash, costMult, protectedTre
     return () => dialog.close();
   }, []);
   const actions = (kind: GroundMove["kind"], net: number, canMove: boolean, locked: boolean) => {
-    const amount = formatCurrency(Math.abs(net), locale);
+    const amount = formatQuote(Math.abs(net), locale);
     return <div className="cc-site-review__actions">
       {canMove && !locked && <button type="button" onClick={() => select({ phase: "move", kind, from: point })}>
         {t("grounds.move")}

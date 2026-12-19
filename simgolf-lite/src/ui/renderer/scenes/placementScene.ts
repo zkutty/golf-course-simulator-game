@@ -10,7 +10,7 @@ import { drawCactus, importedCactus, importedPlantArt, specimenFrame, trunkAncho
 import { drawCrossing } from "./timberCrossing";
 import * as PIXI from "pixi.js";
 import { translateCurrent as t } from "../../../i18n/core";
-import { formatCurrency } from "../../../i18n/format";
+import { formatQuote } from "../../../i18n/format";
 import { getPropFrame } from "../../../render/atlas";
 import { terrainColor } from "../../../accessibility/terrainPalettes";
 import { treeBeds } from "../../../game/geometry/treeFootprint";
@@ -67,12 +67,12 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
         if (plan.error !== null) wizard = { label: plan.error, valid: false };
         else {
           const result = localHoleEligibility(plan.course, tool.index);
-          const details = [yards + " yd", result.par && "Par " + result.par, formatCurrency(plan.cost)].filter(Boolean).join(" · ");
+          const details = [yards + " yd", result.par && "Par " + result.par, formatQuote(plan.cost)].filter(Boolean).join(" · ");
           wizard = { label: result.canOpen ? details : details + "\n" + result.blockers[0], valid: result.canOpen };
         }
       } else {
         const cost = computeTerrainChangeCost(course.tiles[y * course.width + x], "tee", multiplier, course.theme).net;
-        wizard = { label: (cost > cash ? "Need " : "Tee · ") + formatCurrency(cost), valid: cost <= cash };
+        wizard = { label: (cost > cash ? "Need " : "Tee · ") + formatQuote(cost), valid: cost <= cash };
       }
       const color = wizard.valid ? 0xd5ff9e : 0xff9476;
       const height = input.surfaceHeightAt(x + .5, y + .5);
@@ -196,8 +196,8 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
         const at = input.worldPointToScreen(point.x+.5, point.y+.5, input.surfaceHeightAt(point.x+.5, point.y+.5));
         const valid = wizard ? wizard.valid : inspectLie || paid || (quote ? quote.valid : brush?.affordable && brush.changedCount > 0);
         const price = paid?.cost ?? quote?.cost ?? brush?.net ?? 0;
-        const priceText = !valid ? "× " + (price ? formatCurrency(price) : "") :
-          (paid ? "✓ " : "") + (price < 0 ? "+" : "") + formatCurrency(Math.abs(price));
+        const priceText = !valid ? "× " + (price ? formatQuote(price) : "") :
+          (paid ? "✓ " : "") + (price < 0 ? "+" : "") + formatQuote(Math.abs(price));
         const near = !paid && quote?.nearbyPin;
         const priceWithDistance = near
           ? priceText + " · " + t("treeSiting.distance", { yards: near.yards, hole: near.holeNumber })

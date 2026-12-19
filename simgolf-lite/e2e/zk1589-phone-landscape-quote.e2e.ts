@@ -39,7 +39,7 @@ test("fresh Parkland touch edits show the charge and remaining cash below naviga
     const net = quote.getByText(/^Net /);
     const cash = quote.getByText(/^Cash /);
     await expect(net).toContainText(/Net \$/);
-    await expect(cash).toContainText("Cash $200,000 → $");
+    await expect(cash).toContainText("Cash $7,250 → $");
     const navBounds = await page.locator(".cc-workspace-nav").boundingBox();
     const quoteBounds = await quote.boundingBox();
     expect(quoteBounds!.y).toBeGreaterThanOrEqual(navBounds!.y + navBounds!.height);
@@ -53,15 +53,15 @@ test("fresh Parkland touch edits show the charge and remaining cash below naviga
       expect(factBounds!.width).toBeGreaterThan(100);
       expect(factBounds!.height).toBeGreaterThan(10);
     }
-    const quotedCharge = Number((await net.innerText()).replace(/[^0-9]/g, ""));
-    const projectedCash = Number((await cash.innerText()).split("→")[1].replace(/[^0-9]/g, ""));
+    const quotedCharge = Number((await net.innerText()).replace(/[^0-9.]/g, ""));
+    const projectedCash = Number((await cash.innerText()).split("→")[1].replace(/[^0-9.]/g, ""));
     expect(quotedCharge).toBeGreaterThan(0);
-    expect(projectedCash).toBe(before.cash - quotedCharge);
+    expect(projectedCash).toBeCloseTo(before.cash - quotedCharge, 2);
     expect((await page.evaluate(() => window.__coursecraftTest!.state())).terrainVersion).toBe(before.terrainVersion);
     await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     touchActive = false;
     await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.state().terrainVersion)).toBe(before.terrainVersion + 1);
-    expect((await page.evaluate(() => window.__coursecraftTest!.state())).cash).toBe(projectedCash);
+    expect((await page.evaluate(() => window.__coursecraftTest!.state())).cash).toBeCloseTo(projectedCash, 2);
   } finally {
     if (touchActive) await touch.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
     await touch.detach();

@@ -31,6 +31,7 @@ export interface PlacementContext {
   tool: PlacementTool;
   reputation: number;
   cash: number;
+  priceBook?: import("../balance/clubPricing").PriceBook;
   multiplier: number;
   seed: number;
 }
@@ -75,7 +76,7 @@ export function placementFeedback(course: Course, { x, y }: Point, context: Plac
   if (tool.kind === "hole") return null;
   if (tool.kind === "building") {
     if (buildingAtTile(course, x, y)) return null;
-    const quote = quoteBuildingPlacement(course, tool.type, x, y, multiplier);
+    const quote = quoteBuildingPlacement(course, tool.type, x, y, multiplier, context.priceBook);
     const { w, d } = BUILDING_SPECS[tool.type];
     return { fp: { x, y, w, d }, grade: quote.grade?.supportElevation, frame: buildingVisualFrame({ type: tool.type, x, y }, course.theme),
       width: w, anchor: [.5, 1], flip: false, cost: quote.totalCost,
