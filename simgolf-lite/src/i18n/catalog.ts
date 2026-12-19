@@ -783,7 +783,7 @@ export const en = {
   "designDock.degradation.structure": "sound → weathered → repair required",
   "designDock.degradation.furniture": "sound → worn → repair required",
   "designDock.safeFallback": "Safe art fallback",
-  "designDock.fallback.obstacle": "Uses the {biome} {type} frame while preserving {plant} economics and semantics.",
+  "designDock.fallback.obstacle": "If the illustration is unavailable, uses the {biome} {type} frame while preserving {plant} economics and semantics.",
   "designDock.fallback.planting": "The semantic planting uses its same-biome decoration frame.",
   "designDock.golfopedia": "Golfopedia",
   "designDock.decor.controlsAria": "Decoration placement controls",

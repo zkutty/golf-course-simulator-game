@@ -82,6 +82,21 @@ describe("background object edits", () => {
     expect(restoreLiveSimulation(snapshot)?.state.golfers[0].wallet).toBe(7);
   });
 
+  it("isolates hole order, tees and pins when reusing a worker job's course views", () => {
+    const { start, live, course, affected } = setup();
+    const ids = live.golfers[0].holeIds!;
+    expect(ids.length).toBeGreaterThan(1);
+    live.golfers[1].holeIds = [...ids].reverse();
+    live.golfers[1].pinRotation = "B";
+    live.golfers[1].teeSet = "forward";
+    const direct = structuredClone(live);
+    reconcileGolfers(direct, course, "geometry", affected);
+    const worker = start();
+    for (const data of worker.compute()) worker.onmessage({ data });
+    expect(JSON.stringify(live) === JSON.stringify(direct)).toBe(true);
+    expect(live.walkCache).toEqual(direct.walkCache);
+  });
+
   it("ignores late replies after cancellation, a replacement edit or a newer reconciliation", () => {
     const { before, live, start, planner, publish } = setup();
     const old = start(), data = old.compute();

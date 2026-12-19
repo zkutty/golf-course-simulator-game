@@ -13,6 +13,7 @@ import {
   seasonalPlantClimate,
   seasonalPlantPresentation,
 } from "../../../game/render/seasonalPlants";
+import * as nativeFoliage from "./nativeFoliage";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import { SceneSystemHost } from "../SceneSystemHost";
 import {
@@ -569,5 +570,28 @@ it.each(["parkland", "links", "desert"] as const)("distinguishes named trees and
     scene.system.destroy?.();
     expect(scene.objects.children).toHaveLength(0);
     expect(scene.decals.children).toHaveLength(0);
+  }
+});
+
+it("installs illustrated specimens at the painted trunk without looking up another biome", () => {
+  const get = vi.fn(() => fakeTexture());
+  const destroy = vi.fn();
+  const cache = vi.spyOn(nativeFoliage, "fallbackFoliage").mockReturnValue({ get, destroy });
+  try {
+    const scene = fixture();
+    const active = course("parkland", [
+      { kind: "ornamental_feature", x: 7, y: 8, rotation: 0, plantId: "links-windbreak" },
+      { kind: "ornamental_feature", x: 8, y: 8, rotation: 0, plantId: "desert-sculptural-cactus" },
+    ]);
+    scene.system.create!(snapshot(1, { course: active }));
+    expect(get.mock.calls).toEqual([["links_tree_wind_pine"], ["desert_tree_saguaro"]]);
+    expect(scene.atlasCalls).toHaveLength(0);
+    expect(scene.sprites[0].anchor).toMatchObject({ x: .1, y: .96 });
+    expect(scene.sprites[1].anchor).toMatchObject({ x: .5, y: .975 });
+    expect(scene.sprites[0].position).toMatchObject(worldToIso(7.5, 8.5, 2, 0));
+    scene.system.destroy?.();
+    expect(destroy).toHaveBeenCalledTimes(1);
+  } finally {
+    cache.mockRestore();
   }
 });

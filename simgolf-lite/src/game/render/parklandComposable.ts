@@ -879,15 +879,32 @@ const bladeTextures = new Map<IsoRotation, PIXI.Texture>();
 function bladeTexture(rotation: IsoRotation, prepared?: Uint8Array) {
   const cached = bladeTextures.get(rotation);
   if (cached && !cached.destroyed) return cached;
+  const texture = createBladeTexture(rotation, "parkland", prepared);
+  bladeTextures.set(rotation, texture);
+  return texture;
+}
+
+export function createBladeTexture(rotation: IsoRotation, theme: LandTheme, prepared?: Uint8Array) {
   const source = new PIXI.BufferImageSource({
-    resource: prepared ?? buildBladeAtlas(rotation), width: BLADE_WIDTH, height: BLADE_HEIGHT,
+    resource: prepared ?? buildBladeAtlas(rotation, theme), width: BLADE_WIDTH, height: BLADE_HEIGHT,
     format: "rgba8unorm", alphaMode: "premultiplied-alpha", autoGenerateMipmaps: true,
   });
   source.style.scaleMode = "linear";
   source.style.mipmapFilter = "linear";
-  const texture = new PIXI.Texture({ source });
-  bladeTextures.set(rotation, texture);
-  return texture;
+  return new PIXI.Texture({ source });
+}
+
+export function standingGrass(
+  tiles: readonly Terrain[], width: number, heightfield: VisualHeightfield, rotation: IsoRotation,
+  theme: LandTheme, texture: () => PIXI.Texture,
+) {
+  const blades = bladeGeometry(tiles, width,
+    (x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation));
+  if (!blades.indices.length) return null;
+  const grass = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(blades), texture: texture() });
+  grass.eventMode = "none";
+  grass.label = `${theme}-standing-grass`;
+  return grass;
 }
 
 function appendParklandMeadowFinish(
@@ -1223,14 +1240,8 @@ export function appendParklandComposablePresentation(
     presentationLayer.addChild(finish);
   }
   if (standardColorVision && semanticFields && sources.quality !== "low") {
-    const blades = bladeGeometry(authoritativeTiles, course.width,
-      (x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, null, x, y), rotation));
-    if (blades.indices.length) {
-      const grass = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(blades), texture: bladeTexture(rotation) });
-      grass.eventMode = "none";
-      grass.label = "parkland-standing-grass";
-      presentationLayer.addChild(grass);
-    }
+    const grass = standingGrass(authoritativeTiles, course.width, heightfield, rotation, "parkland", () => bladeTexture(rotation));
+    if (grass) presentationLayer.addChild(grass);
   }
   if (orderedCues?.length === PARKLAND_COMPOSABLE_SEMANTICS.length) {
     const meshes: ParklandOrderedMesh[] = [];

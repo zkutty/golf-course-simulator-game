@@ -1,11 +1,12 @@
-import { fallbackFoliage, nativeCrownScale } from "./nativeFoliage";
+import { fallbackFoliage, importedCrownScale, nativeCrownScale } from "./nativeFoliage";
+import { naturalPropScale } from "../../../game/render/naturalProps";
 import { plantedDecor, plantingTextures } from "./plantedDecor";
 import { seasonalPlantClimate } from "../../../game/render/seasonalPlants";
 import { holePlacement, markerSiteIssue } from "../../../game/editor/holePlacement";
 import { localHoleEligibility } from "../../../game/onboarding/localHole";
 import { computeTerrainChangeCost } from "../../../game/models/terrainEconomics";
 import { buildingArtPosition } from "./buildingFooting";
-import { drawCactus, importedCactus, specimenFrame, trunkAnchor } from "./plantingArt";
+import { drawCactus, importedCactus, importedPlantArt, specimenFrame, trunkAnchor } from "./plantingArt";
 import { drawCrossing } from "./timberCrossing";
 import * as PIXI from "pixi.js";
 import { translateCurrent as t } from "../../../i18n/core";
@@ -131,7 +132,10 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
       deck.alpha = valid ? .7 : .48;
       return;
     }
-    if (cactus) {
+    const imported = tool.kind === "nature" || tool.kind === "decor"
+      ? importedPlantArt(input.course.theme, tool.item) : undefined;
+    const painted = imported && foliage.get(imported.frame);
+    if (cactus && !painted) {
       drawCactus(deck, location, flip);
       deck.tint = valid ? 0xffffff : 0xff8875;
       deck.alpha = valid ? .7 : .48;
@@ -140,16 +144,20 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
     const planting = tool.kind === "decor" && (tool.item.kind === "flower_bed" || tool.item.kind === "planter")
       ? plantedDecor(input.course, input.effectiveTiles, { ...tool.item, x: fp.x, y: fp.y }, seasonalPlantClimate(input.seasonalVisualState))
       : undefined;
-    const texture = (planting?.art && textures.get(planting.art))
+    const texture = painted ?? (planting?.art && textures.get(planting.art))
       ?? getPropFrame(input.course.theme, input.graphicsQuality, specimen ?? frame)
       ?? foliage.get(specimen ?? frame);
     if (!texture) return;
     const natureScale = tool.kind !== "nature" ? 1
       : input.firstFairway && input.course.theme === "parkland" ? firstFairwayPropScale(tool.item.type) : nativeCrownScale(frame);
     prop.texture = texture;
-    const scale = (specimen === "desert_tree_saguaro" ? .55 : width) * TILE_W / texture.width * natureScale;
+    const shownFrame = painted ? imported.frame : specimen ?? frame;
+    const shownWidth = painted && tool.kind === "nature"
+      ? .72 * naturalPropScale(imported, input.placement.seed, { ...tool.item, x: fp.x, y: fp.y }) * importedCrownScale(imported)
+      : (tool.kind === "decor" && shownFrame === "desert_tree_saguaro" ? .55 : width) * natureScale;
+    const scale = shownWidth * TILE_W / texture.width;
     prop.scale.set((flip ? -1 : 1) * scale, scale);
-    const rootAnchor = trunkAnchor(specimen ?? frame) ?? anchor;
+    const rootAnchor = trunkAnchor(shownFrame) ?? (painted && tool.kind === "nature" ? imported.anchor : anchor);
     prop.anchor.set(rootAnchor[0], rootAnchor[1]);
     const lift = tool.kind === "decor" ? decorationLift(tool.item.kind) : 0;
     const lip = tool.kind === "nature" && tool.item.type !== "tree" ? naturalFootLip(texture.width * scale) : 0;

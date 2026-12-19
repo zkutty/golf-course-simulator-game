@@ -1,6 +1,6 @@
 import * as PIXI from "pixi.js";
 import { decodeParcelMap } from "../../../game/estate/estate";
-import { TILE_H, TILE_W, worldToIso } from "../../../game/render/iso";
+import { worldToIso, type IsoPoint } from "../../../game/render/iso";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 
 const ESTATE_LABEL = "estate-overlay";
@@ -59,48 +59,44 @@ export function createEstateSurveySceneSystem(layer: PIXI.Container): RenderScen
       const unownedFill = { color: 0x111820, alpha: snapshot.surveyMode ? .08 : .22 };
       const selectedFill = { color: boundaryColor, alpha: .2 };
       let pendingFill: typeof unownedFill | undefined;
-      const diamond = (graphics: PIXI.Graphics, x: number, y: number) => {
-        const top = worldToIso(
-          x + 0.5,
-          y,
-          snapshot.course.elevations[y * snapshot.course.width + x] ?? 0,
-          snapshot.rotation,
-        );
-        graphics.poly([top.x, top.y, top.x + TILE_W / 2, top.y + TILE_H / 2, top.x, top.y + TILE_H, top.x - TILE_W / 2, top.y + TILE_H / 2]);
+      // Independently raised diamonds leave gaps or double the tint on hills.
+      // Sample each shared corner once per rebuild, including survey outlines.
+      const { width, height } = snapshot.course;
+      const stride = width + 1;
+      const vertices = new Array<IsoPoint | undefined>(stride * (height + 1));
+      const point = (x: number, y: number) =>
+        vertices[y * stride + x] ??= worldToIso(x, y, snapshot.surfaceHeightAt(x, y), snapshot.rotation);
+      const drawCell = (graphics: PIXI.Graphics, x: number, y: number) => {
+        const a = point(x, y), b = point(x + 1, y), c = point(x + 1, y + 1), d = point(x, y + 1);
+        graphics.poly([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]);
       };
       if (snapshot.firstFairway && !snapshot.surveyMode) {
-        const { width } = snapshot.course;
         const bands = parcelShadeBands(map, width,
           new Set(estate.parcels.flatMap((parcel, i) => owned.has(parcel.id) ? [i] : [])));
-        // Shared surface vertices replace independently raised diamonds.
-        // The old diamonds left bright cracks at every change in height.
         for (let level = 1; level <= 6; level++) {
           for (let i = 0; i < bands.length; i++) {
             if (bands[i] !== level) continue;
-            const x = i % width, y = Math.floor(i / width);
-            const point = (u: number, v: number) =>
-              worldToIso(u, v, snapshot.surfaceHeightAt(u, v), snapshot.rotation);
-            const a = point(x, y), b = point(x + 1, y), c = point(x + 1, y + 1), d = point(x, y + 1);
-            fill.poly([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]);
+            drawCell(fill, i % width, Math.floor(i / width));
           }
           fill.fill({ color: 0x102920, alpha: level * .021 });
         }
-      } else for (let y = 0; y < snapshot.course.height; y++) for (let x = 0; x < snapshot.course.width; x++) {
-        const index = y * snapshot.course.width + x;
+      } else for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const index = y * width + x;
         const parcelIndex = map[index];
         const parcel = estate.parcels[parcelIndex];
         const selected = parcelIndex === selectedIndex && snapshot.surveyMode;
         if (!owned.has(parcel.id) || selected) {
           const style = selected ? selectedFill : unownedFill;
-          // Tile order matters where translucent diamonds overlap at different elevations.
           if (pendingFill && pendingFill !== style) fill.fill(pendingFill);
-          diamond(fill, x, y);
+          drawCell(fill, x, y);
           pendingFill = style;
         }
         if (snapshot.surveyMode) {
-          const differs = x === 0 || y === 0 || x === snapshot.course.width - 1 || y === snapshot.course.height - 1 || map[index - 1] !== parcelIndex || map[index + 1] !== parcelIndex || map[index - snapshot.course.width] !== parcelIndex || map[index + snapshot.course.width] !== parcelIndex;
+          const differs = x === 0 || y === 0 || x === width - 1 || y === height - 1 ||
+            map[index - 1] !== parcelIndex || map[index + 1] !== parcelIndex ||
+            map[index - width] !== parcelIndex || map[index + width] !== parcelIndex;
           if (differs) {
-            diamond(boundary, x, y);
+            drawCell(boundary, x, y);
             boundary.stroke({ width: selected ? 2.4 : 1.2, color: selected ? boundaryColor : owned.has(parcel.id) ? 0x75dc87 : 0xf4eee0, alpha: selected ? .95 : .58 });
           }
         }

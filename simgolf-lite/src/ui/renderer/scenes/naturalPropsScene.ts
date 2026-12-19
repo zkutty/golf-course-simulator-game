@@ -1,5 +1,5 @@
 import { nativePlantFloor } from "../../../game/render/nativePlantFloor";
-import { crownDetails, nativeCrownScale, understoryFrame } from "./nativeFoliage";
+import { crownDetails, importedCrownScale, nativeCrownScale, understoryFrame } from "./nativeFoliage";
 import { drawLowFoliage } from "./lowFoliage";
 import { indexGolferOcclusion } from "../../../game/render/golferOcclusion";
 import { edgeTreeScale } from "../../../game/render/parklandSightlines";
@@ -12,6 +12,7 @@ import {
 import type { Obstacle, Point, Terrain } from "../../../game/models/types";
 import {
   isCultivatedNaturalProp,
+  naturalPropScale,
   pickNaturalProp,
   shouldFadeTallProp,
   type NaturalPropFrame,
@@ -42,7 +43,7 @@ import { treeFloorBeds } from "../../../game/geometry/treeFootprint";
 import { fairwayTreeFloor } from "../../../game/render/fairwayTreeFloor";
 import { drawFairwayTreeDetail, drawStoneContact } from "./fairwayTreeDetail";
 import { woodlandFloorMesh } from "./woodlandFloorMesh";
-import { trunkAnchor } from "./plantingArt";
+import { importedPlantArt, trunkAnchor } from "./plantingArt";
 import { naturalFootLip } from "./propGround";
 import { firstFairwayPropScale } from "./firstFairwayProps";
 import { deriveGrovePresentation, groveBlossomTint, groveCrownTint, parklandGroveProp, woodlandSeason } from "../../../game/render/grovePresentation";
@@ -793,9 +794,13 @@ export function createNaturalPropsSceneSystem(
           ecologicalFit: semanticPlant?.ecologicalFit[getBiomeDefinition(course.theme).key] ?? "native",
           climate: seasonalClimate,
         });
+      const illustration = importedPlantArt(course.theme, obstacle);
       return {
         obstacle,
-        selected,
+        illustration,
+        selected: illustration
+          ? { variant: illustration, scale: naturalPropScale(illustration, snapshot.worldSeed, obstacle) }
+          : selected,
         seasonal,
         // First Fairway uses canopy scale for shadows and its own woodland floor.
         bed,
@@ -911,12 +916,12 @@ export function createNaturalPropsSceneSystem(
     }
     habitatMassDiagnostics = renderedDiagnostics;
 
-    for (const { obstacle, selected, seasonal, habitat, bed } of prepared) {
+    for (const { obstacle, illustration, selected, seasonal, habitat, bed } of prepared) {
       const key = `${obstacle.x},${obstacle.y}`;
       if (entries.has(key)) continue;
       const selectedHabitat = habitatKeys.has(key) ? habitat : null;
       const fallbackKey = `${obstacle.type}:${selected.variant.frame}`;
-      const atlasTexture = getAtlasTexture(
+      const atlasTexture = illustration ? null : getAtlasTexture(
         course.theme,
         snapshot.graphicsQuality,
         selected.variant.frame,
@@ -955,12 +960,13 @@ export function createNaturalPropsSceneSystem(
       const scale = firstFairway && obstacle.origin === "player"
         ? firstFairwayPropScale(obstacle.type)
         : grove?.trees.get(key) ?? (firstFairway ? firstFairwayPropScale(obstacle.type) : 1);
-      const visibleScale = firstFairway ? edgeTreeScale(obstacle, scale, snapshot.effectiveTiles, course.width)
+      const visibleScale = illustration ? importedCrownScale(illustration)
+        : firstFairway ? edgeTreeScale(obstacle, scale, snapshot.effectiveTiles, course.width)
         : scale * nativeCrownScale(selected.variant.frame);
       // Wind exposure varies tree heights within a grove. Use the planting
       // coordinates so changing the camera or editing a neighbour is stable.
       const form = ecologyHash(snapshot.worldSeed, obstacle.x, obstacle.y, 591);
-      const wild = nativePlant && obstacle.origin !== "player";
+      const wild = !illustration && nativePlant && obstacle.origin !== "player";
       const growth = wild && obstacle.type === "tree" ? .72 + (form % 36) / 100 : 1;
       const size = TILE_W * 0.72 * selected.scale * visibleScale * growth;
       // A small rounded rock or shrub meets the ground behind its front lip.
@@ -990,7 +996,7 @@ export function createNaturalPropsSceneSystem(
       const shadow = createGraphics();
       // Ground the visible foot of the sprite. The previous dim, tile-centered
       // mark floats a half tile above a bottom-anchored trunk or shrub.
-      const habitatShadowScale = firstFairway || nativePlant ? visibleScale : selectedHabitat ? 0.68 : 1;
+      const habitatShadowScale = illustration || firstFairway || nativePlant ? visibleScale : selectedHabitat ? 0.68 : 1;
       // Keep the offset canopy shadow inside the clipped root area on the cut.
       const shadowScale = Math.min(bed ? 1.25 : Infinity,
         growth * selected.scale * habitatShadowScale * (seasonal?.shadowScale ?? 1));

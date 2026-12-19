@@ -103,3 +103,32 @@ The worker shares walking routes between players and returns the original walk t
 The renderer now updates nearby relief vertices and retains matching terrain buffers. The editor skips hidden route scoring while watching. In the earlier 7-iron test, the previous build measured 119 / 99 ms for snack bar placement / removal and 137 / 113 ms for the 34-object group. Two fresh loads of the revised build measured 121–154 / 102–120 ms for the snack bar and 150–189 / 112–152 ms for the group. These tests show no consistent improvement in total frame time. Ground crops after removal, a camera round trip and a graphics quality switch still matched the originals pixel for pixel for a snack bar on rough and an oak on both rough and fairway.
 
 The next profiling target is the full building redraw, including the time between dispatch and the first visible frame. Test with and without an active watched shot. Keep the time to publish new routes separate from the longest frame. This pass leaves shot speed, fees and construction rules unchanged.
+
+## Links and Desert on the busy 18 · 18 December 2026
+
+Compared with `eb3d95a4` in local Chromium. Restore Stone Meadows at the same departure with 28 active golfers and the themed planting around the entrance. Use Design, High graphics, 1× speed and a fixed camera at (128, 105), zoom 1.28. Plant a tree at (126, 107), place a snack bar at (126, 108), plant a block of 24 trees and bushes from (124, 108), then place 24 plants from (123, 101) with the snack bar. Remove each set before the next one. The burst of actions for a set runs in one browser task. Check the object counts and wait for actual game time to advance between trials. Both runs ended with 36 golfers. Video recording was off.
+
+Each pair below gives **placement / removal**. Peak Pixi intervals include the frame spanning dispatch and the next 1.2 seconds. Frame rates cover the same windows. These are single observations under local load.
+
+| Theme and action | Earlier peak ms | Revised peak ms | Revised mean fps |
+| --- | ---: | ---: | ---: |
+| Links tree | 416 / 398 | 167 / 150 | 51.8 / 53.0 |
+| Links snack bar | 480 / 448 | 304 / 240 | 40.7 / 45.4 |
+| Links 24 plants | 399 / 393 | 127 / 133 | 54.6 / 54.0 |
+| Links mixed 25 | 510 / 521 | 271 / 275 | 42.2 / 42.5 |
+| Desert tree | 411 / 412 | 187 / 151 | 49.8 / 52.8 |
+| Desert snack bar | 540 / 525 | 304 / 252 | 39.3 / 44.5 |
+| Desert 24 plants | 430 / 399 | 137 / 119 | 53.5 / 54.1 |
+| Desert mixed 25 | 476 / 472 | 217 / 233 | 46.4 / 45.5 |
+
+A separate CPU profile attributed roughly 310–330 ms per Links edit to habitat composition. The earlier implementation flood-filled each patch again for every possible anchor. The revised planner visits each patch once, looks up eligible species per role and cut, and stops planning after the display cap. Every grove still competes for the nearest eligible tile. Regression cases compare the full placement sequence against the earlier output on both themes at Medium and High.
+
+### When the clock stops
+
+The 1× indicator can stay lit while the game waits for replacement routes. For each edit we separately recorded the operating minute, edit worker state, completed planning epochs and golfer sprite changes. A worker job now shares identical ordered course views and prepared penalty rules for a single tee and pin setup. An isolated 28-player replay produced identical serialized plans and 1,369 walking cache entries before and after. Player histories, wallets, arrival rules and save formats are unchanged.
+
+For edits requiring replacements, first clock progress took 2.61–4.02 s before and 2.94–3.84 s after. Links was slower on several trials. This remains a visible pause. Repeating the sequence on Links every 1.4 s superseded six planning jobs and held the clock continuously for 10.05 s, previously 10.88 s. The revised jobs finished 13–16 players before cancellation, previously 5–8. Only the final complete group of plans took effect. Beyond the initial measurement window a simulation tick also stalled for 528 ms on Links and 411 ms on Desert during mixed placement.
+
+For a location check, repeat the sequence on Links 40 tiles west and 35 north. Tree and 24-plant edits here caused zero planning waits on either build. All placement and removal counts matched. The snack bar and mixed set could still intersect planned walks, so distance from a tee alone cannot determine which edits are safe to skip.
+
+The next performance work should isolate the late simulation tick, reuse unaffected route work across rapid edits, and reduce the cost of building redraws. Keep stale geometry, partial parties, duplicated fees and replayed strokes out of the live state. Include a rapid sequence, a save during planning, and a watched shot in the next acceptance run.

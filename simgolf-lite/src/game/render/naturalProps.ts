@@ -183,6 +183,12 @@ function hash(seed: number, obstacle: Obstacle, salt = 0): number {
   return (value ^ (value >>> 13)) >>> 0;
 }
 
+/** Use the same seeded size for a species illustration and its placement preview. */
+export function naturalPropScale(variant: NaturalPropVariant, seed: number, obstacle: Obstacle) {
+  const t = hash(seed, obstacle, 0x51a1e) / 0x100000000;
+  return variant.scaleRange[0] + (variant.scaleRange[1] - variant.scaleRange[0]) * t;
+}
+
 export interface NaturalPropContext {
   theme?: LandTheme;
   runSeed: number;
@@ -223,9 +229,7 @@ export function pickNaturalProp(context: NaturalPropContext): { variant: Natural
     if (target < candidate.weight) { picked = candidate.variant; break; }
     target -= candidate.weight;
   }
-  const scaleT = hash(context.runSeed, context.obstacle, 0x51a1e) / 0x100000000;
-  const scale = picked.scaleRange[0] + (picked.scaleRange[1] - picked.scaleRange[0]) * scaleT;
-  return { variant: picked, scale };
+  return { variant: picked, scale: naturalPropScale(picked, context.runSeed, context.obstacle) };
 }
 
 export function missingNaturalPropFrames(hasFrame: (frame: NaturalPropFrame) => boolean): NaturalPropFrame[] {

@@ -1,5 +1,7 @@
 import type { Graphics } from "pixi.js";
-import type { Decoration, LandTheme, Point } from "../../../game/models/types";
+import { isPlantId, plantDefinition } from "../../../game/models/plantRegistry";
+import { NATURAL_PROP_REGISTRY, type NaturalPropVariant } from "../../../game/render/naturalProps";
+import type { Decoration, LandTheme, Obstacle, Point } from "../../../game/models/types";
 import type { AtlasFrame } from "../../../render/atlas";
 
 // The painted foot can be far from the centre of a wind-shaped crown.
@@ -20,8 +22,33 @@ const roots: Partial<Record<AtlasFrame, readonly [number, number]>> = {
 export const trunkAnchor = (frame: AtlasFrame) => roots[frame];
 
 type Choice = Pick<Decoration, "kind" | "plantId">;
-/** Generic or unrecorded ornaments keep their fountain. Named tree forms
- * use only the active course's atlas, including on imported layouts. */
+const illustratedSpecies = new Map<string, NaturalPropVariant>(
+  Object.values(NATURAL_PROP_REGISTRY).flatMap(({ tree, bush }) =>
+    [...tree, ...bush].map(variant => [variant.frame, variant] as const)),
+);
+
+/** Painted locally without loading the species' home atlas. Leave generic,
+ * malformed and generated props on the normal course selection path. */
+export function importedPlantArt(
+  theme: LandTheme = "parkland",
+  item: Pick<Obstacle, "type" | "plantId" | "origin"> | (Choice & Pick<Decoration, "origin">),
+) {
+  if (item.origin === "natural" || !isPlantId(item.plantId)) return;
+  let frame: string | undefined;
+  if ("type" in item) {
+    const plant = plantDefinition(item.plantId);
+    if (plant.semantics.kind !== "obstacle" || plant.semantics.obstacleType !== item.type) return;
+    frame = plant.nativeVisualFrame;
+  } else if (item.kind === "ornamental_feature") {
+    if (item.plantId === "parkland-specimen-tree") frame = "parkland_tree_dogwood";
+    if (item.plantId === "links-windbreak") frame = "links_tree_wind_pine";
+    if (item.plantId === "desert-sculptural-cactus") frame = "desert_tree_saguaro";
+  }
+  if (frame && !frame.startsWith(theme + "_")) return illustratedSpecies.get(frame);
+}
+
+/** Native atlas artwork and same-course fallback if painting is unavailable.
+ * Generic or unrecorded ornaments keep their fountain. */
 export function specimenFrame(item: Choice, theme: LandTheme = "parkland"): AtlasFrame | undefined {
   if (item.kind !== "ornamental_feature") return;
   if (item.plantId === "parkland-specimen-tree")

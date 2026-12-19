@@ -3,11 +3,14 @@ import { expect, it } from "vitest";
 import { createEstate } from "../../../game/estate/estate";
 import { DEFAULT_COURSE } from "../../../game/models/defaults";
 import type { Terrain } from "../../../game/models/types";
-import { TILE_H, TILE_W, worldToIso } from "../../../game/render/iso";
+import { ISO_ROTATIONS, worldToIso } from "../../../game/render/iso";
+import { buildVisualHeightfield, sampleVisualHeight } from "../../../game/render/landscapeGeometry";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import { createEstateSurveySceneSystem, parcelShadeBands } from "./estateSurveyScene";
 
-it.each([false, true])("preserves the ordered translucent diamonds with survey mode %s", (surveyMode) => {
+const views = ISO_ROTATIONS.flatMap(rotation => [false, true].map(surveyMode => ({ rotation, surveyMode })));
+
+it.each(views)("shares parcel corners at $rotation degrees with survey mode $surveyMode", ({ rotation, surveyMode }) => {
   const width = 4;
   const course = {
     ...DEFAULT_COURSE,
@@ -22,9 +25,17 @@ it.each([false, true])("preserves the ordered translucent diamonds with survey m
   course.estate = { ...estate, parcels, ownedParcelIds: ["selected", "owned"], parcelMapRle: "0:2,1:1,2:1,1:1,0:2,2:1" };
   const layer = new Container();
   const scene = createEstateSurveySceneSystem(layer);
-  const rotation = 90;
+  const field = buildVisualHeightfield(course);
+  const surfaceHeightAt = (x: number, y: number) => sampleVisualHeight(field, x, y);
+  const projectedCell = (index: number) => {
+    const x = index % width, y = Math.floor(index / width);
+    return [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]].flatMap(([u, v]) => {
+      const point = worldToIso(u, v, surfaceHeightAt(u, v), rotation);
+      return [point.x, point.y];
+    });
+  };
   try {
-    scene.render!({ course, rotation, surveyMode, selectedParcelId: "selected", colorVision: "tritanopia" } as RenderSnapshot);
+    scene.render!({ course, rotation, surfaceHeightAt, surveyMode, selectedParcelId: "selected", colorVision: "tritanopia" } as RenderSnapshot);
     const fill = layer.children[0] as Graphics;
     const instructions = fill.context.instructions.filter((instruction) => instruction.action === "fill");
     const drawn = instructions.flatMap(({ data }) => {
@@ -37,16 +48,22 @@ it.each([false, true])("preserves the ordered translucent diamonds with survey m
     });
     const paintedIndices = surveyMode ? [0, 1, 2, 4, 5, 6] : [0, 1, 5, 6];
     const expected = paintedIndices.map((index) => {
-      const { x, y } = worldToIso(index % width + .5, Math.floor(index / width), course.elevations[index], rotation);
       const selected = index === 2 || index === 4;
       return {
-        points: [x, y, x + TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x - TILE_W / 2, y + TILE_H / 2],
+        points: projectedCell(index),
         color: selected ? 0xff4f8b : 0x111820,
         alpha: selected ? .2 : surveyMode ? .08 : .22,
       };
     });
     expect(drawn).toEqual(expected);
     expect(instructions).toHaveLength(surveyMode ? 3 : 1);
+    const boundary = layer.children[1] as Graphics;
+    const outlines = boundary.context.instructions.flatMap(({ action, data }) =>
+      action === "stroke" && "path" in data
+        ? data.path.shapePath.shapePrimitives.map(({ shape }) => (shape as Polygon).points)
+        : []);
+    // Every tile in the two-row fixture touches the estate perimeter.
+    expect(outlines).toEqual(surveyMode ? course.tiles.map((_, i) => projectedCell(i)) : []);
   } finally {
     scene.dispose!();
     layer.destroy();

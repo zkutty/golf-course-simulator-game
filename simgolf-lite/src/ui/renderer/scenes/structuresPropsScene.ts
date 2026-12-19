@@ -3,7 +3,7 @@ import { plantedDecor, plantingTextures } from "./plantedDecor";
 import type { BedArt } from "../../../game/render/flowerBedArt";
 import { decorationLift, propGround } from "./propGround";
 import { buildingArtPosition, drawBuildingFooting } from "./buildingFooting";
-import { drawCactus, importedCactus, specimenFrame, trunkAnchor } from "./plantingArt";
+import { drawCactus, importedCactus, importedPlantArt, specimenFrame, trunkAnchor } from "./plantingArt";
 import { drawCrossing } from "./timberCrossing";
 import * as PIXI from "pixi.js";
 import { getBiomeDefinition } from "../../../game/models/biomes";
@@ -210,7 +210,9 @@ export function createStructuresPropsSceneSystem(
           snapshot.rotation,
         );
         const centre = {x:placement.position.x, y:placement.position.y - TILE_H/2};
-        if (importedCactus(decoration, theme)) {
+        const imported = importedPlantArt(theme, decoration);
+        const painted = imported && foliage.get(imported.frame);
+        if (!painted && importedCactus(decoration, theme)) {
           const cactus = createGraphics(), shade = createGraphics();
           entries.push({sprite:cactus, shadow:shade, foundation:null});
           drawCactus(cactus, centre, decoration.rotation % 2 === 1);
@@ -224,8 +226,8 @@ export function createStructuresPropsSceneSystem(
           continue;
         }
         const art = planting?.art;
-        const specimen = specimenFrame(decoration, theme);
-        const texture = (art && textures.get(art))
+        const specimen = painted ? imported.frame : specimenFrame(decoration, theme);
+        const texture = painted ?? (art && textures.get(art))
           ?? getAtlasTexture(course.theme, snapshot.graphicsQuality, specimen ?? visual.frame as AtlasFrame)
           ?? (specimen && foliage.get(specimen));
         if (!texture) continue;

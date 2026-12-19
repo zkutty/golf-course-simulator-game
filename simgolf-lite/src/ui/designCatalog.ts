@@ -1,5 +1,5 @@
 import { flowerBedArt, type BedArt } from "../game/render/flowerBedArt";
-import { specimenFrame } from "./renderer/scenes/plantingArt";
+import { importedPlantArt, specimenFrame } from "./renderer/scenes/plantingArt";
 import { TERRAIN_PALETTES, terrainPattern } from "../accessibility/terrainPalettes";
 import type { ColorVisionMode } from "../game/onboarding/profile";
 import type { ResolvedGraphicsQuality } from "../game/render/graphicsQuality";
@@ -88,6 +88,7 @@ export interface DesignCatalogItem {
   previewAlpha: number;
   previewSeasonalVariant: string;
   plantingArt?: BedArt;
+  illustrationFrame?: string;
   pattern: ReturnType<typeof terrainPattern>;
   ecologicalFit?: PlantEcologicalFit;
   buildPrice: number;
@@ -487,6 +488,9 @@ function plantItems(input: ResolvedDesignCatalogInput): DesignCatalogItem[] {
       decorationKind,
       visualKind: "prop",
       atlasFrame: visual.frame,
+      illustrationFrame: importedPlantArt(theme, plant.semantics.kind === "obstacle"
+        ? { type: plant.semantics.obstacleType, plantId }
+        : { kind: plant.semantics.decorationKind, plantId })?.frame,
       fallbackColor: multiplyColor(visual.color, presentation.tint),
       fallbackIcon: visual.icon,
       plantingArt,
@@ -608,6 +612,7 @@ function decorItems(input: ResolvedDesignCatalogInput): DesignCatalogItem[] {
       decorationKind: kind,
       visualKind: "prop",
       plantingArt,
+      illustrationFrame: importedPlantArt(theme, decoration)?.frame,
       atlasFrame: specimenFrame(decoration, theme) ?? decorationVisual(decoration, theme).frame,
       fallbackColor: plantPresentation
         ? multiplyColor(baseFallbackColor, plantPresentation.tint)

@@ -12,6 +12,7 @@ import { createGolferCapabilities, stableGolferSeed } from "./capabilities";
 import { economicPressureForWorld, getEconomicPressure } from "../balance/experience";
 import { buildGolferRound, entryPoint, planFromHole, type BuiltRound } from "./golfer";
 import { buildStrategicGolferRound } from "./m47Round";
+import type { ControlledRoundSnapshotV2 } from "../rules/roundSnapshot";
 import { advanceGolfer } from "./golfer";
 import { planEstateDay } from "./spawn";
 import { createPathWalkingRouter as makeRouter } from "../paths/pathMovementAdapter";
@@ -1119,17 +1120,33 @@ export interface EditedRound {
   round?: BuiltRound;
 }
 
-export function planEditedRound(state: EditState, course: Course, g: EditPlayer): EditedRound {
-  const routing = g.holeIds?.length ? courseForHoleIds(course, g.holeIds, g.courseId) : course;
-  const startHole = nthValidHoleIndex(routing, g.scoredHoles);
-  return startHole < 0 ? { startHole } : { startHole, round: buildEditedRound(state, routing, g, startHole, entryPoint(course)) };
+/** One immutable worker job. Reuse the routing identity for the hole
+ * scorer and round setup, without retaining it across edits or saves. */
+export function createEditedRoundPlanner(state: EditState, course: Course) {
+  const routes = new Map<string, Course>();
+  const rules = new WeakMap<Course, ControlledRoundSnapshotV2>();
+  const exit = entryPoint(course);
+  return (g: EditPlayer): EditedRound => {
+    let routing = course;
+    if (g.holeIds?.length) {
+      const key = JSON.stringify([g.courseId, g.holeIds]);
+      routing = routes.get(key) ?? courseForHoleIds(course, g.holeIds, g.courseId);
+      routes.set(key, routing);
+    }
+    const startHole = nthValidHoleIndex(routing, g.scoredHoles);
+    return startHole < 0 ? { startHole } : { startHole, round: buildEditedRound(state, routing, g, startHole, exit, rules) };
+  };
 }
 
-function buildEditedRound(state: EditState, routing: Course, g: EditPlayer, startHole: number, exit: Point): BuiltRound {
+function buildEditedRound(
+  state: EditState, routing: Course, g: EditPlayer, startHole: number, exit: Point,
+  editRules?: WeakMap<Course, ControlledRoundSnapshotV2>,
+): BuiltRound {
   const rng = mulberry32(state.seed + g.id * 911 + state.reconcileEpoch * 17);
   const from: Point = { x: g.pos.x, y: g.pos.y };
   const replanned = g.capabilities
     ? buildStrategicGolferRound({
+        editRules,
         allowPublicGimme: !g.tournamentId && !g.tournamentEntrantId && !state.tournament,
         course: routing,
         entry: from,

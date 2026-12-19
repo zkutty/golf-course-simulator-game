@@ -1341,7 +1341,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     openingPreview: [props.openingMarker, props.openingTargets, rotation, surfaceHeightAt, atlasRevision, props.reducedMotion, props.graphicsQuality],
     estateSurvey: [
       props.firstFairway,
-      course.elevations,
+      surfaceHeightAt,
       course.estate,
       course.height,
       course.width,
@@ -3927,6 +3927,22 @@ export function PixiStage(requestedProps: PixiStageProps) {
           }
         }
       }
+    }
+
+    // Use the actual cuts, never the rough backing beneath a path. One
+    // scene-owned atlas per bearing survives terrain edits and camera moves.
+    const grassTheme = course.theme;
+    if ((grassTheme === "desert" || grassTheme === "links") && props.colorVision === "standard" && !props.terrainPatterns) {
+      const grass = composableRuntime!.standingGrass(effectiveTiles, course.width, heightfield, rotation, grassTheme, () => {
+        const key = `blades:${grassTheme}:${rotation}`;
+        let texture = terrainScene.landscapeMaterialTextures.get(key);
+        if (!texture) {
+          texture = terrainScene.ownGeneratedTexture(composableRuntime!.createBladeTexture(rotation, grassTheme));
+          terrainScene.landscapeMaterialTextures.set(key, texture);
+        }
+        return texture;
+      });
+      if (grass) layer.addChild(grass);
     }
 
     // Light the continuous turf backing below each organic pond. A square

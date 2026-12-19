@@ -1,6 +1,7 @@
 import { Texture } from "pixi.js";
 import type { LandTheme } from "../../../game/models/types";
-import type { NaturalPropFrame } from "../../../game/render/naturalProps";
+import { firstFairwayPropScale } from "./firstFairwayProps";
+import type { NaturalPropFrame, NaturalPropVariant } from "../../../game/render/naturalProps";
 import type { HabitatCompositionRole } from "../../../game/render/habitatComposition";
 import { drawLowFoliage } from "./lowFoliage";
 
@@ -17,6 +18,11 @@ const crowns: Partial<Record<NaturalPropFrame, number>> = {
   desert_bush_creosote: 1.43, desert_bush_prickly_pear: 1.32, desert_bush_dry_grass: 1.37,
 };
 export const nativeCrownScale = (frame: string) => crowns[frame as NaturalPropFrame] ?? 1;
+
+export function importedCrownScale(variant: NaturalPropVariant) {
+  return variant.frame.startsWith("parkland_")
+    ? firstFairwayPropScale(variant.obstacleType) : nativeCrownScale(variant.frame);
+}
 
 const links = {
   woodland_floor: ["dune_grass","heather","salt_shrub"],

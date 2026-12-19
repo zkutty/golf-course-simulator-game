@@ -220,8 +220,7 @@ function applyPreviewTreatment(
 /** Reuse the seasonal planted art and cold-start silhouettes in the palette.
  * Keep the source aspect ratio inside the fixed card, even for tall cacti. */
 function drawPlantSwatch(canvas: HTMLCanvasElement, item: DesignCatalogItem, hasTexture: boolean) {
-  const cactus = item.plantId === "desert-sculptural-cactus" && item.atlasFrame !== "desert_tree_saguaro";
-  if (!item.plantingArt && !cactus && (!item.plantId || hasTexture)) return false;
+  if (!item.plantingArt && !item.illustrationFrame && (!item.plantId || hasTexture)) return false;
   const image = document.createElement("canvas");
   if (item.plantingArt) {
     image.width = 128;
@@ -230,7 +229,7 @@ function drawPlantSwatch(canvas: HTMLCanvasElement, item: DesignCatalogItem, has
     if (!ctx) return false;
     ctx.scale(2,2);
     drawFlowerBed(ctx,item.plantingArt);
-  } else if (!drawLowFoliage(image,cactus ? "desert_tree_saguaro" : item.atlasFrame)) return false;
+  } else if (!drawLowFoliage(image,item.illustrationFrame ?? item.atlasFrame)) return false;
   const target = canvas.getContext("2d", { willReadFrequently:true });
   if (!target) return false;
   const scale = Math.min(canvas.width/image.width,canvas.height/image.height);
