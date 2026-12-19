@@ -31,6 +31,18 @@ vi.mock("../live/golferNeeds", async (importOriginal) => ({
   noticeNeeds: () => undefined,
 }));
 
+// Retain the released walk schedule and its rounded cache authority for
+// this replay. The modern certificate uses individual pace and live routing.
+vi.mock("../live/walkingStyle", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../live/walkingStyle")>(),
+  timeWalkingLegs: () => undefined,
+}));
+
+vi.mock("../paths/pathMovementAdapter", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../paths/pathMovementAdapter")>();
+  return { ...actual, createLiveWalkingRouter: actual.createPathWalkingRouter };
+});
+
 const RELAXED_HIDDEN = new Set(["localized-turf", "irrigation", "drainage", "resort", "mobility"]);
 const CLASSIC_HIDDEN = new Set(["localized-turf", "irrigation", "drainage", "pace", "mobility", "community"]);
 

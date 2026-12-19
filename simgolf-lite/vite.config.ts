@@ -118,6 +118,10 @@ export default defineConfig({
           // Cache the shared English dictionary independently of simulation
           // releases. It remains part of the measured critical transfer.
           if (id.endsWith("/src/i18n/catalog.ts") || id.endsWith("/src/i18n/generatedCatalog.ts")) return "messages";
+          // The public planner, Player Pro and save validation share one set
+          // of physical rulings and retained motion. Cache those rules across
+          // UI changes and include them in the initial transfer audit.
+          if (id.includes("/src/game/rules/")) return "shot-rules";
           // Engineered multi-tile site planning is shared by setup, reducer,
           // save, and deferred rendering. Keep that stable contract in one
           // cacheable chunk instead of regressing the delivery-budgeted entry.

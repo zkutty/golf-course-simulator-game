@@ -404,7 +404,7 @@
     width: max-content;
   }
 
-  .cc-main:has(.cc-design-dock[data-collapsed="false"]) .cc-live-controls {
+  .cc-app:not(.cc-watch-mode) .cc-main:has(.cc-design-dock[data-collapsed="false"]) .cc-live-controls {
     visibility: hidden;
     pointer-events: none;
   }
@@ -909,7 +909,7 @@
     left: 8px;
     width: auto;
   }
-  .cc-main:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-controls {
+  .cc-app:not(.cc-watch-mode) .cc-main:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-controls {
     visibility: visible;
     pointer-events: auto;
   }
@@ -949,7 +949,7 @@
 /* A tablet has a short course pane above the dock host. Keep operating
    commands on one row there, with figures available through the overview. */
 @media (max-width: 980px) {
-  .cc-main:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-controls {
+  .cc-app:not(.cc-watch-mode) .cc-main:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-controls {
     box-sizing: border-box;
     width: calc(100% - 24px);
     max-width: none !important;
@@ -961,6 +961,6 @@
     overflow-y: hidden;
     scrollbar-width: thin;
   }
-  .cc-main:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-controls > * { flex: none; }
-  .cc-main:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-totals { display: none !important; }
+  .cc-app:not(.cc-watch-mode) .cc-main:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-controls > * { flex: none; }
+  .cc-app:not(.cc-watch-mode) .cc-main:has(.cc-design-dock[data-studio="true"][data-collapsed="false"]) .cc-live-totals { display: none !important; }
 }

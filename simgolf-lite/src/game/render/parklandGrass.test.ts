@@ -84,7 +84,7 @@ describe("Parkland grass finishes", () => {
       expect(Math.max(Math.abs(x - 4.5), Math.abs(y - 4.5))).toBeGreaterThan(1);
       if (y > 4 && y < 5) expect(x).toBeLessThanOrEqual(6);
     }
-    expect(parklandGreenCollar(components, visible, 9, 9, p => p, false).indices.length).toBe(0);
+    expect(parklandGreenCollar(components, visible, 9, 9, p => p, false)).toEqual(apron);
     visible[40] = "sand";
     expect(parklandGreenCollar(components, visible, 9, 9, p => p, true).indices.length).toBe(0);
   });

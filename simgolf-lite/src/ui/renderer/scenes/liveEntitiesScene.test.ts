@@ -487,6 +487,32 @@ describe("live golfer, ball, emote, and transient scene ownership", () => {
     expect(mobility).toHaveBeenCalledOnce();
   });
 
+  it("names an ambiguous resting lie only for the followed golfer and leaves flight and unambiguous turf clear", () => {
+    const scene = fixture();
+    const tiles = [...DEFAULT_COURSE.tiles];
+    for (const x of [3, 4, 5]) tiles[6 * DEFAULT_COURSE.width + x] = x === 4 ? "green" : "rough";
+    scene.system.create!(snapshot(1, { effectiveTiles: tiles }));
+    const input = { nowMs: 1000, animationsEnabled: true, selectedGolferId: 3, followSelected: true,
+      cullBounds: unbounded, worldPointToScreen: (x: number, y: number) => ({ x: 100 * x, y: 100 * y }),
+      followCamera: vi.fn(), startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() };
+    const ball = (x: number) => golfer(3, { ballX: x, ballY: 6.03 });
+    const tickBall = (g: GolferRenderData, selectedGolferId = 3) =>
+      scene.system.tickEntities({ ...input, selectedGolferId, golfers: [g] });
+    const labels = () => scene.screenOverlay.children.filter(child => child.label === "watched-green-edge-lie");
+    tickBall(ball(4.94), 4);
+    tickBall({ ...ball(4.94), segKind: "flight", segT: .9 });
+    expect(labels()).toHaveLength(0);
+    tickBall(ball(4.94));
+    expect(labels()[0]).toMatchObject({ text: "Green", visible: true, position: { x: 544, y: 662 } });
+    tickBall(ball(3.94));
+    expect(labels()).toHaveLength(1);
+    expect(labels()[0]).toMatchObject({ text: "Rough", visible: true });
+    tickBall(ball(4.1));
+    expect(labels()[0].visible).toBe(false);
+    scene.system.destroy!();
+    expect(labels()).toHaveLength(0);
+  });
+
   it("frames a paid walk only in Follow and captions its confirmed payment once", () => {
     const scene = fixture();
     scene.system.create!(snapshot());

@@ -1,3 +1,4 @@
+import { manualPower, selectIllustratedShot } from "./player-shot-controls";
 import { writeFileSync } from "node:fs";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { PNG } from "pngjs";
@@ -225,8 +226,8 @@ async function setup(page: Page, scenario: "obstacle" | "water" | "slopes", rota
 }
 async function commit(page: Page, club: string, target: { x: number; y: number }, firstProgress: number, requireWaterAim = false, power = 25) {
   await page.getByTestId("player-shot-club").selectOption(club);
-  await page.getByTestId("player-shot-style").selectOption("straight_run");
-  await page.getByTestId("player-shot-power").focus();
+  await selectIllustratedShot(page, "straight_run");
+  await (await manualPower(page)).focus();
   await page.keyboard.press("Home");
   for (let value = 25; value < power; value++) await page.keyboard.press("ArrowRight");
   await expect(page.getByTestId("player-shot-power")).toHaveValue(String(power));

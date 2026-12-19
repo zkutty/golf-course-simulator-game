@@ -796,13 +796,17 @@ function fairwayFinishTexture(role: "mowing" | "collar" | "meadow" | "green-coll
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const [red, green, blue, alpha] = role === "mowing"
       ? parklandMowingBandsPixel((x + 0.5) / width, standardColorVision, y / (height - 1))
-      : role === "green-collar" ? parklandGreenCollarPixel(x / (width - 1), standardColorVision)
+      : role === "green-collar" ? parklandGreenCollarPixel(x / (width - 1), standardColorVision, y / (height - 1))
       : role === "meadow" ? meadowEdgePixel(x / (width - 1))
         : parklandCollarPixel(x / (width - 1), y / (height - 1), standardColorVision);
     resource.set([Math.round(red * alpha / 255), Math.round(green * alpha / 255), Math.round(blue * alpha / 255), alpha], (y * width + x) * 4);
   }
   const source = new PIXI.BufferImageSource({ resource, width, height, format: "rgba8unorm", alphaMode: "premultiplied-alpha" });
   source.style.scaleMode = "linear";
+  if (role === "green-collar") {
+    source.style.addressModeU = "clamp-to-edge";
+    source.style.addressModeV = "repeat";
+  }
   if (role === "mowing") {
     source.style.addressModeU = "repeat";
     // Width selects the vertical profile; it must never wrap to broad-cut

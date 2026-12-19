@@ -119,6 +119,7 @@ export interface OverlayTickInput {
   readonly decorationRotation?: DecorationRotation;
   readonly decorationSpan?: number;
   readonly playerShotPlayback?: PlayerShotPlaybackFrame | null;
+  readonly previewZoom?: number;
   readonly playerShotPreview?: PlayerShotPreview | null;
 }
 
@@ -162,6 +163,16 @@ export interface PerfHudFrameDiagnostics {
   readonly objects: number;
 }
 
+/** Frozen-surface iso coordinates shared by the guide and its screen readout. */
+export interface PlayerShotLandingProjection {
+  landing: Point;
+  from: Point;
+  rollEnd: Point | null;
+  flight: readonly Point[];
+  groundFlight: readonly Point[];
+  groundPath: readonly Point[];
+}
+
 export interface OverlaysDiagnosticsSceneSystem extends RenderSceneSystem {
   readonly id: "overlaysDiagnostics";
   invalidate(): void;
@@ -174,6 +185,7 @@ export interface OverlaysDiagnosticsSceneSystem extends RenderSceneSystem {
   practiceBounds(): readonly Box[];
   tendedHoleId(): string | undefined;
   playerShotPlayback(): PlayerShotRenderDiagnostics | null;
+  playerShotLanding(): PlayerShotLandingProjection | null;
 }
 
 export interface OverlaysDiagnosticsLayers {
@@ -209,6 +221,8 @@ export function createOverlaysDiagnosticsSceneSystem(
     ?? ((diagnostics) => { (window as unknown as { __ccPerf?: object }).__ccPerf = diagnostics; });
 
   let playerShotOverlay: PIXI.Container | null = null;
+  let playerAimGuide: PIXI.Graphics | null = null;
+  let landingProjection: PlayerShotLandingProjection | null = null;
   let authority: RenderSnapshot | null = null;
   let frozenCourse: PlayerRoundCourseSnapshot | null = null;
   let frozenHeightAt: ((point: Point) => number) | null = null;
@@ -229,6 +243,7 @@ export function createOverlaysDiagnosticsSceneSystem(
   let speech: PIXI.Text | undefined;
   let waiting: GolferDisplay | undefined;
   let lastExpected: PlayerShotPreview | null | undefined;
+  let lastPreviewScale = 1;
   let lastExpectedRotation: IsoRotation | null = null;
   let playerDiagnostics: PlayerShotRenderDiagnostics | null = null;
   let treeReviewScene: ReturnType<typeof createTreeReviewScene> | undefined;
@@ -253,11 +268,14 @@ export function createOverlaysDiagnosticsSceneSystem(
     playerShotOverlay?.parent?.removeChild(playerShotOverlay);
     destroySceneSubtree(playerShotOverlay);
     playerShotOverlay = null;
+    playerAimGuide = null;
   };
 
   let restingPair: ReturnType<typeof waitingFairwayPair>;
   const renderPlayerShot = (snapshot: RenderSnapshot) => {
     authority = snapshot;
+    lastExpected = undefined;
+    landingProjection = null;
     clearPlayerShot();
     const round = snapshot.playerRound;
     restingPair = round?.practicePartner?.status === "waiting" ? waitingFairwayPair(round) : undefined;
@@ -321,9 +339,14 @@ export function createOverlaysDiagnosticsSceneSystem(
     if (snapshot.playerShotAim && round.phase === "awaiting_shot") {
       const aimElevation = snapshot.surfaceHeightAt(snapshot.playerShotAim.x + 0.5, snapshot.playerShotAim.y + 0.5);
       const aim = worldToIso(snapshot.playerShotAim.x + 0.5, snapshot.playerShotAim.y + 0.5, aimElevation, snapshot.rotation);
-      graphics.moveTo(playableBall.x, playableBall.y - 7);
-      graphics.lineTo(aim.x, aim.y - 5);
-      graphics.stroke({ width: 2.2, color: 0xffe27a, alpha: 0.9 });
+      // Keep the straight aim reference independent of the target marker so a
+      // blocked expected path can stop at contact without a phantom continuation.
+      playerAimGuide = createGraphics();
+      playerAimGuide.label = "player-pro-aim-reference";
+      playerAimGuide.moveTo(playableBall.x, playableBall.y - 7);
+      playerAimGuide.lineTo(aim.x, aim.y - 5);
+      playerAimGuide.stroke({ width: 2.2, color: 0xffe27a, alpha: 0.9 });
+      next.addChild(playerAimGuide);
       graphics.ellipse(aim.x, aim.y - 5, TILE_W * 1.4, TILE_H * 1.1);
       graphics.fill({ color: 0xffd25b, alpha: 0.13 });
       graphics.stroke({ width: 2, color: 0x6f4e16, alpha: 0.9 });
@@ -503,41 +526,104 @@ export function createOverlaysDiagnosticsSceneSystem(
     const strokeIndex = frame?.strokeIndex ?? 0;
     const motion = strokeIndex ? pending?.greenPutting?.strokes?.[strokeIndex - 1] : pending?.sharedOutcome?.motion;
     const active = pending && frame?.shotId === pending.id && isValidRetainedShotMotionV1(motion);
-    const expected = !input.practice?.following && round?.phase === "awaiting_shot" ? input.playerShotPreview : null;
+    const expected = !input.practice?.following && round?.phase === "awaiting_shot" && input.playerShotPreview?.available
+      ? input.playerShotPreview : null;
+    if (playerAimGuide) playerAimGuide.visible = !input.practice?.following && expected?.expectedFlight?.blockedAt == null;
     const physicalHeightAt = (point: Point) => frozenHeightAt?.(point) ?? input.surfaceHeightAt(point.x + .5, point.y + .5);
     if (!active && !restingPair && !expected?.expectedFlight && !movingOverlay) return;
     ensurePlayerMotionDisplays();
-    if (expectedOverlay && (expected !== lastExpected || input.rotation !== lastExpectedRotation)) {
+    // Keep the aiming guide legible at course-fit zoom without growing its
+    // markers over the ball when the player zooms in. Quantize while panning.
+    const scale = Math.max(.65, Math.min(4, Math.round(10 / (input.previewZoom || 1)) / 10));
+    if (expectedOverlay && (expected !== lastExpected || input.rotation !== lastExpectedRotation || (expected && scale !== lastPreviewScale))) {
+      lastPreviewScale = scale;
       lastExpected = expected; lastExpectedRotation = input.rotation;
       expectedOverlay.clear();
+      landingProjection = null;
       const path = expected?.expectedFlight;
       if (path) {
         const envelope = path.envelope.map((point) => worldToIso(point.x + .5, point.y + .5, physicalHeightAt(point), input.rotation));
-        if (envelope.length >= 3) {
+        if (path.blockedAt == null && envelope.length >= 3) {
           expectedOverlay.poly(envelope.flatMap((point) => [point.x, point.y]));
-          expectedOverlay.fill({ color: 0xffdc74, alpha: .1 }); expectedOverlay.stroke({ color: 0xffdc74, width: 1.3, alpha: .7 });
+          expectedOverlay.fill({ color: 0xffdc74, alpha: .1 }); expectedOverlay.stroke({ color: 0xffdc74, width: 1.3 * scale, alpha: .7 });
         }
-        const startHeight = physicalHeightAt(path.from);
-        const endHeight = physicalHeightAt(path.landing);
-        const geometry = { version: 1 as const, from: path.from, to: path.landing,
-          startHeightYards: startHeight * ELEVATION_STEP_YARDS, endHeightYards: endHeight * ELEVATION_STEP_YARDS,
-          apexHeightYards: path.apexHeightYards, curve: { kind: "lateral_quadratic_v1" as const, lateralOffsetTiles: path.curveOffsetTiles } };
-        const samples = Array.from({ length: 33 }, (_, index) => sampleAuthoritativeFlightGeometry(geometry, index / 32));
-        if (path.apexHeightYards > 0) {
-          for (const [index, { point }] of samples.entries()) {
-            const iso = worldToIso(point.x + .5, point.y + .5, physicalHeightAt(point), input.rotation);
-            if (index === 0) expectedOverlay.moveTo(iso.x, iso.y); else expectedOverlay.lineTo(iso.x, iso.y);
+        const overlay = expectedOverlay;
+        const ground = (point: Point) => worldToIso(point.x + .5, point.y + .5, physicalHeightAt(point), input.rotation);
+        if (!path.groundOnly) {
+          const geometry = { version: 1 as const, from: path.from, to: path.landing,
+            startHeightYards: physicalHeightAt(path.from) * ELEVATION_STEP_YARDS,
+            endHeightYards: physicalHeightAt(path.landing) * ELEVATION_STEP_YARDS,
+            apexHeightYards: path.apexHeightYards, curve: { kind: "lateral_quadratic_v1" as const, lateralOffsetTiles: path.curveOffsetTiles } };
+          // Sample the same curve and contact fraction as flight playback. Never
+          // continue through the trunk to an unreachable landing or roll marker.
+          const samples = Array.from({ length: 33 }, (_, index) =>
+            sampleAuthoritativeFlightGeometry(geometry, (path.blockedAt ?? 1) * index / 32));
+          if (path.apexHeightYards > 0) {
+            const contactTrace = samples.map(({ point }) => ground(point));
+            // A narrow light core on a dark casing reads on both foliage and
+            // pale terrain. Project every sample onto the surface, not a flat
+            // line between the endpoints of an uphill or downhill shot.
+            for (const [width, color, alpha] of [[3.6, 0x1c3029, .82], [1.3, 0xf5e9bd, .8]]) {
+              for (const [index, iso] of contactTrace.entries()) {
+                if (index === 0) overlay.moveTo(iso.x, iso.y); else overlay.lineTo(iso.x, iso.y);
+              }
+              overlay.stroke({ color, width: width * scale, alpha });
+            }
           }
-          expectedOverlay.stroke({ color: 0x342b1b, width: 1.5, alpha: .58 });
+          const arc = samples.map(source => worldToIso(source.point.x + .5, source.point.y + .5,
+            source.pathHeightYards / ELEVATION_STEP_YARDS, input.rotation));
+          for (const [width, color, alpha] of [[4.8, 0x1c3029, .9], [2.2, 0xfff2be, .98]]) {
+            for (const [index, iso] of arc.entries()) {
+              if (index === 0) overlay.moveTo(iso.x, iso.y - 2); else overlay.lineTo(iso.x, iso.y - 2);
+            }
+            overlay.stroke({ color, width: width * scale, alpha });
+          }
+          const end = arc[arc.length - 1];
+          if (path.blockedAt != null) {
+            for (const [width, color] of [[6, 0x4c2919], [3, 0xff974c]]) {
+              overlay.moveTo(end.x - 6 * scale, end.y - 2 - 6 * scale); overlay.lineTo(end.x + 6 * scale, end.y - 2 + 6 * scale);
+              overlay.moveTo(end.x - 6 * scale, end.y - 2 + 6 * scale); overlay.lineTo(end.x + 6 * scale, end.y - 2 - 6 * scale);
+              overlay.stroke({ color, width: width * scale });
+            }
+          } else {
+            for (const [width, color] of [[4, 0x1c3029], [2, 0xfff2be]]) {
+              overlay.ellipse(end.x, end.y, 5 * scale, 3 * scale);
+              overlay.stroke({ color, width: width * scale, alpha: .98 });
+            }
+            const groundPath = path.groundPath?.map(ground) ?? [];
+            landingProjection = { landing: ground(path.landing), from: ground(path.from),
+              rollEnd: groundPath.at(-1) ?? null, groundPath,
+              groundFlight: path.apexHeightYards > 0 ? samples.map(({ point }) => ground(point)) : [],
+              flight: arc.map(({ x, y }) => ({ x, y: y - 2 })) };
+          }
         }
-        for (const [index, source] of samples.entries()) {
-          const iso = worldToIso(source.point.x + .5, source.point.y + .5, source.pathHeightYards / ELEVATION_STEP_YARDS, input.rotation);
-          if (index === 0) expectedOverlay.moveTo(iso.x, iso.y - 2); else expectedOverlay.lineTo(iso.x, iso.y - 2);
+        if (path.groundPath?.length && path.blockedAt == null) {
+          // Space dots by projected distance, independent of the solver's
+          // temporal sample rate. This follows slopes even as the ball slows.
+          const points = path.groundPath.map(ground);
+          const dots: Point[] = [];
+          let gap = 6 * scale;
+          for (let i = 1; i < points.length; i++) {
+            const a = points[i - 1], b = points[i];
+            const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+            for (; gap < length; gap += 7 * scale) {
+              dots.push({ x: a.x + dx * gap / length, y: a.y + dy * gap / length - 1 });
+            }
+            gap -= length;
+          }
+          // Case each dot separately from the hollow stop ring: the surface
+          // contact stays visible without covering a pin or another target.
+          const stop = points[points.length - 1];
+          const clearDots = dots.filter(dot => Math.hypot(dot.x - stop.x, dot.y - (stop.y - 1)) > 7 * scale);
+          for (const [radius, color] of [[2.7, 0x123b36], [1.5, 0x73ffec]]) {
+            for (const dot of clearDots) overlay.circle(dot.x, dot.y, radius * scale);
+            overlay.fill({ color });
+          }
+          for (const [width, color] of [[3.8, 0x123b36], [1.8, 0x73ffec]]) {
+            overlay.circle(stop.x, stop.y - 1, 4 * scale);
+            overlay.stroke({ color, width: width * scale });
+          }
         }
-        expectedOverlay.stroke({ color: 0xffedaa, width: 1.6, alpha: .78 });
-        const landing = worldToIso(path.landing.x + .5, path.landing.y + .5, endHeight, input.rotation);
-        expectedOverlay.ellipse(landing.x, landing.y, 4, 2.5);
-        expectedOverlay.stroke({ color: 0xffedaa, width: 1.4, alpha: .9 });
       }
     }
     if (!movingOverlay || !movingBall || !movingShadow || !contactEffect) return;
@@ -1107,7 +1193,7 @@ export function createOverlaysDiagnosticsSceneSystem(
     movingOverlay = null; movingBall = null; movingShadow = null; contactEffect = null;
     waiting = undefined; striker = undefined; expectedOverlay = null; authority = null;
     frozenCourse = null; frozenHeightAt = null;
-    lastExpected = undefined; lastExpectedRotation = null; playerDiagnostics = null;
+    lastExpected = undefined; lastExpectedRotation = null; playerDiagnostics = null; landingProjection = null;
     treeReviewScene?.destroy();
     treeReviewScene = undefined;
     placementScene?.destroy();
@@ -1154,6 +1240,9 @@ export function createOverlaysDiagnosticsSceneSystem(
     finishFrame,
     practiceBounds: () => neighbors.bounds,
     tendedHoleId: () => tendedHole,
+    playerShotLanding: () => landingProjection ? { landing: { ...landingProjection.landing }, from: { ...landingProjection.from },
+      rollEnd: landingProjection.rollEnd ? { ...landingProjection.rollEnd } : null,
+      flight: landingProjection.flight.map(point => ({ ...point })), groundFlight: landingProjection.groundFlight.map(point => ({ ...point })), groundPath: landingProjection.groundPath.map(point => ({ ...point })) } : null,
     playerShotPlayback: () => playerDiagnostics ? { ...playerDiagnostics, point: { ...playerDiagnostics.point }, ball: { ...playerDiagnostics.ball }, shadow: { ...playerDiagnostics.shadow }, ...(playerDiagnostics.golferPoint && { golferPoint: { ...playerDiagnostics.golferPoint } }),
       ...(playerDiagnostics.watcher && { watcher: { ...playerDiagnostics.watcher, point: { ...playerDiagnostics.watcher.point } } }) } : null,
     terrainPreview: () => previewDiagnostics

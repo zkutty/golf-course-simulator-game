@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconUi, type UiIconName } from "../assets/icons";
 import { useI18n } from "../i18n/useI18n";
 
@@ -60,10 +60,54 @@ export function WorkspaceNav(props: {
 }) {
   const { t } = useI18n();
   const [advanced, setAdvanced] = useState(false);
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 600px)").matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(max-width: 600px)");
+    const update = () => setPhone(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  const compactPlayNavigation = phone && props.workspace === "operate" && props.alerts?.player === true;
   const stripRef = useRef<HTMLDivElement>(null);
+  const navigationRef = useRef<HTMLElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!compactPlayNavigation || !navigationOpen) return;
+    navigationRef.current?.querySelector<HTMLButtonElement>(".cc-workspace-secondary button")?.focus();
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !navigationRef.current?.contains(event.target)) setNavigationOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setNavigationOpen(false);
+      moreRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [compactPlayNavigation, navigationOpen]);
   const actions = (Object.keys(ACTION_WORKSPACE) as WorkspaceActionId[]).filter((id) => ACTION_WORKSPACE[id] === props.workspace);
+  const scrollNavigation = () => {
+    if (compactPlayNavigation) {
+      setNavigationOpen((open) => !open);
+      return;
+    }
+    const strip = stripRef.current;
+    if (!strip) return;
+    strip.scrollBy({ left: Math.max(180, strip.clientWidth * 0.7), behavior: "smooth" });
+  };
   return (
-    <nav className="cc-workspace-nav" aria-label={t("workspace.nav")}>
+    <nav ref={navigationRef} className="cc-workspace-nav" aria-label={t("workspace.nav")}
+      data-compact-play={compactPlayNavigation || undefined}
+      data-tooltip-skip={compactPlayNavigation || undefined}
+      data-navigation-open={compactPlayNavigation && navigationOpen || undefined}>
       <div className="cc-workspace-nav-strip" ref={stripRef}>
       <div className="cc-workspace-tabs">
         {(["design", "operate", "legacy"] as WorkspaceId[]).map((id) => (
@@ -71,19 +115,20 @@ export function WorkspaceNav(props: {
             key={id}
             data-testid={`workspace-${id}`}
             aria-current={props.workspace === id ? "page" : undefined}
-            onClick={() => props.onWorkspace(id)}
+            onClick={() => { props.onWorkspace(id); setNavigationOpen(false); }}
           >
             <IconUi name={id as UiIconName} />
             <span>{t(`workspace.${id}`)}</span>
           </button>
         ))}
       </div>
+      <div id="workspace-secondary-navigation" className="cc-workspace-secondary">
       {props.onInspect && (
         <button
           className="cc-workspace-inspect"
           data-testid="open-contextual-inspector"
           aria-pressed={props.inspectorOpen === true}
-          onClick={props.onInspect}
+          onClick={() => { props.onInspect?.(); setNavigationOpen(false); }}
         >
           <IconUi name="inspect" />
           <span>{t("workspace.action.inspect")}</span>
@@ -96,7 +141,7 @@ export function WorkspaceNav(props: {
             data-testid={ACTION_TEST_ID[id] ?? `workspace-action-${id}`}
             aria-pressed={props.active[id] === true}
             disabled={props.disabled?.[id] === true}
-            onClick={() => props.onAction(id)}
+            onClick={() => { props.onAction(id); setNavigationOpen(false); }}
           >
             <IconUi name={id as UiIconName} />
             <span>{t(`workspace.action.${id}`)}</span>
@@ -111,7 +156,7 @@ export function WorkspaceNav(props: {
             {advanced && (
               <div role="menu">
                 {actions.slice(3).map((id) => (
-                  <button key={id} role="menuitem" data-testid={ACTION_TEST_ID[id] ?? `workspace-action-${id}`} onClick={() => { props.onAction(id); setAdvanced(false); }}>
+                  <button key={id} role="menuitem" data-testid={ACTION_TEST_ID[id] ?? `workspace-action-${id}`} onClick={() => { props.onAction(id); setAdvanced(false); setNavigationOpen(false); }}>
                     <IconUi name={id as UiIconName} />
                     <span>{t(`workspace.action.${id}`)}</span>
                   </button>
@@ -122,10 +167,14 @@ export function WorkspaceNav(props: {
         )}
       </div>
       </div>
+      </div>
       <button
+        ref={moreRef}
         className="cc-workspace-scroll-cue"
         aria-label={t("workspace.moreNavigation")}
-        onClick={() => stripRef.current?.scrollBy({ left: Math.max(180, stripRef.current.clientWidth * 0.7), behavior: "smooth" })}
+        aria-expanded={compactPlayNavigation ? navigationOpen : undefined}
+        aria-controls={compactPlayNavigation ? "workspace-secondary-navigation" : undefined}
+        onClick={scrollNavigation}
         type="button"
       >{t("workspace.more")} <span aria-hidden="true">→</span></button>
     </nav>

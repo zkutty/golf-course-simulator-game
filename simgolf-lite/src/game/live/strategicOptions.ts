@@ -1095,7 +1095,7 @@ function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: Pla
   // the default recovery aims clear of the lip. The lie-specific chip
   // search can still propose its own aim for physical clearance checks.
   const nearBank = lie === undefined && yards <= 15 && risesToGreen(snapshot, from, pin);
-  const small = connected.length === 1 || (connected.length <= 5 && !nearBank);
+  const small = connected.length === 1 || (course.yardsPerTile >= 8 && connected.length <= 5 && !nearBank);
   if (!insetInterior && !bunkerApproach && !bunker && !exposed && !seam && !narrow && !edge && !small) return null;
   const center = { x: x + .5, y: y + .5 };
   const line = unit(from, center);
@@ -1143,7 +1143,7 @@ function sandBesidePin(snapshot: PlayerRoundCourseSnapshot, pin: Point): boolean
 /** Centerline landing search; no preview or committed outcome RNG is consulted. */
 function physicalShortGreenChip(args: {
   course: Course; pin: Point; from: Point; snapshot: PlayerRoundCourseSnapshot;
-  lie: ShotLie; capabilities: GolferCapabilities; stalled?: boolean; insetInterior?: boolean;
+  lie: ShotLie; capabilities: GolferCapabilities; stalled?: boolean; insetInterior?: boolean; boundaryReturn?: boolean;
 }): ShortGreenChip | null {
   // Search the short-chip range before longer recovery routes share the inset.
   const yards = distance(args.from, args.pin) * args.snapshot.yardsPerTile;
@@ -1156,7 +1156,11 @@ function physicalShortGreenChip(args: {
   // Equivalent eight-yard lies can differ by a few floating-point bits
   // after course rotation. Use the same touch shot in either direction.
   const close = distance(args.from, args.pin) * args.snapshot.yardsPerTile <= 8 + 1e-8;
-  const tiny = yards <= 1 + 1e-8;
+  // Boundary chips from turf need enough landing margin to cross the seam
+  // despite short-game strike scatter. Preserve the bunker and deep-rough grid.
+  const boundaryTouch = (yards > 1 || args.boundaryReturn) && yards <= 2 + 1e-8
+    && (args.lie === "rough" || args.lie === "fairway");
+  const tiny = yards <= 1 + 1e-8 || boundaryTouch;
   const touch = close && (needsSoftLanding(args.lie) || args.lie === "fairway");
   // A cut bank can leave green turf on either side of the grid line.
   // Search both sides only for a short recovery beside that bank.
@@ -1192,7 +1196,6 @@ function physicalShortGreenChip(args: {
   // despite a good nominal landing. Compare the same nine strike offsets
   // used for touch shots before deciding whether to fly the ball higher.
   const checkFringe = !close && (args.lie === "rough" || args.lie === "fairway")
-    && yards <= 20
     && !hasFlatChipCorridor(args.snapshot, args.from, center, args.lie);
   const search = (flightProfile: ShortGreenChip["flightProfile"], style: ShortGreenChip["style"], incumbent?: Point) => {
     const best: { value: (ShortGreenChip & { rest: Point; cost: number; onGreen: boolean; dispersionTiles: number; greenSamples: number }) | null } = { value: null };
@@ -1219,9 +1222,9 @@ function physicalShortGreenChip(args: {
           || (onBank && Math.round(rollout.rest.x) === pinX
             && Math.round(rollout.rest.y) === pinY));
       let landing = target;
-      // A short bank return needs its sidehill carry included in the
-      // landing spread to avoid aiming back onto the lip.
-      if (onBank) {
+      // Include sidehill carry on banks and longer chips before judging
+      // landing spread; the flight resolver applies the same curve once.
+      if (onBank || yards > 20) {
         const slope = analyzeShotSlope({ course: args.course, from: args.from, to: target,
           yardsPerTile: args.snapshot.yardsPerTile, handedness: stableGolferHandedness(args.capabilities.seed) });
         const curve = resolveShotCurve({ shotSlope: slope, shotLengthTiles: distance(args.from, target),
@@ -1238,8 +1241,11 @@ function physicalShortGreenChip(args: {
       if (spread) {
         // Leave extra room for dispersion in deep rough and on a bank
         // that has already sent consecutive short shots off the green.
-        const wideMargin = args.lie === "deep_rough" || (args.stalled && onBank);
-        const margin = !touch ? 1 : wideMargin ? 2 : 1.3;
+        // Mid-range chips need a wider strike margin. Beyond thirty yards,
+        // retain the reach-constrained search and its full-power loft gate.
+        const wideMargin = args.lie === "deep_rough" || (args.stalled && onBank)
+          || (boundaryTouch && args.lie === "fairway");
+        const margin = !touch ? (yards > 20 && yards <= 30 ? 1.6 : 1) : wideMargin ? 2 : boundaryTouch ? 1.85 : 1.3;
         const along = spread.along * margin, across = spread.across * margin;
         // Probe the expected landing spread, independently of the shot seed.
         // Landing on a fringe next to the green changes the bounce and roll.
@@ -1293,7 +1299,7 @@ function physicalShortGreenChip(args: {
       y: center.y - direction.y * retreat * index / 6 });
     // Search off the centerline toward the pin. Leave some margin
     // even on the closest row, where landing scatter can cross the edge.
-    // Inside a yard, a coarse landing grid can leave several extra feet.
+    // Beside the cup, a coarse landing grid can leave several extra feet.
     // Refine the aim while retaining the same independent spread margin.
     const offsets = tiny ? [.875, .75, .625, .5, .375, 0] : [.75, .375, 0];
     if (touch) for (const dx of offsets) for (const dy of offsets) {
@@ -1330,18 +1336,26 @@ function physicalShortGreenChip(args: {
       if (cornerOffset <= 1) return search("low", "chip", low.target) ?? low;
     }
   }
-  if (!low) return null;
   // Inside twenty yards, deep rough can hold the nominal line while its
   // spread catches the fringe. Compare the softer short landing as well.
   const dispersedShortRecovery = args.lie === "deep_rough"
-    && yards <= 20
-    && low.greenSamples !== 9;
-  const reliableBump = close ? low.cost <= .08 : !dispersedShortRecovery && (!checkFringe || low.greenSamples >= 8);
+    && distance(args.from, args.pin) * args.snapshot.yardsPerTile <= 20
+    && low?.greenSamples !== 9;
+  if (!low) return null;
+  // Longer bumps must hold their landing spread as well as the nominal line.
+  // Otherwise compare the softer flight before accepting a repeat chip.
+  const reliableBump = checkFringe ? low.greenSamples >= 8 : close ? low.cost <= .08
+    : yards > 20 && (args.lie === "rough" || args.lie === "fairway")
+      ? low.greenSamples >= 8 : !dispersedShortRecovery;
   if (low.onGreen && reliableBump) return low;
   // Compare a softer landing if the bump runs through or leaves
   // a long return putt from beside the cup.
   const high = search("high", "straight_run");
-  if (!high || (!touch && high.greenSamples !== low.greenSamples
+  // A loft that needs an overpowered swing gives up distance control.
+  // Preserve a reach-constrained bump; inside thirty yards only accept
+  // an overpowered loft when at least two more independent samples hold.
+  if (!high || (yards > 20 && high.power > 1 && low.onGreen && (yards > 30 || high.greenSamples < low.greenSamples + 2))
+    || (!touch && high.greenSamples !== low.greenSamples
     ? high.greenSamples < low.greenSamples : high.cost >= low.cost)) return low;
   const effects = calculateShotEffects({ clubId: "chip", lie: args.lie, recoverySkill: skills.recovery,
     technique: "normal", flightProfile: "high" });
@@ -1756,7 +1770,12 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
     && latest.sharedOutcome.collision.obstacleType === "tree";
   const recentTree = (args.lie === "rough" || args.lie === "fairway") && yards > 80 && latest.sharedOutcome?.collision.kind === "obstacle"
     && latest.sharedOutcome.collision.obstacleType === "tree";
-  if (!escaped && !treeCorridor && !teeImpact && !recentTree) return null;
+  // A clipped approach has a different exit than a blocked drive or a
+  // chip already played to escape. Keep their existing recovery plans.
+  const clippedApproach = args.lie === "deep_rough" && yards <= SHORT_GAME_CUP_WINDOW_YARDS
+    && latest.lieBefore !== "tee" && latest.club !== "Chip"
+    && latest.sharedOutcome?.collision.kind === "obstacle" && latest.sharedOutcome.collision.obstacleType === "tree";
+  if (!escaped && !treeCorridor && !teeImpact && !recentTree && !clippedApproach) return null;
   const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
   // Test a small strike set before searching. Long fairway flights cross
   // more crowns and spread farther, so their replacement must also survive
@@ -1829,6 +1848,16 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
   for (const reach of [2, 4]) {
     for (let index = 0; index < 16; index++) addSideLane(reach, index);
   }
+  // A short punch can hit the same trunk even after a promising preview.
+  // Sample both sides relative to the flag as well as the fixed compass
+  // bearings, so a clear diagonal can still make progress toward the green.
+  if (clippedApproach) {
+    const pinBearing = Math.atan2(pin.y - from.y, pin.x - from.x) / (Math.PI / 8);
+    for (const offset of [-1, 1, -1.5, 1.5, -2, 2]) {
+      addSideLane(Math.min(leave, 4), pinBearing + offset);
+      addSideLane(Math.min(leave * .65, 2), pinBearing + offset);
+    }
+  }
   const ranked: { intent: ShotIntent; cost: number }[] = [];
   const screen = (options: ShotIntent[]) => {
     for (const intent of options) {
@@ -1857,7 +1886,7 @@ function escapedTreeReturn(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent
   // Two clean chips can still leave the next long takeoff under a crown.
   const chipReturn = roughReturn && prior?.club === "Chip" && latest.club === "Chip"
     && prior.sharedOutcome?.collision.kind === "none" && legacyBest?.intent.club !== "Chip";
-  const verifyReturn = escaped || teeImpact || chipReturn || recentTree && args.lie === "fairway";
+  const verifyReturn = clippedApproach || escaped || teeImpact || chipReturn || recentTree && args.lie === "fairway";
   // Rough tee contacts need a wider spread before committing to a long carry.
   const clear = ({ intent }: { intent: ShotIntent }) =>
     Array.from({ length: (teeImpact || chipReturn) && args.lie === "rough" ? 84 : 52 }, (_, i) => stableHash(`${capabilities.seed}:tree-return:${i + 12}`))
@@ -2317,7 +2346,12 @@ export function followUpIntent(args: FollowUpArgs): ShotIntent {
   const ordinary = attackingLayup(args, initial) ?? fairwaySandApproach(args, initial) ?? refineFairwayTouch(args, initial) ?? initial;
   const selected = pinnedEscape(ordinary, args) ?? escapedTreeReturn(ordinary, args) ?? bunkerReturn(args, ordinary) ?? bankEscape(ordinary, args) ?? ordinary;
   const safeExit = postReliefApproach(args, selected) ?? roughSandAvoidance(args, selected) ?? selected;
-  return repeatedRoughChip(args, safeExit) ?? safeExit;
+  const carry = repeatedRoughChip(args, safeExit) ?? safeExit;
+  // Long or heavy-lie chips can be legal while their full carry repeatedly
+  // falls short. Check the final escape against a controlled wedge landing.
+  const pin = args.hole.green;
+  return pin && (args.lie === "deep_rough" || distance(args.from, pin) * (args.snapshot?.yardsPerTile ?? args.course.yardsPerTile) > 40)
+    && carry.club === "Chip" ? refineLongGreenChip(args, carry) ?? carry : carry;
 }
 
 // A penalty drop beside the green can put the ball under another crown.
@@ -2505,6 +2539,106 @@ function bankEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent | null
   return fallback ? checkedExit(fallback) : null;
 }
 
+// The landing-only search cannot see carry loss, wind drift, or airborne
+// terrain contact. Check a bounded correction with actual discarded flights,
+// then require a separate spread to confirm fewer returns and a lower cost.
+function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent | null {
+  const { snapshot, capabilities, from } = args;
+  const pin = args.hole.green;
+  if (!snapshot || !usesClubShotModel(snapshot.shotModel) || !pin
+    || !["rough", "fairway", "deep_rough"].includes(args.lie)) return null;
+  const yards = distance(from, pin) * snapshot.yardsPerTile;
+  const heavyOrLong = args.lie === "deep_rough" || yards > 40;
+  if (yards <= 20 || yards > 75 || ordinary.club !== "Chip"
+    || (!heavyOrLong && (ordinary.power < 1.08 || args.obstacleRecoveryContext || routeObstacle(args.course, from, pin)))) return null;
+  if (yards > 40 && args.lie !== "deep_rough" && !snapshot.obstacles.some(obstacle => obstacle.type === "tree"
+    && segmentDistance(obstacle, from, pin).distance <= 3)) return null;
+  const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
+  // Fixed discarded samples are independent of golfer identity and future play.
+  const assess = (intent: ShotIntent, start: number, count: number, maximumAdverse = Infinity) => {
+    let greens = 0, adverse = 0, cost = 0, deep = 0, leave = 0;
+    const meanRest = { x: 0, y: 0 };
+    for (let index = start; index < start + count; index++) {
+      const shot = resolveLivePlanningShot({ snapshot, capabilities, holeId, shotNumber: args.shotNumber,
+        from, lie: args.lie, intent, seed: stableHash(`long-green-chip:${index}`) });
+      const green = shot.holed || shot.lieAfter === "green";
+      const hazard = shot.penaltyStrokes || shot.sharedOutcome?.collision.kind !== "none"
+        || !playable.has(shot.lieAfter) || shot.lieAfter === "sand";
+      greens += Number(green);
+      adverse += Number(Boolean(hazard));
+      // Blocked low lanes cannot improve a safer baseline. Stop their
+      // discarded flight probes as soon as that safety gate fails.
+      if (adverse > maximumAdverse) return { greens, adverse, cost: Infinity, meanRest, deep, leave };
+      meanRest.x += shot.rest.x / count;
+      meanRest.y += shot.rest.y / count;
+      deep += Number(shot.lieAfter === "deep_rough");
+      leave += distance(shot.rest, pin) * snapshot.yardsPerTile / count;
+      cost += (green ? 0 : 10) + distance(shot.rest, pin) * snapshot.yardsPerTile + (hazard ? 20 : 0)
+        + (heavyOrLong && shot.lieAfter === "deep_rough" ? 5 : 0);
+    }
+    return { greens, adverse, cost: cost / count, meanRest, deep, leave };
+  };
+  const baseline = assess(ordinary, 0, 12);
+  if (baseline.greens >= 11) return null;
+  const center = { x: Math.floor(pin.x) + .5, y: Math.floor(pin.y) + .5 };
+  const finalists: { intent: ShotIntent; cost: number }[] = [];
+  const improves = (before: ReturnType<typeof assess>, after: ReturnType<typeof assess>) =>
+    after.adverse <= before.adverse && after.greens >= before.greens
+    && (after.greens >= before.greens + 2 || heavyOrLong && after.deep <= before.deep
+      && after.leave < before.leave - 6 && after.leave < yards - 10)
+    && after.cost < before.cost - .1;
+  const consider = (intent: ShotIntent, check: ReturnType<typeof assess>) => {
+    if (improves(baseline, check) && (heavyOrLong || !finalists.length || check.cost < finalists[0].cost - .1)) {
+      finalists.push({ intent, cost: check.cost });
+      finalists.sort((left, right) => left.cost - right.cost);
+      if (finalists.length > (heavyOrLong ? 4 : 1)) finalists.pop();
+    }
+  };
+  // A full-effort chip may not physically reach the inset. Compare just two
+  // proportionate wedge flights, each with one correction for its mean rest.
+  for (const flightProfile of ["standard", "high"] as const) {
+    const selection = legalRecoverySelection({ ...args, snapshot, lie: args.lie as ShotLie, target: center,
+      route: "safe", technique: "normal", flightProfile, club: "Sand Wedge", yardsPerTile: snapshot.yardsPerTile });
+    if (!selection || selection.power > 1) continue;
+    const initial: ShotIntent = { ...ordinary, technique: "normal", club: "Sand Wedge", flightProfile, style: "straight_run", target: center,
+      power: selection.power, previewSeed: undefined, previewLanding: undefined, previewRest: undefined };
+    const nominal = assess(initial, 0, 12, heavyOrLong ? baseline.adverse : Infinity);
+    consider(initial, nominal);
+    if (nominal.adverse > baseline.adverse) continue;
+    const target = { x: center.x + clamp(center.x - nominal.meanRest.x, -.5, .5),
+      y: center.y + clamp(center.y - nominal.meanRest.y, -.5, .5) };
+    if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))
+      || routeObstacle(args.course, from, target)) continue;
+    const power = initial.power * clamp(distance(from, center) / Math.max(.1, distance(from, nominal.meanRest)), .8, 1.2);
+    const candidate = { ...initial, target, power: clamp(power, .25, 1) };
+    consider(candidate, assess(candidate, 0, 12, heavyOrLong ? baseline.adverse : Infinity));
+  }
+  // Under a crown, a controlled low wedge can reach a useful apron lane
+  // when a full chip cannot. Bound the fan to two tiles beside this green.
+  if (heavyOrLong) for (const club of ["Sand Wedge", "Pitching Wedge"]) for (const offset of [0, -.5, .5, -1, 1, -2, 2]) {
+    const target = pointAt(from, center, 1, offset);
+    if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))) continue;
+    const selection = legalRecoverySelection({ ...args, snapshot, lie: args.lie as ShotLie, target,
+      route: "safe", technique: "punch", flightProfile: "low", club, yardsPerTile: snapshot.yardsPerTile });
+    if (!selection) continue;
+    const candidate: ShotIntent = { ...ordinary, target, club, technique: "punch", flightProfile: "low", style: "punch",
+      power: selection.power, previewSeed: undefined, previewLanding: undefined, previewRest: undefined };
+    consider(candidate, assess(candidate, 0, 12, heavyOrLong ? baseline.adverse : Infinity));
+  }
+  if (!finalists.length) return null;
+  const before = assess(ordinary, 12, 24);
+  // A narrow gap can win the first spread and fail the wider check. Keep
+  // a bounded safer alternative rather than discarding the whole fan.
+  const best = finalists.find(candidate => {
+    const after = assess(candidate.intent, 12, 24, heavyOrLong ? 0 : before.adverse);
+    return improves(before, after) && (!heavyOrLong || after.adverse === 0
+      && assess(candidate.intent, 36, 64, 0).adverse === 0);
+  });
+  if (!best) return null;
+  return withSelectedPreview({ ...args, intent: { ...best.intent, facts: [...best.intent.facts.slice(0, 11),
+    { code: "context", detail: `short-game:long-green-carry; independent-strikes:${heavyOrLong ? 100 : 36}` }] } });
+}
+
 function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
   const { snapshot, from } = args;
   if (!snapshot || (args.lie !== "fairway" && !recoveryLies.has(args.lie))) return null;
@@ -2536,8 +2670,13 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
     && approach?.club != null && approach.club !== "Putter"
     && (approach.club !== "Chip" || distance(from, target) * snapshot.yardsPerTile > 8)
     && approach.penaltyStrokes === 0 && last?.kind === "none" && distance(approach.rest, from) < .01;
+  // A clean chip that stopped just outside the boundary is evidence that
+  // the next touch needs a wider seam margin, even before two chips stall.
+  const boundaryReturn = approach?.club === "Chip" && !approach.penaltyStrokes
+    && approach.sharedOutcome?.collision.kind === "none" && approach.lieAfter === args.lie
+    && distance(approach.rest, from) < .01 && distance(approach.from, target) * snapshot.yardsPerTile > 2;
   const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie,
-    stalled, insetInterior: stalled || apron });
+    stalled, boundaryReturn, insetInterior: stalled || apron });
   if (!chip) return null;
   const club = { name: "Chip", power: chip.power };
   const profile = profileFor(args.capabilities, args.course, snapshot);
@@ -2557,7 +2696,7 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
       from, lie: args.lie, intent: selected, seed: stableHash(`${args.capabilities.seed}:short-bank:${index}`) }));
     if (contacts.every(sample => sample.sharedOutcome?.collision.kind === "terrain" && sample.lieAfter !== "green")) return null;
   }
-  if (direct) return selected;
+  if (direct) return args.lie === "deep_rough" ? selected : refineLongGreenChip(args, selected) ?? selected;
   // A canopy near the line need not block a chip. Require clear samples;
   // beside the cup, one short fringe miss can accompany two useful returns.
   if (!snapshot.obstacles.some(o => o.type === "tree" && overlapsTreeTrunk(from, o))) {

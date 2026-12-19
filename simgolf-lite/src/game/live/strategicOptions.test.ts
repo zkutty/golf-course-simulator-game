@@ -650,6 +650,61 @@ describe("short chips to a single-cell green", () => {
     expect(outcome.penaltyStrokes).toBe(0);
   });
 
+  it.each([{ yards: 22, angle: -45 }, { yards: 22, angle: 135 }, { yards: 28, angle: 0 }, { yards: 28, angle: 90 }])(
+    "holds a longer rough chip across independent strikes at $yards yards and $angle degrees", ({ yards, angle }) => {
+      const args = setup(), pin = args.hole.green!;
+      const radians = angle * Math.PI / 180;
+      const from = { x: pin.x + yards / 10 * Math.cos(radians), y: pin.y + yards / 10 * Math.sin(radians) };
+      const intent = followUpIntent({ ...args, from, lie: "rough" });
+      expect(intent.club).toBe("Chip");
+      expect(intent.flightProfile).toBe("high");
+      const outcomes = Array.from({ length: 64 }, (_, index) => resolveLiveShot({ snapshot: args.snapshot,
+        capabilities: args.capabilities, holeId: args.hole.id!, shotNumber: 2, from, lie: "rough", intent, seed: 7301 + index }));
+      expect(outcomes.every(outcome => outcome.penaltyStrokes === 0 && outcome.sharedOutcome?.collision.kind === "none")).toBe(true);
+      expect(outcomes.filter(outcome => outcome.holed || outcome.lieAfter === "green").length).toBeGreaterThanOrEqual(60);
+      expect(resolveLiveShot({ snapshot: args.snapshot, capabilities: args.capabilities, holeId: args.hole.id!,
+        shotNumber: 2, from, lie: "rough", intent, seed: intent.previewSeed! }).rest).toEqual(intent.previewRest);
+    },
+  );
+
+  it.each([-135, -90, 180])("holds a 28-yard rough recovery across the wider strike margin at %s degrees", angle => {
+    const args = setup(), pin = args.hole.green!;
+    const radians = angle * Math.PI / 180;
+    const from = { x: pin.x + 2.8 * Math.cos(radians), y: pin.y + 2.8 * Math.sin(radians) };
+    const intent = followUpIntent({ ...args, from, lie: "rough" });
+    expect(intent.club).toBe("Chip");
+    const outcomes = Array.from({ length: 64 }, (_, index) => resolveLiveShot({ snapshot: args.snapshot,
+      capabilities: args.capabilities, holeId: args.hole.id!, shotNumber: 2, from, lie: "rough", intent, seed: 7301 + index }));
+    expect(outcomes.every(outcome => outcome.penaltyStrokes === 0 && outcome.sharedOutcome?.collision.kind === "none")).toBe(true);
+    expect(outcomes.filter(outcome => outcome.holed || outcome.lieAfter === "green").length).toBeGreaterThanOrEqual(58);
+    expect(resolveLiveShot({ snapshot: args.snapshot, capabilities: args.capabilities, holeId: args.hole.id!,
+      shotNumber: 2, from, lie: "rough", intent, seed: intent.previewSeed! }).rest).toEqual(intent.previewRest);
+  });
+
+  it.each(["rough", "fairway"] as const)("crosses the tiny cup boundary reliably after a clean chip from %s", lie => {
+    const args = setup(), pin = args.hole.green!;
+    args.course.tiles.fill(lie);
+    args.course.tiles[pin.y * args.course.width + pin.x] = "green";
+    const snapshot = liveCourseSnapshot({ course: args.course, teeSet: "member", pinRotation: "A",
+      capabilities: args.capabilities, modernShotModel: true });
+    const priorFrom = { x: pin.x - 2.5, y: pin.y - 1 };
+    const priorIntent = followUpIntent({ ...args, snapshot, from: priorFrom, lie });
+    const prior = resolveLiveShot({ snapshot, capabilities: args.capabilities, holeId: args.hole.id!,
+      shotNumber: 1, from: priorFrom, lie, intent: priorIntent, seed: 7301 });
+    expect(prior.club).toBe("Chip");
+    expect(prior.sharedOutcome?.collision.kind).toBe("none");
+    for (const yards of [1, 1.8]) for (const angle of [-135, -90, -45, 135, 180]) {
+      const radians = angle * Math.PI / 180;
+      const from = { x: pin.x + yards / 10 * Math.cos(radians), y: pin.y + yards / 10 * Math.sin(radians) };
+      const intent = followUpIntent({ ...args, snapshot, from, lie, recentOutcomes: [{ ...prior, rest: from, lieAfter: lie }] });
+      const outcomes = Array.from({ length: 64 }, (_, index) => resolveLiveShot({ snapshot,
+        capabilities: args.capabilities, holeId: args.hole.id!, shotNumber: 2, from, lie, intent, seed: 7301 + index }));
+      expect(outcomes.every(outcome => outcome.penaltyStrokes === 0 && outcome.sharedOutcome?.collision.kind === "none")).toBe(true);
+      expect(outcomes.filter(outcome => outcome.holed || outcome.lieAfter === "green").length).toBeGreaterThanOrEqual(63);
+      expect(outcomes.every(outcome => Math.hypot(outcome.rest.x - pin.x, outcome.rest.y - pin.y) * 10 < 5)).toBe(true);
+    }
+  });
+
   it("retains the established route for a legacy shot, a larger green or a blocked recovery", () => {
     const args = setup();
     const from = { x: 45, y: 12 };

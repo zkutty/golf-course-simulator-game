@@ -1,3 +1,4 @@
+import { manualPower } from "./player-shot-controls";
 import { expect, test, type Page } from "@playwright/test";
 
 // createPlayerProReferenceCourse inherits this M12 scale from createRenderPerfCourse;
@@ -106,6 +107,7 @@ test("ZK-636 visibly exercises uphill, downhill, and sidehill Player Pro decisio
   await enterPlayerProRound(page);
 
   const hud = page.getByTestId("player-shot-hud");
+  await page.getByTestId("player-shot-details").locator("summary").first().click();
   const caddie = page.getByTestId("player-shot-caddie-guidance");
   await expect(caddie).toHaveAttribute("role", "status");
   await expect(caddie).toHaveAttribute("aria-live", "polite");
@@ -137,7 +139,7 @@ test("ZK-636 visibly exercises uphill, downhill, and sidehill Player Pro decisio
     expect(Math.hypot(aim.x - target.x, aim.y - target.y)).toBeLessThan(1.5);
 
     await page.getByTestId("player-shot-club").selectOption(controlValues[kind].club);
-    await page.getByTestId("player-shot-power").fill(controlValues[kind].power);
+    await (await manualPower(page)).fill(controlValues[kind].power);
     const preview = page.getByTestId("player-shot-preview");
     // Modern Target is geometric distance. Slope classifications and the
     // retained shot-slope trace remain independently checked below.

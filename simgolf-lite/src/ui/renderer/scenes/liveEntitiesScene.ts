@@ -77,6 +77,16 @@ function retainedImpactTerrain(motion: LiveBallMotionV1, kind: ShotMotionEventKi
   return null;
 }
 
+function greenEdgeLieKey(lie: string) {
+  switch (lie) {
+    case "green": return "terrain.green";
+    case "rough": return "designDock.terrain.rough";
+    case "deep_rough": return "designDock.terrain.deepRough";
+    case "fairway": return "designDock.terrain.fairway";
+    default: return null;
+  }
+}
+
 interface GolferEntry {
   bag?: PIXI.Graphics;
   greenAside?: { shot: string; line: GolferRenderData["courseRemark"]; hole?: string; until: number };
@@ -308,6 +318,7 @@ export function createLiveEntitiesSceneSystem(
   // A single display caption. Score/hazard icons have priority, and the
   // speaker always comes from a witnessed action or committed sale.
   let caption: PIXI.Text | undefined;
+  let lieLabel: PIXI.Text | undefined;
   let reply: { id: number; receipt: string; until: number } | undefined;
   const vendorLabels = createVendorLabels(layers.screenOverlay, createText);
   const vendors = createVendorScene(layers.objects, createGraphics, 1.65);
@@ -354,6 +365,11 @@ export function createLiveEntitiesSceneSystem(
     vendors.reset();
     vendorLabels.reset();
     reply = undefined;
+    if (lieLabel) {
+      lieLabel.parent?.removeChild(lieLabel);
+      lieLabel.destroy();
+      lieLabel = undefined;
+    }
     if (caption) {
       caption.parent?.removeChild(caption);
       caption.destroy();
@@ -505,6 +521,7 @@ export function createLiveEntitiesSceneSystem(
       followLanding = null;
     }
     const lieCourse = { width: course.width, height: course.height, tiles: effectiveTiles, obstacles: course.obstacles };
+    if (lieLabel) lieLabel.visible = false;
     const seen = new Set<number>();
     let speaker: GolferRenderData | undefined;
     let attendant: (typeof staff)[number] | undefined;
@@ -940,9 +957,35 @@ export function createLiveEntitiesSceneSystem(
         // Never attach a moving tuft to a bounce or to a ball rolling across a cut.
         const settled = retainedMotion?.active ? retainedMotion.pose.phase === "rest"
           : golfer.segKind !== "flight" || golfer.segT >= 1;
-        const cover = settled && !hidden
-          ? ballCover(x === impact.x && y === impact.y ? contact : ballTerrainAt(lieCourse, { x, y }))
+        const lie = settled && !hidden
+          ? x === impact.x && y === impact.y ? contact : ballTerrainAt(lieCourse, { x, y })
           : null;
+        const cover = lie ? ballCover(lie) : null;
+        // Rules use the shot cell, while the marker is projected from its centre.
+        // Only identify a disputed green edge when following the resting ball.
+        if (selected && followSelected && lie) {
+          const col = Math.floor(x + .5), row = Math.floor(y + .5);
+          const surface = col >= 0 && row >= 0 && col < course.width && row < course.height
+            ? effectiveTiles[row * course.width + col] : null;
+          const key = surface && surface !== lie && (surface === "green" || lie === "green")
+            ? greenEdgeLieKey(lie) : null;
+          if (key) {
+            const point = worldPointToScreen(x + .5, y + .5, elevation);
+            if (!lieLabel) {
+              lieLabel = createText({ text: "", style: {
+                fontFamily: "Arial, sans-serif", fontWeight: "bold", fontSize: 12,
+                fill: 0xfff9d9, stroke: { color: 0x18392d, width: 4, join: "round" },
+              } });
+              lieLabel.label = "watched-green-edge-lie";
+              lieLabel.eventMode = "none";
+              lieLabel.anchor.set(.5, 0);
+              layers.screenOverlay.addChild(lieLabel);
+            }
+            lieLabel.text = translateCurrent(key);
+            lieLabel.position.set(Math.round(point.x), Math.round(point.y + 9));
+            lieLabel.visible = true;
+          }
+        }
         if (entry.ballCover !== cover) {
           entry.ball.clear();
           drawBall(entry.ball, 0, 0, cover);

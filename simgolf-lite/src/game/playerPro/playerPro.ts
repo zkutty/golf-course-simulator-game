@@ -57,7 +57,7 @@ import {
   type CalculatedShotEffects,
   type ShotClubId,
 } from "../rules/shotEffects";
-import { calculateShotStyleEffects, isShotStyleId, shotStyleForTechnique, SHOT_STYLES, type ShotStyleId, type ClubImpactV1 } from "../rules/shotStyles";
+import { calculateShotStyleEffects, lieSpinRetention, isShotStyleId, shotStyleForTechnique, SHOT_STYLES, type ShotStyleId, type ClubImpactV1 } from "../rules/shotStyles";
 import { createRetainedShotMotion, isValidRetainedShotMotionV1 } from "../rules/shotMotion";
 import { isValidShotModelSnapshot, usesClubShotModel } from "../rules/shotModelSnapshot";
 import { BIVARIATE_DISPERSION_MODEL_VERSION, DISPERSION_CLUBS, dispersionClubIdForLabel } from "../rules/dispersionRegistry";
@@ -697,7 +697,14 @@ export interface PlayerShotPreview {
   impact?: ClubImpactV1;
   expectedWind?: SharedShotOutcome["appliedWind"];
   /** Unseeded aiming geometry; the boundary represents the central 68% dispersion. */
-  expectedFlight?: { from: PlayerProPoint; landing: PlayerProPoint; apexHeightYards: number; curveOffsetTiles: number; envelope: PlayerProPoint[] };
+  expectedFlight?: { from: PlayerProPoint; aimDirection?: PlayerProPoint; landing: PlayerProPoint; apexHeightYards: number; curveOffsetTiles: number; envelope: PlayerProPoint[];
+    /** Only present on the interactive aiming overlay. Never a seeded result. */
+    blockedAt?: number;
+    groundPath?: readonly PlayerProPoint[];
+    groundOnly?: boolean;
+    /** Same unseeded surface-and-slope estimate shown in the shot HUD. */
+    estimatedRollYards?: number;
+  };
   /**
    * The exact M50 outcome that the next committed shot will retain. It is
    * deliberately resolved with the round's next seed so the direct-play
@@ -879,7 +886,8 @@ export function previewPlayableShot(round: PlayerPlayableRound, skills: PlayerPr
     const distance = Math.min(targetTiles, elevationAdjustedCarryYards(carryYards, shotSlope) / round.course.yardsPerTile);
     const ux = targetTiles > 1e-9 ? (selection.aim.x - round.ball.x) / targetTiles : 1;
     const uy = targetTiles > 1e-9 ? (selection.aim.y - round.ball.y) / targetTiles : 0;
-    const curve = resolveShotCurve({ shotSlope, shotLengthTiles: distance, club: club.name, technique: selection.technique }).combinedCurveTiles;
+    const curve = resolveShotCurve({ shotSlope, shotLengthTiles: distance, club: club.name, technique: selection.technique,
+      shapeRetention: lieSpinRetention(calculated.effects.lie, calculated.effects.recoverySkill) }).combinedCurveTiles;
     const runtime = resolveBivariateDispersionRuntime({ clubId, effectiveDispersionTiles: Math.max(.05, dispersionTiles),
       accuracy: skills[skillForClub(club.name, round.lie)], consistency: skills[skillForClub(club.name, round.lie)],
       centerlineLateralTiles: curve, appliedWind: wind });
@@ -906,7 +914,7 @@ export function previewPlayableShot(round: PlayerPlayableRound, skills: PlayerPr
       recommended: available && Math.abs(carryYards - targetTiles * round.course.yardsPerTile) < 35 && penalty < .35,
       flightProfile, shotEffects: calculated.effects, impact: selected.impact, ...(wind ? { expectedWind: wind } : {}), sharedOutcome: null, greenRollout: null,
       automaticPuttingEstimate: null, shotSlope,
-      ...(available ? { expectedFlight: { from: { ...round.ball }, landing, apexHeightYards: calculated.effects.flight.apexHeightYards,
+      ...(available ? { expectedFlight: { from: { ...round.ball }, aimDirection: { x: ux, y: uy }, landing, apexHeightYards: calculated.effects.flight.apexHeightYards,
         curveOffsetTiles: clamp(-curve * .5, -8, 8), envelope } } : {}) };
   }
   const resolved = evaluation.isValid
@@ -964,7 +972,7 @@ export function previewPlayableShot(round: PlayerPlayableRound, skills: PlayerPr
 export function checkPlayerShotCenterline(
   snapshot: PlayerRoundCourseSnapshot,
   preview: PlayerShotPreview,
-): Pick<ObstacleCollisionResolution, "collision" | "clearance"> | null {
+): Pick<ObstacleCollisionResolution, "collision" | "clearance"> & { blockedAt?: number } | null {
   const path = preview.expectedFlight;
   if (!preview.available || !path || preview.impact?.clubId === "putter") return null;
   const course = courseFromSnapshot(snapshot);
@@ -977,7 +985,7 @@ export function checkPlayerShotCenterline(
   const top = Math.min(path.from.y, path.landing.y) - margin;
   const bottom = Math.max(path.from.y, path.landing.y) + margin;
   const obstacles = obstacleInputFor(snapshot).filter(({ x, y }) => x >= left && x <= right && y >= top && y <= bottom);
-  const { collision, clearance } = resolveObstacleCollision({
+  const { collision, clearance, retained } = resolveObstacleCollision({
     from: path.from, to: path.landing,
     flight: { profile: preview.flightProfile, apexHeightYards: path.apexHeightYards,
       curve: { kind: "lateral_quadratic_v1", lateralOffsetTiles: path.curveOffsetTiles } },
@@ -986,7 +994,57 @@ export function checkPlayerShotCenterline(
     yardsPerTile: snapshot.yardsPerTile, tiles: snapshot.tiles as Terrain[],
     obstacles, obstaclesAreStable: true, retainGeometry: true,
   });
-  return { collision, clearance };
+  return { collision, clearance, ...(collision.kind !== "none" && retained
+    ? { blockedAt: retained.endSampleIndex / Math.max(1, retained.sampleDivisions) } : {}) };
+}
+
+/** Resolve only the unseeded aiming line. Ground friction and slope are
+ * sampled on the frozen round, never from the editable course behind it. */
+export function estimatePlayerRoll(
+  round: PlayerPlayableRound,
+  preview: PlayerShotPreview,
+  centerline: ReturnType<typeof checkPlayerShotCenterline>,
+): GreenRolloutV1 | null {
+  const { expectedFlight: flight, impact } = preview;
+  const hole = round.course.holes[round.currentHoleIndex];
+  if (!preview.available || !flight || !impact || !hole) return null;
+  const putter = impact.clubId === "putter";
+  if (!putter && centerline?.collision.kind !== "none") return null;
+  const { landing, from } = flight;
+  if (landing.x < 0 || landing.y < 0 || landing.x >= round.course.width || landing.y >= round.course.height
+    || preview.landingTerrain === "water" || preview.landingTerrain === "wetland") return null;
+  const club = DISPERSION_CLUBS.find(item => item.id === impact.clubId);
+  if (!club) return null;
+  const dx = landing.x - from.x, dy = landing.y - from.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1e-9) return null;
+  const { style } = impact;
+  return resolveGreenRollout({
+    course: courseFromSnapshot(round.course), holeId: hole.id,
+    landing: putter ? from : landing,
+    direction: !putter && flight.aimDirection ? flight.aimDirection : { x: dx / length, y: dy / length },
+    ...(putter ? { puttCup: hole.pin } : {}),
+    requestedRollYards: putter ? length * round.course.yardsPerTile : impact.forwardRollPotentialYards,
+    yardsPerTile: round.course.yardsPerTile, club: club.label, sourceLie: round.lie,
+    launchAngleDegrees: impact.launchAngleDegrees, landingAngleDegrees: impact.landingAngleDegrees,
+    trajectory: preview.flightProfile, impact,
+    spin: style === "high_spin" ? "backspin" : style === "draw" || style === "fade" ? style : "neutral",
+    weather: round.course.weather, drainageLevel: round.course.greenDrainageLevel, seed: 0,
+  });
+}
+
+export function withPlayerShotPath(
+  preview: PlayerShotPreview,
+  centerline: ReturnType<typeof checkPlayerShotCenterline>,
+  roll: GreenRolloutV1 | null,
+): PlayerShotPreview {
+  if (!preview.expectedFlight) return preview;
+  const blocked = centerline?.blockedAt;
+  return { ...preview, expectedFlight: { ...preview.expectedFlight,
+    estimatedRollYards: blocked == null && roll ? roll.rollYards : undefined,
+    ...(blocked != null ? { blockedAt: blocked, envelope: [] } : roll ? { groundPath: roll.path } : {}),
+    ...(preview.impact?.clubId === "putter" ? { groundOnly: true, envelope: [] } : {}),
+  } };
 }
 
 function gaussian(rng: () => number): number {
@@ -1114,6 +1172,8 @@ export function resolvePlayableShot(args: {
     shotLengthTiles: intendedTiles,
     club: club.name,
     technique: args.selection.technique,
+    shapeRetention: usesClubShotModel(args.snapshot.shotModel)
+      ? lieSpinRetention(calculated.effects.lie, calculated.effects.recoverySkill) : 1,
   }).combinedCurveTiles;
   let appliedDispersion: SharedShotOutcome["appliedDispersion"];
   let landing: PlayerProPoint;

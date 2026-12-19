@@ -134,6 +134,12 @@ for (const phone of [true, false]) {
     await page.goto("/?m47Fixture=1");
     await page.waitForFunction(() => window.__coursecraftPixiTest?.viewport());
     await page.getByTestId("course-renderer-loading").waitFor({ state: "hidden" });
+    const sidebar = page.locator(".cc-sidebar-frame");
+    const dock = page.locator(".cc-design-dock");
+    await expect(sidebar).toBeVisible();
+    await expect(dock).toBeVisible();
+    const dockCollapsed = await dock.getAttribute("data-collapsed");
+    const courseBefore = await page.locator(".cc-course-frame").boundingBox();
     const action = page.getByTestId("flag-action");
     await expect(action).toContainText("Watch first group");
     await expect(action).toContainText("Open to the public");
@@ -147,6 +153,12 @@ for (const phone of [true, false]) {
     const playing = await read(page);
     expect(playing.starts).toBeGreaterThan(0);
     expect(playing.onCourse).toBeGreaterThan(0);
+    await expect(page.locator(".cc-app")).toHaveClass(/cc-watch-mode/);
+    await expect(sidebar).toBeHidden();
+    await expect(dock).toBeHidden();
+    const courseWatching = await page.locator(".cc-course-frame").boundingBox();
+    expect(phone ? courseWatching!.height : courseWatching!.width)
+      .toBeGreaterThan((phone ? courseBefore!.height : courseBefore!.width) + 200);
     await expect(page.getByTestId("flag-action")).toBeHidden();
     await expect(page.getByLabel("Local practice", { exact: true })).toBeHidden();
     if (phone) {
@@ -160,7 +172,17 @@ for (const phone of [true, false]) {
       await expect(details).toBeVisible();
       await inspector.locator(".cc-golfer-close").tap();
       await expect.poll(async () => (await read(page)).speed).toBe("paused");
+    } else {
+      await page.getByRole("button", { name: "Stop following golfer", exact: true }).click();
     }
+    await expect(page.locator(".cc-app")).not.toHaveClass(/cc-watch-mode/);
+    await expect(sidebar).toBeVisible();
+    await expect(dock).toBeVisible();
+    await expect(dock).toHaveAttribute("data-collapsed", dockCollapsed!);
+    await expect.poll(async () => (await read(page)).speed).toBe("paused");
+    const courseRestored = await page.locator(".cc-course-frame").boundingBox();
+    expect(courseRestored!.width).toBeCloseTo(courseBefore!.width, 0);
+    expect(courseRestored!.height).toBeCloseTo(courseBefore!.height, 0);
   });
 }
 

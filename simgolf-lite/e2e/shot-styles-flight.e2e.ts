@@ -1,3 +1,4 @@
+import { manualPower, selectIllustratedShot, showShotOptions } from "./player-shot-controls";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { PNG } from "pngjs";
@@ -20,12 +21,12 @@ function watchErrors(page: Page) {
   return errors;
 }
 
-async function enterRound(page: Page, shotStyles = true, pseudo = false) {
+async function enterRound(page: Page, shotStyles = true, pseudo = false, fitWholeCourse = true, scenario?: "woodland" | "slopes") {
   await page.getByRole("button", { name: pseudo ? /Qüïçk Stárt/ : "Quick Start", exact: !pseudo }).click();
   await expect.poll(() => page.evaluate(() => window.__coursecraftTest?.state().screen)).toBe("game");
   const tutorial = page.getByRole("dialog", { name: pseudo ? /Fïrst-láüñçh tütôrïál/ : "First-launch tutorial" });
   if (await tutorial.count()) await tutorial.getByRole("button", { name: pseudo ? /Skïp tütôrïál/ : "Skip tutorial" }).click();
-  await page.evaluate((highSkill) => window.__coursecraftTest!.setPlayerProFixture(highSkill ? { shotStyles: true } : undefined), shotStyles);
+  await page.evaluate(({ highSkill, terrain }) => window.__coursecraftTest!.setPlayerProFixture(highSkill ? { shotStyles: true, scenario: terrain } : undefined), { highSkill: shotStyles, terrain: scenario });
   await page.getByTestId("workspace-operate").click();
   await page.getByTestId("open-player-pro").click();
   await page.getByTestId("player-pro-tab-play").click();
@@ -33,16 +34,17 @@ async function enterRound(page: Page, shotStyles = true, pseudo = false) {
   await expect(page.getByTestId("player-shot-hud")).toBeVisible();
   await expect.poll(async () => (await roundState(page))?.phase).toBe("awaiting_shot");
   await expect.poll(() => page.evaluate(() => Boolean(window.__coursecraftPixiTest))).toBe(true);
-  await page.evaluate(() => window.__coursecraftPixiTest!.fitWholeCourse());
+  if (fitWholeCourse) await page.evaluate(() => window.__coursecraftPixiTest!.fitWholeCourse());
 }
 
-async function aimForward(page: Page) {
+async function aimForward(page: Page, touch = false) {
   const round = await roundState(page);
   const target = { x: Math.min(54, round.ball.x + 14), y: 8 };
   const screen = await page.evaluate((at) => window.__coursecraftPixiTest!.tileToScreen(at.x, at.y), target);
   if (!screen) throw new Error("Aim target has no visible projection");
   const stage = page.locator(".cc-pixi-stage");
-  await stage.click({ position: screen });
+  if (touch) await stage.tap({ position: screen });
+  else await stage.click({ position: screen });
   await expect.poll(async () => (await roundState(page)).aim?.x).not.toBeNull();
   const picked = (await roundState(page)).aim;
   expect(Math.abs(picked.x - target.x)).toBeLessThan(1);
@@ -125,9 +127,8 @@ async function captureAirborne(page: Page, info: TestInfo, progress: number, ind
 async function chooseStyle(page: Page, club: string, style: string, pointerAim = true) {
   if (!pointerAim) await page.getByTestId("player-shot-hud").getByRole("button", { name: "Use caddie line" }).click();
   await page.getByTestId("player-shot-club").selectOption(club);
-  await page.getByTestId("player-shot-style").selectOption(style);
-  await expect(page.getByTestId("player-shot-style")).toHaveValue(style);
-  const power = page.getByTestId("player-shot-power");
+  await selectIllustratedShot(page, style);
+  const power = await manualPower(page);
   await power.focus();
   await page.keyboard.press("Home");
   await expect(power).toHaveValue("25");
@@ -171,21 +172,24 @@ test("shot styles commit actual UI input and retained motion owns visible airbor
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/");
   await enterRound(page);
-  const style = page.getByTestId("player-shot-style");
   await page.getByTestId("player-shot-club").selectOption("Driver");
-  await expect(style.locator('option[value="high_spin"]')).toHaveAttribute("disabled", "");
-  await expect(style.locator('option[value="pitch"]')).toHaveAttribute("disabled", "");
+  await showShotOptions(page);
+  for (const unavailable of ["high_spin", "pitch"]) {
+    await expect(page.getByTestId("player-shot-style-" + unavailable)).toHaveCount(0);
+  }
   await page.getByTestId("player-shot-club").selectOption("7 Iron");
-  await style.focus();
-  await page.keyboard.press("h");
-  await page.keyboard.press("Tab");
-  await expect(style).toHaveValue("high_spin");
+  const highSpinButton = page.getByTestId("player-shot-style-high_spin");
+  await highSpinButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(highSpinButton).toHaveAttribute("aria-pressed", "true");
+  await showShotOptions(page);
   await expect(page.getByTestId("player-shot-flight-high")).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId("player-shot-flight-low").focus();
   await page.keyboard.press("Enter");
-  await expect(style).toHaveValue("high_spin");
+  await expect(highSpinButton).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("player-shot-flight-high")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#player-shot-flight-constraint")).toContainText("requires high");
+  await showShotOptions(page, false);
   const origin = await page.evaluate(() => window.__coursecraftPixiTest!.tileToScreen(4, 8));
   const stageBounds = await page.locator(".cc-pixi-stage").boundingBox();
   if (!origin || !stageBounds) throw new Error("Shot camera target is unavailable");
@@ -370,16 +374,15 @@ test("native real-time retained shot advances visibly and completes once", async
   expect(errors).toEqual([]);
 });
 
-test("default career explains learned skill gates through native style controls", async ({ page }, info) => {
+test("default career explains learned skill gates in shot details", async ({ page }, info) => {
   const errors = watchErrors(page);
   await page.goto("/");
   await enterRound(page, false);
   await page.getByTestId("player-shot-club").selectOption("7 Iron");
-  const highSpin = page.getByTestId("player-shot-style").locator('option[value="high_spin"]');
-  await expect(highSpin).toHaveAttribute("disabled", "");
-  await expect(highSpin).toContainText("Requires Irons 62");
+  await expect(page.getByTestId("player-shot-style-high_spin")).toHaveCount(0);
+  await page.getByTestId("player-shot-details").locator("summary").first().click();
   await page.getByText("Style availability and requirements", { exact: true }).click();
-  await expect(page.getByTestId("player-shot-style-controls")).toContainText("Requires");
+  await expect(page.getByTestId("player-shot-details")).toContainText("Requires Irons 62");
   await page.screenshot({ path: info.outputPath("locked-style-requirements.png"), fullPage: true });
   expect(errors).toEqual([]);
 });
@@ -403,7 +406,7 @@ test.describe("touch and accessibility", () => {
     await expect(page.locator("html")).toHaveAttribute("data-reduced-motion", "true");
     const hud = page.getByTestId("player-shot-hud");
     await page.getByTestId("player-shot-club").selectOption("Pitching Wedge");
-    await page.getByTestId("player-shot-style").selectOption("pitch");
+    await selectIllustratedShot(page, "pitch", true);
     await expect(hud).toContainText("⟦");
     const bounds = await hud.boundingBox();
     if (!bounds) throw new Error("Touch HUD is not measurable");
@@ -411,7 +414,7 @@ test.describe("touch and accessibility", () => {
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(391);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(845);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
-    await page.getByTestId("player-shot-power").fill("25");
+    await (await manualPower(page, true)).fill("25");
     const before = (await roundState(page)).strokes;
     const commit = page.getByTestId("commit-player-shot");
     await commit.scrollIntoViewIfNeeded();
@@ -835,3 +838,188 @@ test("club labels use the actual round's frozen actor carries", async ({ page },
     labels: await page.getByTestId("player-shot-club").locator("option").allTextContents(), errors }, null, 2));
   expect(errors).toEqual([]);
 });
+
+test.describe("Phone aiming", () => {
+  test.use({ hasTouch: true });
+
+  test("small phone keeps Play shot in reach and restores automatic power after a manual shot choice", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/");
+    await enterRound(page, true, false, false);
+    const play = page.getByTestId("commit-player-shot");
+    const toggle = page.getByTestId("player-shot-power-toggle");
+    const navigation = page.getByRole("navigation", { name: "Primary game workspaces" });
+    const workspaceTabs = navigation.locator(".cc-workspace-tabs");
+    const tabsBefore = await workspaceTabs.boundingBox();
+    for (const workspace of ["design", "operate", "legacy"]) {
+      await expect(page.getByTestId(`workspace-${workspace}`)).toBeInViewport({ ratio: 1 });
+    }
+    const moreNavigation = navigation.getByRole("button", { name: "More navigation" });
+    await expect(moreNavigation).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("open-contextual-inspector")).not.toBeVisible();
+    await moreNavigation.tap();
+    await expect(moreNavigation).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("open-contextual-inspector")).toHaveAccessibleName("Inspect");
+    for (const action of ["open-contextual-inspector", "open-player-pro", "open-tournaments", "open-property-management"]) {
+      await expect(page.getByTestId(action)).toBeInViewport({ ratio: 1 });
+    }
+    expect(await workspaceTabs.boundingBox()).toEqual(tabsBefore);
+    await page.keyboard.press("Escape");
+    await expect(moreNavigation).toHaveAttribute("aria-expanded", "false");
+    await expect(moreNavigation).toBeFocused();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(play).toBeInViewport({ ratio: 1 });
+    for (const summary of await page.getByTestId("player-shot-hud").locator(".cc-shot-disclosures > details > summary").all()) {
+      await expect(summary).toBeInViewport({ ratio: 1 });
+    }
+    await expect(toggle).toHaveAccessibleName(/Automatic power/);
+    // Wait for the shot camera to replace the whole-course view and settle.
+    await page.waitForFunction(() => {
+      const pixi = window.__coursecraftPixiTest!;
+      const camera = pixi.cameraTransform()?.camera;
+      const tee = pixi.tileToScreen(4, 8), target = pixi.tileToScreen(18, 8);
+      return tee && target && target.x - tee.x > 75 && tee.x > 0 && tee.y > 0
+        && camera && Math.abs(camera.zoom - camera.targetZoom) < .001
+        && Math.abs(camera.center.x - camera.targetCenter.x) < .01
+        && Math.abs(camera.center.y - camera.targetCenter.y) < .01;
+    });
+    await aimForward(page, true);
+    await expect(toggle).toContainText("96%");
+    const power = await manualPower(page, true);
+    await power.fill("90");
+    const readout = page.getByTestId("player-shot-landing-readout");
+    await expect(readout).toBeVisible();
+    await expect(readout).toContainText("131 yd");
+    await expect(readout).toContainText("9.6 yd");
+    await expect(power).toBeInViewport({ ratio: 1 });
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("player-shot-hud")).toHaveJSProperty("scrollTop", 0);
+    await toggle.tap();
+    await expect(toggle).toHaveAccessibleName("Manual power 90%");
+    await selectIllustratedShot(page, "draw", true);
+    await expect(page.getByTestId("player-shot-more-shots")).not.toHaveAttribute("open", "");
+    await page.getByRole("button", { name: "Use caddie line" }).tap();
+    await expect(toggle).toHaveAccessibleName(/Automatic power/);
+    const short = await page.evaluate(() => window.__coursecraftPixiTest!.tileToScreen(12, 8));
+    if (!short) throw new Error("Missing short approach projection");
+    await page.locator(".cc-pixi-stage").tap({ position: short });
+    await expect(page.getByTestId("player-shot-club")).toHaveValue("Pitching Wedge");
+    await expect(toggle).toContainText("72%");
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("player-shot-hud")).toHaveJSProperty("scrollTop", 0);
+  });
+
+  test("phone leaves the shot line tappable and a stinger runs farther than high loft", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await enterRound(page, true, false, false);
+    const panel = page.getByTestId("player-shot-hud");
+    const stage = page.locator(".cc-pixi-stage");
+    for (const workspace of ["design", "operate", "legacy"]) {
+      await expect(page.getByTestId(`workspace-${workspace}`)).toBeInViewport({ ratio: 1 });
+    }
+    await expect(page.getByRole("button", { name: "More navigation" })).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => {
+      const hud = await panel.boundingBox(), course = await stage.boundingBox();
+      return hud && course ? (hud.y - course.y) / course.height : 0;
+    }).toBeGreaterThan(.5);
+    await expect.poll(() => page.evaluate(() => {
+      const pixi = window.__coursecraftPixiTest!;
+      const tee = pixi.tileToScreen(4, 8), target = pixi.tileToScreen(18, 8);
+      return tee && target ? Math.abs(tee.x - target.x) : 0;
+    })).toBeGreaterThan(110);
+    const details = page.getByTestId("player-shot-details");
+    const play = page.getByTestId("commit-player-shot");
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("player-shot-metrics")).not.toBeVisible();
+    await expect(page.getByTestId("player-shot-aim-hint")).toBeVisible();
+    await expect(page.locator(".cc-round-edit-lock")).toHaveCount(0);
+    await aimForward(page, true);
+    await expect(page.getByTestId("player-shot-aim-hint")).not.toBeVisible();
+    await expect(page.getByTestId("player-shot-club")).toHaveValue("7 Iron");
+    const toggle = page.getByTestId("player-shot-power-toggle");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toContainText("96%");
+    await expect(page.getByTestId("player-shot-power")).not.toBeVisible();
+    const primary = page.getByTestId("player-shot-style");
+    await expect(primary.locator("button svg")).toHaveCount(3);
+    await expect(primary.locator('button[aria-pressed="true"]')).toHaveCount(1);
+    await expect(page.getByTestId("landing-readout-carry")).toHaveText("140 yd");
+    await expect(page.getByTestId("player-shot-landing-readout")).toBeVisible();
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await page.getByTestId("player-shot-club").selectOption("5 Iron");
+    const power = await manualPower(page, true);
+    await power.fill("90");
+    await toggle.tap();
+    await expect(power).not.toBeVisible();
+    await selectIllustratedShot(page, "straight_run", true);
+    await showShotOptions(page, true, true);
+    await page.getByTestId("player-shot-flight-high").tap();
+    await details.locator("summary").first().tap();
+    await expect(page.getByTestId("player-shot-metrics")).toBeVisible();
+    const number = async (metric: string) => parseFloat(await page.getByTestId("player-shot-" + metric).innerText());
+    const launch = await number("launch"), roll = await number("ground-roll");
+    await selectIllustratedShot(page, "stinger", true);
+    await showShotOptions(page, false, true);
+    expect(await number("launch")).toBeLessThan(launch);
+    expect(await number("ground-roll")).toBeGreaterThan(roll);
+    await expect(page.getByTestId("player-shot-path-key")).toBeVisible();
+    await expect(page.getByTestId("landing-readout-roll")).toHaveText(await page.getByTestId("player-shot-ground-roll").innerText());
+    await details.locator("summary").first().tap();
+    const closer = await page.evaluate(() => window.__coursecraftPixiTest!.tileToScreen(12, 8));
+    if (!closer) throw new Error("Closer target should be tappable");
+    await stage.tap({ position: closer });
+    await expect.poll(async () => (await roundState(page)).aim.x).toBe(12);
+    await expect(page.getByTestId("player-shot-club")).toHaveValue("5 Iron");
+    await expect(toggle).toContainText("90%");
+    await expect(primary.getByTestId("player-shot-style-stinger")).toHaveAttribute("aria-pressed", "true");
+    await aimForward(page, true);
+    await page.getByTestId("commit-player-shot").tap();
+    await expect.poll(async () => (await roundState(page)).ball.x).toBeGreaterThan(18);
+    const next = await roundState(page);
+    expect(next.aim.x).toBeGreaterThan(next.ball.x);
+    await expect(primary.locator('[data-shot-style="stinger"][aria-pressed="true"]')).toHaveCount(0);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+for (const terrain of ["woodland", "slopes"] as const) {
+  test(`projected carry and roll follow the ${terrain} landing and stop at contact`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await page.goto("/");
+    await enterRound(page, true, false, false, terrain);
+    const label = page.getByTestId("player-shot-landing-readout");
+    await expect(label).toBeVisible();
+    await expect.poll(() => page.evaluate(() => {
+      const pixi = window.__coursecraftPixiTest!;
+      return (pixi.tileToScreen(18, 8)?.x ?? 0) - (pixi.tileToScreen(4, 8)?.x ?? 0);
+    })).toBeGreaterThan(350);
+    await aimForward(page);
+    await page.getByTestId("player-shot-club").selectOption("5 Iron");
+    await (await manualPower(page)).fill("90");
+    await showShotOptions(page);
+    await page.getByTestId("player-shot-flight-high").click();
+    await expect(label).toBeVisible();
+    await expect(page.getByTestId("landing-readout-carry")).toHaveText("131 yd");
+    await expect(page.getByTestId("landing-readout-roll")).toHaveText(terrain === "slopes" ? "12.9 yd" : "7.4 yd");
+    const before = await label.getAttribute("data-landing-x");
+    await page.mouse.move(524, 383);
+    await page.mouse.wheel(0, 185);
+    await expect.poll(() => label.getAttribute("data-landing-x")).not.toBe(before);
+    await expect(label).toBeInViewport({ ratio: 1 });
+    const box = await label.boundingBox(), hud = await page.getByTestId("player-shot-hud").boundingBox();
+    if (!box || !hud) throw new Error("Missing shot layout");
+    expect(box.x + box.width).toBeLessThan(hud.x);
+    await selectIllustratedShot(page, "stinger");
+    if (terrain === "woodland") {
+      await expect(label).toHaveCount(0);
+      await expect(page.getByRole("status").filter({ hasText: /meets a tree at 71 yd/ }).first()).toBeVisible();
+      await selectIllustratedShot(page, "straight_run");
+      await showShotOptions(page);
+      await page.getByTestId("player-shot-flight-high").click();
+      await expect(label).toBeVisible();
+    } else {
+      await expect(page.getByTestId("landing-readout-roll")).toHaveText("31.7 yd");
+    }
+  });
+}

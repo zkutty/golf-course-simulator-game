@@ -7,7 +7,7 @@
   "verdict": "machine-pass/HOLD_FOR_HUMAN_VALIDATION",
   "sourceBindings": {
     "e2e/zk813-profile-certification.e2e.ts": "a5477db856ee2cbf2512d0fc030d90697fb8cb0c76ca1c8ca7b082ec2e7b3051",
-    "src/game/testing/zk813ProfileCertification.test.ts": "0811cce5ee9b85fc351061218c62da475316aba55d88820cbf36d473c1e1f9ad",
+    "src/game/testing/zk813ProfileCertification.test.ts": "da5000fa975dd9d689cb482e7a66a138badcc20b9ec1426039febaa73ad23fab",
     "src/game/testing/zk813ProfileCertification.ts": "d4d395da2e6f44abe6db4dac5f846f527a96dd8c0e13b95ad68a04fd0868deb7"
   },
   "evidence": [
@@ -38,7 +38,7 @@
         },
         {
           "path": "src/game/testing/zk813ProfileCertification.test.ts",
-          "sha256": "0811cce5ee9b85fc351061218c62da475316aba55d88820cbf36d473c1e1f9ad"
+          "sha256": "da5000fa975dd9d689cb482e7a66a138badcc20b9ec1426039febaa73ad23fab"
         }
       ],
       "observed": {
@@ -71,8 +71,8 @@
         "exactGraduationRows": 9,
         "campaignReceipts": 6,
         "deterministicReplay": true,
-        "determinismHash": "0f18ca6b",
-        "observationDigest": "e977afebe640132cea8ec1c70ec49fc21f84f61ee2a08699803f9b7221df6e6b"
+        "determinismHash": "9446ebaf",
+        "observationDigest": "5b164df2d7d7754541a37ba2d4a35031b5145db21232f098c96b32d363a474a7"
       },
       "scope": "Observed semantic assertions cover exact legacy axes and policies, exact monotonic graduation edges, exact campaign receipts, canonical save-carrier hashes, and multi-week replay."
     },
@@ -136,7 +136,7 @@
         },
         {
           "path": "src/game/testing/zk813ProfileCertification.test.ts",
-          "sha256": "0811cce5ee9b85fc351061218c62da475316aba55d88820cbf36d473c1e1f9ad"
+          "sha256": "da5000fa975dd9d689cb482e7a66a138badcc20b9ec1426039febaa73ad23fab"
         }
       ],
       "observed": {
@@ -183,5 +183,5 @@
     "Campaign fixture assignments and receipt persistence are structural evidence; they are not fabricated proof of real phase mastery, finale completion, or a 12–18 hour player journey.",
     "Browser automation and native-shaped in-memory canonical-hash equality do not replace packaged-desktop or real filesystem validation."
   ],
-  "reportDigest": "8f3018c76c2c2b22ea8372ffa3d3ce13dc379f02f43af7e0adc616911bb3365c"
+  "reportDigest": "fdf6ba35f54df3d18ccdf775c8187579c073153193c1209a59a1c8650ac2ac8d"
 }

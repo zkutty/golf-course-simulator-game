@@ -7,7 +7,7 @@ import type { RenderSnapshot } from "../RenderSnapshot";
 import { SceneSystemHost } from "../SceneSystemHost";
 import { createOverlaysDiagnosticsSceneSystem, playerShotGolferPose, playerWalkSample, type OverlayTickInput } from "./overlaysDiagnosticsScene";
 import { createRetainedShotMotion } from "../../../game/rules/shotMotion";
-import { ELEVATION_STEP_YARDS, resolveObstacleCollision } from "../../../game/rules/obstacleCollision";
+import { ELEVATION_STEP_YARDS, resolveObstacleCollision, sampleAuthoritativeFlightGeometry } from "../../../game/rules/obstacleCollision";
 import { playerShotPlaybackFrame, playerStrokeTimeline } from "../../../game/playerPro/shotPlayback";
 import type { PlayerPlayableRound, PlayerShotTrace } from "../../../game/models/playerProTypes";
 import { ISO_ROTATIONS, worldToIso } from "../../../game/render/iso";
@@ -502,10 +502,20 @@ describe("overlay and diagnostics scene ownership", () => {
     expect(graphics.lineTo).not.toHaveBeenCalledWith(relief.x, relief.y - 2);
     scene.system.update!({ ...snapshot(2), surfaceHeightAt: () => 2, playerShotAim: { x: 9, y: 2 },
       playerRound: { ...round, phase: "awaiting_shot", pendingShot: null, shots: [shot], ball: { x: 2, y: 2 } } });
-    const aiming = scene.graphics.at(-1)!;
+    const fresh = scene.fx.children.find(item => item.label === "player-pro-shot-overlay") as FakeContainer;
+    const [aiming, trace] = fresh.children as FakeGraphics[];
+    expect(aiming.label).toBe("player-pro-aim-reference");
+    const target = worldToIso(9.5, 2.5, 2, 0);
     expect(aiming.moveTo).toHaveBeenCalledWith(relief.x, relief.y - 7);
     expect(aiming.moveTo).not.toHaveBeenCalledWith(rest.x, rest.y - 7);
-    expect(aiming.lineTo).toHaveBeenCalledWith(rest.x, rest.y - 5);
+    expect(aiming.lineTo).toHaveBeenCalledExactlyOnceWith(target.x, target.y - 5);
+    expect(trace.lineTo).toHaveBeenCalledWith(rest.x, rest.y - 5);
+    const blocked = { available: true, expectedFlight: { from: { x: 2, y: 2 }, landing: { x: 9, y: 2 },
+      apexHeightYards: 10, curveOffsetTiles: 0, envelope: [], blockedAt: .4 } } as PlayerShotPreview;
+    scene.system.tick(tickInput({ playerShotPreview: blocked }));
+    expect(aiming.visible).toBe(false);
+    expect(trace.visible).toBe(true);
+    expect(scene.system.playerShotLanding()).toBeNull();
   });
 
   it("reaches the existing swing/putt contact frames exactly when retained motion starts", () => {
@@ -538,15 +548,142 @@ describe("overlay and diagnostics scene ownership", () => {
     scene.system.tick(tickInput({ playerShotPreview: preview }));
     const arc = scene.graphics.at(-1)!;
     expect(arc.poly).toHaveBeenCalledOnce();
-    expect(arc.lineTo).toHaveBeenCalledTimes(64);
+    expect(arc.lineTo).toHaveBeenCalledTimes(128);
     const expectedLanding = worldToIso(11.5, 5.5, 0, 0);
-    expect(arc.ellipse).toHaveBeenCalledWith(expectedLanding.x, expectedLanding.y, 4, 2.5);
+    expect(arc.ellipse).toHaveBeenCalledWith(expectedLanding.x, expectedLanding.y, 5, 3);
     scene.system.tick(tickInput({ playerShotPreview: preview }));
     expect(arc.clear).toHaveBeenCalledOnce();
     scene.system.tick(tickInput({ playerShotPreview: { ...preview, expectedFlight: { ...preview.expectedFlight!, curveOffsetTiles: -2 } } }));
     expect(arc.clear).toHaveBeenCalledTimes(2);
-    expect(arc.lineTo).toHaveBeenCalledTimes(128);
+    expect(arc.lineTo).toHaveBeenCalledTimes(256);
+    const path = { ...preview.expectedFlight!, groundPath: [{ x: 11, y: 5 }, { x: 12, y: 5 }, { x: 13, y: 6 }] };
+    scene.system.tick(tickInput({ playerShotPreview: { ...preview, expectedFlight: path }, previewZoom: .5 }));
+    const finish = worldToIso(13.5, 6.5, 0, 0);
+    expect(arc.circle).toHaveBeenCalledWith(finish.x, finish.y - 1, 8);
+    const dots = arc.circle.mock.calls.length;
+    const landings = arc.ellipse.mock.calls.length;
+    scene.system.tick(tickInput({ playerShotPreview: { ...preview,
+      expectedFlight: { ...path, blockedAt: .5, envelope: [] } } }));
+    expect(arc.circle).toHaveBeenCalledTimes(dots);
+    expect(arc.ellipse).toHaveBeenCalledTimes(landings);
+    expect(arc.stroke).toHaveBeenCalledWith({ color: 0xff974c, width: 3 });
     expect(scene.system.playerShotPlayback()).toBeNull();
+  });
+
+  it.each(ISO_ROTATIONS)("keeps the cased preview and readout on frozen slope geometry at rotation %i", (rotation) => {
+    const scene = fixture();
+    const { round } = playerShot();
+    const course = { width: 16, height: 16, elevations: Array.from({ length: 256 }, (_, i) => i % 16 / 3 + Math.floor(i / 16) / 7),
+      tiles: Array(256).fill("fairway"), holes: [], obstacles: [] } as unknown as PlayerPlayableRound["course"];
+    const surface = createGreenRolloutSurfaceSampler({ ...course, holes: [] }, undefined);
+    const path = { from: { x: 1, y: 5 }, landing: { x: 11, y: 5 }, apexHeightYards: 10, curveOffsetTiles: 2,
+      envelope: [], groundPath: [{ x: 11, y: 5 }, { x: 12, y: 5 }, { x: 13, y: 6 }] };
+    const preview = { available: true, expectedFlight: path } as unknown as PlayerShotPreview;
+    scene.system.create!({ ...snapshot(), rotation, surfaceHeightAt: () => 999,
+      playerRound: { ...round, course, phase: "awaiting_shot", pendingShot: null } });
+    const input = tickInput({ rotation, surfaceHeightAt: () => -999, playerShotPreview: preview, previewZoom: .5 });
+    scene.system.tick(input);
+    const overlay = scene.graphics.at(-1)!;
+    const ground = (point: { x: number; y: number }) => worldToIso(point.x + .5, point.y + .5, surface(point).height, rotation);
+    const geometry = { version: 1 as const, from: path.from, to: path.landing,
+      startHeightYards: surface(path.from).height * ELEVATION_STEP_YARDS,
+      endHeightYards: surface(path.landing).height * ELEVATION_STEP_YARDS,
+      apexHeightYards: 10, curve: { kind: "lateral_quadratic_v1" as const, lateralOffsetTiles: 2 } };
+    const samples = Array.from({ length: 33 }, (_, i) => sampleAuthoritativeFlightGeometry(geometry, i / 32));
+    const projectedFlight = samples.map(sample => {
+      const point = worldToIso(sample.point.x + .5, sample.point.y + .5, sample.pathHeightYards / ELEVATION_STEP_YARDS, rotation);
+      return { x: point.x, y: point.y - 2 };
+    });
+    // Both contrast passes use the same surface samples and elevated flight.
+    const groundLines = samples.slice(1).map(sample => { const p = ground(sample.point); return [p.x, p.y]; });
+    const arcLines = projectedFlight.slice(1).map(point => [point.x, point.y]);
+    expect(overlay.lineTo.mock.calls).toEqual([...groundLines, ...groundLines, ...arcLines, ...arcLines]);
+    expect(overlay.stroke).toHaveBeenCalledWith({ color: 0x1c3029, width: 7.2, alpha: .82 });
+    expect(overlay.stroke).toHaveBeenCalledWith({ color: 0xf5e9bd, width: 2.6, alpha: .8 });
+    expect(overlay.stroke).toHaveBeenCalledWith({ color: 0x1c3029, width: 9.6, alpha: .9 });
+    const projection = scene.system.playerShotLanding()!;
+    expect(projection).toEqual({ from: ground(path.from), landing: ground(path.landing), rollEnd: ground(path.groundPath[2]),
+      groundPath: path.groundPath.map(ground), groundFlight: samples.map(({ point }) => ground(point)), flight: projectedFlight });
+    // Hollow contact markers retain a dark edge on sand and a bright edge in trees.
+    expect(overlay.stroke).toHaveBeenCalledWith({ color: 0x123b36, width: 7.6 });
+    expect(overlay.stroke).toHaveBeenCalledWith({ color: 0x73ffec, width: 3.6 });
+    expect(overlay.fill).toHaveBeenCalledWith({ color: 0x123b36 });
+    expect(overlay.fill).toHaveBeenCalledWith({ color: 0x73ffec });
+    const stop = ground(path.groundPath[2]);
+    for (const [x, y, radius] of overlay.circle.mock.calls) {
+      if (radius === 4 * 2) continue;
+      expect(Math.hypot(x - stop.x, y - (stop.y - 1))).toBeGreaterThan(7 * 2);
+    }
+    projection.landing.x = -500;
+    (projection.flight[0] as { x: number }).x = -500;
+    expect(scene.system.playerShotLanding()!.landing).toEqual(ground(path.landing));
+    expect(scene.system.playerShotLanding()!.flight[0]).toEqual(projectedFlight[0]);
+    scene.system.tick(input);
+    expect(overlay.clear).toHaveBeenCalledOnce();
+    scene.system.tick({ ...input, previewZoom: 2 });
+    expect(overlay.clear).toHaveBeenCalledTimes(2);
+    expect(overlay.stroke).toHaveBeenCalledWith({ color: 0x1c3029, width: 4.8 * .65, alpha: .9 });
+    const raisedCourse = { ...course, elevations: course.elevations.map(height => height + 2) };
+    scene.system.update!({ ...snapshot(2), rotation, playerRound: { ...round, course: raisedCourse, phase: "awaiting_shot", pendingShot: null } });
+    expect(scene.system.playerShotLanding()).toBeNull();
+    scene.system.tick(input);
+    expect(scene.system.playerShotLanding()!.landing).toEqual(worldToIso(path.landing.x + .5, path.landing.y + .5,
+      surface(path.landing).height + 2, rotation));
+    scene.system.destroy!();
+    expect(scene.system.playerShotLanding()).toBeNull();
+  });
+
+  it("ends at tree contact without a continuing reference, envelope, landing or roll", () => {
+    const scene = fixture();
+    const { round } = playerShot();
+    const path = { from: { x: 1, y: 5 }, landing: { x: 11, y: 5 }, apexHeightYards: 10, curveOffsetTiles: 2,
+      envelope: [{ x: 10, y: 4 }, { x: 12, y: 4 }, { x: 11, y: 6 }],
+      groundPath: [{ x: 11, y: 5 }, { x: 13, y: 6 }], blockedAt: .375 };
+    scene.system.create!({ ...snapshot(), playerShotAim: path.landing,
+      playerRound: { ...round, phase: "awaiting_shot", pendingShot: null } });
+    const aim = scene.graphics.find(item => item.label === "player-pro-aim-reference")!;
+    const marker = scene.fx.children.find(item => item.label === "player-pro-shot-overlay") as FakeContainer;
+    const target = marker.children.at(-1) as FakeGraphics;
+    const preview = { available: true, expectedFlight: path } as unknown as PlayerShotPreview;
+    scene.system.tick(tickInput({ playerShotPreview: preview }));
+    const overlay = scene.graphics.at(-1)!;
+    expect(aim.visible).toBe(false);
+    expect(target.visible).toBe(true);
+    expect(target.circle).toHaveBeenCalled();
+    expect(overlay.poly).not.toHaveBeenCalled();
+    expect(overlay.ellipse).not.toHaveBeenCalled();
+    expect(overlay.circle).not.toHaveBeenCalled();
+    expect(scene.system.playerShotLanding()).toBeNull();
+    const contact = sampleAuthoritativeFlightGeometry({ version: 1, from: path.from, to: path.landing,
+      startHeightYards: 0, endHeightYards: 0, apexHeightYards: 10,
+      curve: { kind: "lateral_quadratic_v1", lateralOffsetTiles: 2 } }, path.blockedAt);
+    const at = worldToIso(contact.point.x + .5, contact.point.y + .5, contact.pathHeightYards / ELEVATION_STEP_YARDS);
+    // Four trace passes end at contact; only the small obstruction cross follows.
+    expect(overlay.lineTo.mock.calls[127]).toEqual([at.x, at.y - 2]);
+    expect(overlay.lineTo.mock.calls).toHaveLength(132);
+    expect(overlay.stroke).toHaveBeenCalledWith({ color: 0xff974c, width: 3 });
+    const clear = { ...preview, expectedFlight: { ...path, blockedAt: undefined } };
+    scene.system.tick(tickInput({ playerShotPreview: clear }));
+    expect(aim.visible).toBe(true);
+    expect(scene.system.playerShotLanding()).not.toBeNull();
+    scene.system.tick(tickInput({ playerShotPreview: clear,
+      practice: { dtMs: 0, zoom: 1, passers: false, t: key => key, following: true } }));
+    expect(marker.visible).toBe(false);
+    expect(aim.visible).toBe(false);
+    expect(scene.system.playerShotLanding()).toBeNull();
+    scene.system.tick(tickInput({ playerShotPreview: clear }));
+    expect(marker.visible).toBe(true);
+    expect(aim.visible).toBe(true);
+    expect(scene.system.playerShotLanding()).not.toBeNull();
+    scene.system.tick(tickInput({ playerShotPreview: { ...preview, available: false } }));
+    expect(scene.system.playerShotLanding()).toBeNull();
+    scene.system.tick(tickInput({ playerShotPreview: { ...preview, expectedFlight: { ...path, blockedAt: undefined, groundOnly: true } } }));
+    expect(scene.system.playerShotLanding()).toBeNull();
+    scene.system.tick(tickInput());
+    expect(aim.visible).toBe(true);
+    scene.system.update!({ ...snapshot(2), playerRound: { ...round, phase: "flight" } });
+    scene.system.tick(tickInput({ playerShotPreview: { ...preview, expectedFlight: { ...path, blockedAt: undefined } } }));
+    expect(scene.system.playerShotLanding()).toBeNull();
   });
 
   it("adds the existing golfer sprites when their atlas becomes ready after the first playback tick", () => {

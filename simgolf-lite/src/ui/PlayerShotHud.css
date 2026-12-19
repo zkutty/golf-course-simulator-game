@@ -47,6 +47,10 @@
     bottom: 12px !important;
     max-height: calc(100% - 24px) !important;
   }
+  [data-testid="player-shot-hud"][data-shot-aiming="true"] {
+    max-height: 45% !important;
+    overscroll-behavior: contain;
+  }
 }
 
 /* Keep the fairway clear while either practice ball is moving. The full
@@ -100,5 +104,252 @@
   }
   [data-practice-flight="true"] [data-testid="player-shot-action"] {
     min-height: 1.25em;
+  }
+}
+
+/* Shared preview values stay readable in the compact shot planner. */
+[data-testid="player-shot-hud"] .cc-shot-lie {
+  display: grid;
+  gap: 2px;
+  padding: 7px 9px;
+  border: 1px solid #86976d;
+  border-radius: 8px;
+  background: #edf3df;
+}
+[data-testid="player-shot-hud"] .cc-shot-lie[data-penalized="true"] {
+  border-color: #9e7134;
+  background: #fff0cd;
+}
+[data-testid="player-shot-hud"] .cc-shot-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin: 7px 0;
+}
+[data-testid="player-shot-hud"] .cc-shot-metrics > div {
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .6);
+}
+[data-testid="player-shot-hud"] .cc-shot-metrics dt,
+[data-testid="player-shot-hud"] .cc-shot-metric-hint,
+[data-testid="player-shot-hud"] .cc-shot-availability {
+  font-size: .75rem;
+}
+[data-testid="player-shot-hud"] .cc-shot-metrics dd {
+  margin: 1px 0 0;
+  font-weight: 850;
+  font-size: 1rem;
+}
+[data-testid="player-shot-hud"] .cc-shot-metric-hint { display: block; }
+
+[data-testid="player-shot-hud"] .cc-shot-path-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 9px;
+  margin-top: 5px;
+  font-size: .75rem;
+}
+
+/* Match the size of the shot decision to the space above the course.
+   The native controls still scale and stack at larger text sizes. */
+[data-quick-shot="true"] {
+  container: quick-shot / inline-size;
+  padding: 10px !important;
+  width: min(344px, calc(100% - 28px)) !important;
+  line-height: 1.22;
+}
+[data-quick-shot="true"] header { align-items: center; }
+.cc-quick-lie { font-size: .8125rem; color: #26533c; }
+[data-quick-shot="true"] .cc-shot-form {
+  gap: 6px !important;
+  margin-top: 6px !important;
+}
+[data-quick-shot="true"] .cc-shot-loft {
+  padding: 0 !important;
+  border: 0 !important;
+}
+[data-quick-shot="true"] .cc-shot-loft legend,
+[data-quick-shot="true"] .cc-shot-loft [hidden] { display: none !important; }
+[data-quick-shot="true"] .cc-shot-loft button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  color: #244c34;
+  gap: 1px;
+  min-height: 44px;
+  font-size: .8125rem;
+  font-weight: 700;
+  padding: 3px 2px !important;
+}
+[data-quick-shot="true"] .cc-shot-loft button[aria-pressed="true"] {
+  background: #285d43 !important;
+  color: #fffbed;
+  border-color: #204932 !important;
+}
+[data-quick-shot="true"] .cc-shot-loft button[aria-disabled="true"] { color: #000; background: #fff9e7 !important; }
+[data-quick-shot="true"] .cc-shot-power {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: .875rem;
+  font-weight: 700;
+}
+[data-quick-shot="true"] .cc-shot-power span { flex-shrink: 0; max-width: 50%; }
+[data-quick-shot="true"] .cc-shot-power input { height: 32px; accent-color: #306447; }
+[data-quick-shot="true"] .cc-shot-actions button {
+  font-weight: 650;
+  min-height: 44px;
+  border-radius: 8px;
+  background: #fff9e7;
+  border: 1px solid #907443;
+  padding: 6px 9px;
+  color: #244c34;
+  font-size: .875rem;
+}
+[data-quick-shot="true"] .cc-shot-actions button:first-child { max-width: 55%; }
+[data-quick-shot="true"] .cc-shot-actions button:last-child { background: #20583e !important; }
+[data-quick-shot="true"] .cc-shot-lie,
+.cc-shot-warning { display: block; font-size: .8125rem; padding: 4px 7px; }
+.cc-shot-warning { color: #773820; background: #ffefcb; border-radius: 5px; }
+[data-quick-shot="true"] .cc-shot-disclosures > details, [data-quick-shot="true"] .cc-round-actions { margin-top: 0 !important; }
+[data-quick-shot="true"] summary,
+[data-quick-shot="true"] .cc-round-actions button {
+  font-weight: 650;
+  color: #354731;
+  font-size: .875rem;
+  padding: 6px 2px;
+  cursor: pointer;
+}
+[data-quick-shot="true"] .cc-round-actions button { border: none; background: transparent; text-decoration: underline; }
+.cc-shot-details[open] > * + * { margin: 6px 0; }
+.cc-shot-details small { display: block; }
+@media (max-width: 768px) {
+  /* The explicitly opened scorecard needs more reading room than aiming. */
+  [data-testid="player-shot-hud"][data-quick-shot="true"]:has(.cc-shot-disclosures > details[open]) {
+    max-height: 80% !important;
+  }
+}
+
+/* One illustrated shot decision, with equipment and power kept within reach. */
+[data-quick-shot="true"] .cc-illustrated-picker { border: 0; margin: 0; padding: 0; }
+[data-quick-shot="true"] .cc-shot-illustrations {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+[data-quick-shot="true"] .cc-shot-illustrations button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 62px;
+  padding: 4px 3px 5px;
+  border: 1px solid #a4946c;
+  border-radius: 9px;
+  color: #31583e;
+  background: rgba(255,253,243,.72);
+  font-size: .75rem;
+  line-height: 1.1;
+  font-weight: 700;
+  cursor: pointer;
+}
+[data-quick-shot="true"] .cc-shot-illustrations button svg { width: 100%; max-width: 86px; height: 30px; }
+[data-quick-shot="true"] .cc-shot-illustrations button[aria-pressed="true"] {
+  color: #fffbe7;
+  border-color: #235238;
+  background: #2c5d42;
+  box-shadow: inset 0 0 0 1px #2c5d42;
+}
+[data-quick-shot="true"] .cc-shot-illustrations button[aria-disabled="true"] {
+  color: #675c40;
+  background: #eee6ce;
+  cursor: help;
+}
+[data-quick-shot="true"] .cc-shot-illustrations button small { font-size: .6875rem; line-height: 1.2; font-weight: 400; }
+[data-quick-shot="true"] .cc-shot-alternatives summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 28px;
+  padding: 3px 2px;
+  font-size: .75rem;
+  list-style: none;
+}
+[data-quick-shot="true"] .cc-shot-alternatives summary::-webkit-details-marker { display: none; }
+[data-quick-shot="true"] .cc-shot-alternatives[open] summary > span { transform: rotate(180deg); }
+[data-quick-shot="true"] .cc-shot-extra-options { margin: 3px 0 8px; }
+[data-quick-shot="true"] .cc-shot-current-hint { display: block; margin-top: 6px; font-size: .75rem; }
+[data-quick-shot="true"] .cc-shot-setup { display: flex; gap: 6px; align-items: stretch; }
+[data-quick-shot="true"] .cc-shot-club-label { flex: 1; }
+[data-quick-shot="true"] .cc-shot-club-label select,
+[data-quick-shot="true"] .cc-shot-power-toggle {
+  min-height: 38px;
+  border: 1px solid #a4946c;
+  border-radius: 7px;
+  background: #fffdf1;
+  color: #294c35;
+  font-size: .8125rem;
+  font-weight: 650;
+}
+[data-quick-shot="true"] .cc-shot-club-label select { width: 100%; padding: 4px; }
+[data-quick-shot="true"] .cc-shot-power-toggle { display: flex; align-items: center; justify-content: space-between; gap: 7px; padding: 5px 8px; cursor: pointer; }
+[data-quick-shot="true"] .cc-shot-power { padding: 3px 5px; border-radius: 6px; background: rgba(255,253,243,.5); font-size: .8125rem; }
+[data-quick-shot="true"] .cc-shot-form { gap: 4px !important; }
+[data-quick-shot="true"]:has(.cc-shot-alternatives[open]) { max-height: calc(100% - 150px); }
+@media (max-width: 768px) {
+  [data-testid="player-shot-hud"][data-quick-shot="true"]:has(.cc-shot-alternatives[open]) { max-height: 65% !important; }
+  [data-quick-shot="true"] .cc-shot-club-label select,
+  [data-quick-shot="true"] .cc-shot-power-toggle,
+  [data-quick-shot="true"] .cc-shot-alternatives summary { min-height: 44px; }
+}
+
+[data-quick-shot="true"] .cc-shot-disclosures:not(:has(details[open])) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 10px;
+}
+[data-quick-shot="true"] .cc-shot-disclosures:not(:has(details[open])) > details { flex: 1 0 auto; }
+/* Narrow handsets need the action above the fold, even on a fresh tee. */
+@media (max-width: 375px) {
+  [data-testid="player-shot-hud"][data-quick-shot="true"] {
+    width: calc(100% - 8px) !important;
+    right: 4px !important;
+    padding: 7px !important;
+    max-height: 50% !important;
+  }
+  [data-quick-shot="true"] header h2 { font-size: .95rem !important; }
+  [data-quick-shot="true"] .cc-shot-illustrations button { min-height: 53px; }
+  [data-quick-shot="true"] .cc-shot-illustrations button svg { height: 23px; }
+  [data-quick-shot="true"] .cc-shot-power-toggle { padding: 4px; gap: 2px; }
+  [data-quick-shot="true"] .cc-shot-power-toggle span:first-child { max-width: 3.35rem; }
+  [data-quick-shot="true"] .cc-shot-club-label select { font-size: .8125rem; }
+}
+@container quick-shot (max-width: 17.75rem) {
+  [data-quick-shot="true"] .cc-shot-setup { flex-direction: column; }
+}
+/* Compact percentage labels fit beside the club on small phones at normal text size. */
+@media (max-width: 375px) {
+  @container quick-shot (min-width: 15rem) {
+    [data-quick-shot="true"] .cc-shot-setup { flex-direction: row; }
+  }
+}
+
+@media (max-width: 375px) {
+  /* Leave room for both disclosures while keeping the tee readout above us. */
+  [data-quick-shot="true"] .cc-shot-form { gap: 2px !important; margin-top: 0 !important; }
+  [data-quick-shot="true"] .cc-shot-illustrations button svg { height: 20px; }
+  [data-quick-shot="true"] .cc-shot-disclosures summary { padding-block: 4px; }
+  /* Opening manual power adds one control row without cutting off Play shot. */
+  [data-testid="player-shot-hud"][data-quick-shot="true"]:has(.cc-shot-power) {
+    max-height: calc(50% + 44px) !important;
+  }
+  [data-testid="player-shot-hud"][data-quick-shot="true"]:has(.cc-shot-alternatives[open]) {
+    max-height: 65% !important;
+  }
+  [data-testid="player-shot-hud"][data-quick-shot="true"]:has(.cc-shot-disclosures > details[open]) {
+    max-height: 80% !important;
   }
 }

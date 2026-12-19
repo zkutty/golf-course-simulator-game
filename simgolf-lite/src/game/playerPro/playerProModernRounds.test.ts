@@ -8,7 +8,7 @@ import { sampleRetainedShotMotion } from "../rules/shotMotion";
 import { PLAYER_SHOT_CONTACT_FRACTION, playerShotPlaybackFrame } from "./shotPlayback";
 import {
   autoFinishPlayerRound, caddieRecommendation, commitPlayerShot, createDefaultPlayerPro, finishPlayerShot,
-  normalizePlayerPro, previewPlayableShot, startPlayableRound,
+  normalizePlayerPro, previewPlayableShot, startPlayableRound, checkPlayerShotCenterline, estimatePlayerRoll, withPlayerShotPath,
 } from "./playerPro";
 import { settlePlayerRound } from "./playerProSettlement";
 import { normalizeLoadedSaveResult } from "../../utils/save";
@@ -47,6 +47,43 @@ function planningRound() {
 }
 
 describe("ZK1396 modern round defaults and full-round certification", () => {
+  it("shows a repeatable stinger and ground trace without spending the next strike", () => {
+    const { round, skills } = planningRound();
+    const aim = { x: round.ball.x + 14, y: round.ball.y };
+    const selection = { club: "5 Iron", aim, power: .9, technique: "punch", style: "stinger" } as const;
+    const original = structuredClone(round);
+    const preview = previewPlayableShot(round, skills, selection);
+    const check = checkPlayerShotCenterline(round.course, preview);
+    const roll = estimatePlayerRoll(round, preview, check);
+    expect(roll?.rollYards).toBeGreaterThan(0);
+    expect(estimatePlayerRoll({ ...round, rngSeed: 12, rngCursor: 80 }, preview, check)).toEqual(roll);
+    expect(withPlayerShotPath(preview, check, roll).expectedFlight?.groundPath).toEqual(roll?.path);
+    expect(preview.expectedFlight?.groundPath).toBeUndefined();
+    expect(round).toEqual(original);
+    const committed = commitPlayerShot(round, skills, selection);
+    expect(committed.phase).toBe("flight");
+    expect(committed.pendingShot?.sharedOutcome?.impact).toEqual(preview.impact);
+    expect(preview.impact?.style).toBe("stinger");
+    const blocked = { ...round.course, obstacles: [{ type: "tree" as const, x: round.ball.x + 1, y: round.ball.y }] };
+    const contact = checkPlayerShotCenterline(blocked, preview);
+    expect(contact?.blockedAt).toBeLessThan(1);
+    expect(estimatePlayerRoll({ ...round, course: blocked }, preview, contact)).toBeNull();
+    const stopped = withPlayerShotPath(preview, contact, null);
+    expect(stopped.expectedFlight?.envelope).toEqual([]);
+    expect(stopped.expectedFlight?.groundPath).toBeUndefined();
+  });
+
+  it("loses deliberate curve, spin and carry in the rough", () => {
+    const { round, skills } = planningRound();
+    const shot = (lie: "rough" | "fairway") => previewPlayableShot({ ...round, lie }, skills, {
+      club: "7 Iron", aim: { x: round.ball.x + 40, y: round.ball.y }, power: .9, technique: "draw", style: "draw",
+    });
+    const clean = shot("fairway"), rough = shot("rough");
+    expect(rough.carryYards).toBeLessThan(clean.carryYards);
+    expect(rough.impact!.spinControl).toBeLessThan(clean.impact!.spinControl);
+    expect(Math.abs(rough.expectedFlight!.curveOffsetTiles)).toBeLessThan(Math.abs(clean.expectedFlight!.curveOffsetTiles));
+  });
+
   it("keeps modern target distance geometric while retaining the plays-like slope adjustment", () => {
     const { round, skills } = planningRound();
     const aim = { x: round.ball.x + 10, y: round.ball.y };

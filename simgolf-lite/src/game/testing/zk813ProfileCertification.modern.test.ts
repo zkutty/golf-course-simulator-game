@@ -25,9 +25,11 @@ describe("ZK-813 current modern physical stream", () => {
     expect(replay).toEqual(first);
     // The eight-day replay includes premium demand, tree lies, live
     // recovery decisions, six-foot public concessions and service needs.
+    // ZK-1708, ZK-1720 and ZK-1722 also change the starting routes,
+    // individual walking times, and which chip or wedge is played.
     expect(first).toMatchObject({
-      longSession: { uninterruptedHash: "9bf98ae9" },
-      determinismHash: "13409c9b",
+      longSession: { uninterruptedHash: "1694fb73" },
+      determinismHash: "5df080e9",
     });
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DISPERSION_CLUBS, type ShotClubId } from "./dispersionRegistry";
 import { calculateShotEffects } from "./shotEffects";
-import { CLUB_IMPACT_BASELINES, SHOT_STYLES, calculateShotStyleEffects, defaultShotStyle, isClubImpactV1, shotStyleForTechnique, type CalculatedShotStyleEffects, type ShotStyleSelection } from "./shotStyles";
+import { CLUB_IMPACT_BASELINES, SHOT_STYLES, calculateShotStyleEffects, defaultShotStyle, isClubImpactV1, lieSpinRetention, shotStyleForTechnique, type CalculatedShotStyleEffects, type ShotStyleSelection } from "./shotStyles";
 
 function calculate(overrides: Partial<ShotStyleSelection> = {}): CalculatedShotStyleEffects {
   const result = calculateShotStyleEffects({ clubId: "seven_iron", lie: "fairway", style: "straight_run", power: 1, recoverySkill: 50, shortGameSkill: 100, ...overrides });
@@ -10,6 +10,31 @@ function calculate(overrides: Partial<ShotStyleSelection> = {}): CalculatedShotS
 }
 
 describe("versioned club-dependent shot styles", () => {
+  it("trades stinger height and spin for a driven carry and longer run from clean lies", () => {
+    for (const clubId of ["three_wood", "five_iron", "seven_iron"] as const) {
+      for (const lie of ["tee", "fairway"] as const) {
+        const driven = calculate({ clubId, lie, style: "stinger" });
+        const punch = calculate({ clubId, lie, style: "punch" });
+        expect(driven.effects.flight.apexHeightYards).toBeLessThan(punch.effects.flight.apexHeightYards);
+        expect(driven.impact.launchAngleDegrees).toBeLessThan(punch.impact.launchAngleDegrees);
+        expect(driven.impact.spinControl).toBeLessThan(punch.impact.spinControl);
+        expect(driven.effects.carryYards).toBeGreaterThan(punch.effects.carryYards);
+        expect(driven.effects.rolloutYards).toBeGreaterThan(punch.effects.rolloutYards);
+        expect(isClubImpactV1(driven.impact)).toBe(true);
+      }
+    }
+    expect(() => calculate({ style: "stinger", lie: "rough" })).toThrow(/tee or fairway/);
+    expect(() => calculate({ style: "stinger", clubId: "driver" })).toThrow(/not available/);
+  });
+
+  it("keeps spin losses separate from carry and limits recovery to a quarter of lost spin", () => {
+    for (const [lie, base] of [["fairway", 1], ["rough", .55], ["deep_rough", .25], ["sand", .45], ["waste_area", .65]] as const) {
+      expect(lieSpinRetention(lie, 0)).toBe(base);
+      expect(lieSpinRetention(lie, 100)).toBeCloseTo(base + (1 - base) / 4);
+      expect(calculate({ lie, recoverySkill: 0, clubId: "pitching_wedge" }).impact.spinControl).toBeCloseTo(base);
+    }
+  });
+
   it("controls scatter and run on a delicate chip while retaining full-shot dispersion", () => {
     const chip = (power: number) => calculate({ clubId: "chip", style: "chip", power, lie: "rough" });
     const soft = chip(.25), regular = chip(.5), full = chip(1);
@@ -35,7 +60,7 @@ describe("versioned club-dependent shot styles", () => {
     expect(SHOT_STYLES.map(({ id, technique, flightProfile }) => [id, technique, flightProfile])).toEqual([
       ["straight_run", "normal", null], ["high_spin", "backspin", "high"], ["pitch", "normal", "standard"],
       ["draw", "draw", null], ["fade", "fade", null], ["chip", "normal", "low"],
-      ["punch", "punch", "low"], ["flop", "flop", "high"], ["putt", "normal", "standard"],
+      ["punch", "punch", "low"], ["stinger", "punch", "low"], ["flop", "flop", "high"], ["putt", "normal", "standard"],
     ]);
     expect(defaultShotStyle("putter")).toBe("putt");
     expect(defaultShotStyle("chip")).toBe("chip");

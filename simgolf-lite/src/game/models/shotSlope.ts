@@ -186,6 +186,8 @@ export function resolveShotCurve(args: {
   shotLengthTiles: number;
   club: string;
   technique: ShotCurveTechnique;
+  /** Source-lie spin affects deliberate shape, never the underlying slope. */
+  shapeRetention?: number;
 }): ShotCurveResolution {
   const context = normalizeShotSlopeContext(args.shotSlope);
   if (!context) throw new Error("Cannot resolve curve from an invalid shot-slope context.");
@@ -213,7 +215,7 @@ export function resolveShotCurve(args: {
     : args.technique === "fade"
       ? handednessSign
       : 0;
-  const intentionalCurveTiles = techniqueSign * Math.min(
+  const intentionalCurveTiles = techniqueSign * clamp(finite(args.shapeRetention ?? 1), 0, 1) * Math.min(
     MAX_INTENTIONAL_CURVE_BIAS_TILES,
     length * INTENTIONAL_CURVE_PER_SHOT_TILE,
   );

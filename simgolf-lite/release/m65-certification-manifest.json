@@ -30,7 +30,7 @@
         },
         {
           "path": "src/game/testing/zk813ProfileCertification.test.ts",
-          "sha256": "a3e643ca99038becccf6ac42eba4ea473ebaec82a6f3fbd8c2e88daf2b362d8e"
+          "sha256": "da5000fa975dd9d689cb482e7a66a138badcc20b9ec1426039febaa73ad23fab"
         }
       ],
       "expected": {
@@ -73,7 +73,7 @@
         },
         {
           "path": "src/game/testing/zk813ProfileCertification.test.ts",
-          "sha256": "a3e643ca99038becccf6ac42eba4ea473ebaec82a6f3fbd8c2e88daf2b362d8e"
+          "sha256": "da5000fa975dd9d689cb482e7a66a138badcc20b9ec1426039febaa73ad23fab"
         }
       ],
       "expected": {
