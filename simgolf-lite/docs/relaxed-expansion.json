@@ -1,0 +1,175 @@
+{
+  "revision": "3151b4ad",
+  "seed": 995463,
+  "theme": "parkland",
+  "startingHoles": 3,
+  "startingCash": 97104.42665110242,
+  "ownedParcels": [5, 2],
+  "holeColumns": [
+    "hole",
+    "teeX",
+    "teeY",
+    "greenX",
+    "greenY",
+    "oneTile",
+    "threeTiles",
+    "fiveTiles"
+  ],
+  "holes": [
+    [4, 89, 86, 89, 53, 3646.5, 12097.2, 18592.9],
+    [5, 83, 53, 83, 86, 3631.2, 12347.1, 18807.1],
+    [6, 77, 87, 77, 52, 3830.1, 12865.6, 19832.2],
+    [7, 70, 51, 70, 68, 2014.5, 7216.5, 10276.5],
+    [8, 64, 67, 64, 48, 2218.5, 7818.3, 11458],
+    [9, 62, 44, 94, 44, 3877.7, 12416.8, 18683],
+    [10, 98, 29, 69, 29, 3238.5, 10888.5, 16396.5],
+    [11, 67, 22, 85, 22, 2116.5, 7451.1, 10653.9],
+    [12, 89, 22, 117, 22, 3136.5, 10582.5, 15886.5],
+    [13, 122, 22, 156, 22, 3748.5, 12418.5, 18946.5],
+    [14, 155, 14, 125, 14, 3340.5, 11194.5, 16906.5],
+    [15, 121, 14, 82, 14, 4258.5, 13923, 21440.4],
+    [16, 78, 14, 61, 14, 2014.5, 7216.5, 10276.5],
+    [17, 61, 6, 95, 6, 3748.5, 12418.5, 18926.1],
+    [18, 99, 6, 138, 6, 4258.5, 13948.5, 21496.5]
+  ],
+  "weeks": [
+    {
+      "route": "9 holes, 3 tiles",
+      "greenFee": 61,
+      "shop": null,
+      "finished": 252,
+      "minutes": 280.0167,
+      "sales": 0,
+      "revenue": 15372,
+      "cost": 9061.0781,
+      "profit": 6310.9219
+    },
+    {
+      "route": "9 holes, 3 tiles",
+      "greenFee": 80,
+      "shop": null,
+      "finished": 252,
+      "minutes": 280.0167,
+      "sales": 0,
+      "revenue": 20160,
+      "cost": 10584.6081,
+      "profit": 9575.3919
+    },
+    {
+      "route": "9 holes, 3 tiles",
+      "greenFee": 61,
+      "shop": "snack_bar",
+      "finished": 252,
+      "minutes": 280.0167,
+      "sales": 729,
+      "revenue": 16101,
+      "cost": 9381.7306,
+      "profit": 6719.2694
+    },
+    {
+      "route": "9 holes, 3 tiles",
+      "greenFee": 61,
+      "shop": "pro_shop",
+      "finished": 252,
+      "minutes": 280.0167,
+      "sales": 2268,
+      "revenue": 17640,
+      "cost": 9825.5081,
+      "profit": 7814.4919
+    },
+    {
+      "route": "18 holes, 3 tiles",
+      "greenFee": 61,
+      "shop": null,
+      "finished": 344,
+      "minutes": 281.381,
+      "sales": 0,
+      "revenue": 20984,
+      "cost": 11664.8949,
+      "profit": 9319.1051
+    },
+    {
+      "route": "18 holes, 3 tiles",
+      "greenFee": 80,
+      "shop": null,
+      "finished": 344,
+      "minutes": 281.381,
+      "sales": 0,
+      "revenue": 27520,
+      "cost": 13793.9549,
+      "profit": 13726.0451
+    },
+    {
+      "route": "9 holes, 5 tiles",
+      "greenFee": 61,
+      "shop": null,
+      "finished": 252,
+      "minutes": 280.0167,
+      "sales": 0,
+      "revenue": 15372,
+      "cost": 9073.3031,
+      "profit": 6298.6969
+    },
+    {
+      "route": "9 holes, 5 tiles",
+      "greenFee": 80,
+      "shop": null,
+      "finished": 252,
+      "minutes": 280.0167,
+      "sales": 0,
+      "revenue": 20160,
+      "cost": 10596.8331,
+      "profit": 9563.1669
+    }
+  ],
+  "trials": [
+    {
+      "afterThree": 4700,
+      "width": 3,
+      "days": 0,
+      "minutes": 0,
+      "netEarned": 0,
+      "afterEighteen": 579.9225
+    },
+    {
+      "afterThree": 4700,
+      "width": 5,
+      "days": 2,
+      "minutes": 80.0048,
+      "netEarned": 1657.7264,
+      "afterEighteen": 143.2489
+    },
+    {
+      "afterThree": 3500,
+      "width": 3,
+      "days": 1,
+      "minutes": 40.0024,
+      "netEarned": 874.5632,
+      "afterEighteen": 254.4857
+    },
+    {
+      "afterThree": 3500,
+      "width": 5,
+      "days": 4,
+      "minutes": 160.0095,
+      "netEarned": 3461.4176,
+      "afterEighteen": 746.9401
+    },
+    {
+      "afterThree": 5700,
+      "width": 3,
+      "days": 0,
+      "minutes": 0,
+      "netEarned": 0,
+      "afterEighteen": 1579.9225
+    },
+    {
+      "afterThree": 5700,
+      "width": 5,
+      "days": 1,
+      "minutes": 40.0024,
+      "netEarned": 872.8293,
+      "afterEighteen": 358.3518
+    }
+  ]
+}
