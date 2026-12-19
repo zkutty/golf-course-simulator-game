@@ -575,6 +575,8 @@ export class ViewportInputController {
 
   applyReferenceCamera(reference: { id: string; center: Point; zoom: number; rotation: 0 | 1 | 2 | 3 } | null): void {
     if (!reference || this.lastReferenceId === reference.id) return;
+    // A pending fit from the previous view must not overwrite the bookmark.
+    this.pendingPracticeFrame = null;
     this.endPuttCloseUp();
     this.lastReferenceId = reference.id;
     this.rotation = (reference.rotation * 90) as IsoRotation;

@@ -2582,14 +2582,15 @@ export function PixiStage(requestedProps: PixiStageProps) {
       return;
     }
     const path = props.playerShotPreview?.expectedFlight;
-    if (!appReady || !path || (props.puttCloseUp && path.groundOnly) || (round.kind === "exhibition" && round.course.holes.length === 1)
+    if (!appReady || props.referenceCamera || !path || (props.puttCloseUp && path.groundOnly)
+      || (round.kind === "exhibition" && round.course.holes.length === 1)
       || path.from.x !== round.ball.x || path.from.y !== round.ball.y) return;
     const key = [round.id, round.currentHoleIndex, round.ball.x, round.ball.y].join("/");
     if (framedShot.current === key) return;
     framedShot.current = key;
     const finish = path.groundPath?.at(-1) ?? path.landing;
     viewportInputControllerRef.current?.jump(round.ball, [round.ball, path.landing, finish], true);
-  }, [appReady, props.playerRound, props.playerShotPreview, props.puttCloseUp]);
+  }, [appReady, props.playerRound, props.playerShotPreview, props.puttCloseUp, props.referenceCamera]);
 
   // Wheel, gesture, pan, key, edge-scroll, smoothing and rotation input
   // are attached exactly once by ViewportInputController.

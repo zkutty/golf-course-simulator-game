@@ -1209,6 +1209,23 @@ describe("external camera lifecycle", () => {
     controller.destroy();
   });
 
+  it("keeps a reference bookmark in control when a delayed gameplay frame was queued first", () => {
+    const measure = vi.fn(() => ({ left: 0, top: 60, right: 344, bottom: 210 }));
+    const { controller, advance } = harness({ cameraState: null }, undefined, undefined, measure);
+    controller.initializeDefault();
+    const endpoints = [{ x: 12, y: 6 }, { x: 30, y: 17 }];
+    controller.jump(endpoints[0], endpoints, true);
+    controller.applyReferenceCamera({ ...reference, id: "direct-play-r0", zoom: 1.8 });
+    const expected = controller.snapshot().camera;
+    expect(expected.zoom).toBe(1.8);
+
+    advance(130);
+
+    expect(measure).not.toHaveBeenCalled();
+    expect(controller.snapshot().camera).toEqual(expected);
+    controller.destroy();
+  });
+
   it("treats null and undefined as the same absence of an external camera", () => {
     const { config, controller, advance } = harness({ cameraState: null });
     controller.initializeDefault();
