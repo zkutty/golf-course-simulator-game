@@ -198,7 +198,7 @@ export function recordVendorRefusal(state: LiveState, g: Golfer, offer: VendorOf
   applyVendorRapport(state, g, record);
 }
 
-export type CourseRemark = "spareBall" | "spareSleeve" | "enjoyRound" | "meetOnFirst" | "getTees" | "warmUp" | "firstSwing" | "againSoon" | "rematch" | "bench" | "sit" | "nextTee" | "honors" | "roll" | "findOut" | "race" | "keepUp" | "welcome" | "again" | "fairway" | "sand" | "drive" | "thanks" | "drink" | "request" | "served" | "snack" | "hungry" | "thirsty";
+export type CourseRemark = "oneTurn" | "almostIn" | "longRead" | "wayOut" | "spareBall" | "spareSleeve" | "enjoyRound" | "meetOnFirst" | "getTees" | "warmUp" | "firstSwing" | "againSoon" | "rematch" | "bench" | "sit" | "nextTee" | "honors" | "roll" | "findOut" | "race" | "keepUp" | "welcome" | "again" | "fairway" | "sand" | "drive" | "thanks" | "drink" | "request" | "served" | "snack" | "hungry" | "thirsty";
 
 /** The captions run off the live clock and expire across a seek. Skipping a
  * caption never loses a receipt or refires the transaction on reload. */

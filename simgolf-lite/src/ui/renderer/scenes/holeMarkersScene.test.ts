@@ -5,7 +5,7 @@ import { getPinPosition } from "../../../game/models/courseSetup";
 import type { Hole, Point } from "../../../game/models/types";
 import { deriveCourseSceneCamera } from "../../../game/render/courseSceneCamera";
 import { deriveCourseSceneComposition } from "../../../game/render/courseSceneComposition";
-import { tileCenterIso } from "../../../game/render/iso";
+import { tileCenterIso, unrotateWorld } from "../../../game/render/iso";
 import { entityDepth } from "../../../game/render/objectPlacement";
 import { createM23CourseSetupReferenceCourse } from "../../../game/testing/referenceCourse";
 import type { RenderSnapshot } from "../RenderSnapshot";
@@ -226,6 +226,28 @@ describe("hole marker scene ownership", () => {
     expect(flag.poly).toHaveBeenCalled();
     expect(scene.rebuildCount()).toBe(1);
     scene.destroy?.();
+  });
+
+  it.each([0, 90, 180, 270] as const)("keeps a clear live pin until retrieval in rotation %s", rotation => {
+    const decals = container(), objects = container();
+    const scene = createHoleMarkersSceneSystem(decals as unknown as PIXI.Container, objects as unknown as PIXI.Container,
+      { createGraphics: () => graphics() as unknown as PIXI.Graphics });
+    scene.create?.(snapshot({ rotation, animationsEnabled: false }));
+    const flag = objects.children[0] as ReturnType<typeof graphics>;
+    const clear = unrotateWorld(.8, 0, rotation);
+    const golfer = { x: 9 + clear.x, y: 9 + clear.y, currentHoleId: HOLE.id, shot: "putt" as const };
+    flag.poly.mockClear();
+    scene.tick(10, [golfer]);
+    expect(flag.poly).toHaveBeenCalled();
+    flag.poly.mockClear();
+    const behind = unrotateWorld(-.6, -.6, rotation);
+    scene.tick(15, [{ ...golfer, x: 9 + behind.x, y: 9 + behind.y }]);
+    expect(flag.poly).not.toHaveBeenCalled();
+    scene.tick(20, [{ ...golfer, shot: null, greenAction: { kind: "pickup" } }]);
+    expect(flag.poly).not.toHaveBeenCalled();
+    expect(flag.ellipse).toHaveBeenCalledWith(0, -.55, 4.4, 2.2);
+    scene.tick(30, [{ ...golfer, shot: null, currentHoleId: "other" }]);
+    expect(flag.poly).toHaveBeenCalled();
   });
 
   it("tends a live group's flag while the golfer is by the cup and restores it on departure", () => {

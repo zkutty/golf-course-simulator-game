@@ -197,7 +197,8 @@ export function greenGallery(players: readonly Golfer[], rows: GolferRenderData[
     const cup = hole && getPinPosition(hole, player.pinRotationsByHole?.[motion.identity.holeId] ?? player.pinRotation);
     if (!cup || (end !== "rest" && end !== "hole_out")) continue;
     const leave = distance(motion.physicalRest.point, cup) * motion.units.yardsPerTile;
-    if (end === "rest" && (leave > 1.5 || leave < .01 || distance(motion.from.point, cup) * motion.units.yardsPerTile <= leave + .1
+    const yards = distance(motion.from.point, cup) * motion.units.yardsPerTile;
+    if (end === "rest" && (leave > 1.5 || leave < .01 || yards <= leave + .1
       || motion.groundRestTerrain && motion.groundRestTerrain !== "green")) continue;
     if (end === "hole_out" && leave > .01) continue;
     let watcher = -1;
@@ -212,9 +213,16 @@ export function greenGallery(players: readonly Golfer[], rows: GolferRenderData[
     const peer = players[watcher], row = rows[watcher];
     if (!quiet(peer, row) || row.greenAction || row.greenResponse || row.groupAttention || row.bridgeWaiting
       || row.courseRemark || row.vendorOffer || row.detour || row.greenExit || row.mobilityTravelMode === "riding_cart") continue;
-    const duration = Math.min(end === "rest" ? .42 : 1.1, peer.segments[peer.segIndex].dur - peer.segElapsed + elapsed - .04);
+    const kind = end === "rest" ? "wince" : yards < 1 ? "nod" : yards >= 5 ? "salute" : "clap";
+    const duration = Math.min(kind === "wince" ? .42 : kind === "nod" ? .52 : 1.1,
+      peer.segments[peer.segIndex].dur - peer.segElapsed + elapsed - .04);
     if (elapsed >= duration) continue;
-    row.greenResponse = { kind: end === "hole_out" ? "clap" : "wince", progress: elapsed / duration,
+    // Reserve words for a long make or a ball which very nearly dropped.
+    // Pick once from the shot and witness, independent of the render rate.
+    const measured = peer.personality.patience + (motion.identity.seed % 3 - 1) * .12 >= .6;
+    const remark = kind === "salute" ? measured ? "longRead" : "wayOut"
+      : kind === "wince" && leave <= .25 ? measured ? "oneTurn" : "almostIn" : undefined;
+    row.greenResponse = { kind, remark, progress: elapsed / duration,
       target: end === "hole_out" ? stroke.from : cup, partnerId: player.id, shotId: motion.identity.shotId };
   }
 }

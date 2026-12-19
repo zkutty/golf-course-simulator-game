@@ -111,7 +111,8 @@ import {
   type LandscapeComponent,
 } from "../game/render/landscapeGeometry";
 import { createWasteAreaFieldCache } from "../game/render/wasteAreaField";
-import { bankPatches } from "../game/render/pondFringe";
+import { puttingDirection, puttingPixel, puttingUv } from "../game/render/puttingCut";
+import { bankAllowances, bankPatches } from "../game/render/pondFringe";
 import { addPondReflections, bankWeathering, createBankRamp, paintBankPatch, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
 import { bunkerContactRings, bunkerDepthAtWorld } from "../game/render/bunkerContact";
 import { BANK_RAMP_SIZE, bankExposure, parklandBunkerRamp, sunlitBunkerFloor } from "../game/render/parklandBankFinish";
@@ -1008,11 +1009,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
 
   // Builder destinations cover the cup during playback. Restore the plan for the next decision.
   const playingStroke = props.playerRound?.phase === "flight";
-  const showShotPlan = props.showShotPlan && !playingStroke && !tracking;
   // Pace warnings draw a large ring around the active pin. A guest can
   // still be putting while the Pro round waits for the player's next shot.
   const followingPlay = tracking || (props.followSelected && props.selectedGolferId != null)
     || (props.openingMarker && !props.openingMarker.complete);
+  const showShotPlan = props.showShotPlan && !playingStroke && !followingPlay;
   const paceBottlenecks = playingStroke || followingPlay ? undefined : props.paceBottlenecks;
   const courseSceneComposition = courseSceneCompositionEntry?.[0] === course
     && courseSceneCompositionEntry[1] === worldSeed
@@ -3302,6 +3303,38 @@ export function PixiStage(requestedProps: PixiStageProps) {
     // plane so their authored elevation can remain visible without exposing
     // the suppressed dirt faces between cells. Keeping this container on the
     // terrain layer preserves Low's existing connected-surface diagnostics.
+    const appendPuttingCut = (parent: PIXI.Container) => {
+      if (props.terrainPatterns || props.colorVision !== "standard") return;
+      const entries = components.flatMap(component => {
+        if (component.terrain !== "green") return [];
+        const axis = puttingDirection(component.topologyKey);
+        return component.cells.filter(cell => effectiveTiles[cell] === "green").map(cell => ({ cell, axis, component }));
+      });
+      if (!entries.length) return;
+      let texture = terrainScene.landscapeMaterialTextures.get("putting-cut");
+      if (!texture || texture.destroyed) {
+        const width = 64, height = 16, pixels = new Uint8Array(width * height * 4);
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          const [r, g, b, a] = puttingPixel((x + .5) / width, y / (height - 1));
+          pixels.set([r * a / 255, g * a / 255, b * a / 255, a], (y * width + x) * 4);
+        }
+        const source = new PIXI.BufferImageSource({ resource: pixels, width, height, format: "rgba8unorm", alphaMode: "premultiplied-alpha" });
+        source.style.addressModeU = "repeat";
+        source.style.addressModeV = "clamp-to-edge";
+        source.style.scaleMode = "linear";
+        texture = terrainScene.ownGeneratedTexture(new PIXI.Texture({ source }));
+        terrainScene.landscapeMaterialTextures.set("putting-cut", texture);
+      }
+      const data = composableRuntime!.buildParklandComposableMeshGeometry(
+        entries, course.width, quality === "low" ? 4 : 8, e => e.cell,
+        ({ component }, x, y) => worldToIso(x, y, sampleLandscapeSurfaceHeight(heightfield, component, x, y), rotation),
+        true, ({ axis }, x, y) => puttingUv(axis, x, y, effectiveTiles, course.width),
+      );
+      const cut = new PIXI.Mesh({ geometry: new PIXI.MeshGeometry(data), texture });
+      cut.label = "putting-surface-mowing";
+      cut.eventMode = "none";
+      parent.addChild(cut);
+    };
     if (quality === "low" && !composableActive) {
       const maintainedLayer = new PIXI.Container();
       maintainedLayer.eventMode = "none";
@@ -3333,6 +3366,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
         mesh.mask = mask;
         maintainedLayer.addChild(mesh, mask);
       }
+      appendPuttingCut(maintainedLayer);
       layer.addChild(pathMaterialLayer);
       sharedContourDiagnosticsRef.current = EMPTY_SHARED_CONTOUR_DIAGNOSTICS;
       stampAtlasGeneration(maintainedLayer, atlasRevision);
@@ -3358,14 +3392,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
     // interior clearings, so shoreline reeds/stones have one renderer owner.
     let remainingContourDetails = quality === "high" ? 440 : quality === "medium" ? 220 : 0;
     let weatheringBudget = quality === "high" ? 1050 : 510;
-    let bankBudget = quality === "high" ? 440 : quality === "medium" ? 245 : 110;
     const fringe = new PIXI.Graphics();
     fringe.eventMode = "none";
     fringe.label = "pond-waterline";
     const plantBank = (ring: readonly Point[], key: string, wetland: boolean, projectPoint: (p: Point) => Point) => {
+      const bankBudget = bankBudgets.get(key);
       if (!bankBudget || props.terrainPatterns) return;
       const patches = bankPatches(ring, key, course.theme ?? "parkland", wetland, bankBudget);
-      bankBudget -= patches.length;
       for (const patch of patches) {
         paintBankPatch(fringe, projectPoint(ring[patch.index]), patch, props.seasonalVisualState?.climate.vegetation.dormancy ?? 0);
       }
@@ -3384,6 +3417,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
     };
     const sortedComponents = joinPondMargins(components, course.width, course.height, landscapeOptionsForQuality(quality))
       .sort((a, b) => cachedComponentDepth(a) - cachedComponentDepth(b));
+    const bankBudgets = bankAllowances(sortedComponents.flatMap(c =>
+      c.terrain === "water" || c.terrain === "wetland" ? c.rings.map((_, i) => c.topologyKey + "/" + i) : []),
+      quality === "high" ? 440 : quality === "medium" ? 245 : 110);
     const composableSemanticFields = composableSources && quality !== "low"
       ? composableRuntime!.resolveParklandSemanticFieldSources(
         quality,
@@ -3543,6 +3579,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
           if (plan) plantBank(plan.innerRing, hazardComponent.topologyKey + "/" + index, hazardComponent.terrain === "wetland", project);
         });
       }
+      appendPuttingCut(presentationLayer);
       presentationLayer.addChild(fringe);
       const diagnostics = composableRuntime!.lowParklandPresentationDiagnostics(composableTrace, components);
       layer.addChild(pathMaterialLayer);
@@ -3969,6 +4006,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     // Boundaries are provenance only; the broad material field above owns
     // visible relief. Never emit lines, closed rings or shoulder backfaces.
     const landformLevels = buildLandformLevels(heightfield, effectiveTiles, course.elevations);
+    appendPuttingCut(layer);
     layer.addChild(landformLayer);
     layer.addChild(pondLayer);
     layer.addChild(recessedLayer);

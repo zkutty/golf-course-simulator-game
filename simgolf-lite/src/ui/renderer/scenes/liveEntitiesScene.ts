@@ -77,6 +77,7 @@ function retainedImpactTerrain(motion: LiveBallMotionV1, kind: ShotMotionEventKi
 
 interface GolferEntry {
   bag?: PIXI.Graphics;
+  greenAside?: { shot: string; line: GolferRenderData["courseRemark"]; hole?: string; until: number };
   remark?: { line: GolferRenderData["courseRemark"]; until: number };
   holder: PIXI.Container;
   ball: PIXI.Graphics;
@@ -646,12 +647,21 @@ export function createLiveEntitiesSceneSystem(
       if (entry.remark?.line !== golfer.courseRemark) {
         entry.remark = golfer.courseRemark ? { line: golfer.courseRemark, until: nowMs + 3100 } : undefined;
       }
-      const speaking = golfer.courseRemark && (!followSelected || nowMs < (entry.remark?.until ?? 0));
+      // Let a short gesture finish while the spectator's words are still
+      // readable. Never delay the next player or carry a line to a new hole.
+      const reaction = golfer.greenResponse;
+      if (offscreen || golfer.shot || golfer.detour || golfer.vendorOffer || golfer.leavingCourse
+        || golfer.courseRemark || entry.greenAside?.hole !== golfer.currentHoleId) entry.greenAside = undefined;
+      if (!offscreen && reaction?.remark && reaction.shotId !== entry.greenAside?.shot) {
+        entry.greenAside = { shot: reaction.shotId, line: reaction.remark, hole: golfer.currentHoleId, until: nowMs + 1950 };
+      }
+      const aside = entry.greenAside && nowMs < entry.greenAside.until ? entry.greenAside.line : undefined;
+      const speaking = aside || golfer.courseRemark && (!followSelected || nowMs < (entry.remark?.until ?? 0));
       if (!offscreen && !golfer.shot && (!speaker || selected || (speaker.id !== selectedGolferId && !attendant))) {
         const host = golfer.vendorOffer || serviceHost
           ? staff.find(v => v.guestId === golfer.id && v.id === golfer.vendorId) : undefined;
         if (host || (!speaker || selected) && speaking) {
-          speaker = golfer;
+          speaker = aside && !host ? { ...golfer, courseRemark: aside } : golfer;
           attendant = host;
         }
       }

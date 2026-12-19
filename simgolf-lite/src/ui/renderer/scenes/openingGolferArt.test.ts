@@ -122,6 +122,10 @@ it("brings both palms together twice and raises one glove on a miss in each view
     expect(right[0] - left[0]).toBeGreaterThan(14);
     const [glove, bare] = paintGreenResponse(p, "wince", .5, { x, y }, variant);
     expect(bare[1] - glove[1]).toBeGreaterThan(20);
+    const [high, low] = paintGreenResponse(p, "salute", .5, { x, y }, variant);
+    const [a, b] = paintGreenResponse(p, "nod", .5, { x, y }, variant);
+    expect(low[1] - high[1]).toBeGreaterThan(30);
+    expect(Math.abs(a[1] - b[1])).toBeLessThan(3);
     expect(pose(0)).toEqual(pose(1));
   }
 });

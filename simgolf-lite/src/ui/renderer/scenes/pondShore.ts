@@ -168,6 +168,16 @@ export function paintBankPatch(g: PIXI.Graphics, p: SurfacePoint, patch: BankPat
   const s = patch.scale;
   const r = (n: number) => random01(patch.seed, n);
   const dry = dormancy > .55 || patch.tuft === "saltgrass";
+  // Low leaves spread out from the taller stems at the waterline.
+  if (patch.tuft) {
+    for (let i = 0; i < 8; i++) {
+      const a = x + (r(60 + i) - .5) * 17 * s;
+      const b = y - r(70 + i) * 3.5 * s;
+      const w = (1 + 2.6 * r(80 + i)) * s;
+      g.ellipse(a, b, w, w * .66).fill(dry ? 0x726332 : 0x345630);
+      g.ellipse(a - w * .22, b - w * .39, w * .81, w * .47).fill(dry ? 0xb29a52 : 0x829c45);
+    }
+  }
   g.ellipse(x + s, y + 1.2 * s, 8 * s, 2.7 * s).fill({ color: 0x203e38, alpha: .5 });
   if (patch.rock) {
     const warm = patch.tuft === "saltgrass" || r(0) > .72;
@@ -220,10 +230,14 @@ export function bankWeathering(g: PIXI.Graphics, key: string, grade: readonly Su
     const c = cut(i), d = cut(j);
     g.poly([c.x,c.y, d.x,d.y, floor[j].x,floor[j].y, b.x,b.y])
       .fill({ color: random01(seed, i + 200) < .5 ? 0x9b7b54 : 0x6f6047, alpha: .59 });
-    const stone = edge(i, .78);
-    const w = .8 + random01(seed, i + 300) * 2.2;
-    g.ellipse(stone.x, stone.y, w, .65 * w).fill({color: 0x474c42, alpha: .88});
-    g.ellipse(stone.x - .25 * w, stone.y - .35 * w, .76 * w, .4 * w).fill(0xaca689);
+    // Scatter chips of exposed rock in pockets, leaving bare earth
+    // between them. Spacing and size follow the bank in world order.
+    if (random01(seed, i + 510) < .5) {
+      const stone = edge(i, .5 + .44 * random01(seed, i + 530));
+      const w = .8 + random01(seed, i + 300) * 2.2;
+      g.ellipse(stone.x, stone.y, w, .65 * w).fill({color: 0x474c42, alpha: .88});
+      g.ellipse(stone.x - .25 * w, stone.y - .35 * w, .76 * w, .4 * w).fill(0xaca689);
+    }
     if (random01(seed, i + 400) < .58) {
       g.poly([a.x-2,a.y+1, a.x-3,a.y-3, a.x,a.y-1, a.x+2,a.y-5, a.x+1,a.y+1])
         .fill({color: 0x839542, alpha: .9});

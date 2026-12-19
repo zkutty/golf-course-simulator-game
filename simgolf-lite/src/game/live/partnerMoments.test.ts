@@ -211,6 +211,22 @@ describe("partner moments use itinerary pauses", () => {
 });
 
 describe("green-side witnesses", () => {
+  it.each([
+    [.2, 0, "nod", undefined], [3, 0, "clap", undefined], [8, 0, "salute", "wayOut"],
+    [4, .06, "wince", "almostIn"], [4, .8, "wince", undefined],
+  ] as const)("grades the reaction to a %s yard putt with %s left", (yards, leave, kind, remark) => {
+    const start = { ...cup, x: cup.x - yards / 10 }, end = { ...cup, x: cup.x - leave / 10 };
+    const hit = player(1, [flight(1, 2, start, end, !leave), pause(end, 1)], 1, .15);
+    hit.lastMotionSegmentIndex = 0;
+    const peer = player(2, [pause({ x: 12, y: 12 }, 4)], 0, 1);
+    const rows = [row(hit), row(peer)];
+    greenGallery([hit, peer], rows, ground());
+    expect(rows[1].greenResponse).toMatchObject({ kind, remark, partnerId: 1 });
+    peer.personality.patience = .9;
+    greenGallery([hit, peer], rows, ground());
+    expect(rows[1].greenResponse?.remark).toBe(remark ? leave ? "oneTurn" : "longRead" : undefined);
+  });
+
   it.each([true, false])("responds to the finished putt with one waiting partner, holed=%s", holed => {
     const end = holed ? cup : { x: 11.91, y: 10 };
     const hit = player(1, [flight(1, 2, from, end, holed), pause(end, 1)], 1, .15);
@@ -222,7 +238,7 @@ describe("green-side witnesses", () => {
     const rows = group.map(g => row(g));
     greenGallery(group, rows, ground());
     expect(rows.filter(r => r.greenResponse)).toHaveLength(1);
-    expect(rows[2].greenResponse).toMatchObject({ kind: holed ? "clap" : "wince", partnerId: 1, target: holed ? from : cup });
+    expect(rows[2].greenResponse).toMatchObject({ kind: holed ? "salute" : "wince", partnerId: 1, target: holed ? from : cup });
     const gesture = structuredClone(rows[2].greenResponse);
     greenGallery(structuredClone(group), rows, ground());
     expect(rows[2].greenResponse).toEqual(gesture);

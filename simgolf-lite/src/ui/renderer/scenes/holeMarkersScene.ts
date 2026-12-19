@@ -10,6 +10,8 @@ import type { RenderSceneSystem } from "../SceneSystemHost";
 
 type LivePosition = Point & {
   currentHoleId?: string;
+  shot?: "putt" | "swing" | null;
+  greenAction?: { kind: string };
   teeSet?: TeeSet;
   ballMotion?: { identity: { holeId: string }; events: readonly { kind: string }[] } | null;
 };
@@ -106,8 +108,11 @@ export function createHoleMarkersSceneSystem(
       return;
     }
     graphic.circle(0, 0, 4.5);
-    graphic.fill({ color: 0x173f31, alpha: 0.78 });
-    graphic.stroke({ width: 1.5, color: 0xfff4ba, alpha: 0.95 });
+    graphic.fill({ color: 0x173f31, alpha: .22 });
+    graphic.ellipse(0, 0, 5.2, 2.9);
+    graphic.fill({ color: 0xfff8d9, alpha: .97 });
+    graphic.ellipse(0, -.55, 4.4, 2.2);
+    graphic.fill({ color: 0x112e25, alpha: 1 });
     // Tend the flag for a nearby stroke. Keep the cup in place, including
     // during flag ticks, without rebuilding all markers on every ball frame.
     const from = snapshot.openingMarker?.shot.from;
@@ -126,7 +131,10 @@ export function createHoleMarkersSceneSystem(
             return g.ballMotion?.identity.holeId === hole.id
               && g.ballMotion.events.at(-1)?.kind === "hole_out" && nearby(g);
           }
-          if (nearby(g)) return true;
+          // Position-only previews cannot tell us when a ball is being
+          // retrieved. In live play keep the flag up for a clear sightline.
+          if (nearby(g) && (g.shot === undefined || g.greenAction?.kind === "pickup"
+            || Math.hypot(g.x - pin.x, g.y - pin.y) < .42)) return true;
           // From across the green, a golfer beyond the usual tending
           // radius can still sit directly behind the pole or pennant.
           if (Math.abs(g.x - pin.x) > 3 || Math.abs(g.y - pin.y) > 3) return false;
