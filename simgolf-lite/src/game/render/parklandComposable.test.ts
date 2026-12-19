@@ -438,10 +438,11 @@ describe("certified opaque base fields", () => {
     expect(grass({ fieldsAvailable: false })).toHaveLength(0);
   });
 
-  it("attaches one shared green collar mesh at every quality and rotation without changing turf ownership", () => {
+  it("attaches one shared green collar mesh for small greens at every quality and rotation without changing turf ownership", () => {
     const width = 7, height = 7;
     const tiles: Terrain[] = Array<Terrain>(width * height).fill("fairway");
     tiles[3 * width + 3] = "green";
+    tiles[3 * width + 4] = "green";
     const components = buildLandscapeComponents(tiles, width, height);
     const before = JSON.stringify(components);
     const heightfield = { width, height, vertices: Float32Array.from(
@@ -460,6 +461,8 @@ describe("certified opaque base fields", () => {
         expect(collars).toHaveLength(1);
         const collar = collars[0];
         expect(collar.eventMode).toBe("none");
+        expect(collar.texture.source.style.addressModeU).toBe("clamp-to-edge");
+        expect(collar.texture.source.style.addressModeV).toBe("repeat");
         expect(collar.geometry.indices.length).toBeGreaterThan(0);
         if (texture) expect(collar.texture).toBe(texture);
         if (uvs) expect(collar.geometry.uvs).toEqual(uvs);

@@ -3,10 +3,11 @@ import type { LandscapeComponent } from "./landscapeGeometry";
 
 const SAMPLE_STEP = 0.045;
 const MAX_WIDTH = 0.34;
-const NATURAL_TURF = new Set<Terrain>(["fairway", "tee", "rough"]);
+const NATURAL_TURF = new Set<Terrain>(["fairway", "tee", "rough", "deep_rough"]);
+const SMALL_GREEN_CELLS = 9;
 
 /**
- * Follow the perimeter of each green, leaving adjacent green cells seamless.
+ * Follow each small green at every detail tier, leaving adjacent green cells seamless.
  * Sample the accepted contour densely enough to follow grade and let its
  * gently varying apron blend into the approach at ordinary playing zoom.
  */
@@ -21,7 +22,7 @@ export function parklandGreenCollar(
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
   for (const component of components) {
     const single = component.cells.length === 1;
-    if (component.terrain !== "green" || (!single && !joined)) continue;
+    if (component.terrain !== "green" || (component.cells.length > SMALL_GREEN_CELLS && !joined)) continue;
     const owned = new Set(component.cells);
     if (component.cells.some(cell => tiles[cell] !== "green")) continue;
     const cx = component.cells[0] % width, cy = Math.floor(component.cells[0] / width);
@@ -82,7 +83,10 @@ export function parklandGreenCollar(
         const outer = project({ x: point.x + dy / length * outside, y: point.y - dx / length * outside });
         const inner = project({ x: point.x - dy / length * inside, y: point.y + dx / length * inside });
         positions.push(outer.x, outer.y, inner.x, inner.y);
-        uvs.push(0, 0.5, 1, 0.5);
+        // Canonical world phase keeps the fine cut variation stable through
+        // camera turns, component joins and terrain edits.
+        const along = point.x * 0.63 + point.y * 0.37;
+        uvs.push(0, along, 1, along);
         if (!i) continue;
         const vertex = firstVertex + i * 2;
         indices.push(vertex - 2, vertex, vertex + 1, vertex - 2, vertex + 1, vertex - 1);
@@ -92,14 +96,17 @@ export function parklandGreenCollar(
   return { positions: new Float32Array(positions), uvs: new Float32Array(uvs), indices: new Uint32Array(indices) };
 }
 
-export function parklandGreenCollarPixel(across: number, standardColorVision: boolean): [number, number, number, number] {
+export function parklandGreenCollarPixel(across: number, standardColorVision: boolean, along = 0.5): [number, number, number, number] {
   const smooth = (lo: number, hi: number) => {
     const t = Math.max(0, Math.min(1, (across - lo) / (hi - lo)));
     return t * t * (3 - 2 * t);
   };
   const weight = smooth(0, 0.36) * (1 - smooth(0.67, 1));
   const cut = smooth(0.3, 0.9);
+  // A restrained change in mowing cut, with a wrapped fine grain rather than
+  // a uniformly bright rim. Keep the rough visible through the outer feather.
+  const grain = Math.sin(along * Math.PI * 2 * 3) * 0.6 + Math.cos(along * Math.PI * 2 * 5) * 0.4;
   return standardColorVision
-    ? [Math.round(76 + cut * 22), Math.round(139 + cut * 34), Math.round(69 + cut * 21), Math.round(weight * 166)]
+    ? [Math.round(82 + cut * 24 + grain * 2), Math.round(148 + cut * 36 + grain * 3), Math.round(77 + cut * 20 + grain * 2), Math.round(weight * (142 + grain * 6))]
     : [136, 136, 136, Math.round(weight * 74)];
 }

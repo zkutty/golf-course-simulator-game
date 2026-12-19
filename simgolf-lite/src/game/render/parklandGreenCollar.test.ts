@@ -13,7 +13,7 @@ const meshFor = (tiles: readonly Terrain[]) => parklandGreenCollar(
   buildLandscapeComponents(tiles, width, height), tiles, width, height, point => point,
 );
 
-describe("single-cell green collar", () => {
+describe("small green collar", () => {
   it("follows the accepted contour with a visible soft apron while keeping the putting center clear", () => {
     const tiles = Object.freeze(fixture());
     const components = buildLandscapeComponents(tiles, width, height);
@@ -67,7 +67,7 @@ describe("single-cell green collar", () => {
     }
   });
 
-  it("consults actual path ownership and ignores multi-cell greens and diagonal green neighbors", () => {
+  it("consults actual path ownership and leaves diagonal green centers clear", () => {
     const tiles = fixture();
     const components = buildLandscapeComponents(tiles, width, height);
     const authority = tiles.map(terrain => terrain === "fairway" ? "path" : terrain);
@@ -82,7 +82,30 @@ describe("single-cell green collar", () => {
     }
     tiles[cell + width + 1] = "fairway";
     tiles[cell + 1] = "green";
+    expect(meshFor(tiles).indices.length).toBeGreaterThan(0);
+  });
+
+  it("keeps a soft cut visible against either rough cut for single and small joined greens", () => {
+    for (const rough of ["rough", "deep_rough"] as const) {
+      for (const size of [1, 2, 3]) {
+        const tiles = Array<Terrain>(width * height).fill(rough);
+        for (let y = 2; y < 2 + size; y++) for (let x = 2; x < 2 + size; x++) tiles[y * width + x] = "green";
+        const mesh = meshFor(tiles);
+        expect(mesh.indices.length).toBeGreaterThan(200);
+        expect(mesh.positions.length / 2).toBeLessThan(1000);
+        for (let i = 0; i < mesh.positions.length; i += 4) {
+          // Only the connected perimeter gets a finish; internal cell seams
+          // stay clear even when the caller uses the Low/fallback path.
+          const x = mesh.positions[i + 2], y = mesh.positions[i + 3];
+          expect(Math.min(x - 2, y - 2, 2 + size - x, 2 + size - y)).toBeLessThan(0.35);
+          expect(mesh.uvs[i + 1]).toBe(mesh.uvs[i + 3]);
+        }
+      }
+    }
+    const tiles = Array<Terrain>(width * height).fill("rough");
+    for (let y = 1; y < 5; y++) for (let x = 1; x < 5; x++) tiles[y * width + x] = "green";
     expect(meshFor(tiles).indices.length).toBe(0);
+    expect(parklandGreenCollar(buildLandscapeComponents(tiles, width, height), tiles, width, height, p => p, true).indices.length).toBeGreaterThan(0);
   });
 
   it("projects each margin at its own grade and stays on the estate at map corners", () => {
@@ -99,6 +122,16 @@ describe("single-cell green collar", () => {
     tiles[0] = "green";
     const edge = meshFor(tiles);
     expect([...edge.positions].every(value => value >= 0 && value <= width)).toBe(true);
+  });
+
+  it("wraps fine cut variation without adding opaque outline pixels or recoloring accessible modes", () => {
+    const samples = Array.from({ length: 32 }, (_, i) => parklandGreenCollarPixel(0.5, true, i / 31));
+    expect(new Set(samples.map(sample => sample.join(","))).size).toBeGreaterThan(12);
+    expect(Math.max(...samples.map(sample => sample[3]))).toBeLessThan(150);
+    for (const across of [0, .2, .5, .8, 1]) {
+      expect(parklandGreenCollarPixel(across, true, 0)).toEqual(parklandGreenCollarPixel(across, true, 1));
+      expect(parklandGreenCollarPixel(across, false, .1)).toEqual(parklandGreenCollarPixel(across, false, .8));
+    }
   });
 
   it("feathers both margins to transparent and retains a restrained accessible cue", () => {
