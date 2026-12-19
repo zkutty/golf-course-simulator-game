@@ -9,8 +9,8 @@ const source = await build({
 });
 const browser = await chromium.launch({ headless: true });
 try {
-  const page = await browser.newPage({ viewport: { width: 1110, height: 686 } });
-  await page.setContent('<body style="margin:0"><canvas width="1110" height="686"></canvas></body>');
+  const page = await browser.newPage({ viewport: { width: 1110, height: 1040 } });
+  await page.setContent('<body style="margin:0"><canvas width="1110" height="1040"></canvas></body>');
   await page.addScriptTag({ content: source.outputFiles[0].text });
   await page.evaluate(() => {
     const canvas = document.querySelector("canvas"), ctx = canvas.getContext("2d");
@@ -20,7 +20,7 @@ try {
       ctx.fillText(text, x, y);
     }
     ctx.fillStyle = "#f5f2e9";
-    ctx.fillRect(0, 0, 1110, 686);
+    ctx.fillRect(0, 0, 1110, 1040);
     label("CourseCraft   /   Planted borders", 34, 52, "bold 28px system-ui");
     label("Each frame appears at one tile (61 px wide) and at 2× for inspection, before scene lighting.", 34, 84);
     const rows = [
@@ -29,6 +29,10 @@ try {
       ["links-heather-bed", "Links", "Heather bed", "Low, wind-combed cushions", "#afa468",
         [["green", "Spring"], ["green", "Early summer"], ["bloom", "Late summer"], ["spent", "Winter bronze"]]],
       ["desert-xeric-bed", "Desert", "Xeric flower bed", "Open gravel and rosettes", "#d9ad7f",
+        [["green", "Dry interval"], ["bloom", "After rain"], ["green", "Settled"], ["spent", "Drought"]]],
+      ["links-coastal-planter", "Links", "Coastal planter", "Weathered tub and fescue", "#afa468",
+        [["green", "Spring"], ["green", "Early summer"], ["bloom", "Late summer"], ["spent", "Winter bronze"]]],
+      ["desert-succulent-planter", "Desert", "Succulent planter", "Glazed terracotta and rosettes", "#d9ad7f",
         [["green", "Dry interval"], ["bloom", "After rain"], ["green", "Settled"], ["spent", "Drought"]]],
     ];
     rows.forEach(([plant, biome, name, habit, ground, columns], row) => {
@@ -46,8 +50,9 @@ try {
         const art = frame.getContext("2d");
         art.scale(2, 2);
         window.beds.drawFlowerBed(art, { plant, stage });
-        ctx.drawImage(frame, x + 5, y + 50, 60.8, 45.6);
-        ctx.drawImage(frame, x + 70, y + 10, 121.6, 91.2);
+        const w = plant.endsWith("-planter") ? 44.8 : 60.8;
+        ctx.drawImage(frame, x + 35 - w / 2, y + 96 - w * .75, w, w * .75);
+        ctx.drawImage(frame, x + 131 - w, y + 101 - w * 1.5, 2 * w, w * 1.5);
         label(description, x + 4, y + 157, "bold 14px system-ui");
       });
     });

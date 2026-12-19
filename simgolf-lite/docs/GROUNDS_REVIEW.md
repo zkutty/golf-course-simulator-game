@@ -118,3 +118,27 @@ Open **Operate → Property → Club campus** and review the proposed route and 
 | Desert pavers | 60.05 | 19.3 ms | 36.2 ms |
 
 No sampled interval exceeded 50 ms. Each moving car advanced at most 0.035 tiles between samples. These are short measurements on one machine. Property art loads with the existing course scenes. Production startup transfer was 1,295,423 Brotli bytes against the unchanged 1,310,720-byte limit.
+
+## Native planting and course buildings · 18 December 2026
+
+Compare against `40a408df`. The clearest difference appears on an untouched Links course. In the earlier build a band of enlarged grass marks sat on dark green discs behind the trees. The game also used the same rounded silhouette for every bush on Low. On Desert, the round discs showed through the sand-coloured landscape and planting pots still held clipped topiary.
+
+* **Links** uses wind-shaped pines and hawthorn, gorse, heather, salt shrubs, fescue, dune grass and marram. An exposed stand has different crown heights, with low plants beneath it. Small tips add colour to heather, gorse and hawthorn outside winter and drought.
+* **Desert** uses distinct mesquite, palo verde, palm, saguaro, agave, creosote, barrel cactus, prickly pear and dry grass silhouettes. Looser gravel and sparse ground cover surround plants. Yucca and straw-coloured grasses edge buildings and approaches.
+* **Ground and movement** use the same projected root for trunks, shadows and tree inspection. Ground texture follows slope and is shared between nearby plants. Removing the last plant clears it. It yields to maintained surfaces, buildings, paths, driveways, walks and decorations. Wind still uses the existing animation settings. These changes do not add obstacles, change the lie or alter care prices.
+* **Low graphics** uses 26 individual pixel silhouettes drawn on demand, including the nine Parkland forms. The optional natural atlas stays unloaded on Low. The [bed and planter guide](flower-bed-art.md) describes seasonal colour, flowering and drought. The Nature menu, placement preview and installed plants share the new planter and bed art.
+* **Buildings** now sort grouped homes, condos and cottages individually so a walker can pass between them. Shadows stay at ground level. The shared path follows the gap between rows and entrances have their own steps. Rooflines, shaded porches and planted edges distinguish the sites. A test found an overhanging plot border. The final version moves the roots inward and checks all three themes in four rotations.
+
+### Repeat the visual review
+
+The local gallery `CourseCraft-foliage.html` has 147 before-and-after pairs. Each theme includes two views from a new sandbox course with seed 424242, identical controlled stands, an ordered planting row, every wild and catalogue plant at High and Low, and 13 property views. The generated views use the densest interior stand. The isolated plots use matching seeds, positions, grades and camera settings. Existing Parkland High views serve as a control. The gallery uses the browser renderer and loads offline.
+
+For motion, `Foliage-at-1x.mp4` shows consecutive Links and Desert comparisons at 25 fps. Both sides use disposable copies of the same 18-hole study course, with 29 extra plants around the entrance and a seeded departure. The time marker is the switch to 1×. Measure gameplay separately with recording off. At 1360 × 840, High detail, zoom 1.20 and 28 to 40 golfers, about 15 seconds per theme gave the following results.
+
+| Theme | Mean FPS | 95th percentile interval | Longest interval |
+| --- | ---: | ---: | ---: |
+| Links | 60.05 | 20.0 ms | 36.5 ms |
+| Desert | 60.02 | 18.9 ms | 36.9 ms |
+| Parkland | 60.01 | 18.6 ms | 35.7 ms |
+
+No interval exceeded 50 ms in those samples. These short runs measure steady play around the entrance. They do not establish worst-case performance while bulk editing. Named imported trees and shrubs still use local equivalents when their own frames are absent. The shared lighting and artwork retain some repetition in very dense stands. A future terrain pass should examine the broad exposed rough and angular grade transitions beyond these planted areas.

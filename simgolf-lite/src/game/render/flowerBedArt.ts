@@ -1,27 +1,33 @@
+import { drawCoastalDesertArt } from "./coastalDesertArt";
 import type { PlantId } from "../models/plantTypes";
 import type { SeasonalPlantClimate } from "./seasonalPlants";
 
 export type BedArt = {
-  plant: "parkland-perennial-bed" | "links-heather-bed" | "desert-xeric-bed";
+  plant: "parkland-perennial-bed" | "links-heather-bed" | "desert-xeric-bed"
+    | "links-coastal-planter" | "desert-succulent-planter";
   stage: "green" | "early" | "bloom" | "spent";
 };
 
-/** Use named planting identities only. Keep the atlas for unrecorded or
- * imported plantings, and when no seasonal presentation is available. */
+/** Resolve the identity before calling. An imported species responds to the
+ * actual host weather and season without loading an unrelated atlas. */
 export function flowerBedArt(id: PlantId | undefined, climate: SeasonalPlantClimate | undefined, bloom: number): BedArt | undefined {
-  if (!climate) return;
+  if (!climate) {
+    if (id === "links-heather-bed" || id === "links-coastal-planter"
+      || id === "desert-xeric-bed" || id === "desert-succulent-planter") return { plant: id, stage: "green" };
+    return;
+  }
   const { season, seasonProgress, weatherKind, dryness } = climate;
   const dry = weatherKind === "drought" || dryness > .78;
-  if (id === "parkland-perennial-bed" && climate.biome === "parkland") {
+  if (id === "parkland-perennial-bed") {
     const spent = season === "winter" || season === "autumn" || dry;
     const early = season === "spring" && seasonProgress > .5;
     return { plant: id, stage: spent ? "spent" : season === "summer" ? "bloom" : early ? "early" : "green" };
   }
-  if (id === "links-heather-bed" && climate.biome === "links") {
+  if (id === "links-heather-bed" || id === "links-coastal-planter") {
     const inSeason = (season === "summer" && seasonProgress >= .35) || (season === "autumn" && seasonProgress < .25);
     return { plant: id, stage: dry || season === "winter" ? "spent" : inSeason ? "bloom" : "green" };
   }
-  if (id === "desert-xeric-bed" && climate.biome === "desert") {
+  if (id === "desert-xeric-bed" || id === "desert-succulent-planter") {
     const wet = weatherKind === "rain" || weatherKind === "heavy_rain" || (dryness < .36 && bloom > .42);
     return { plant: id, stage: dry ? "spent" : wet ? "bloom" : "green" };
   }
@@ -54,47 +60,9 @@ export function drawFlowerBed(ctx: CanvasRenderingContext2D, art: BedArt) {
     ctx.lineWidth = 1.25;
     ctx.stroke();
   }
-  const desert = art.plant === "desert-xeric-bed";
-  oval(32, 34, 25, 10, desert ? "#946740" : "#48392a");
-  oval(31, 32, 24, 9, desert ? "#d8ac75" : "#65492f");
-  if (desert) {
-    // Three separated rosettes, open gravel between, warm flowers in a wet spell.
-    for (const [x, y] of [[13, 31], [24, 37], [40, 29], [45, 36], [33, 35], [53, 32]]) {
-      oval(x, y, 2.3, 1.2, "#ae774c");
-      oval(x - .5, y - .7, 1.6, .7, "#ffe0a6");
-    }
-    for (const [x, y, size] of [[24, 30, 1], [46, 34, .68], [32, 39, .59]]) {
-      oval(x + 1, y, size * 10, size * 3.5, "#795036");
-      for (const [dx, dy] of [[-11, -7], [9, -10], [-4, -15], [3, -14], [-9, -2], [10, -3], [0, -9]]) {
-        blade(x, y, dx * size, dy * size, 2.9 * size, spent ? "#666641" : "#23594b");
-        blade(x - .4, y - .6, dx * size, dy * size, 1.3 * size, spent ? "#c6ad63" : "#90c595");
-      }
-    }
-    if (bloom) for (const [x, y] of [[13, 33], [42, 29], [48, 35]]) {
-      stem(x, y, 1, -6, "#647744");
-      oval(x + 1, y - 7, 3.2, 2.3, "#c24322");
-      oval(x + .5, y - 8, 2.5, 1.4, "#ffb63d");
-    }
-    return;
-  }
-  if (art.plant === "links-heather-bed") {
-    // Overlapping, wind-combed cushions with short terminal sprays.
-    for (const [x, y, radius] of [[21, 29, 10], [36, 28, 12], [47, 33, 9], [17, 34, 9], [32, 36, 12]]) {
-      oval(x, y, radius, 6, spent ? "#513b2f" : "#283d2e");
-      oval(x - 1, y - 2, radius - 1, 5, spent ? "#945d3c" : "#5e7341");
-      for (let i = -3; i <= 3; i++) {
-        const px = x + i * 2.2, h = 6 + ((i + 3) * 7 + x) % 5;
-        const tuft = Math.abs(x + i * 5) % 3;
-        blade(px, y, 1.7 + tuft * .9, -h, 1.8,
-          (spent ? ["#b57441", "#ce9357", "#86503b"] : ["#748743", "#a8b26a", "#4a602f"])[tuft]);
-        if (bloom) {
-          oval(px + 2.2, y - h + 2, 1.6, 3.5, "#853d78", .42);
-          oval(px + 2.9, y - h + .7, 1.1, 2.3, "#ee95ce", .42);
-        }
-      }
-    }
-    return;
-  }
+  if (art.plant !== "parkland-perennial-bed") return drawCoastalDesertArt(ctx, art);
+  oval(32, 34, 25, 10, "#48392a");
+  oval(31, 32, 24, 9, "#65492f");
   // Parkland has a high back row of violet spikes behind lower yellow rays.
   for (const [x, y] of [[22, 31], [38, 30], [48, 34], [15, 35], [31, 39]]) {
     oval(x, y, 9, 3.7, spent ? "#664b2e" : "#244c2d");

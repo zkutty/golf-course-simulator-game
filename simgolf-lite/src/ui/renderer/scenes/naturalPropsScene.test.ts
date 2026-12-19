@@ -1054,7 +1054,10 @@ describe("natural props scene ownership", () => {
     scene.create!(snapshot({ course, obstacles: course.obstacles, effectiveTiles: course.tiles }));
     expect(scene.contentCount()).toBe(1);
     expect(scene.legacyHabitatCount()).toBeGreaterThan(0);
-    expect(decals.children).toHaveLength(2);
+    expect(decals.children).toHaveLength(3);
+    expect(decals.children).toContainEqual(expect.objectContaining({ label: "native-plant-floor" }));
+    scene.destroy?.();
+    expect(decals.children).toHaveLength(0);
   });
 
   it("uses one rotation-invariant compositor per compact M19 mass without leaving member cells", () => {
@@ -1134,4 +1137,26 @@ it("roots named plantings through turns, sheds oak leaves in autumn and respects
   expect(leaves()).toHaveLength(0);
   scene.destroy!();
   expect(objects.children).toHaveLength(0);
+});
+
+it.each(["links", "desert"] as const)("anchors %s foliage and its contact shadow to the same elevated point", theme => {
+  const objects = new FakeContainer(), decals = new FakeContainer();
+  const scene = createNaturalPropsSceneSystem(objects as unknown as PIXI.Container, decals as unknown as PIXI.Container,
+    undefined, { getAtlasTexture: fakeTexture, createGraphics: fakeGraphics, createSprite: fakeSprite });
+  const obstacles = [{ type:"tree" as const, x:8, y:9, origin:"natural" as const }];
+  const course = { ...DEFAULT_STATE.course, theme, obstacles };
+  for (const rotation of ISO_ROTATIONS) {
+    const input = snapshot({ course, rotation, obstacles, effectiveTiles:course.tiles, surfaceHeightAt:(x,y)=>x+y });
+    scene.update!(input);
+    const at = worldToIso(8.5,9.5,18,rotation);
+    const tree = objects.children[0] as PIXI.Sprite;
+    expect(tree.position).toMatchObject(at);
+    expect((decals.children.at(-1) as PIXI.Graphics).position).toMatchObject(at);
+    expect(tree.anchor.y).toBeLessThan(1);
+    scene.tick({ nowMs:425, animationsEnabled:false, treeSway:true, focus:null });
+    expect(tree.skew.x).toBe(0);
+  }
+  scene.destroy?.();
+  expect(objects.children).toHaveLength(0);
+  expect(decals.children).toHaveLength(0);
 });

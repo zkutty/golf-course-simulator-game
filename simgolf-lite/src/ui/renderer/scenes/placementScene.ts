@@ -1,3 +1,6 @@
+import { fallbackFoliage, nativeCrownScale } from "./nativeFoliage";
+import { plantedDecor, plantingTextures } from "./plantedDecor";
+import { seasonalPlantClimate } from "../../../game/render/seasonalPlants";
 import { holePlacement, markerSiteIssue } from "../../../game/editor/holePlacement";
 import { localHoleEligibility } from "../../../game/onboarding/localHole";
 import { computeTerrainChangeCost } from "../../../game/models/terrainEconomics";
@@ -20,6 +23,8 @@ import type { OverlaysDiagnosticsLayers, OverlayTickInput } from "./overlaysDiag
 
 /** A single pointer-transparent preview, with no course or atlas ownership. */
 export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
+  const foliage = fallbackFoliage();
+  const textures = plantingTextures();
   const root = new PIXI.Container();
   root.label = "placement-preview";
   root.eventMode = "none";
@@ -132,11 +137,17 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
       deck.alpha = valid ? .7 : .48;
       return;
     }
-    const texture = getPropFrame(input.course.theme, input.graphicsQuality, specimen ?? frame);
+    const planting = tool.kind === "decor" && (tool.item.kind === "flower_bed" || tool.item.kind === "planter")
+      ? plantedDecor(input.course, input.effectiveTiles, { ...tool.item, x: fp.x, y: fp.y }, seasonalPlantClimate(input.seasonalVisualState))
+      : undefined;
+    const texture = (planting?.art && textures.get(planting.art))
+      ?? getPropFrame(input.course.theme, input.graphicsQuality, specimen ?? frame)
+      ?? foliage.get(specimen ?? frame);
     if (!texture) return;
-    const tree = input.firstFairway && input.course.theme === "parkland" && tool.kind === "nature";
+    const natureScale = tool.kind !== "nature" ? 1
+      : input.firstFairway && input.course.theme === "parkland" ? firstFairwayPropScale(tool.item.type) : nativeCrownScale(frame);
     prop.texture = texture;
-    const scale = (specimen === "desert_tree_saguaro" ? .55 : width) * TILE_W / texture.width * (tree ? firstFairwayPropScale(tool.item.type) : 1);
+    const scale = (specimen === "desert_tree_saguaro" ? .55 : width) * TILE_W / texture.width * natureScale;
     prop.scale.set((flip ? -1 : 1) * scale, scale);
     const rootAnchor = trunkAnchor(specimen ?? frame) ?? anchor;
     prop.anchor.set(rootAnchor[0], rootAnchor[1]);
@@ -144,7 +155,11 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
     const lip = tool.kind === "nature" && tool.item.type !== "tree" ? naturalFootLip(texture.width * scale) : 0;
     const art = tool.kind === "building" ? buildingArtPosition(tool.type, location) : location;
     prop.position.set(art.x, art.y + lip - lift);
-    prop.tint = valid ? 0xffffff : 0xff8875;
+    if (planting) {
+      prop.scale.x *= planting.seasonal.scaleX;
+      prop.scale.y *= planting.seasonal.scaleY;
+    }
+    prop.tint = valid ? planting?.seasonal.tint ?? 0xffffff : 0xff8875;
     prop.alpha = valid ? .7 : .48;
     prop.visible = true;
   };
@@ -241,6 +256,6 @@ export function createPlacementScene(layers: OverlaysDiagnosticsLayers) {
         }
       }
     },
-    destroy() { root.destroy({ children: true }); label.destroy(); },
+    destroy() { root.destroy({ children: true }); label.destroy(); textures.destroy(); foliage.destroy(); },
   };
 }

@@ -1,3 +1,4 @@
+import { drawBorderPlant } from "./propertyGround";
 import { drawLotSurface } from "./parkingGround";
 import { arrivalPalette, arrivalSurface } from "./arrivalMaterials";
 import type { Graphics } from "pixi.js";
@@ -244,6 +245,14 @@ function plantBorders(g: Graphics, snapshot: RenderSnapshot, lot: PropertyAsset,
   }
   for (let i = .25; i < lot.width; i += .5) for (const y of [lot.y-.38, lot.y+lot.height+.38]) {
     if (Math.abs(y-walk.y) < 1.2 && Math.abs(lot.x+i-walk.x) < 2.4) plant(lot.x+i,y);
+  }
+  if (snapshot.course.theme === "desert" || snapshot.course.theme === "links") {
+    const dry = snapshot.course.theme === "desert";
+    shrubs.forEach((p,i) => {
+      const seed = Math.imul(i*i+19*i+lot.x+17*lot.y,0x45d9f3b) >>> 0;
+      drawBorderPlant(g,p,7.2+(seed&7)*.36,seed,dry,!dry,snapshot.graphicsQuality==="high");
+    });
+    return;
   }
   // Batch flecks by colour so the border stays cheap on a terrain edit.
   const colors = arrivalPalette(snapshot.course.theme).foliage;

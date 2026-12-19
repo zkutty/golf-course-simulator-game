@@ -6,12 +6,20 @@ export function propertyBuildings(asset: PropertyAsset) {
   const {kind,tier,width,height} = asset;
   const count = kind === "houses" ? Math.min(8,3+tier) : kind === "condos" ? Math.min(4,1+tier)
     : kind === "cottages" ? Math.min(6,2+tier) : 1;
-  const columns = kind === "houses" ? Math.min(4,count) : kind === "condos" ? 2 : Math.min(3,count);
-  const rows = Math.ceil(count / columns);
-  return Array.from({length:count}, (_,index) => ({
-    index, columns, rows, u: width*((index%columns)+.5)/columns,
-    v: height*(Math.floor(index/columns)+(rows===1 ? .44 : .5))/rows,
-  }));
+  // Keep a service walk along the west edge. Centre an incomplete row
+  // instead of leaving the last dwelling isolated in the corner.
+  const columns = count > 3 ? Math.ceil(count/2) : kind === "condos" ? 2 : count;
+  const rows = Math.ceil(count/columns);
+  const span = count > 1 ? Math.max(width*.6,width-1.36) : width;
+  return Array.from({length:count}, (_,index) => {
+    const row = Math.floor(index/columns);
+    const filled = Math.min(columns,count-row*columns);
+    return {
+      index, columns, rows, row, cellWidth: span/columns,
+      u: width/2 + (index%columns-(filled-1)/2)*span/columns,
+      v: height*(row+(rows===1 ? .44 : .5))/rows,
+    };
+  });
 }
 
 /** Keep practice structures aligned with the persisted placement orientation. */
@@ -77,6 +85,13 @@ export function drawPropertyGround(
       for (let i=0; i<=spans; i++) post(w*i/spans, net ? h*i/spans : h/2, net ? 18+asset.tier*2 : 7, net ? 0x355c3d : 0x5c5d57);
     }
     if (kind === "screening" || kind === "safety_buffer") {
+      if (dry || coastal) {
+        const spans = Math.ceil(w*2);
+        for (let i=0; i<spans; i++) {
+          strip(i*w/spans,h*(.27+.035*Math.sin(i*7)),w/spans,h*.46,dry ? 0x9c704c : 0x3e532d,.58);
+        }
+        return;
+      }
       const count = Math.min(12, 4 + asset.tier*2);
       for (let i=0; i<count; i++) {
         const u = w*(i+.5)/count, v = h*(.35 + (i%2)*.3);
@@ -123,22 +138,18 @@ export function drawPropertyGround(
   const housing = kind === "houses" || kind === "condos";
   strip(.1,.1,w-.2,h-.2,dry ? 0xc9ae7e : coastal ? 0x899755 : housing ? 0x6c9c50 : 0x779653,.67);
   grain();
-  for (const u of [.1,w-.36]) {
-    strip(u,.1,.26,h-.2,leaf,.94);
-    const count = Math.ceil(h*2.2);
+  for (const edge of [-1,1]) {
+    // Leave room for the furthest projected leaf in every rotation.
+    const u = edge < 0 ? .49 : w-.49;
+    strip(u-.13,.11,.26,h-.22,dry ? 0x98603b : 0x3b4326,.63);
+    const count = Math.ceil(h*(dry ? 1.85 : 3.1));
+    // Stable in world order. Vary height, gaps and the side shoots so the
+    // plantings read as a continuous border rather than a row of beads.
     for (let i=0;i<count;i++) {
-      const p = at(u+.13,.15+(h-.3)*(i+.5)/count);
-      const radius = 5.8 + (i*7)%4;
-      g.circle(p.x+1,p.y-1,radius);
-      g.fill({color:0x283f25,alpha:.78});
-      g.circle(p.x-1,p.y-4,radius*.88);
-      g.fill({color:dry ? 0x81733d : coastal ? 0x6e7f37 : i%2 ? 0x557532 : 0x466d2c});
-      if (!detail) continue;
-      for (let j=0;j<9;j++) {
-        const a=(j+i)*2.4;
-        g.rect(p.x-2+radius*.71*Math.cos(a),p.y-6+radius*.64*Math.sin(a),2.7,1.8);
-      }
-      g.fill({color:i%3 ? 0xa4b65a : dry ? 0xe2b763 : 0xf1d796,alpha:.84});
+      const seed = Math.imul(0x45d9f3b, i*i+17*i+23+edge*7+x+13*y) >>> 0;
+      const p = at(u+((seed&15)-7)/260,.48+(h-.96)*(i+.35+(seed>>>24)/900)/count);
+      const r = 6.4+(seed>>>5&7)*.44;
+      drawBorderPlant(g,p,r,seed,dry,coastal,detail);
     }
   }
   const apron = patio ? 1 : kind === "hotel" || kind === "clubhouse" ? .82 : .46;
@@ -152,9 +163,58 @@ export function drawPropertyGround(
     strip(.63,h-1.31,w*.31-.32,.74,0x72c4ba,.95);
     for (let i=0; i<3; i++) strip(.74+i*.33,h-1.2+i*.21,.27,.04,0xfff5cd,.86);
   }
-  for (const {u,v} of propertyBuildings(asset)) {
-    if (h-apron-.1 > v) strip(u-.13,v,.26,h-apron-.1-v,gravel,.98);
+  const sites = propertyBuildings(asset);
+  const front = h-apron-.1;
+  if (sites[0].rows > 1) {
+    // A rear door leads to the shared side walk between rows. Extending
+    // each spur all the way to the street would go through the front homes.
+    const back = h/sites[0].rows;
+    const end = Math.max(...sites.filter(s=>s.row===0).map(s=>s.u));
+    strip(.45,back-.13,end-.32,.26,gravel,.98);
+    if (front > back) strip(.45,back,.26,front-back,gravel,.98);
+  }
+  for (const {u,v,row,rows} of sites) {
+    const stop = row+1 < rows ? h/rows : front;
+    if (stop > v) strip(u-.13,v,.26,stop-v,gravel,.98);
     strip(u-.4,v-.22,.8,.5,curb,.82);
     strip(u-.36,v-.23,.72,.44,gravel,.98);
+  }
+}
+
+/** Project the root first. Leaf height and contact shadow stay in screen pixels. */
+export function drawBorderPlant(g: Graphics, p: { x:number; y:number }, r:number, seed:number,
+  dry:boolean, coastal:boolean, detail:boolean, opacity=1) {
+  const t = (seed>>>12&7)-3;
+  g.poly([p.x-r,p.y-1,p.x+t,p.y-4,p.x+r+3,p.y+2,p.x+t+2,p.y+5]);
+  g.fill({color:0x202715,alpha:.45});
+  if (dry) {
+    // Alternating blue-green yucca fans and drifts of dry grass.
+    const straw = (seed&3)===0;
+    const height = straw ? r*.92 : r*1.35;
+    for (let pass=0;pass<(detail ? 3 : 2);pass++) {
+      for (let blade=0;blade<5;blade++) {
+        const s = (blade-2)*.47+(pass-1)*.12;
+        const tip = p.y-height*(1-.67*Math.abs(s))*(1-pass*.15)+((seed>>>(blade*3))&3);
+        const root = p.x+s*r*.36;
+        g.poly([root-2,p.y-pass, p.x+r*s+t*.5,tip, root+1.8,p.y+2-pass]);
+      }
+      g.fill({color:(straw ? [0x654526,0xb78842,0xe3c471] : [0x293e2a,0x557854,0x98aa69])[pass],alpha:opacity});
+    }
+  } else {
+    const heath = coastal && (seed&3)!==0;
+    const depth = coastal ? r*.72 : r;
+    for (let layer=0;layer<2;layer++) {
+      const a = p.x-layer*2, b = p.y-layer*3;
+      g.poly([a-r,b-1,a-r*.78,b-depth*.47,a-r*.32,b-depth*.42,a+t,b-depth,
+        a+r*.36,b-depth*.65,a+r*.68,b-depth*.76,a+r,b-depth*.21,a+r*.46,b+1,a+t,b+2]);
+      g.fill({color:layer===0 ? 0x253b20 : heath ? 0x5d6b32 : coastal ? 0x6f8357 : 0x49702c,alpha:opacity});
+    }
+    if (!detail) return;
+    for (let j=0;j<10;j++) {
+      const dx = ((seed>>>(j*3))&7)/5-.92;
+      const dy = ((seed>>>(j*2))&7)/12;
+      g.rect(p.x+r*dx,p.y-3-depth*(.69-.25*Math.abs(dx)-dy),2.3+j%3,1.4+j%2);
+    }
+    g.fill({color:heath ? (seed&4 ? 0xc58099 : 0xaf78a0) : coastal ? 0xb4bb88 : seed&8 ? 0x97b24c : 0x769647,alpha:.9*opacity});
   }
 }

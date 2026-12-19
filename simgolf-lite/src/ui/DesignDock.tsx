@@ -1,3 +1,5 @@
+import { drawFlowerBed } from "../game/render/flowerBedArt";
+import { drawLowFoliage } from "./renderer/scenes/lowFoliage";
 import {
   useContext,
   useEffect,
@@ -215,6 +217,29 @@ function applyPreviewTreatment(
   }
 }
 
+/** Reuse the seasonal planted art and cold-start silhouettes in the palette.
+ * Keep the source aspect ratio inside the fixed card, even for tall cacti. */
+function drawPlantSwatch(canvas: HTMLCanvasElement, item: DesignCatalogItem, hasTexture: boolean) {
+  const cactus = item.plantId === "desert-sculptural-cactus" && item.atlasFrame !== "desert_tree_saguaro";
+  if (!item.plantingArt && !cactus && (!item.plantId || hasTexture)) return false;
+  const image = document.createElement("canvas");
+  if (item.plantingArt) {
+    image.width = 128;
+    image.height = 96;
+    const ctx = image.getContext("2d");
+    if (!ctx) return false;
+    ctx.scale(2,2);
+    drawFlowerBed(ctx,item.plantingArt);
+  } else if (!drawLowFoliage(image,cactus ? "desert_tree_saguaro" : item.atlasFrame)) return false;
+  const target = canvas.getContext("2d", { willReadFrequently:true });
+  if (!target) return false;
+  const scale = Math.min(canvas.width/image.width,canvas.height/image.height);
+  const w = image.width*scale, h = image.height*scale;
+  target.clearRect(0,0,canvas.width,canvas.height);
+  target.drawImage(image,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+  return true;
+}
+
 function AtlasSwatch(props: {
   item: DesignCatalogItem;
   theme: LandTheme;
@@ -225,19 +250,19 @@ function AtlasSwatch(props: {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const atlasDrawn = Boolean(
-      texture
-      && drawTexture(canvas, texture, props.item.visualKind)
+    const painted = drawPlantSwatch(canvas,props.item,!!texture);
+    const drawn = Boolean(
+      (painted || texture && drawTexture(canvas, texture, props.item.visualKind))
       && applyPreviewTreatment(
         canvas,
         props.item.previewTint,
         props.item.previewAlpha,
       )
     );
-    canvas.hidden = !atlasDrawn;
+    canvas.hidden = !drawn;
     canvas.parentElement?.setAttribute(
       "data-preview-source",
-      atlasDrawn ? "atlas" : "fallback",
+      drawn ? painted ? "painted" : "atlas" : "fallback",
     );
   }, [props.item, props.quality, props.theme, texture]);
   const color = `#${props.item.fallbackColor.toString(16).padStart(6, "0")}`;

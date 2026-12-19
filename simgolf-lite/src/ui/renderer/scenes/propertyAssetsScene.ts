@@ -29,6 +29,7 @@ export function createPropertyAssetsSceneSystem(
 ): PropertyAssetsSceneSystem {
   const createGraphics = dependencies.createGraphics ?? (() => new PIXI.Graphics());
   let graphics: PIXI.Graphics[] = [];
+  let assetCount = 0;
   const lots = new Map<string, ReturnType<typeof createParkingTraffic>>();
 
   const clear = () => {
@@ -37,6 +38,7 @@ export function createPropertyAssetsSceneSystem(
       graphic.destroy();
     }
     graphics = [];
+    assetCount = 0;
   };
 
   const render = (snapshot: RenderSnapshot) => {
@@ -54,6 +56,7 @@ export function createPropertyAssetsSceneSystem(
     const shuttleAccent = { parkland: 0xf5cb63, links: 0xe0b653, desert: 0x52a19a }[structureOwner];
     const lodgingAssets = (course.property?.assets ?? []).filter((asset) => asset.enabled && ["lodge", "hotel", "cottages"].includes(asset.kind));
     for (const asset of course.property?.assets ?? []) {
+      assetCount++;
       const elevation = surfaceHeightAt(
         asset.x + asset.width / 2,
         asset.y + asset.height / 2,
@@ -107,11 +110,20 @@ export function createPropertyAssetsSceneSystem(
         graphic.stroke({ width: asset.enabled ? 1.35 : 1, color: asset.enabled ? 0x5a563b : 0x5d625e, alpha: 0.8 });
       }
       drawPropertyGround(graphic, asset, elevation, rotation, structureOwner === "desert", structureOwner === "links", snapshot.graphicsQuality !== "low",surfaceHeightAt);
+      const dwellings: PIXI.Graphics[] = [];
       const residential = asset.kind === "houses" || asset.kind === "condos";
       if (building && !asset.constructionDaysRemaining) {
         const units = residential ? (course.property?.units ?? []).filter(unit => unit.assetId === asset.id) : [];
         const ratio = units.length ? units.filter(unit => unit.householdId).length / units.length : asset.tenure === "sold" ? .72 : 0;
-        drawPropertyArchitecture(graphic,asset,elevation,rotation,structureOwner,ratio,snapshot.graphicsQuality !== "low");
+        drawPropertyArchitecture(graphic,asset,elevation,rotation,structureOwner,ratio,snapshot.graphicsQuality !== "low",
+          (u,v) => {
+            const home = createGraphics();
+            home.zIndex = isoDepth(asset.x+u,asset.y+v,elevation,rotation);
+            home.eventMode = "none";
+            if (!asset.enabled) home.alpha = .66;
+            dwellings.push(home);
+            return home;
+          });
       }
       if (residential) {
         if (asset.tenure === "sold" || asset.tenure === "partnered" || asset.tenure === "retained") {
@@ -202,9 +214,16 @@ export function createPropertyAssetsSceneSystem(
         graphic.stroke({ width: 4, color: 0xe0a32f, alpha: 0.9 });
       }
       graphic.eventMode = "none";
-      graphic.zIndex = isoDepth(asset.x+asset.width/2,asset.y+asset.height/2,elevation,rotation);
+      // Roads, plot paving and cast shadows sit below every vertical object.
+      // The object layer sorts each home against golfers and nearby trees.
+      graphic.zIndex = dwellings.length ? -(course.width+course.height+1)
+        : isoDepth(asset.x+asset.width/2,asset.y+asset.height/2,elevation,rotation);
       objects.addChild(graphic);
       graphics.push(graphic);
+      for (const home of dwellings) {
+        objects.addChild(home);
+        graphics.push(home);
+      }
     }
     for (const [id,traffic] of lots) if (!active.has(id)) {
       traffic.clear();
@@ -220,6 +239,6 @@ export function createPropertyAssetsSceneSystem(
       for (const traffic of lots.values()) traffic.tick(...args);
     },
     destroy: () => { for (const traffic of lots.values()) traffic.clear(); lots.clear(); clear(); },
-    contentCount: () => graphics.length,
+    contentCount: () => assetCount,
   };
 }

@@ -1,4 +1,6 @@
-import { drawFlowerBed, flowerBedArt, type BedArt } from "../../../game/render/flowerBedArt";
+import { fallbackFoliage } from "./nativeFoliage";
+import { plantedDecor, plantingTextures } from "./plantedDecor";
+import type { BedArt } from "../../../game/render/flowerBedArt";
 import { decorationLift, propGround } from "./propGround";
 import { buildingArtPosition, drawBuildingFooting } from "./buildingFooting";
 import { drawCactus, importedCactus, specimenFrame, trunkAnchor } from "./plantingArt";
@@ -11,19 +13,10 @@ import {
   decorationVisual,
 } from "../../../game/models/decorations";
 import type { LandTheme } from "../../../game/models/types";
-import {
-  plantDefinition,
-  resolvedDecorationPlantId,
-} from "../../../game/models/plantRegistry";
-import { isWaterHazard } from "../../../game/models/terrainRules";
 import { TILE_H, TILE_W } from "../../../game/render/iso";
 import { placeObject } from "../../../game/render/objectPlacement";
 import { buildingSitePresentation } from "../../../game/render/buildingSitePresentation";
-import {
-  seasonalDecorationPlantForm,
-  seasonalPlantClimate,
-  seasonalPlantPresentation,
-} from "../../../game/render/seasonalPlants";
+import { seasonalPlantClimate } from "../../../game/render/seasonalPlants";
 import { getPropFrame, type AtlasFrame } from "../../../render/atlas";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
@@ -73,18 +66,6 @@ export function createStableSceneDecalLayers(
   return { estateSurvey, naturalProps, structuresProps };
 }
 
-function createNativeBedTexture(art: BedArt): PIXI.Texture | null {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 96;
-  const context = canvas.getContext("2d");
-  if (!context) return null;
-  context.scale(2, 2);
-  drawFlowerBed(context, art);
-  return PIXI.Texture.from(canvas);
-}
-
 /** Owns static authored buildings, decorations, and decoration shadows. */
 export function createStructuresPropsSceneSystem(
   objects: PIXI.Container,
@@ -95,15 +76,8 @@ export function createStructuresPropsSceneSystem(
   const getAtlasTexture = dependencies.getAtlasTexture ?? getPropFrame;
   const createSprite = dependencies.createSprite ?? ((texture) => new PIXI.Sprite(texture));
   const createGraphics = dependencies.createGraphics ?? (() => new PIXI.Graphics());
-  // Four temperate stages and three coastal/arid stages. Share across all
-  // decorations and rebuilds without touching the global atlas or its lifetime.
-  const bedTextures = new Map<string, PIXI.Texture | null>();
-  const createBedTexture = dependencies.createBedTexture ?? createNativeBedTexture;
-  function bedTexture(art: BedArt) {
-    const key = art.plant + "/" + art.stage;
-    if (!bedTextures.has(key)) bedTextures.set(key, createBedTexture(art));
-    return bedTextures.get(key);
-  }
+  const foliage = fallbackFoliage();
+  const textures = plantingTextures(dependencies.createBedTexture);
   let entries: StructuresPropsEntry[] = [];
   let rebuilds = 0;
 
@@ -195,33 +169,10 @@ export function createStructuresPropsSceneSystem(
       }
 
       const seasonalClimate = seasonalPlantClimate(snapshot.seasonalVisualState);
-      const terrainNearWater = (x: number, y: number) => {
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-          const tx = x + dx;
-          const ty = y + dy;
-          if (tx < 0 || ty < 0 || tx >= course.width || ty >= course.height) continue;
-          if (isWaterHazard(snapshot.effectiveTiles[ty * course.width + tx])) return true;
-        }
-        return false;
-      };
       for (const decoration of course.decorations ?? []) {
         const visual = decorationVisual(decoration, theme);
-        const plantId = resolvedDecorationPlantId(course.theme, decoration);
-        const plant = plantId ? plantDefinition(plantId) : undefined;
-        const seasonal = plant
-          ? seasonalPlantPresentation({
-            identity: plant.id,
-            profile: plant.seasonalProfile,
-            form: seasonalDecorationPlantForm(decoration.kind, plant.seasonalProfile),
-            x: decoration.x,
-            y: decoration.y,
-            cultivated: decoration.origin === "player",
-            elevation: course.elevations[decoration.y * course.width + decoration.x] ?? 0,
-            nearWater: terrainNearWater(decoration.x, decoration.y),
-            ecologicalFit: plant.ecologicalFit[theme],
-            climate: seasonalClimate,
-          })
-          : null;
+        const planting = plantedDecor(course, snapshot.effectiveTiles, decoration, seasonalClimate);
+        const seasonal = planting?.seasonal;
         const tiles = decorationTiles(decoration);
         const xs = tiles.map((tile) => tile.x);
         const ys = tiles.map((tile) => tile.y);
@@ -272,12 +223,11 @@ export function createStructuresPropsSceneSystem(
           terrainDecals.addChild(shade);
           continue;
         }
-        const art = decoration.kind === "flower_bed"
-          ? flowerBedArt(decoration.plantId, seasonalClimate, seasonal?.bloomAccent ?? 0)
-          : undefined;
+        const art = planting?.art;
         const specimen = specimenFrame(decoration, theme);
-        const texture = (art && bedTexture(art))
-          ?? getAtlasTexture(course.theme, snapshot.graphicsQuality, specimen ?? visual.frame as AtlasFrame);
+        const texture = (art && textures.get(art))
+          ?? getAtlasTexture(course.theme, snapshot.graphicsQuality, specimen ?? visual.frame as AtlasFrame)
+          ?? (specimen && foliage.get(specimen));
         if (!texture) continue;
         const sprite = createSprite(texture);
         const entry: StructuresPropsEntry = { sprite, shadow: null, foundation: null };
@@ -325,8 +275,7 @@ export function createStructuresPropsSceneSystem(
     update: render,
     destroy() {
       clear();
-      for (const texture of bedTextures.values()) texture?.destroy(true);
-      bedTextures.clear();
+      textures.destroy(); foliage.destroy();
     },
     contentCount: () => entries.length,
     rebuildCount: () => rebuilds,

@@ -23,8 +23,11 @@ function render(assets:PropertyAsset[], theme:LandTheme, rotation:IsoRotation, s
   const results = objects.children.map(obj => {
     const g = obj as Graphics;
     const colors = g.context.instructions.map(i => "style" in i.data && typeof i.data.style === "object" ? i.data.style.color : undefined);
+    const footprintShadows = g.context.instructions.filter(i =>
+      "style" in i.data && typeof i.data.style === "object" &&
+      i.data.style.color === 0x1c291f && (i.data.style.alpha===.29 || i.data.style.alpha===.55)).length;
     const {minX,maxX,minY,maxY} = g.getLocalBounds();
-    return {colors,minX,maxX,minY,maxY,depth:g.zIndex};
+    return {colors,footprintShadows,minX,maxX,minY,maxY,depth:g.zIndex};
   });
   scene.destroy?.();
   expect(objects.children).toHaveLength(0);
@@ -39,22 +42,79 @@ describe("property art on the parcel", () => {
     expect(parcels).toHaveLength(25);
     for (const rotation of ISO_ROTATIONS) {
       const draws = render(parcels,theme,rotation);
-      expect(draws.length).toBe(parcels.length);
-      draws.forEach(({minX,maxX,minY,maxY,depth,colors},i)=>{
-        const a = parcels[i];
-        expect(depth).toBe(isoDepth(a.x+a.width/2,a.y+a.height/2,2,rotation));
+      let pos = 0;
+      for (const a of parcels) {
+        const sites = propertyBuildings(a);
+        const grouped = sites.length > 1;
+        const {minX,maxX,minY,maxY,depth,colors,footprintShadows} = draws[pos++];
+        if (grouped) expect(depth).toBeLessThan(-120-90);
+        else expect(depth).toBe(isoDepth(a.x+a.width/2,a.y+a.height/2,2,rotation));
         expect([minX,maxX,minY,maxY].every(Number.isFinite)).toBe(true);
         expect(maxX).toBeGreaterThan(minX);
         expect(maxY).toBeGreaterThan(minY);
         if (["community","resort","clubhouse"].includes(a.category)) {
-          expect(colors).toContain(0x1c291f);
-          expect(colors).toContain(0x473527);
-          const sites = propertyBuildings(a);
+          expect(footprintShadows).toBe(2*sites.length);
           expect(sites.length).toBeGreaterThan(0);
           expect(sites.every(p=>p.u>0 && p.u<a.width && p.v>0 && p.v<a.height)).toBe(true);
+          if (!grouped) expect(colors).toContain(0x473527);
+          else {
+            expect(colors).not.toContain(0x473527);
+            for (const {u,v} of sites) {
+              const home = draws[pos++];
+              expect(home.depth).toBe(isoDepth(a.x+u,a.y+v,2,rotation));
+              expect(home.colors).toContain(0x473527);
+              expect(home.footprintShadows).toBe(0);
+              const center = worldToIso(a.x+u,a.y+v,2,rotation);
+              expect(home.minX).toBeLessThan(center.x);
+              expect(home.maxX).toBeGreaterThan(center.x);
+              expect(home.minY).toBeLessThan(center.y);
+              expect(home.maxY).toBeGreaterThan(center.y);
+            }
+          }
         }
-      });
+      }
+      expect(draws).toHaveLength(pos);
     }
+  });
+
+  it("keeps local planting at the parcel edges as the view turns", () => {
+    const site = asset("cottages");
+    for (const theme of ["parkland","links","desert"] as const) {
+      const [plot] = render([site],theme,0);
+      const plant = {parkland:0x49702c,links:0x5d6b32,desert:0x557854}[theme];
+      expect(plot.colors).toContain(plant);
+      for (const rotation of [90,180,270] as const) {
+        const [rotated] = render([site],theme,rotation);
+        expect(rotated.colors).toEqual(plot.colors);
+      }
+    }
+  });
+
+  it.each(["houses", "condos", "cottages"] as const)("sorts each %s building around a walker and keeps the shadows below them", kind => {
+    const objects = new Container();
+    objects.sortableChildren = true;
+    const walker = new Container();
+    objects.addChild(walker);
+    const scene = createPropertyAssetsSceneSystem(objects);
+    const a = asset(kind);
+    for (const tier of [1,2,3,4,5] as const) for (const rotation of ISO_ROTATIONS) {
+      const site = {...a, tier};
+      const snap = {course:{theme:"links",property:{assets:[site]},width:120,height:90},
+        surfaceHeightAt:()=>2,rotation,graphicsQuality:"low"} as unknown as RenderSnapshot;
+      scene.update?.(snap);
+      const depths = propertyBuildings(site).map(({u,v})=>isoDepth(a.x+u,a.y+v,2,rotation)).sort((a,b)=>a-b);
+      walker.zIndex = (depths[0]+depths.at(-1)!)/2;
+      objects.sortChildren();
+      expect(objects.children[0].zIndex).toBeLessThan(-210);
+      expect(objects.children.indexOf(walker)).toBeGreaterThan(1);
+      expect(objects.children.indexOf(walker)).toBeLessThan(objects.children.length-1);
+      expect(objects.children.slice(1).filter(c=>c!==walker).map(c=>c.zIndex)).toEqual(depths);
+      expect(scene.contentCount()).toBe(1);
+      scene.update?.({...snap,course:{...snap.course,property:{...snap.course.property!,assets:[{...site,constructionDaysRemaining:1}]}}});
+      expect(objects.children).toHaveLength(2);
+    }
+    scene.destroy?.();
+    expect(objects.children).toEqual([walker]);
   });
 
   it("keeps main and overflow cars independent through closure, resurfacing and removal", () => {

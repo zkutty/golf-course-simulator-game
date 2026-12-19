@@ -6,6 +6,7 @@ import { isoDepth, worldToIso } from "../../../game/render/iso";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import { SceneSystemHost } from "../SceneSystemHost";
 import { createPropertyAssetsSceneSystem } from "./propertyAssetsScene";
+import { propertyBuildings } from "./propertyGround";
 import { arrivalSections } from "./arrivalPaving";
 import { drawFirstFairwayArrival, drawClubhouseWalk } from "./firstFairwayArrival";
 
@@ -252,15 +253,19 @@ describe("property asset scene ownership", () => {
 
     expect(scene.contentCount()).toBe(ASSETS.length);
     expect(objects.children).toEqual(created);
-    expect(created.map((graphic) => graphic.zIndex)).toEqual(
-      ASSETS.map(({ x, y, width, height, kind }) => kind === "parking"
-        ? -(DEFAULT_STATE.course.width + DEFAULT_STATE.course.height + 1)
-        : isoDepth(x+width/2,y+height/2,x+y+(width+height)/2,0)),
-    );
+    const sites = propertyBuildings(ASSETS[0]);
+    const ground = -(DEFAULT_STATE.course.width + DEFAULT_STATE.course.height + 1);
+    expect(created.map((graphic) => graphic.zIndex)).toEqual([
+      ground, ...sites.map(({u,v})=>isoDepth(1+u,1+v,6,0)),
+      ...ASSETS.slice(1).map(({ x, y, width, height, kind }) => kind === "parking"
+        ? ground : isoDepth(x+width/2,y+height/2,x+y+(width+height)/2,0)),
+    ]);
 
-    const [homes, closedLodge, hotel, shuttle, practice, parking, netting, screening, fence, berm, sign] = created;
-    expect(hasOperation(homes, "fill", { color: 0xf4d77b, alpha: 0.95 })).toBe(true);
-    expect(hasOperation(homes, "fill", { color: 0x6f817d, alpha: 0.72 })).toBe(true);
+    const homes = created[0];
+    const buildings = created.slice(1,sites.length+1);
+    const [closedLodge, hotel, shuttle, practice, parking, netting, screening, fence, berm, sign] = created.slice(1+sites.length);
+    expect(buildings.filter(g=>hasOperation(g, "fill", { color: 0xf4d77b, alpha: 0.95 }))).toHaveLength(3);
+    expect(buildings.filter(g=>hasOperation(g, "fill", { color: 0x6f817d, alpha: 0.72 }))).toHaveLength(2);
     expect(hasOperation(homes, "fill", { color: 0xefe2c7, alpha: 0.95 })).toBe(true);
     expect(hasOperation(closedLodge, "stroke", { width: 3, color: 0xf3eee2, alpha: 0.95 })).toBe(true);
     expect(hasOperation(hotel, "stroke", { width: 2, color: 0xfff2c4, alpha: 0.95 })).toBe(true);
@@ -306,10 +311,13 @@ describe("property asset scene ownership", () => {
 
     expect(host.sync(snapshot(2, ASSETS.slice(0, 1)))).toEqual(["propertyAssets"]);
     expect(firstOwned.every((graphic) => graphic.destroyed)).toBe(true);
-    expect(objects.children).toEqual([siblingBefore, siblingAfter, created.at(-1)]);
+    const rebuilt = created.slice(firstOwned.length);
+    expect(rebuilt).toHaveLength(1+propertyBuildings(ASSETS[0]).length);
+    expect(objects.children).toEqual([siblingBefore, siblingAfter, ...rebuilt]);
 
     expect(host.sync(snapshot(3, []))).toEqual(["propertyAssets"]);
     expect(scene.contentCount()).toBe(0);
+    expect(rebuilt.every(graphic => graphic.destroyed)).toBe(true);
     expect(objects.children).toEqual([siblingBefore, siblingAfter]);
 
     host.dispose();

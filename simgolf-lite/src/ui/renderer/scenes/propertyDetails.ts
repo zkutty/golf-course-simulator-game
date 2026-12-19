@@ -3,7 +3,7 @@ import type { LandTheme, Point } from "../../../game/models/types";
 import type { PropertyAsset } from "../../../game/property/types";
 import { worldToIso, type IsoRotation } from "../../../game/render/iso";
 import { between, face, line } from "./arrivalPaving";
-import { practiceVertical } from "./propertyGround";
+import { drawBorderPlant, practiceVertical } from "./propertyGround";
 
 const raised = (p: Point, z: number) => ({x:p.x,y:p.y-z});
 const shade = 0x1c291f;
@@ -179,7 +179,24 @@ export function drawSafetyDetails(g: Graphics, asset: PropertyAsset, heightAt: (
   } else if (kind === "screening" || kind === "safety_buffer") {
     const count = Math.min(12,4+asset.tier*2);
     const high = 5+(asset.coverageHeight ?? 4);
-    const leaves = owner === "links" ? 0x779138 : owner === "desert" ? 0x89854a : 0x65923c;
+    if (owner !== "parkland") {
+      // Span the gaps between the established stems. Project each root
+      // independently so an undulating bank cannot lift the whole hedge.
+      const dry = owner === "desert";
+      const density = Math.ceil(w*2.8);
+      const patches = Array.from({length:density},(_,i)=>{
+        const seed = Math.imul(0x45d9f3b,13*asset.x+7*asset.y+i*17) >>> 0;
+        const u = .28+(w-.56)*i/(density-1);
+        const v = h*(.5+((seed>>>14&15)-7.5)*.011);
+        return { seed, root:at(u,v), radius: 13 + asset.tier + (seed>>>9&7) + high*.26 };
+      });
+      for (const {seed,root,radius} of patches.sort((a,b)=>a.root.y-b.root.y)) {
+        drawBorderPlant(g,root,radius,seed|1,dry,!dry,true,condition);
+        drawBorderPlant(g,{x:root.x+radius*.4,y:root.y+3},radius*.55,seed>>>3,dry,!dry,true,condition);
+      }
+      return;
+    }
+    const leaves = 0x65923c;
     const sites = Array.from({length:count},(_,i)=>at(w*(i+.5)/count,h*(.35+(i%2)*.3)));
     for (const [index,center] of sites.sort((a,b)=>a.y-b.y).entries()) {
       const radius = (kind === "screening" ? 12 : 15) + asset.tier + (index*17)%5-2;
@@ -194,7 +211,7 @@ export function drawSafetyDetails(g: Graphics, asset: PropertyAsset, heightAt: (
       }
       g.fill({color:leaves,alpha:condition});
       for (let pass=0;pass<2;pass++) {
-        const light = owner==="desert" ? 0xe2c167 : 0xb3b563;
+        const light = 0xb3b563;
         for (let j=0;j<28;j++) {
           const hash = Math.imul(index*113+j*j+17*j+pass*13,0x45d9f3b)>>>0;
           const angle = (hash&255)*Math.PI/128, d = Math.sqrt((hash>>>8&255)/255)*radius;

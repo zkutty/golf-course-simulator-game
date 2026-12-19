@@ -1,3 +1,5 @@
+import { nativeCrownScale, fallbackFoliage } from "./renderer/scenes/nativeFoliage";
+import { trunkAnchor } from "./renderer/scenes/plantingArt";
 import type { GreenTreeHighlight } from "./greenTreeReviewModel";
 import { indexPaintPreview } from "../game/render/parklandSightlines";
 import type { PlacementContext, PlacementReceipt } from "../game/render/placementFeedback";
@@ -2583,6 +2585,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     }
 
     const scenicProps = new PIXI.Container();
+    const scenicFoliage = fallbackFoliage();
+    scenicProps.once("destroyed", () => scenicFoliage.destroy());
     scenicProps.sortableChildren = true;
     scenicProps.eventMode = "none";
     const scenicTerrain: Terrain = scenicNaturalTerrain(model.theme);
@@ -2611,13 +2615,14 @@ export function PixiStage(requestedProps: PixiStageProps) {
           nearWater: false,
           climate: seasonalClimate,
         });
-      const texture = getPropFrame(model.theme, props.graphicsQuality, picked.variant.frame);
+      const texture = getPropFrame(model.theme, props.graphicsQuality, picked.variant.frame) ?? scenicFoliage.get(picked.variant.frame);
       const position = worldToIso(prop.x, prop.y, 0, rotation);
       if (texture) {
         const sprite = new PIXI.Sprite(texture);
-        sprite.anchor.set(picked.variant.anchor[0], picked.variant.anchor[1]);
+        const anchor = trunkAnchor(picked.variant.frame) ?? picked.variant.anchor;
+        sprite.anchor.set(anchor[0], anchor[1]);
         sprite.position.set(position.x, position.y);
-        const size = TILE_W * 0.58 * picked.scale;
+        const size = TILE_W * 0.58 * picked.scale * nativeCrownScale(picked.variant.frame);
         sprite.width = size * (seasonal?.scaleX ?? 1);
         sprite.height = size * texture.height / texture.width
           * (seasonal?.scaleY ?? 1);

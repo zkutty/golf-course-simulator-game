@@ -15,7 +15,7 @@ import { decorationLift, propGround } from "./propGround";
 function recording() {
   const calls = {
     position: { set: vi.fn() }, ellipse: vi.fn(), circle: vi.fn(), moveTo: vi.fn(),
-    lineTo: vi.fn(), fill: vi.fn(), stroke: vi.fn(), poly: vi.fn(),
+    lineTo: vi.fn(), fill: vi.fn(), stroke: vi.fn(), poly: vi.fn(), rect: vi.fn(),
   };
   return { calls, pen: calls as unknown as Graphics };
 }
@@ -123,9 +123,9 @@ describe("object contact with the ground", () => {
         tier: 1 as const, width: spec.footprint[0], height: spec.footprint[1], capacity: 0, enabled: true,
         condition: 1, price: 0 };
       const frozen = Object.freeze(asset);
-      for (const rotation of ISO_ROTATIONS) {
+      for (const rotation of ISO_ROTATIONS) for (const theme of ["parkland","desert","links"]) {
         const art = recording();
-        drawPropertyGround(art.pen, frozen, 0, rotation, false);
+        drawPropertyGround(art.pen, frozen, 0, rotation, theme === "desert", theme === "links", true);
         expect(art.calls.fill).toHaveBeenCalled();
         for (const [points] of art.calls.poly.mock.calls) {
           for (let i=0; i<points.length; i+=2) {

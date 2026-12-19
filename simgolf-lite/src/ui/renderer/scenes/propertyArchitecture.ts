@@ -17,8 +17,9 @@ const offset = (p: Point, dx: number) => ({ x: p.x + dx, y: p.y + dx * .56 });
 /** Project the actual plot and its frontage instead of rotating a flat icon.
  * Multiple dwellings and their doorways share the ground renderer's grid. */
 export function drawPropertyArchitecture(
-  g: Graphics, asset: PropertyAsset, elevation: number, rotation: IsoRotation,
+  ground: Graphics, asset: PropertyAsset, elevation: number, rotation: IsoRotation,
   owner: LandTheme, occupancy: number, detail: boolean,
+  dwelling: (u:number,v:number) => Graphics,
 ) {
   const { kind, tier, width, height } = asset;
   const f = finishes[owner];
@@ -27,15 +28,21 @@ export function drawPropertyArchitecture(
   const tower = kind === "hotel" || kind === "condos";
   const club = kind === "clubhouse" || kind === "community_club";
   const shop = kind === "pro_shop" || kind === "restaurant" || kind === "bar";
-  const sites = propertyBuildings(asset).map(site => ({ ...site, center: at(site.u,site.v) }));
-  const floors = tower ? tier + 2 : club || kind === "lodge" ? 2 : 1;
-  const eaves = floors * (tower ? 16 : 19) + 5 + tier;
+  const sites = propertyBuildings(asset);
   const small = sites.length > 1;
-  const pitch = owner === "desert" ? 5 : kind === "locker_room" ? 8 : small ? 12 : 18 + tier;
-  const w = Math.min(width / sites[0].columns * .34, (tower ? 2.65 : small ? 1.25 : 1.85) + tier*.09);
+  const w = Math.min(sites[0].cellWidth*.36, (tower ? 2.65 : small ? 1.25 : 1.85) + tier*.09);
   const h = Math.min(height / sites[0].rows * .25, small ? .79 : 1.15 + tier*.07);
 
-  for (const { u, v, index, center } of sites.sort((a,b) => a.center.y-b.center.y)) {
+  for (const { u, v, index } of sites) {
+    const g = small ? dwelling(u,v) : ground;
+    const center = at(u,v);
+    const floors = tower ? tier + 2 - (small && index%2 ? 1 : 0) : club || kind === "lodge" ? 2 : 1;
+    const eaves = floors * (tower ? 16 : 19) + 5 + tier;
+    const gable = owner !== "desert" && (kind === "lodge" || kind === "restaurant" ||
+      kind === "cottages" || kind === "houses" && index%3 !== 1);
+    const parapet = owner === "desert" && (tower || small && index%2===0 || kind === "spa")
+      || kind === "bar" || kind === "condos" && index%2===1;
+    const pitch = gable ? (small ? 21 : 28) : owner === "desert" ? 7 : kind === "locker_room" ? 8 : small ? 12 : 18 + tier;
     const corners = (overhang: number, rise: number) => [
       at(u-w-overhang,v-h-overhang),at(u+w+overhang,v-h-overhang),
       at(u+w+overhang,v+h+overhang),at(u-w-overhang,v+h+overhang),
@@ -44,8 +51,8 @@ export function drawPropertyArchitecture(
     // Cast shadows stay on the sunward axis in screen space, like the
     // clubhouse atlas. A tighter contact patch seats the footings.
     const cast = Math.min(16,eaves*.34,28*Math.min(u-w,width-u-w,v-h,height-v-h));
-    face(g, base.map(p => offset(p, cast)), shadow,.29);
-    face(g, corners(.06,0),shadow,.55);
+    face(ground, base.map(p => offset(p, cast)), shadow,.29);
+    face(ground, corners(.06,0),shadow,.55);
     const roof = corners(.085,eaves);
     const nearest = base.indexOf(base.reduce((a,b) => a.y>b.y ? a : b));
     for (const i of [(nearest+3)%4,nearest]) {
@@ -77,6 +84,23 @@ export function drawPropertyArchitecture(
           }
         }
       }
+      if (tower && i%2 === 0) {
+        // Open balconies with a solid sill and fine rail, set clear of the
+        // entrance. The alternate storeys break up the taller hotel face.
+        for (let level=kind==="hotel" ? 2 : 1;level<floors;level++) {
+          const z = level*(eaves-3)/floors;
+          const reach = (t:number, rise:number) => lift(at(u+(entry?1:-1)*w*(1-2*t),v+(entry?1:-1)*(h+.16)),z+rise);
+          const lo = level%2 ? .04 : .19, hi = 1-lo;
+          face(g,[point(lo,z),point(hi,z),reach(hi,0),reach(lo,0)],f.plaster);
+          line(g,reach(lo,0),reach(hi,0),2.7,f.trim);
+          line(g,reach(lo,6),reach(hi,6),1.6,f.trim);
+          const rails = detail ? 10 : 3;
+          for (let k=0;k<=rails;k++) {
+            const t = lo+(hi-lo)*k/rails;
+            line(g,reach(t,0),reach(t,6),1.2,f.trim);
+          }
+        }
+      }
       if (i%2 === 0 && (shop || kind === "event_space")) {
         const count = kind === "bar" ? 5 : 11;
         const cloth = kind === "bar" ? 0x7d3e29 : kind === "pro_shop" ? 0x2a6856 : f.cloth;
@@ -88,34 +112,65 @@ export function drawPropertyArchitecture(
         }
       }
     }
-    // Four pitched roof faces meet along a fixed world-space ridge.
-    const rx = Math.max(0,w-h*.67);
+    const rx = gable ? w+.085 : Math.max(0,w-h*.67);
     const left = lift(at(u-rx,v),eaves+pitch), right = lift(at(u+rx,v),eaves+pitch);
     const ends = [left,right,right,left];
-    for (const i of [0,1,2,3].sort((a,b) => (roof[a].y+roof[(a+1)%4].y)-(roof[b].y+roof[(b+1)%4].y))) {
-      const j = (i+1)%4, a = roof[i], b = roof[j];
-      const side = (a.x+b.x)/2 < center.x;
-      const roofColor = residential && owner === "parkland" && index%2 === 0 ? (side ? 0x945340 : 0x683c33) : side ? f.roof : f.hip;
-      face(g, i%2 ? [a,b,ends[i]] : [a,b,ends[j],ends[i]],roofColor);
-      if (detail) for (let k=1;k<6;k++) {
-        const t = k/6;
-        line(g,between(a,ends[i],t),between(b,ends[j],t),.85,0x102c28,.36);
+    const edges = [0,1,2,3].sort((a,b) => (roof[a].y+roof[(a+1)%4].y)-(roof[b].y+roof[(b+1)%4].y));
+    if (parapet) {
+      // Recess the warm roof deck between sunlit coping and shaded walls.
+      face(g,roof,0x483c33);
+      const inner = corners(-.05,eaves+2);
+      face(g,inner,owner==="desert" ? 0xd8ad7d : f.roof);
+      for (const i of edges) {
+        const a = roof[i], b = roof[(i+1)%4];
+        face(g,[a,b,lift(b,6),lift(a,6)],(a.x+b.x)/2<center.x ? f.plaster : f.shade);
+        line(g,lift(a,6),lift(b,6),2.5,0xffe7bf);
+        line(g,a,b,1.5,f.trim);
       }
-      line(g,a,b,2,0x3a3025);
-      line(g,a,ends[i],1.45,f.ridge,.91);
+    } else {
+      for (const i of edges) {
+        const j = (i+1)%4, a = roof[i], b = roof[j];
+        const side = (a.x+b.x)/2 < center.x;
+        if (gable && i%2) {
+          if (i !== nearest && j !== nearest) continue;
+          const tip = ends[i];
+          face(g,[a,b,tip], side ? f.plaster : f.shade);
+          const mid = between(a,b,.5);
+          line(g,mid,tip,2.4,f.trim);
+          line(g,between(a,tip,.4),between(b,tip,.4),2,f.trim);
+          line(g,a,b,2,f.trim);
+          line(g,a,tip,3.2,f.hip);
+          line(g,b,tip,3.2,f.hip);
+          continue;
+        }
+        const warm = small && (owner==="parkland" ? index%3===0 : owner==="links" && index%3===1);
+        const roofColor = warm ? (side ? 0x925942 : 0x6d4233) : side ? f.roof : f.hip;
+        face(g, i%2 ? [a,b,ends[i]] : [a,b,ends[j],ends[i]],roofColor);
+        if (detail) for (let k=1;k<6;k++) {
+          const t = k/6;
+          line(g,between(a,ends[i],t),between(b,ends[j],t),.85,0x102c28,.36);
+        }
+        line(g,a,b,2,0x3a3025);
+        line(g,a,ends[i],1.45,f.ridge,.91);
+      }
+      line(g,left,right,2.4,f.ridge);
     }
-    line(g,left,right,2.4,f.ridge);
     const peak = lift(center,eaves+pitch);
-    if (kind === "hotel" || kind === "lodge" || kind === "locker_room") {
+    if (kind === "hotel" || kind === "lodge" || kind === "locker_room" || small && !tower) {
       // A deep porch follows the permanent path to the south entrance.
       const canopy = (x: number,y: number,z: number) => lift(at(u+x,v+h+y),z);
       if (base[2].y > base[1].y) {
-        for (const side of [-.44,.44]) {
-          line(g,canopy(side,.45,0),canopy(side,.45,18),3.2,f.trim);
-          line(g,canopy(side,.45,0),canopy(side,.45,4),4.4,f.shade);
+        const span = small ? Math.min(.36,w*.48) : .54;
+        const reach = small ? .36 : .55;
+        const step = (x:number,y:number) => canopy(x,y,1);
+        face(g,[step(-span,0),step(span,0),step(span,reach),step(-span,reach)],0xbda476);
+        line(g,step(-span,reach),step(span,reach),2,0xffe5ba);
+        for (const side of [-span*.8,span*.8]) {
+          line(g,canopy(side,reach*.82,0),canopy(side,reach*.82,18),3.2,f.trim);
+          line(g,canopy(side,reach*.82,0),canopy(side,reach*.82,4),4.4,f.shade);
         }
-        face(g,[canopy(-.54,0,23),canopy(.54,0,23),canopy(.54,.55,18),canopy(-.54,.55,18)],f.roof);
-        line(g,canopy(-.54,.55,18),canopy(.54,.55,18),2.6,f.ridge);
+        face(g,[canopy(-span,0,23),canopy(span,0,23),canopy(span,reach,18),canopy(-span,reach,18)],parapet ? f.cloth : f.roof);
+        line(g,canopy(-span,reach,18),canopy(span,reach,18),2.6,parapet ? 0xf1cf9a : f.ridge);
       }
     }
     if (kind === "restaurant" || kind === "bar" || kind === "event_space") {
@@ -148,11 +203,29 @@ export function drawPropertyArchitecture(
       const pole = lift(tip,12);
       line(g,tip,pole,1.4,f.trim);
       face(g,[pole,{x:pole.x+12,y:pole.y+3},lift(pole,-6)], kind==="community_club" ? 0xe6b24c : 0xb5482a);
-    } else if (kind === "lodge" || kind === "cottages" || kind === "restaurant") {
-      g.rect(left.x-3,left.y-12,7,14);
+    } else if (kind === "lodge" || kind === "cottages" || kind === "restaurant" || kind === "houses" && index%3 !== 1) {
+      const chimney = lift(between(left,right,index%2 ? .76 : .22),parapet ? 2-pitch : 0);
+      if (parapet) line(g,chimney,offset(chimney,9),6,shadow,.42);
+      g.rect(chimney.x-3,chimney.y-12,7,14);
       g.fill({color:0x935439});
-      g.rect(left.x-4,left.y-13,9,3);
+      g.rect(chimney.x+1,chimney.y-12,3,14);
+      g.fill({color:0x673e2c});
+      g.rect(chimney.x-4,chimney.y-13,9,3);
       g.fill({color:0x523c2c});
+    } else if (parapet) {
+      // A raised glazed lantern casts onto the roof rather than hovering
+      // above the recessed deck. Keep one side clear for service access.
+      const frame = (u0:number, v0:number, z:number) => lift(at(u+w*u0,v+h*v0),eaves+2+z);
+      const pane = (rise:number) => [frame(-.55,-.35,rise),frame(.35,-.35,rise),frame(.35,.24,rise),frame(-.55,.24,rise)];
+      const bottom = pane(0), glass = pane(6);
+      face(g,bottom.map(p=>offset(p,6)),shadow,.35);
+      for (const i of [(nearest+3)%4,nearest]) {
+        const j = (i+1)%4;
+        face(g,[bottom[i],bottom[j],glass[j],glass[i]],f.trim);
+      }
+      face(g,glass,owner==="desert" ? 0x467a77 : 0x587480);
+      for (let i=0;i<4;i++) line(g,glass[i],glass[(i+1)%4],2,0xeee1bf);
+      for (const k of [.25,.5,.75]) line(g,between(glass[0],glass[1],k),between(glass[3],glass[2],k),1.6,0xeee1bf);
     } else if (kind === "locker_room" || tower) {
       for (const t of [.27,.73]) {
         const p = between(left,right,t);

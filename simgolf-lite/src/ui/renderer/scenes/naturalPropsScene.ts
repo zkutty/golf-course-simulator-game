@@ -1,3 +1,6 @@
+import { nativePlantFloor } from "../../../game/render/nativePlantFloor";
+import { crownDetails, nativeCrownScale, understoryFrame } from "./nativeFoliage";
+import { drawLowFoliage } from "./lowFoliage";
 import { indexGolferOcclusion } from "../../../game/render/golferOcclusion";
 import { edgeTreeScale } from "../../../game/render/parklandSightlines";
 import * as PIXI from "pixi.js";
@@ -187,13 +190,6 @@ const HABITAT_CENTROID_PULL = 0.72;
 const HABITAT_MAX_PULL = 0.16;
 const HABITAT_BED_SCALE = 1.7;
 
-const HABITAT_BED_PALETTES: Readonly<Record<Exclude<EcologyPlacement["role"], "wet_shore">, readonly [number, number]>> = {
-  woodland_floor: [0x203f29, 0x4e733a],
-  understory: [0x294d2d, 0x5a813f],
-  rough_mass: [0x31542c, 0x6b8d43],
-  rock_plant_cluster: [0x3e5730, 0x748647],
-};
-
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
@@ -286,17 +282,25 @@ function drawHabitatMassBed(
       snapshot.rotation,
     );
     const presentation = ecologyPresentation(member.detail);
-    const [shadow, foliage] = HABITAT_BED_PALETTES[member.detail.role];
-    const scale = member.scale * presentation.scale;
-    const x = position.x - anchor.x;
-    const y = position.y - anchor.y + TILE_H * (presentation.verticalOffset + 0.13);
-    // The lower lobe is deliberately broad enough to overlap adjacent
-    // members of the same accepted mass. The lighter upper lobe retains a
-    // planted, layered read instead of a flat turf decal.
-    graphics.ellipse(x, y, TILE_W * 0.25 * scale, TILE_H * 0.29 * scale);
-    graphics.fill({ color: shadow, alpha: 0.38 });
-    graphics.ellipse(x - TILE_W * 0.025 * scale, y - TILE_H * 0.12 * scale, TILE_W * 0.18 * scale, TILE_H * 0.19 * scale);
-    graphics.fill({ color: foliage, alpha: 0.46 });
+    const arid = snapshot.course.theme === "desert";
+    const size = member.scale * presentation.scale;
+    const x = position.x - anchor.x, y = position.y - anchor.y;
+    const seed = ecologyHash(snapshot.worldSeed, member.tileX, member.tileY, 913);
+    // The two low contact shadows follow the tuft, never an opaque tile pad.
+    graphics.ellipse(x + 1, y, 5.6 * size, 1.85 * size);
+    graphics.fill({ color: arid ? 0x553b26 : 0x27301a, alpha: .23 });
+    graphics.ellipse(x - 1.5, y, 3.4 * size, 1.1 * size);
+    graphics.fill({ color: arid ? 0x482815 : 0x192615, alpha: .31 });
+    // A few short, wind-bent blades also keep Low's graphics-only beds legible.
+    const count = snapshot.graphicsQuality === "low" ? 12 : 5;
+    for (let i = 0; i < count; i++) {
+      const h = mix32(seed + i), offset = (h % 23 - 11) * size * .53;
+      const u = x + offset, v = y + ((h >>> 8) % 7 - 3) * .78;
+      const reach = (1.2 + (h >>> 12) % 5) * size;
+      graphics.moveTo(u,v);
+      graphics.lineTo(u + offset * .22 + (arid ? 0 : 2), v - reach);
+      graphics.stroke({ width: 1.25, color: arid ? (h & 1 ? 0xddb35e : 0x825429) : (h & 1 ? 0xb2a849 : 0x515c25), alpha: .84 });
+    }
   }
 }
 
@@ -479,6 +483,7 @@ function createFallbackObstacleTexture(
   frame: NaturalPropFrame,
 ): { texture: PIXI.Texture; owned: boolean } {
   const canvas = document.createElement("canvas");
+  if (type !== "rock" && drawLowFoliage(canvas, frame)) return { texture: PIXI.Texture.from(canvas), owned: true };
   canvas.width = 64;
   canvas.height = 64;
   const context = canvas.getContext("2d");
@@ -579,7 +584,7 @@ function drawHabitat(graphics: PIXI.Graphics, patch: TreeHabitatPatch): void {
     graphics.ellipse(lobe.offsetX, lobe.offsetY, lobe.radiusX + 1.8, lobe.radiusY + 0.8);
     graphics.fill({ color: patch.kind === "dry_soil" ? 0x665039 : 0x3d542f, alpha: 0.16 });
     graphics.ellipse(lobe.offsetX, lobe.offsetY, lobe.radiusX, lobe.radiusY);
-    graphics.fill({ color: tones[lobe.tone], alpha: 0.54 });
+    graphics.fill({ color: tones[lobe.tone], alpha: 0.23 });
   }
   for (const root of patch.roots) {
     graphics.moveTo(0, 0);
@@ -643,6 +648,7 @@ export function createNaturalPropsSceneSystem(
   let blossoms: PIXI.Texture | null = null;
   const habitatMasses: HabitatMassRuntime[] = [];
   let habitatMassDiagnostics: readonly HabitatMassDiagnostics[] = [];
+  const foliage = crownDetails();
   const fallbackTextures = new Map<string, { texture: PIXI.Texture; owned: boolean }>();
   let rebuilds = 0;
   let occlusionProjection: Pick<RenderSnapshot, "rotation" | "surfaceHeightAt" | "reducedMotion"> | null = null;
@@ -698,6 +704,7 @@ export function createNaturalPropsSceneSystem(
       if (fallback.owned) fallback.texture.destroy(true);
     }
     fallbackTextures.clear();
+    foliage.clear();
     onContentCount(0);
   };
 
@@ -709,6 +716,7 @@ export function createNaturalPropsSceneSystem(
     const course = snapshot.course;
     const firstFairway = snapshot.firstFairway && course.theme === "parkland";
     const seasonalClimate = seasonalPlantClimate(snapshot.seasonalVisualState);
+    const dormant = seasonalClimate?.season === "winter" || seasonalClimate?.weatherKind === "drought";
     const season = course.theme === "parkland" ? woodlandSeason(seasonalClimate) : undefined;
     let meadow: MeadowAccent[] = [];
     let grove: ReturnType<typeof deriveGrovePresentation> | null = null;
@@ -727,6 +735,13 @@ export function createNaturalPropsSceneSystem(
           woodland = woodlandFloorMesh(floor, snapshot);
           terrainDecals.addChild(woodland);
         }
+      }
+    }
+    if (course.theme !== "parkland" && snapshot.graphicsQuality !== "low") {
+      const floor = nativePlantFloor(course, snapshot.effectiveTiles, snapshot.obstacles, snapshot.graphicsQuality);
+      if (floor) {
+        woodland = woodlandFloorMesh(floor, snapshot, "native-plant-floor", 2);
+        terrainDecals.addChild(woodland);
       }
     }
     const terrainNearWater = (x: number, y: number, radius = 2) => {
@@ -813,8 +828,8 @@ export function createNaturalPropsSceneSystem(
       worldSeed: snapshot.worldSeed,
       quality: snapshot.graphicsQuality,
     }) : [];
-    // Composition order is a semantic world-space contract. Do not sort by
-    // camera depth: rebuilding at another rotation must retain member order.
+    // Keep membership and diagnostics in world order. The visible tufts
+    // sort inside their parent so the downhill edge can face the camera.
     const ecology = [...composition, ...wetShore.map((detail) => ({
       ...detail,
       rank: composition.length + detail.rank,
@@ -852,7 +867,11 @@ export function createNaturalPropsSceneSystem(
         // intentionally not an additional low-LOD sprite scatter.
         if (snapshot.graphicsQuality === "low") continue;
         const detail = member.detail;
-        const texture = getHabitatAtlasTexture(course.theme, snapshot.graphicsQuality, detail.frame);
+        const seed = ecologyHash(snapshot.worldSeed, member.tileX, member.tileY, 913);
+        const frame = detail.role === "wet_shore" ? undefined
+          : understoryFrame(course.theme, detail.role, ecologyHash(snapshot.worldSeed, Math.floor(plan.centroid.x), Math.floor(plan.centroid.y), 7), seed);
+        const texture = frame ? getAtlasTexture(course.theme, snapshot.graphicsQuality, frame)
+          : getHabitatAtlasTexture(course.theme, snapshot.graphicsQuality, detail.frame);
         if (!texture) continue;
         const presentation = ecologyPresentation(detail);
         const position = worldToIso(
@@ -861,17 +880,19 @@ export function createNaturalPropsSceneSystem(
           snapshot.surfaceHeightAt(member.worldX, member.worldY),
           snapshot.rotation,
         );
-        const sprite = createSprite(texture);
+        const sprite = createSprite(frame ? foliage.get(frame, texture, dormant) : texture);
         sprite.label = `habitat-composition:${detail.id}`;
         sprite.eventMode = "none";
         sprite.anchor.set(0.5, 1);
         sprite.position.set(
           position.x - anchor.x,
-          position.y - anchor.y + TILE_H * presentation.verticalOffset,
+          position.y - anchor.y + (frame ? 2 : TILE_H * presentation.verticalOffset),
         );
-        sprite.scale.set(member.scale * presentation.scale);
+        const size = frame ? Math.min(35, (11 + seed % 6) * member.scale * presentation.scale) / texture.width
+          : member.scale * presentation.scale;
+        sprite.scale.set(frame && (seed & 8) ? -size : size, size);
         sprite.alpha = presentation.alpha;
-        sprite.zIndex = member.order;
+        sprite.zIndex = frame ? position.y : member.order;
         compositor.addChild(sprite);
         sprites.push(sprite);
         habitatDetails.push(sprite);
@@ -900,7 +921,7 @@ export function createNaturalPropsSceneSystem(
         snapshot.graphicsQuality,
         selected.variant.frame,
       );
-      let texture = atlasTexture;
+      let texture = atlasTexture ? foliage.get(selected.variant.frame, atlasTexture, dormant) : null;
       if (!texture) {
         let fallback = fallbackTextures.get(fallbackKey);
         if (!fallback) {
@@ -918,7 +939,8 @@ export function createNaturalPropsSceneSystem(
         && (lie === "rough" || lie === "deep_rough" || lie === "waste_area" || lie === "sand"));
       // Old saves may omit origin. Keep their feet and shadows together
       // without changing which props are treated as player-owned.
-      const centeredRoot = obstacle.origin !== "natural" || !!bed || stone
+      const nativePlant = legacyHabitatEnabled && obstacle.type !== "rock";
+      const centeredRoot = nativePlant || obstacle.origin !== "natural" || !!bed || stone
         || (firstFairway && obstacle.type === "tree" && terrainNearWater(obstacle.x, obstacle.y, 1));
       const anchor = centeredRoot ? { x: obstacle.x + .5, y: obstacle.y + .5 } : frontCorner(footprint, snapshot.rotation);
       const z = snapshot.surfaceHeightAt(anchor.x, anchor.y);
@@ -927,18 +949,27 @@ export function createNaturalPropsSceneSystem(
       const sprite = createSprite(texture);
       if (firstFairway) sprite.eventMode = "none";
       sprite.label = `structure-prop:natural:${key}`;
-      const root = centeredRoot && atlasTexture ? trunkAnchor(selected.variant.frame) ?? selected.variant.anchor : selected.variant.anchor;
+      const root = centeredRoot ? trunkAnchor(selected.variant.frame) ?? selected.variant.anchor : selected.variant.anchor;
       sprite.anchor.set(root[0], root[1]);
       sprite.position.set(placement.position.x, placement.position.y);
       const scale = firstFairway && obstacle.origin === "player"
         ? firstFairwayPropScale(obstacle.type)
         : grove?.trees.get(key) ?? (firstFairway ? firstFairwayPropScale(obstacle.type) : 1);
-      const visibleScale = firstFairway ? edgeTreeScale(obstacle, scale, snapshot.effectiveTiles, course.width) : scale;
-      const size = TILE_W * 0.72 * selected.scale * visibleScale;
+      const visibleScale = firstFairway ? edgeTreeScale(obstacle, scale, snapshot.effectiveTiles, course.width)
+        : scale * nativeCrownScale(selected.variant.frame);
+      // Wind exposure varies tree heights within a grove. Use the planting
+      // coordinates so changing the camera or editing a neighbour is stable.
+      const form = ecologyHash(snapshot.worldSeed, obstacle.x, obstacle.y, 591);
+      const wild = nativePlant && obstacle.origin !== "player";
+      const growth = wild && obstacle.type === "tree" ? .72 + (form % 36) / 100 : 1;
+      const size = TILE_W * 0.72 * selected.scale * visibleScale * growth;
       // A small rounded rock or shrub meets the ground behind its front lip.
       if (centeredRoot && obstacle.type !== "tree") sprite.position.y += naturalFootLip(size);
       sprite.width = size * (seasonal?.scaleX ?? 1);
       sprite.height = (size * texture.height) / texture.width * (seasonal?.scaleY ?? 1);
+      if (wild && (form & 2) && (course.theme === "desert" || selected.variant.plantForm !== "ground-cover" && obstacle.type === "bush")) {
+        sprite.scale.x *= -1;
+      }
       const authoredParkland = course.theme === "parkland" && obstacle.origin === "player";
       sprite.tint = firstFairway || authoredParkland
         ? groveCrownTint(obstacle, selected.variant.frame, seasonal?.tint ?? 0xffffff, season)
@@ -950,7 +981,7 @@ export function createNaturalPropsSceneSystem(
       // Parkland habitat presentation is exclusively owned by habitatField.
       // Keep selectedHabitat for the accepted obstacle-shadow treatment, but
       // do not emit the former per-tree ground pad.
-      const habitatGraphic = legacyHabitatEnabled && selectedHabitat ? createGraphics() : null;
+      const habitatGraphic = legacyHabitatEnabled && selectedHabitat && (lie === "rough" || lie === "deep_rough") ? createGraphics() : null;
       if (habitatGraphic && selectedHabitat) {
         drawHabitat(habitatGraphic, buildTreeHabitat(selectedHabitat, selected.scale));
         habitatGraphic.position.set(placement.position.x, placement.position.y - (centeredRoot ? 0 : TILE_H / 2 - 1));
@@ -959,10 +990,10 @@ export function createNaturalPropsSceneSystem(
       const shadow = createGraphics();
       // Ground the visible foot of the sprite. The previous dim, tile-centered
       // mark floats a half tile above a bottom-anchored trunk or shrub.
-      const habitatShadowScale = firstFairway ? visibleScale : selectedHabitat ? 0.68 : 1;
+      const habitatShadowScale = firstFairway || nativePlant ? visibleScale : selectedHabitat ? 0.68 : 1;
       // Keep the offset canopy shadow inside the clipped root area on the cut.
       const shadowScale = Math.min(bed ? 1.25 : Infinity,
-        selected.scale * habitatShadowScale * (seasonal?.shadowScale ?? 1));
+        growth * selected.scale * habitatShadowScale * (seasonal?.shadowScale ?? 1));
       shadow.ellipse(
         selected.variant.shadow.offsetX,
         selected.variant.shadow.offsetY,
@@ -973,7 +1004,7 @@ export function createNaturalPropsSceneSystem(
         color: firstFairway ? 0x18251b : 0x000000,
         alpha: selected.variant.shadow.alpha * (firstFairway ? 1.16 : selectedHabitat ? 0.46 : 1),
       });
-      if ((firstFairway || placed) && !bed && !stone && snapshot.graphicsQuality !== "low") {
+      if ((firstFairway || placed || nativePlant) && !bed && !stone && snapshot.graphicsQuality !== "low") {
         shadow.ellipse(0, 0, size * 0.14, Math.max(2, size * 0.05));
         shadow.fill({ color: 0x17241b, alpha: 0.34 });
       }

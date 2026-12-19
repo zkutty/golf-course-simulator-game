@@ -22,9 +22,18 @@ describe("named planting beds", () => {
     expect(flowerBedArt("desert-xeric-bed", { ...desert, weatherKind: "rain" }, 0)?.stage).toBe("bloom");
     expect(flowerBedArt("desert-xeric-bed", { ...desert, weatherKind: "drought" }, 1)?.stage).toBe("spent");
   });
-  it("does not manufacture a seasonal species for missing, imported or non-bed identities", () => {
+  it("keeps the named species on an imported plot and responds to its local weather", () => {
+    for (const id of ["links-heather-bed", "links-coastal-planter"] as const) {
+      expect(flowerBedArt(id, summer, 1)).toEqual({ plant:id, stage:"bloom" });
+      expect(flowerBedArt(id, { ...summer, season:"winter" }, 1)?.stage).toBe("spent");
+    }
+    for (const id of ["desert-xeric-bed", "desert-succulent-planter"] as const) {
+      expect(flowerBedArt(id, undefined, 0)).toEqual({ plant:id, stage:"green" });
+      expect(flowerBedArt(id, { ...summer, weatherKind:"heavy_rain" }, 0)?.stage).toBe("bloom");
+    }
+  });
+  it("keeps the atlas for other kinds, unresolved identities and unseasoned Parkland art", () => {
     expect(flowerBedArt(undefined, summer, 1)).toBeUndefined();
-    expect(flowerBedArt("links-heather-bed", summer, 1)).toBeUndefined();
     expect(flowerBedArt("parkland-annual-planter", summer, 1)).toBeUndefined();
     expect(flowerBedArt("parkland-perennial-bed", undefined, 1)).toBeUndefined();
   });

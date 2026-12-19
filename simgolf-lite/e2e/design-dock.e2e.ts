@@ -195,7 +195,9 @@ test("registry Design dock supports keyboard, touch, responsive layout, and exac
   const previewSources = await decorPalette.getByRole("option").evaluateAll((cards) =>
     cards.map((card) => card.querySelector("[data-preview-source]")?.getAttribute("data-preview-source"))
   );
-  expect(previewSources.every((source) => source === "atlas" || source === "fallback")).toBe(true);
+  expect(previewSources.every((source) => source === "atlas" || source === "painted" || source === "fallback")).toBe(true);
+  await expect(page.getByTestId("design-card-decor-flower_bed").locator("[data-preview-source]"))
+    .toHaveAttribute("data-preview-source", "painted");
   await test.info().attach("design-dock-desktop", {
     body: await page.screenshot(),
     contentType: "image/png",
@@ -454,7 +456,7 @@ test("terrain and planting swatches refresh from authoritative season state", as
   expect(winter.terrain).not.toEqual(summer.terrain);
   expect(winter.plant).not.toEqual(summer.plant);
   expect(["atlas", "fallback"]).toContain(winter.terrain.source);
-  expect(["atlas", "fallback"]).toContain(winter.plant.source);
+  expect(["atlas", "painted", "fallback"]).toContain(winter.plant.source);
 });
 
 test("tutorial started from another workspace restores a usable fairway lesson", async ({ page }) => {

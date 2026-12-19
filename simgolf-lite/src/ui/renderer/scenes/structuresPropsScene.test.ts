@@ -212,6 +212,40 @@ describe("structures and authored props scene ownership", () => {
     expect(scene.texture.destroy).not.toHaveBeenCalled();
   });
 
+  it.each(["parkland", "links", "desert"] as const)("retains imported species and resolves unnamed %s plantings without changing their save", theme => {
+    const placed: Decoration[] = [
+      { kind:"flower_bed", x:5, y:6, rotation:0, plantId:"links-heather-bed" },
+      { kind:"flower_bed", x:6, y:6, rotation:0, plantId:"desert-xeric-bed" },
+      { kind:"planter", x:7, y:6, rotation:0, plantId:"links-coastal-planter" },
+      { kind:"planter", x:8, y:6, rotation:1, plantId:"desert-succulent-planter" },
+      { kind:"flower_bed", x:9, y:6, rotation:0 },
+      { kind:"planter", x:10, y:6, rotation:0 },
+    ];
+    const original = structuredClone(placed);
+    const authored = course(theme, placed);
+    const createBedTexture = vi.fn((_art: BedArt) => fakeTexture());
+    const scene = fixture({ createBedTexture });
+    const seasonal = seasonalVisualState({ course:authored, world:DEFAULT_STATE.world, day:0 });
+    scene.system.create!(snapshot(1, { course:authored, seasonalVisualState:seasonal }));
+    expect(scene.sprites).toHaveLength(6);
+    expect(scene.sprites[3].scale.x).toBe(-1);
+    const ids = createBedTexture.mock.calls.map(([art]) => art.plant);
+    expect(ids.slice(0, 4)).toEqual(placed.slice(0, 4).map(item => item.plantId));
+    if (theme === "parkland") {
+      expect(ids.at(-1)).toBe("parkland-perennial-bed");
+      expect(scene.atlasCalls).toEqual([["parkland","high","parkland_planter"]]);
+    } else {
+      expect(scene.atlasCalls).toHaveLength(0);
+      for (const index of [4, 5]) {
+        const source = createBedTexture.mock.results.findIndex(result => result.value === scene.sprites[index].texture);
+        expect(ids[source]).toBe(placed[(theme === "links" ? 0 : 1) + (index - 4) * 2].plantId);
+      }
+    }
+    scene.system.destroy!();
+    for (const result of createBedTexture.mock.results) expect(result.value.destroy).toHaveBeenCalledExactlyOnceWith(true);
+    expect(placed).toEqual(original);
+  });
+
   it("keeps the original atlas selectable for native beds", () => {
     const authored = course("parkland", [decorations[2]]);
     const scene = fixture({ createBedTexture: () => null });

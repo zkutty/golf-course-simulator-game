@@ -83,3 +83,12 @@ it.each(ISO_ROTATIONS)("follows the trunk of a placed and a legacy tree at %i°"
   }
   scene.destroy();
 });
+
+it.each(["links","desert"] as const)("follows the actual wild %s trunk on a slope", theme => {
+  const { scene, input, worldPointToScreen } = fixture();
+  for (const rotation of ISO_ROTATIONS) {
+    scene.tick({ ...input, rotation, course: { ...input.course, theme } });
+    expect(worldPointToScreen).toHaveBeenLastCalledWith(5.5,8.5,3);
+  }
+  scene.destroy();
+});
