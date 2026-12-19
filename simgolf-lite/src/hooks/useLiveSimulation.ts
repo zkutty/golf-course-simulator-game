@@ -959,7 +959,10 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       const carry = clockRemainderRef.current;
       const index = id == null ? -1 : live.golfers.findIndex(g => g.id === id);
       const view = golfersRef.current[index];
-      const stroke = view?.shot ? followStroke(live.golfers[index], view) : undefined;
+      // A flight already in progress when Follow starts has no retained
+      // playback cursor. Keep its displayed pose on the saved simulation
+      // tick. Only interpolate the address before the next focused shot.
+      const stroke = view?.shot && view.segKind === "pause" ? followStroke(live.golfers[index], view) : undefined;
       const scale = stroke?.scale ?? 1;
       const clock = consumeClock(remaining * scale, speedRef.current, carry);
       if (id == null || !clock.steps) {

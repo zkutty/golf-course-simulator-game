@@ -48,7 +48,7 @@ test("M36-M37 Player Pro aims, resolves, progresses, and returns to design", asy
   await lowFlight.focus();
   await page.keyboard.press("Enter");
   await expect(lowFlight).toHaveAttribute("aria-pressed", "true");
-  await expect(hud).toContainText("Tee turf");
+  await expect(hud.locator(".cc-quick-lie")).toHaveText("Tee");
   await expect(page.getByTestId("player-shot-lie-effects")).toContainText("Spin retained");
   await page.getByText("Flight and stopping details", { exact: true }).click();
   await expect(page.getByTestId("player-shot-caddie-guidance")).toContainText("Caddie read");

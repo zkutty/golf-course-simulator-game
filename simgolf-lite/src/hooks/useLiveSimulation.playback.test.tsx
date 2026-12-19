@@ -126,3 +126,19 @@ it("holds Monday through a validated Sunday reload and acknowledges exactly once
   expect(restored.clock.getSnapshot()?.weekReportPending).toBeUndefined();
   expect(restored.committed).not.toHaveBeenCalled();
 });
+
+it("keeps a golfer selected mid-flight on the same airborne sample as the save", () => {
+  const { clock } = startShot("1x");
+  const saved = clock.getSnapshot()!;
+  // A player chooses Follow while the ordinary, unfocused shot is in flight.
+  const joined = mount({ ...saved, focusedShot: undefined }, { followWalking: true }).clock;
+  expect(joined.getWatchedShot()).toBeNull();
+  for (let i = 0; i < 3; i++) {
+    joined.advanceTime(1);
+    const golfer = joined.getSnapshot()!.state.golfers[0];
+    const view = joined.golfersRef.current[0];
+    expect(view.ballMotion?.active).toBe(true);
+    expect(view.segT).toBeCloseTo(golfer.segElapsed / golfer.segments[golfer.segIndex].dur, 7);
+    expect(view.ballMotion!.pose.point).toEqual(golfer.ball);
+  }
+});
