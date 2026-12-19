@@ -47,6 +47,7 @@ export function GolferInspector(props: {
   onClose: () => void;
   following?: boolean;
   firstGroup?: boolean;
+  walkingPace?: boolean;
   onToggleFollow?: () => void;
   setupDifficulty?: number;
   onSkipShot?: () => void;
@@ -116,7 +117,7 @@ export function GolferInspector(props: {
       {props.onToggleFollow && <button type="button" className="cc-golfer-follow cc-golfer-section"
         aria-pressed={props.following} aria-label={translateCurrent(props.following ? "live.stopFollowing" : "live.followGolfer")}
         onClick={props.onToggleFollow}>
-        <span aria-hidden="true">{props.following ? "◎" : "◉"}</span> {translateCurrent(props.following ? "live.following" : "live.follow")}
+        <span aria-hidden="true">{props.following ? "◎" : "◉"}</span> {translateCurrent(props.walkingPace ? "live.walkingPace" : props.following ? "live.following" : "live.follow")}
       </button>}
 
       {props.following && props.onToggleFastShots && <div className="cc-watched-controls">
@@ -149,6 +150,10 @@ export function GolferInspector(props: {
         {selected.arrival.stage === "direct" && <small>{translateCurrent("live.arrival.fallback")}</small>}
       </section>}
 
+      {selected.gait && <div className="cc-golfer-section cc-golfer-secondary" data-testid="golfer-stride">
+        {translateCurrent("golfer.stride", { age: selected.gait.age,
+          pace: translateCurrent(`golfer.stride.${selected.gait.pace}`), fatigue: Math.round(selected.gait.fatigue * 100) })}
+      </div>}
       <GolferNeedsDisplay needs={selected.needs} hint={selected.serviceHint}
         activity={conversation ? [conversation.name, conversation.text].join(" · ")
           : selected.trip && (selected.trip.phase !== "service" || !selected.remark)

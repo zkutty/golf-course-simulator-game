@@ -2,7 +2,7 @@ import { bladeGeometry, buildBladeAtlas, BLADE_WIDTH, BLADE_HEIGHT } from "./par
 import { buildGrassInks, GRASS_CUTS, GRASS_SIZE } from "./parklandGrass";
 import { groundProjector, MIN_GROUND_INDICES } from "./parklandGroundGeometry";
 import { buildLowTurfPixels, LOW_TURF_SIZE } from "./parklandLowTurf";
-import { fairwayUnderSand } from "./parklandBankFinish";
+import { fairwayUnderBank } from "./parklandBankFinish";
 import { destroySceneSubtree } from "./destroySceneSubtree";
 import * as PIXI from "pixi.js";
 import type { ParklandOrderedMesh } from "./parklandOrderedSelection";
@@ -1166,20 +1166,20 @@ export function appendParklandComposablePresentation(
   // The recessed floor is narrower than the authoritative cell footprint.
   // Leaving the legacy chunk exposed there reveals square backing corners.
   const inset = new Map<number, number[]>();
-  const sandCuts = new Set<LandscapeComponent>();
+  const fairwayCuts = new Set<LandscapeComponent>();
   if (semanticFields || sources.quality === "low") {
     const backing: number[] = [];
     const cut: number[] = [];
     for (const part of components) {
-      if (part.terrain === "sand") {
-        const anchor = fairwayUnderSand(part.cells, authoritativeTiles, course.width);
+      if (part.terrain === "sand" || part.terrain === "water" || part.terrain === "wetland") {
+        const anchor = fairwayUnderBank(part.cells, authoritativeTiles, course.width);
         if (anchor !== undefined) {
           inset.set(anchor, [...(inset.get(anchor) ?? []), ...part.cells]);
-          sandCuts.add(part);
+          fairwayCuts.add(part);
           for (const cell of part.cells) cut.push(cell);
           continue;
         }
-      } else if (part.terrain !== "water" && part.terrain !== "wetland" && part.terrain !== "waste_area") continue;
+      } else if (part.terrain !== "waste_area") continue;
       for (const cell of part.cells) backing.push(cell);
     }
     for (const [role, cells] of [["rough", backing], ["fairway", cut]] as const) {
@@ -1244,7 +1244,7 @@ export function appendParklandComposablePresentation(
       edge.label = "parkland-rough-transition";
       presentationLayer.addChild(edge);
     }
-    appendParklandMeadowFinish(presentationLayer, components.filter(c => !sandCuts.has(c)), course.width, subdivisions, heightfield, rotation, curve?.surface, projectGround);
+    appendParklandMeadowFinish(presentationLayer, components.filter(c => !fairwayCuts.has(c)), course.width, subdivisions, heightfield, rotation, curve?.surface, projectGround);
   }
   if (curve) appendParklandFairwayFinish(presentationLayer, components, course, authoritativeTiles, subdivisions, heightfield, rotation, standardColorVision, curve, inset);
   const greenCollar = parklandGreenCollar(components, authoritativeTiles, course.width, course.height,

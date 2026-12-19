@@ -3,6 +3,9 @@ import { affectedItineraries } from "../game/live/objectEdits";
 import { createDayAdvanceRequest, runDayAdvanceChunk, type DayAdvanceRequest } from "../game/live/dayAdvance";
 import { acquireFocusedShot, focusedShotAudioEvents, focusedShotMatches, projectFocusedShot, retainFocusedShotAfterReconcile, restoreFocusedShot, snapshotFocusedShot, type FocusedShotOwner } from "../game/live/focusedShot";
 import { advanceShotPacingCursor, shotPacingFrame } from "../game/live/shotPacing";
+import { walkingStyle } from "../game/live/walkingStyle";
+import { followStroke } from "../game/live/followStroke";
+import { followInterval } from "../game/live/followWalking";
 import { vendorFrames, type VendorFrame } from "../game/live/vendorPatrol";
 import { serviceHint } from "../game/live/golferNeeds";
 import { repairServiceWalk } from "../game/live/refreshmentDetour";
@@ -75,6 +78,7 @@ export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> 
 
 export interface SelectedGolferDetail {
   arrival?: GolferRenderData["arrival"];
+  gait?: ReturnType<typeof walkingStyle>;
   serviceHint?: ReturnType<typeof serviceHint>;
   exchange?: { vendorId: string; name?: string; phase: "offer" | "reply" | "service" | "reaction" };
   trip?: import("../ui/courseEncounterNotes").ServiceTrip;
@@ -236,6 +240,7 @@ function buildSelected(
     scoreToPar: g.scoreToPar,
     mood: g.mood,
     thought: g.thought,
+    gait: walkingStyle(g),
     needs: g.needs,
     exchange,
     trip: g.detour && { kind: g.detour.kind, phase: g.detour.phase, midHole: !!g.detour.midHole,
@@ -293,6 +298,7 @@ interface PlaybackSettings {
 }
 
 interface LiveSimulationInputs extends PlaybackSettings {
+  followWalking?: boolean;
   enabled: boolean;
   course: Course;
   world: World;
@@ -421,10 +427,15 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   if (populationPublisherRef.current === null) {
     populationPublisherRef.current = createLivePopulationPublisher();
   }
-  const publishRenderPopulation = useCallback((authority: LiveState | null, golfers: GolferRenderData[]) => {
+  const intervalRef = useRef<ReturnType<typeof followInterval>>(undefined);
+  const showPopulation = useCallback((authority: LiveState | null, golfers: GolferRenderData[], vendors: readonly VendorFrame[]) => {
     golfersRef.current = golfers;
-    populationPublisherRef.current!.publish(authority, golfers, authority ? vendorFrames(authority) : []);
+    populationPublisherRef.current!.publish(authority, golfers, vendors);
   }, []);
+  const publishRenderPopulation = useCallback((authority: LiveState | null, golfers: GolferRenderData[]) => {
+    intervalRef.current = undefined;
+    showPopulation(authority, golfers, authority ? vendorFrames(authority) : []);
+  }, [showPopulation]);
   const readLivePopulation = useCallback(() => populationPublisherRef.current!.read(), []);
 
   // Alternate two retained render buffers so 100+ entity frames do not
@@ -522,7 +533,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     if (enabled && live?.localPractice?.pair) {
       if (live.arrivals.length || live.roundsStarted) closeLocalPractice(live.localPractice, "Public play is opening.");
       else if (changed && !skipNextReconcileRef.current) reconcileLocalPractice(live.localPractice, course, worldRef.current);
-      setPractice(localPracticeView(live.localPractice));
+      setPractice(localPracticeView(live.localPractice, courseRef.current));
     }
     geomRef.current = course;
     if (!changed) return;
@@ -589,6 +600,10 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
 
   const publishStatus = useCallback((live: LiveState) => {
     const selected = buildSelected(live, selectedIdRef.current, golfersRef.current);
+    if (selected) {
+      const view = golfersRef.current.find(g => g.id === selected.id);
+      if (view?.segKind === "walk") selected.remark = view.courseRemark;
+    }
     // The selected golfer finished/left the course — drop the selection.
     if (selectedIdRef.current != null && selected == null) {
       selectedIdRef.current = null;
@@ -839,6 +854,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     projectFocusedShot(owner, golfersRef.current);
   }, []);
 
+  const followWalking = args.followWalking;
   const advanceSimulation = useCallback((live: LiveState, realMs: number) => {
     if (trainingTimeRef.current || pendingReportRef.current) return;
     const settings = settingsRef.current;
@@ -886,7 +902,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       const session = live.localPractice;
       if (session.open && (live.arrivals.length || live.roundsStarted)) closeLocalPractice(session, "Public play is opening.");
       advanceLocalPractice(session, courseRef.current, worldRef.current, realMs, LIVE.speed[speedRef.current] / LIVE.speed["1x"]);
-      setPractice(localPracticeView(session));
+      setPractice(localPracticeView(session, courseRef.current));
     }
     if (live.localPractice?.pair && !live.roundsStarted && live.arrivals.length) return;
     // A fresh course has no operating day to consume yet. Keep the opening
@@ -897,10 +913,58 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       clockRemainderRef.current = 0;
       return;
     }
-    const clock = consumeClock(realMs, speedRef.current, clockRemainderRef.current);
-    clockRemainderRef.current = clock.remainderMinutes;
-    advanceSteps(live, clock.steps, watchId);
-  }, [advanceSteps, buildRenderData, cancelDayAdvance, canReceiveArrivals, clearFocus, publishRenderPopulation, publishStatus, step]);
+    if (speedRef.current === "paused" || realMs <= 0) return;
+    const id = followWalking && speedRef.current === "1x" ? selectedIdRef.current : null;
+    // Only 1× follow stretches wall time. The same fixed ticks still own the
+    // whole course. End a partial view before returning to the overview.
+    let remaining = realMs;
+    while (remaining > 0 && !live.dayOver) {
+      const interval = intervalRef.current;
+      if (interval) {
+        if (id === interval.id) {
+          const spent = Math.min(remaining, interval.duration - interval.elapsed);
+          interval.elapsed += spent;
+          remaining -= spent;
+          if (interval.elapsed < interval.duration) {
+            const view = interval.sample(interval.elapsed);
+            showPopulation(live, view.golfers, view.vendors);
+            return;
+          }
+        }
+        showPopulation(live, interval.after.golfers.slice(), interval.after.vendors);
+        intervalRef.current = undefined;
+      }
+      const carry = clockRemainderRef.current;
+      const index = id == null ? -1 : live.golfers.findIndex(g => g.id === id);
+      const view = golfersRef.current[index];
+      const stroke = view?.shot ? followStroke(live.golfers[index], view) : undefined;
+      const scale = stroke?.scale ?? 1;
+      const clock = consumeClock(remaining * scale, speedRef.current, carry);
+      if (id == null || !clock.steps) {
+        clockRemainderRef.current = clock.remainderMinutes;
+        if (stroke && !clock.steps) {
+          const rows = golfersRef.current.slice();
+          rows[index] = stroke.sample(clock.remainderMinutes);
+          showPopulation(live, rows, readLivePopulation().vendors);
+        }
+        advanceSteps(live, clock.steps, watchId);
+        return;
+      }
+      // Stop at each actual step so a walk cannot consume a later address
+      // or stretch the flight that precedes it, even on a slow frame.
+      remaining = Math.max(0, remaining - (FIXED_GAME_STEP_MINUTES - carry) * 1000 / LIVE.speed["1x"] / scale);
+      clockRemainderRef.current = 0;
+      const before = readLivePopulation();
+      advanceSteps(live, 1, watchId);
+      // A focused flight owns its own retained clock until touchdown.
+      if (focusRef.current) return;
+      intervalRef.current = followInterval(courseRef.current, id, before, readLivePopulation());
+      if (intervalRef.current && !remaining) {
+        const view = intervalRef.current.sample(0);
+        showPopulation(live, view.golfers, view.vendors);
+      }
+    }
+  }, [advanceSteps, buildRenderData, cancelDayAdvance, canReceiveArrivals, clearFocus, followWalking, publishRenderPopulation, publishStatus, readLivePopulation, showPopulation, step]);
 
   // Main clock loop.
   useEffect(() => {
@@ -1032,7 +1096,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     liveRef.current = restored.state;
     publishRenderPopulation(restored.state, buildRenderData(restored.state));
     if (focusRef.current) projectFocusedShot(focusRef.current, golfersRef.current);
-    setPractice(localPracticeView(restored.state.localPractice));
+    setPractice(localPracticeView(restored.state.localPractice, courseRef.current));
     pendingCashRef.current = restored.pendingCash;
     clockRemainderRef.current = restored.clockRemainderMinutes;
     trainingTimeRef.current = restored.trainingTime;
@@ -1124,7 +1188,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     const session = startLocalPractice(courseRef.current, worldRef.current, holeIndex, live.localPractice);
     if (!session) return false;
     live.localPractice = session;
-    setPractice(localPracticeView(session));
+    setPractice(localPracticeView(session, courseRef.current));
     if (speedRef.current === "paused") setSpeed("1x");
     return true;
   }, [enabled, canReceiveArrivals, getOrCreateLiveState, setSpeed]);
@@ -1133,7 +1197,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     const session = liveRef.current?.localPractice;
     if (!session) return;
     closeLocalPractice(session);
-    setPractice(localPracticeView(session));
+    setPractice(localPracticeView(session, courseRef.current));
   }, []);
 
   const spendTrainingTime = useCallback((steps: number, resumeSpeed: SpeedName, settlementId: string) => {

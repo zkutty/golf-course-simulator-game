@@ -1,4 +1,4 @@
-import { findWalkPath } from "../live/walkPath";
+import { routedOpeningShots, routeTime } from "../onboarding/openingWalkTiming";
 import { advanceExcursion, advanceVendors, beginExcursion, initializeVendors, type PracticeExcursion } from "./neighborDetours";
 import { drinkStroke, type NeighborService } from "./neighborLife";
 import { groupTimeParMinutes } from "../live/pace";
@@ -12,7 +12,7 @@ import type { NeighborCursor, NeighborScore, PlayerPlayableRound } from "../mode
 import { resolveCourseSetup } from "../models/courseSetup";
 import { planSelectedPair } from "../onboarding/invitedPreview";
 import { localHoleEligibility } from "../onboarding/localHole";
-import { advanceOpeningPlaybackPhase, openingShots, projectOpeningTurn } from "../onboarding/openingDemo";
+import { type OpeningPlaybackFrame, advanceOpeningPlaybackPhase, projectOpeningTurn } from "../onboarding/openingDemo";
 
 const TEE_INTERVAL_MS = 2700;
 const NEIGHBOR_PLAYBACK_RATE = 1.22;
@@ -25,7 +25,9 @@ function plan(course: Course, stop: Stop, visit: number, players?: Roster) {
     par: stop.par, visits: visit, ...(players ? { players } : { golferNamespace: "neighbor-" + stop.index }),
   });
   if (!pair) return;
-  const shots = openingShots(pair.evidence);
+  // Dispatch and playback use the same plan. Only the shot plays at the
+  // neighbor rate, both guests get their full walk in wall time.
+  const shots = routedOpeningShots(pair.evidence, course, NEIGHBOR_PLAYBACK_RATE);
   if (!shots.length || shots.some(row => !row.shot.motion)) return;
   const scores = pair.evidence.group.map(player => ({
     name: player.name, strokes: player.strokes,
@@ -179,13 +181,26 @@ function transfer(group: NeighborGroup) {
   const from = route[i - 1]!.pin, to = route[i]!.tee;
   let trip = tripTimes.get(group);
   if (trip?.to !== to) {
-    const points = [from, ...(findWalkPath(group.course, from, to, 8192) ?? []), to];
-    const length = points.slice(1).reduce((sum, p, j) => sum + distance(points[j], p), 0);
-    trip = { to, durationMs: Math.max(2400, 640 + length * (425 + group.slot * 18)) };
+    const { evidence, shots } = group.plan;
+    const marker = projectOpeningTurn(evidence, shots, 0, 0)!;
+    const walk = nextTeeMarker(marker, { from, to, stations: group.previous?.shots.at(-1)?.pair?.end, progress: 0, durationMs: 0 });
+    trip = { to, durationMs: Math.max(2400, routeTime(group.course, walk) * (1 + group.slot * .035)) };
     tripTimes.set(group, trip);
   }
   const { durationMs } = trip;
   return { from, to, durationMs, progress, stations: group.previous?.shots.at(-1)?.pair?.end };
+}
+
+/** Routing and drawing must use the very same starting and ending feet. */
+export function nextTeeMarker(marker: OpeningPlaybackFrame, trip: ReturnType<typeof transfer>): OpeningPlaybackFrame {
+  if (!trip || !marker.pair) return marker;
+  return {
+    ...marker, index: -1, progress: 1, transferProgress: .2 + .8 * trip.progress,
+    transferDurationMs: trip.durationMs / .8,
+    walkTo: undefined, walkAim: undefined, resultReaction: undefined,
+    pair: { pin: marker.pair.pin, startPin: trip.from, end: marker.pair.start,
+      start: trip.stations ?? marker.pair.start.map(player => ({ golferId: player.golferId, lie: trip.from, finished: true })) },
+  };
 }
 
 function advanceTurn(group: NeighborGroup, dt: number, groups: NeighborGroup[]) {

@@ -1039,7 +1039,7 @@ function risesToGreen(snapshot: PlayerRoundCourseSnapshot, from: Point, pin: Poi
 
 // A one-tile green is only one chip rollout wide. The cup sits at its
 // corner under the floor-based rules. Aim inside it and leave room to roll.
-function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: PlayerRoundCourseSnapshot, lie?: ShotLie, stalled = false): Point | null {
+function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: PlayerRoundCourseSnapshot, lie?: ShotLie, insetInterior = false): Point | null {
   const yards = distance(from, pin) * course.yardsPerTile;
   if (!usesClubShotModel(snapshot.shotModel) || yards > SHORT_GAME_CUP_WINDOW_YARDS) return null;
   const x = Math.floor(pin.x), y = Math.floor(pin.y);
@@ -1096,7 +1096,7 @@ function shortGreenTarget(course: Course, pin: Point, from: Point, snapshot: Pla
   // search can still propose its own aim for physical clearance checks.
   const nearBank = lie === undefined && yards <= 15 && risesToGreen(snapshot, from, pin);
   const small = connected.length === 1 || (connected.length <= 5 && !nearBank);
-  if (!stalled && !bunkerApproach && !bunker && !exposed && !seam && !narrow && !edge && !small) return null;
+  if (!insetInterior && !bunkerApproach && !bunker && !exposed && !seam && !narrow && !edge && !small) return null;
   const center = { x: x + .5, y: y + .5 };
   const line = unit(from, center);
   // Reserve about half the chip’s full rollout for a partial shot. The
@@ -1143,13 +1143,13 @@ function sandBesidePin(snapshot: PlayerRoundCourseSnapshot, pin: Point): boolean
 /** Centerline landing search; no preview or committed outcome RNG is consulted. */
 function physicalShortGreenChip(args: {
   course: Course; pin: Point; from: Point; snapshot: PlayerRoundCourseSnapshot;
-  lie: ShotLie; capabilities: GolferCapabilities; stalled?: boolean;
+  lie: ShotLie; capabilities: GolferCapabilities; stalled?: boolean; insetInterior?: boolean;
 }): ShortGreenChip | null {
   // Search the short-chip range before longer recovery routes share the inset.
   const yards = distance(args.from, args.pin) * args.snapshot.yardsPerTile;
   if (yards > 40 || (yards > 35 && (routeObstacle(args.course, args.from, args.pin)
     || args.snapshot.yardsPerTile < 8))) return null;
-  const inset = shortGreenTarget(args.course, args.pin, args.from, args.snapshot, args.lie, args.stalled);
+  const inset = shortGreenTarget(args.course, args.pin, args.from, args.snapshot, args.lie, args.insetInterior);
   if (!inset) return null;
   // From just off the surface, the center of a single tile can be
   // farther away than the original lie. Keep room on both sides of the cup.
@@ -1253,6 +1253,22 @@ function physicalShortGreenChip(args: {
         }
         cost /= 9;
       }
+      // A centered rollout can still require landing inches past water.
+      // Price that carry using the expected spread of this club and lie.
+      if (args.insetInterior) {
+        const x = Math.floor(target.x), y = Math.floor(target.y);
+        const wet = (tx: number, ty: number) => {
+          if (tx < 0 || tx >= args.snapshot.width || ty < 0 || ty >= args.snapshot.height) return false;
+          const tile = args.snapshot.tiles[ty * args.snapshot.width + tx];
+          return tile === "water" || tile === "wetland";
+        };
+        const margin = Math.min(wet(x - 1, y) ? target.x - x : 1, wet(x + 1, y) ? x + 1 - target.x : 1,
+          wet(x, y - 1) ? target.y - y : 1, wet(x, y + 1) ? y + 1 - target.y : 1);
+        if (margin < .5) {
+          const scatter = landingSpread(styled.value.effects.dispersionTiles);
+          if (scatter) cost += 3 * Math.max(0, Math.min(.5, 1.5 * Math.max(scatter.along, scatter.across)) - margin);
+        }
+      }
       // On touch shots the cost already charges a missed green. Let a shorter
       // leave outweigh a single edge sample instead of always playing long.
       if (!best.value || (!touch && spread && best.value.greenSamples !== greenSamples
@@ -1348,6 +1364,7 @@ interface FollowUpArgs {
   shotNumber: number;
   snapshot?: PlayerRoundCourseSnapshot;
   obstacleRecoveryContext?: boolean;
+  preservePreviewStrategy?: boolean;
   recentOutcomes?: readonly (Pick<LiveShotOutcome, "from" | "rest" | "sharedOutcome"> & Partial<Pick<LiveShotOutcome, "aim" | "club" | "penaltyStrokes" | "lieAfter" | "lieBefore">>)[];
 }
 
@@ -2510,7 +2527,17 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
     && shot.aim && recent[0].aim && distance(shot.aim, recent[0].aim) < .05
     && distance(shot.from, target) * snapshot.yardsPerTile <= 30
     && distance(shot.from, shot.rest) * snapshot.yardsPerTile <= 12);
-  const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie, stalled });
+  // A clean approach that stops on the apron gives us a known lie.
+  // Run the landing and rollout search on the first chip, before a
+  // generic recovery can bounce back and forth along the fringe.
+  const approach = recent?.at(-1);
+  const apron = !args.preservePreviewStrategy && open && distance(from, target) * snapshot.yardsPerTile <= 30
+    && (args.lie === "rough" || args.lie === "fairway")
+    && approach?.club != null && approach.club !== "Putter"
+    && (approach.club !== "Chip" || distance(from, target) * snapshot.yardsPerTile > 8)
+    && approach.penaltyStrokes === 0 && last?.kind === "none" && distance(approach.rest, from) < .01;
+  const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie,
+    stalled, insetInterior: stalled || apron });
   if (!chip) return null;
   const club = { name: "Chip", power: chip.power };
   const profile = profileFor(args.capabilities, args.course, snapshot);
@@ -2656,7 +2683,13 @@ function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
     ? "recovery"
     : distance(args.from, target) <= 5 ? "approach" : "positional";
   const profile = profileFor(args.capabilities, args.course, snapshot);
-  const intent = buildIntent({ course: args.course, hole: { ...args.hole, tee: args.from, green: target }, kind, capabilities: args.capabilities, personality: args.personality, profile, snapshot });
+  // A routing waypoint is a layup on the way to the green. Never turn
+  // back to it or hit a minimum-power wood at it from the same landing area.
+  const remaining = distance(args.from, target);
+  const waypoints = args.hole.waypoints?.filter(point =>
+    distance(point, target) < remaining - 1 && distance(args.from, point) * snapshot.yardsPerTile > 35);
+  const intent = buildIntent({ course: args.course, hole: { ...args.hole, tee: args.from, green: target, waypoints },
+    kind, capabilities: args.capabilities, personality: args.personality, profile, snapshot });
   return withSelectedPreview({
     course: args.course,
     hole: args.hole,

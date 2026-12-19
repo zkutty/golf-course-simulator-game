@@ -45,19 +45,27 @@ describe("the opening paid walk", () => {
     expect(arrivalNote(rows[0].arrival!)).toContain("Lee +1");
     expect(rows[0].x).toBeCloseTo(plan.pedestrianRoute[0].x, 0);
     const seen = new Set<string>();
+    const firstFlights = state.golfers.map(golfer => golfer.segments.find(segment => segment.kind === "flight")!);
+    const teeShots = new Set<number>();
     let prior = { x: rows[0].x, y: rows[0].y };
     let restored = false;
     for (let i = 0; i < 500; i++) {
       const [lead, peer] = liveRenderData(state, rows, course);
       const r = lead.arrival;
-      expect(Math.hypot(lead.x - prior.x, lead.y - prior.y)).toBeLessThan(.5);
+      if (!teeShots.has(lead.id)) expect(Math.hypot(lead.x - prior.x, lead.y - prior.y)).toBeLessThan(.5);
       prior = { x: lead.x, y: lead.y };
-      if (!r) {
-        expect(lead).toMatchObject(state.golfers[0].segments.find(s => s.kind === "flight")!.from);
-        break;
+      const onFirstTurn = state.golfers.flatMap((golfer, index) =>
+        golfer.segments[golfer.segIndex] === firstFlights[index] ? [index] : []);
+      expect(onFirstTurn.length).toBeLessThanOrEqual(1);
+      for (const index of onFirstTurn) {
+        const row = rows[index];
+        expect(row.arrival).toBeUndefined();
+        expect(row).toMatchObject(firstFlights[index].from);
+        teeShots.add(row.id);
       }
-      seen.add(r.stage);
-      if (r.stage === "paid" && peer.arrival?.stage === "paid" && !restored) {
+      if (teeShots.size === 2) break;
+      if (r) seen.add(r.stage);
+      if (r?.stage === "paid" && peer.arrival?.stage === "paid" && !restored) {
         expect(lead).toMatchObject(plan.clubhouseEntrance);
         expect(arrivalNote(r)).toContain("$122 paid");
         for (const row of rows) expect(pickGolferAt(rows, row.x + .5, row.y + .5)).toBe(row.id);
@@ -71,6 +79,7 @@ describe("the opening paid walk", () => {
     }
     expect(restored).toBe(true);
     expect([...seen]).toEqual(["approach", "paid", "tee"]);
+    expect(teeShots).toEqual(new Set(state.golfers.map(golfer => golfer.id)));
     expect(rows[0].arrival).toBeUndefined();
     expect(state.greenFeeCollected).toBe(122);
     expect(state.paidStarts).toBe(2);

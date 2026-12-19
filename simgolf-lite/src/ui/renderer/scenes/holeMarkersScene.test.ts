@@ -5,7 +5,7 @@ import { getPinPosition } from "../../../game/models/courseSetup";
 import type { Hole, Point } from "../../../game/models/types";
 import { deriveCourseSceneCamera } from "../../../game/render/courseSceneCamera";
 import { deriveCourseSceneComposition } from "../../../game/render/courseSceneComposition";
-import { tileCenterIso } from "../../../game/render/iso";
+import { tileCenterIso, unrotateWorld } from "../../../game/render/iso";
 import { entityDepth } from "../../../game/render/objectPlacement";
 import { createM23CourseSetupReferenceCourse } from "../../../game/testing/referenceCourse";
 import type { RenderSnapshot } from "../RenderSnapshot";
@@ -152,7 +152,7 @@ describe("hole marker scene ownership", () => {
       expect(flag.zIndex).toBeCloseTo(entityDepth(pin.x + 0.5, pin.y + 0.5, 2, render.rotation) + 0.05);
 
       const activeCup = (decals.children as ReturnType<typeof graphics>[]).find((marker) => marker.fill.mock.calls
-        .some(([fill]) => typeof fill === "object" && fill.color === 0x1c2b1c && fill.alpha === 1));
+        .some(([fill]) => typeof fill === "object" && fill.color === 0x112e25 && fill.alpha === 1));
       expect(activeCup).toBeDefined();
       expect(activeCup!.ellipse).toHaveBeenCalledWith(center.x, center.y, 3.2, 1.6);
       const frame = deriveCourseSceneCamera({
@@ -236,6 +236,32 @@ describe("hole marker scene ownership", () => {
     scene.destroy?.();
   });
 
+  it.each([0, 90, 180, 270] as const)("keeps a clear live pin until retrieval in rotation %s", rotation => {
+    const decals = container(), objects = container();
+    const scene = createHoleMarkersSceneSystem(decals as unknown as PIXI.Container, objects as unknown as PIXI.Container,
+      { createGraphics: () => graphics() as unknown as PIXI.Graphics });
+    scene.create?.(snapshot({ rotation, showMarkers: false, animationsEnabled: false }));
+    const flag = objects.children[0] as ReturnType<typeof graphics>;
+    const cup = decals.children[0] as ReturnType<typeof graphics>;
+    const clear = unrotateWorld(.8, 0, rotation);
+    const golfer = { x: 9 + clear.x, y: 9 + clear.y, currentHoleId: HOLE.id, shot: "putt" as const };
+    flag.poly.mockClear();
+    scene.tick(10, [golfer]);
+    expect(flag.poly).toHaveBeenCalled();
+    flag.poly.mockClear();
+    const behind = unrotateWorld(-.6, -.6, rotation);
+    scene.tick(15, [{ ...golfer, x: 9 + behind.x, y: 9 + behind.y }]);
+    expect(flag.poly).not.toHaveBeenCalled();
+    scene.tick(20, [{ ...golfer, shot: null, greenAction: { kind: "pickup" } }]);
+    expect(flag.poly).not.toHaveBeenCalled();
+    expect(flag.ellipse).not.toHaveBeenCalled();
+    expect(cup.visible).toBe(true);
+    expect(cup.clear).toHaveBeenCalledOnce();
+    scene.tick(30, [{ ...golfer, shot: null, currentHoleId: "other" }]);
+    expect(flag.poly).toHaveBeenCalled();
+    scene.destroy?.();
+  });
+
   it("tends a live group's flag while the golfer is by the cup and restores it on departure", () => {
     const decals = container(), objects = container();
     const scene = createHoleMarkersSceneSystem(decals as unknown as PIXI.Container, objects as unknown as PIXI.Container,
@@ -248,6 +274,13 @@ describe("hole marker scene ownership", () => {
     scene.tick(20, [{ ...golfer, x: 9 }]);
     expect(flag.poly).not.toHaveBeenCalled();
     expect(flag.ellipse).not.toHaveBeenCalled();
+    const leaving = { ...golfer, currentHoleId: "other",
+      ballMotion: { identity: { holeId: HOLE.id! }, events: [{ kind: "hole_out" }] } };
+    scene.tick(25, [leaving]);
+    expect(flag.poly).not.toHaveBeenCalled();
+    scene.tick(26, [{ ...leaving, x: 14 }]);
+    expect(flag.poly).toHaveBeenCalled();
+    flag.poly.mockClear();
     scene.tick(30, [{ ...golfer, currentHoleId: "other" }]);
     expect(flag.poly).toHaveBeenCalled();
     flag.poly.mockClear();
@@ -337,7 +370,7 @@ describe("hole marker scene ownership", () => {
     expect(decals.children).toHaveLength(1);
     const cup = decals.children[0] as ReturnType<typeof graphics>;
     expect(cup.ellipse).toHaveBeenCalledWith(expect.any(Number), expect.any(Number), 3.2, 1.6);
-    expect(cup.stroke).toHaveBeenCalledWith({ width: .65, color: 0xe9efe4, alpha: .6 });
+    expect(cup.stroke).toHaveBeenCalledWith({ width: .65, color: 0xfff8d9, alpha: .6 });
     expect(scene.flagCount()).toBe(1);
     const flag = created.at(-1)!;
     expect(flag.ellipse).not.toHaveBeenCalled();

@@ -7,7 +7,7 @@ import { ISO_ROTATIONS, tileCenterIso } from "../../../game/render/iso";
 import { openingGolferPose, type OpeningGround } from "../../../game/render/openingGolfers";
 import { openingGolferKit } from "../../openingGolferKit";
 import { createOpeningGolfers } from "./openingGolferArt";
-import { paintPracticeGolfer, PRACTICE_FRAME } from "./practiceGolferInk";
+import { paintGreenResponse, paintBagPickup, paintPracticeGolfer, PRACTICE_FRAME } from "./practiceGolferInk";
 
 const from = { x: 6, y: 7 }, landing = { x: 14, y: 4 };
 const marker: OpeningPlaybackFrame = {
@@ -89,4 +89,43 @@ describe("articulated practice figures", () => {
     expect(first.destroyed).toBe(true);
     ink.destroy();
   });
+});
+
+it("plants the bag until the hand catches the strap, then lifts it to the shoulder", () => {
+  const p = canvas(width, height);
+  for (const variant of [0, 1, 2]) {
+    for (const dx of [-22, 22]) for (const dy of [-11, 11]) {
+      const base: [number, number] = [cx + dx, cy + dy];
+      const start = paintBagPickup(p, base, 0, variant);
+      expect(start.heel).toEqual(base);
+      const catchBag = paintBagPickup(p, base, .34, variant);
+      expect(catchBag.heel).toEqual(base);
+      expect(Math.hypot(catchBag.hand[0] - catchBag.rim[0], catchBag.hand[1] - catchBag.rim[1])).toBeLessThan(4);
+      const halfway = paintBagPickup(p, base, .7, variant);
+      const end = paintBagPickup(p, base, 1, variant);
+      expect(halfway.heel[1]).toBeLessThan(base[1]);
+      expect(end.heel[1]).toBeLessThan(halfway.heel[1]);
+      expect(p.pixels.some(Boolean)).toBe(true);
+    }
+  }
+});
+
+it("brings both palms together twice and raises one glove on a miss in each view", () => {
+  const p = canvas(width, height);
+  for (const x of [-1, 1]) for (const y of [-1, 1]) for (const variant of [0, 1, 2]) {
+    const pose = (t: number) => paintGreenResponse(p, "clap", t, { x, y }, variant);
+    for (const t of [.2 + .5 / 3.6, .2 + 1.5 / 3.6]) {
+      const [a, b] = pose(t);
+      expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeLessThan(3);
+    }
+    const [left, right] = pose(.2 + 1 / 3.6);
+    expect(right[0] - left[0]).toBeGreaterThan(14);
+    const [glove, bare] = paintGreenResponse(p, "wince", .5, { x, y }, variant);
+    expect(bare[1] - glove[1]).toBeGreaterThan(20);
+    const [high, low] = paintGreenResponse(p, "salute", .5, { x, y }, variant);
+    const [a, b] = paintGreenResponse(p, "nod", .5, { x, y }, variant);
+    expect(low[1] - high[1]).toBeGreaterThan(30);
+    expect(Math.abs(a[1] - b[1])).toBeLessThan(3);
+    expect(pose(0)).toEqual(pose(1));
+  }
 });

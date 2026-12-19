@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_WORLD } from "../models/defaults";
 import { completeTournament, createTournamentEvent, scheduleTournament } from "../tournaments/tournaments";
 import { createLiveState, stepLive } from "../live/simulation";
+import { isValidGreenPuttingForShot } from "../greens/greenPutting";
 import { restoreLiveSimulation, snapshotLiveSimulation } from "../live/persistence";
 import { hashGameState } from "../../utils/stateHash";
 import {
@@ -84,4 +85,41 @@ describe("M47 certification fixtures", () => {
     expect(settled.event?.results).toHaveLength(created.event.field.length);
     expect(settled.event?.winnerName).toBe(settled.event?.results?.[0]?.name);
   }, 120_000);
+});
+
+it("plays past the midpoint layups and finishes both opening visitors' 18 holes", () => {
+  const course = createM47CertificationCourse(18);
+  const world = { ...DEFAULT_WORLD, runSeed: 12160, week: 1, cash: 250000, reputation: 95, mode: "sandbox" as const };
+  const state = createLiveState(course, world, 0);
+  for (let i = 0; i < 1000 && !state.golfers.length; i++) stepLive(state, course, .05, world);
+  expect(state.golfers).toHaveLength(2);
+  let physicalPutts = 0;
+  for (const golfer of state.golfers) {
+    expect(golfer.holeStrokes).toHaveLength(course.holes.length);
+    for (const [index, hole] of course.holes.entries()) {
+      const label = `golfer ${golfer.id}, hole ${index + 1}`;
+      const flights = golfer.segments.filter(segment => segment.kind === "flight" && segment.holeIndex === index);
+      const chips = flights.filter(segment => segment.motion?.identity.club === "Chip");
+      expect(chips.length, label).toBeLessThanOrEqual(2);
+      const holeOuts = flights.filter(segment => segment.motion?.events.at(-1)?.kind === "hole_out");
+      const shots = golfer.shotOutcomes!.filter(shot => shot.holeId === hole.id);
+      const last = shots.at(-1)!;
+      const putting = last.greenPutting;
+      if (putting?.gimme) {
+        expect(holeOuts, label).toHaveLength(0);
+        expect(isValidGreenPuttingForShot(putting, {
+          shotId: last.id, shotNumber: last.shotNumber, holeId: last.holeId, rest: last.rest, pin: hole.green!,
+          seed: last.seed, publicLieAfter: last.lieAfter, yardsPerTile: course.yardsPerTile,
+        }), label).toBe(true);
+        const score = flights.length + 1 + shots.reduce((sum, shot) => sum + shot.penaltyStrokes, 0);
+        expect(golfer.holeStrokes[index], label).toBe(score);
+        expect(golfer.holeReactions![index], label).toMatchObject({ actualScore: score, gimme: true });
+      } else {
+        expect(holeOuts, label).toHaveLength(1);
+        expect(holeOuts[0].motion?.physicalRest.point, label).toEqual(hole.green);
+        if (holeOuts[0].motion?.identity.club === "Putter") physicalPutts++;
+      }
+    }
+  }
+  expect(physicalPutts).toBeGreaterThan(0);
 });

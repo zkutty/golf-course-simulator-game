@@ -58,10 +58,10 @@ export function createOpeningGolfers(alternate = false) {
         walk = cache.transfer.route;
       }
       const group = [openingGolferPose(marker, ground, "striker", reducedMotion, ballOffset, walk, routes?.get(marker.golferId),
-        detours?.find(d => d.id === marker.golferId))];
+        detours?.find(d => d.id === marker.golferId), marker.partner && routes?.get(marker.partner.golferId))];
       if (marker.partner && marker.partner.golferId !== marker.golferId) {
         group.push(openingGolferPose(marker, ground, "partner", reducedMotion, ballOffset, null, routes?.get(marker.partner.golferId),
-          detours?.find(d => d.id === marker.partner!.golferId)));
+          detours?.find(d => d.id === marker.partner!.golferId), routes?.get(marker.golferId)));
       }
       for (const [id, figure] of figures) if (!group.some(a => a.golferId === id)) {
         figure.destroy();

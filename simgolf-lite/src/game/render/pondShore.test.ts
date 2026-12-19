@@ -1,3 +1,4 @@
+import { bankAllowances, bankPatches } from "./pondFringe";
 import { describe, expect, it } from "vitest";
 import { landingBehavior } from "./ballFlight";
 import { buildHazardVisualRings } from "./bunkerShapes";
@@ -100,4 +101,39 @@ describe("wetland margins", () => {
       expect(joined).toEqual(original);
     }
   });
+});
+
+it("keeps the same world roots through biome and camera changes, with open gaps and bounded density", () => {
+  const ring = buildHazardVisualRings("water", [[{x:2,y:2},{x:10,y:2},{x:10,y:9},{x:2,y:9}]], "pond", 56)[0];
+  const plan = bankPatches(ring, "pond", "parkland", false, 100);
+  expect(plan.length).toBeGreaterThan(3);
+  expect(plan.length).toBeLessThan(24);
+  expect(new Set(plan.map(p => p.index)).size).toBe(plan.length);
+  expect(bankPatches(ring, "pond", "parkland", false, 0)).toEqual([]);
+  expect(bankPatches(ring, "pond", "parkland", false, 3)).toEqual(plan.slice(0, 3));
+  const marsh = bankPatches(ring, "pond", "parkland", true, 100);
+  expect(new Set(marsh.map(p => p.index)).size).toBe(marsh.length);
+  expect(marsh.some((p, i) => {
+    const previous = marsh[i - 1];
+    if (!previous || !p.tuft || previous.tuft !== p.tuft || p.scale > .75) return false;
+    const a = ring[p.index], b = ring[previous.index];
+    return Math.hypot(a.x - b.x, a.y - b.y) < .5;
+  })).toBe(true);
+  for (const [theme, plant] of [["desert", "saltgrass"], ["links", "sea-rush"], ["parkland", "broadleaf-cattail"]] as const) {
+    const patches = bankPatches(ring, "pond", theme, false, 100);
+    expect(patches.map(p => p.index)).toEqual(plan.map(p => p.index));
+    expect(patches.filter(p => p.tuft).every(p => p.tuft === plant)).toBe(true);
+    for (const rotation of ISO_ROTATIONS) for (const { index } of patches) {
+      const { x, y } = ring[index];
+      expect(Number.isFinite(worldToIso(x, y, 0, rotation).x)).toBe(true);
+    }
+  }
+});
+
+it("shares a fixed shoreline budget independently of depth order", () => {
+  const keys = ["west", "north", "south"];
+  const plan = bankAllowances([...keys], 8);
+  expect(bankAllowances([...keys].reverse(), 8)).toEqual(plan);
+  expect([...plan.values()]).toEqual([3, 3, 2]);
+  expect([...bankAllowances(keys, 1).values()]).toEqual([1, 0, 0]);
 });

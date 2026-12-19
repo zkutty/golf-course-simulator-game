@@ -1,3 +1,7 @@
+import { clubhouseCompany } from "./clubhouseCompany";
+import { standingBag } from "./standingBag";
+import { walkingCompany } from "./walkingCompany";
+import { walkingStyle } from "./walkingStyle";
 import { initialNeeds, noticeNeeds, relieveNeeds, serviceBudget, updateNeeds, wantsSnack } from "./golferNeeds";
 import { tickVendors } from "./vendorPatrol";
 import { buildingEntranceCandidates } from "../models/buildings";
@@ -18,7 +22,7 @@ import { buildGolferRound, entryPoint, planFromHole } from "./golfer";
 import { buildStrategicGolferRound } from "./m47Round";
 import { advanceGolfer } from "./golfer";
 import { planEstateDay } from "./spawn";
-import { createPathWalkingRouter as makeRouter } from "../paths/pathMovementAdapter";
+import { createLiveWalkingRouter as makeRouter } from "../paths/pathMovementAdapter";
 import { LIVE } from "./liveConfig";
 import type { Arrival, Golfer, GolferRenderData, LiveState, RoundReactions } from "./types";
 import { rollDiscretionaryWallet } from "./concessions";
@@ -53,7 +57,7 @@ import { applyRentalCompany, mobilityPresentation } from "./mixedCompany";
 import { applyGreenHands } from "./greenHands";
 import { applyGreenExit } from "./greenExit";
 import { applyPaidArrival } from "./paidArrival";
-import { applyPartnerMoments } from "./partnerMoments";
+import { applyPartnerMoments, greenGallery } from "./partnerMoments";
 import { applyPreShotPoses } from "./preShotPose";
 import { applyGroupAttention } from "./groupAttention";
 import { applyTeeCompany } from "./teeCompany";
@@ -366,6 +370,7 @@ export function spawnGolfer(state: ArrivalPlanningState, course: Course, arrival
     id,
     personId: arrival.personId,
     lastSharedShot: arrival.lastSharedShot,
+    walkLoad: 0,
     needs: initialNeeds(state.seed ^ id),
     needsUpdatedAt: state.dayMinute,
     name: arrival.tournament?.name ?? arrival.name ?? golferName(rng(), rng()),
@@ -745,7 +750,7 @@ export function stepLive(
         }
         if (behind > tolerance) paceDt *= 1.2;
       }
-      advanceGolfer(g, paceDt, course.condition, golfer => startMidHoleDetour(state, course, golfer, operations.beverage), canAddressAfterService);
+      advanceGolfer(g, paceDt, course.condition, golfer => startMidHoleDetour(state, course, golfer, operations.beverage), canAddressAfterService, course.yardsPerTile);
     }
     if (state.tournament) updateTournamentStanding(state.tournament, g);
     for (let i = previousSegment; i <= Math.min(g.segIndex, g.segments.length - 1); i++) {
@@ -1111,6 +1116,12 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
       color: g.color,
       mood: g.mood,
       thought: g.thought,
+      gait: walkingStyle(g),
+      patience: g.personality?.patience,
+      carryFocus: address && shot === "swing" && stroke?.motion && !stroke.motion.reliefPosition
+        && Math.hypot(stroke.to.x - address.x, stroke.to.y - address.y) >= 8 ? stroke.to : undefined,
+      readyClub: shot === "swing" && segKind === "pause" ? stroke?.motion?.identity.club : undefined,
+      clubProgress: undefined,
       courseRemark: courseRemark(g, state.dayMinute),
       handoffProgress: undefined, detour: undefined, detourKind: undefined, vendorId: undefined,
       vendorOffer: undefined, refreshment: g.refreshment,
@@ -1163,6 +1174,14 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
     }
   }
   applyGreenHands(state.golfers, out, course);
+  walkingCompany(state.golfers, out);
+  if (course) {
+    clubhouseCompany(state.golfers, out, entryPoint(course), course);
+    greenGallery(state.golfers, out, course);
+  }
+  for (const [i, row] of out.entries()) {
+    row.standingBag = course && standingBag(course, state.golfers, state.golfers[i], row);
+  }
   return out;
 }
 

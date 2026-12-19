@@ -548,4 +548,35 @@ describe("live people behind authored structures", () => {
       scene.destroy!();
     }
   });
+
+  it.each(ISO_ROTATIONS)("eases the clubhouse fade for a followed golfer's companion at %i°", rotation => {
+    const authored = course("parkland", []);
+    authored.buildings = [{ id: "club", type: "clubhouse", x: 12, y: 5 }];
+    const scene = fixture({ getAtlasTexture: () => ({ width: 20, height: 80 } as PIXI.Texture) });
+    scene.system.create!(snapshot(1, { course: authored, rotation, surfaceHeightAt: () => 0 }));
+    const house = scene.sprites[0];
+    const followedPoint = isoToWorld(house.position.x, house.position.y + house.height * .2, rotation);
+    const companionPoint = isoToWorld(house.position.x, house.position.y - house.height * .6, rotation);
+    const [followed, companion] = [followedPoint, companionPoint].map(p => ({ x: p.x - .5, y: p.y - .5 }));
+    const clear = indexGolferOcclusion([followed], rotation, () => 0);
+    const blocked = indexGolferOcclusion([followed, companion], rotation, () => 0);
+    scene.system.tick(clear, 100);
+    expect(house.alpha).toBe(1);
+    scene.system.tick(blocked, 175);
+    expect(house.alpha).toBeGreaterThan(.14);
+    expect(house.alpha).toBeLessThan(.5);
+    scene.system.tick(blocked, 1_000);
+    expect(house.alpha).toBeCloseTo(.14);
+    scene.system.tick(clear, 1_080);
+    expect(house.alpha).toBeGreaterThan(.14);
+    expect(house.alpha).toBeLessThan(1);
+    scene.system.tick(clear, 3_000);
+    expect(house.alpha).toBeCloseTo(1);
+    scene.system.tick(blocked);
+    expect(house.alpha).toBe(.14);
+    scene.system.tick(clear);
+    expect(house.alpha).toBe(1);
+    expect(scene.system.rebuildCount()).toBe(1);
+    scene.system.destroy!();
+  });
 });

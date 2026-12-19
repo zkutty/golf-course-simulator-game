@@ -569,3 +569,29 @@ it.each([100, 120])("uses a proportionate club for an open modern %i-yard rough 
   expect(direct.length).toBeGreaterThan(0);
   expect(direct.every(candidate => !["Driver", "3 Wood"].includes(candidate.club))).toBe(true);
 });
+
+it("leaves a carry margin on a wet apron while preserving real short misses", () => {
+  const args = fixture("rough");
+  const { course, capabilities } = args;
+  for (let y = 9; y <= 11; y++) {
+    for (let x = 16; x <= 18; x++) course.tiles[y * course.width + x] = "green";
+    course.tiles[y * course.width + 15] = "water";
+  }
+  const snapshot = liveCourseSnapshot({ course, teeSet: "member", pinRotation: "A", modernShotModel: true, capabilities });
+  let wet = 0, onGreen = 0;
+  for (const from of [{ x: 14.3, y: 10.2 }, { x: 13.8, y: 9.4 }, { x: 14.6, y: 11.35 }]) {
+    const input = { ...args, from, snapshot, holeId: "short" };
+    const last = resolveLiveShot({ ...input, seed: 1300, intent: followUpIntent(input) });
+    const intent = followUpIntent({ ...input, recentOutcomes: [{ ...last, from: { x: 3, y: 9 }, rest: from,
+      club: "7 Iron", penaltyStrokes: 0 }] });
+    expect(intent.target.x).toBeGreaterThan(16.1);
+    for (let seed = 1300; seed < 1332; seed++) {
+      const result = resolveLiveShot({ ...input, seed, intent });
+      wet += Number(result.penaltyStrokes > 0);
+      onGreen += Number(result.lieAfter === "green");
+    }
+  }
+  expect(wet).toBeLessThan(16);
+  expect(wet).toBeGreaterThan(0);
+  expect(onGreen).toBeGreaterThan(80);
+});

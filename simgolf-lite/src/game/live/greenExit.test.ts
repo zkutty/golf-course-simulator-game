@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import * as cupSpacing from "./cupSpacing";
 import { createRetainedShotMotion } from "../rules/shotMotion";
+import { walkingCompany } from "./walkingCompany";
 import { DEFAULT_WORLD } from "../models/defaults";
 import type { Course, Point } from "../models/types";
 import { companyGround, companyPath } from "./companyGround";
@@ -58,6 +59,21 @@ describe("party company after the green", () => {
     expect(distance(start, first)).toBeGreaterThan(.28);
     expect(distance(f.sample(.79)[0], end)).toBeLessThan(.012);
     expect(distance(end, f.sample(.82)[0])).toBeLessThan(.001);
+  });
+
+  it("keeps clubhouse conversation with the real exit partner even in a reordered foursome", () => {
+    const f = fixture();
+    const phrases = new Set<string>();
+    for (let tick = 0; tick < 78; tick++) {
+      const rows = f.sample(tick * .05);
+      walkingCompany(f.state.golfers, rows);
+      for (const r of rows) if (r.walkTalk) {
+        expect(r.greenExit?.phase).toBe("leaving");
+        expect(r.walkPartnerId).toBe(r.greenExit?.partnerId);
+        phrases.add(r.courseRemark!);
+      }
+    }
+    expect(phrases).toEqual(new Set(["againSoon", "rematch"]));
   });
 
   it("waits for an actual partner and visibly leaves the final gate walk as pairs", () => {

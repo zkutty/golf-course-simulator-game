@@ -217,7 +217,8 @@ import {
   type TutorialProgress,
 } from "./game/onboarding/tutorial";
 import { currentOpeningFingerprint, validHoleCount } from "./game/onboarding/invitedPreview";
-import { advanceOpeningPlaybackPhase, newOpeningDemo, openingPlaybackFrame, openingShots, openingTargetTiles } from "./game/onboarding/openingDemo";
+import { routedOpeningShots } from "./game/onboarding/openingWalkTiming";
+import { advanceOpeningPlaybackPhase, newOpeningDemo, projectOpeningTurn, openingShots, openingTargetTiles } from "./game/onboarding/openingDemo";
 import { hashCanonicalValue } from "./utils/canonical";
 import { loadAppProfile, saveAppProfile, updateAppProfile, updateProfileTab, type AppProfile } from "./game/onboarding/profile";
 import { advisorMessages, allowsMessage, type AdvisorMessage } from "./game/advisor/advisor";
@@ -948,8 +949,9 @@ export default function App() {
   // Manual reduced-motion steps describe the finished shot. Keep the ball,
   // camera target and next-lie marker on the same static evidence.
   const openingPhase = appProfile.accessibility.reducedMotion ? 1 : openingPlaybackUi.phase;
-  const openingMarker = useMemo(() => openingPlaybackFrame(openingEvidence, activeTutorial?.opening?.cursor ?? 0, openingPhase),
-    [activeTutorial?.opening?.cursor, openingEvidence, openingPhase]);
+  const openingTurns = useMemo(() => routedOpeningShots(openingEvidence, course), [openingEvidence, course]);
+  const openingMarker = useMemo(() => projectOpeningTurn(openingEvidence, openingTurns, activeTutorial?.opening?.cursor ?? 0, openingPhase),
+    [activeTutorial?.opening?.cursor, openingEvidence, openingTurns, openingPhase]);
   const openingWatch = useMemo(() => {
     if (!openingEvidence) return null;
     const hole = course.holes[openingEvidence.holeIndex];
@@ -974,7 +976,7 @@ export default function App() {
       openingFrameTime.current = null;
       return;
     }
-    const shots = openingShots(openingEvidence);
+    const shots = openingTurns;
     const total = shots.length;
     if (activeTutorial.opening.cursor >= total) {
       setOpeningPlaybackUi((current) => ({ ...current, running: false, phase: 1 }));
@@ -1020,7 +1022,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", resetFrameTime);
       window.cancelAnimationFrame(timer);
     };
-  }, [activeTutorial?.opening, activeTutorial?.stage, appProfile.accessibility.reducedMotion, openingEvidence, openingPlaybackUi.running, openingPlaybackUi.speed, openingPlaybackUi.phase]);
+  }, [activeTutorial?.opening, activeTutorial?.stage, appProfile.accessibility.reducedMotion, openingEvidence, openingTurns, openingPlaybackUi.running, openingPlaybackUi.speed, openingPlaybackUi.phase]);
   // The same persisted row-major ids drive the gold outlines and the terrain
   // transaction. A gesture may pass over other tiles, but private-preview
   // widening can only alter this bounded, evidence-backed set.
@@ -1453,11 +1455,13 @@ export default function App() {
   }, [activePlayerRound, screen, workspace, world.mode]);
 
   // Real-time "living course" simulation: golfers arrive, play, and pay live.
+  const followWalking = followSelected && !photoMode && !playerRoundLocksEditing && effectiveAnimations;
   const live = useLiveSimulation({
     followSelected,
     reducedMotion: appProfile.accessibility.reducedMotion || !effectiveAnimations,
     controlledRound: playerRoundLocksEditing,
     presentationPaused: flow.paused || Boolean(pendingWeekReport),
+    followWalking,
     enabled: screen === "game" && !world.isBankrupt && !activeTutorial?.opening,
     course,
     world,
@@ -3938,6 +3942,17 @@ export default function App() {
           x: Number(golfer.x.toFixed(2)),
           y: Number(golfer.y.toFixed(2)),
           segment: golfer.segKind,
+          gait: golfer.gait,
+          standingBag: golfer.clubProgress == null ? golfer.standingBag : undefined,
+          bagPickup: golfer.bagPickup,
+          greenResponse: golfer.greenResponse,
+          followReaction: golfer.followReaction,
+          preShotPose: golfer.preShotPose,
+          socialPose: golfer.socialPose,
+          courseRemark: golfer.courseRemark,
+          walkTalk: golfer.walkTalk ? golfer.courseRemark : undefined,
+          clubSelection: golfer.clubProgress == null ? undefined : { club: golfer.readyClub, progress: golfer.clubProgress },
+          greenExit: golfer.greenExit?.phase,
           segmentProgress: golfer.segT,
           ball: golfer.ballX != null && golfer.ballY != null ? { x: golfer.ballX, y: golfer.ballY } : null,
           ballMotion: golfer.ballMotion ? { identity: golfer.ballMotion.identity, pose: golfer.ballMotion.pose,
@@ -7003,6 +7018,7 @@ export default function App() {
                 architectureOverlay={architectureReview?.overlay ?? null}
                 onArchitectureHoleSelect={jumpToArchitectureHole}
                 paceBottlenecks={live.status.pace.bottlenecks}
+                animateFollow={followWalking && (live.speed === "1x" || live.speed === "paused")}
                 animationsEnabled={effectiveAnimations && resolvedGraphicsQuality !== "low"}
                 keepPracticeSelection={effectiveAnimations && appProfile.graphics.quality === "auto"}
                 graphicsQuality={resolvedGraphicsQuality}
@@ -7492,6 +7508,7 @@ export default function App() {
               regular={practicePeople.find(person => person.id === live.status.selected?.personId)}
               setupDifficulty={inspectorSetupDifficulty}
               following={followSelected}
+              walkingPace={followWalking && live.speed === "1x"}
               firstGroup={firstWatch === "watching" && followSelected}
               onToggleFollow={() => followSelected ? exitWatch() : setFollowSelected(true)}
               onSkipShot={live.watchingShot ? () => { live.skipWatchedShot(); exitWatch(); } : undefined}

@@ -25,9 +25,12 @@ export const GOLFER_DISPLAY_W = 26;
 
 export const GOLFER_VARIANTS = 3;
 
-export type GolferAnim = "patrol" | "serve" | "drink" | "walk" | "step" | "idle" | "swing" | "putt" | "cheer" | "mad" | "lean" | "read" | "sight" | "ack" | "miss";
+export type GolferAnim = "choose" | "stroll" | "chat" | "patrol" | "serve" | "drink" | "walk" | "step" | "idle" | "swing" | "putt" | "cheer" | "mad" | "lean" | "read" | "sight" | "ack" | "miss";
 
 export const GOLFER_ANIM_COLS: Record<GolferAnim, number> = {
+  choose: 6,
+  stroll: 8,
+  chat: 8,
   patrol: 8,
   serve: 9,
   drink: 19,
@@ -141,9 +144,14 @@ export interface GolferPoseInput {
   segDurationMinutes?: number;
   shot: "swing" | "putt" | null;
   compactSwing?: boolean;
+  easyStride?: boolean;
+  talking?: boolean;
+  clubProgress?: number;
   shortWalk?: boolean;
   /** Watching a real playing partner: mostly still, with a small weight shift. */
   watchingPartner?: boolean;
+  patience?: number;
+  resting?: boolean;
   /** Authored stationary pose; never interrupts a real stroke or walk. */
   preShotPose?: "lean" | "read" | "sight";
   /** Brief directional partner acknowledgement or rueful missed-putt response. */
@@ -172,6 +180,11 @@ export interface GolferPose {
 /** Map live-entity state to a concrete atlas frame. One place, unit-tested. */
 export function golferPose(input: GolferPoseInput): GolferPose {
   const { segKind, segT, shot, facingOct, walkPhase, timeSec, reaction } = input;
+
+  if (input.clubProgress != null && segKind === "pause" && shot === "swing") {
+    const col = Math.min(5, Math.floor(Math.max(0, input.clubProgress) * 6));
+    return { anim: "choose", col, ...octantRow(facingOct) };
+  }
 
   if (input.socialPose && !shot && segKind !== "walk") {
     const progress = input.socialProgress ?? 0;
@@ -219,7 +232,7 @@ export function golferPose(input: GolferPoseInput): GolferPose {
 
   if (segKind === "walk") {
     const { row, mirror } = octantRow(facingOct);
-    const anim = input.shortWalk ? "step" : "walk";
+    const anim = input.shortWalk ? "step" : input.talking ? "chat" : input.easyStride ? "stroll" : "walk";
     const cols = GOLFER_ANIM_COLS[anim];
     const col = Math.floor(walkPhase * cols) % cols;
     return { anim, row, col, mirror };
@@ -227,6 +240,13 @@ export function golferPose(input: GolferPoseInput): GolferPose {
 
   const { row, mirror } = octantRow(facingOct);
   if (input.preShotPose) return { anim: input.preShotPose, row, mirror, col: 0 };
+  // A quiet wait gets one weight shift or a rest on the club. Keep
+  // these on segment time so pausing and resuming cannot replay a gesture.
+  if (segKind === "pause" && input.patience != null && !input.watchingPartner
+    && (input.segDurationMinutes ?? 0) >= 1.8 && segT > .16 && segT < .78) {
+    if (input.resting || input.patience >= .64) return { anim: "lean", row, mirror, col: 0 };
+    if (input.patience <= .4) return { anim: "idle", row, mirror, col: segT < .38 || segT > .57 ? 1 : 0 };
+  }
   // Waiting company should read as attentive, rather than constantly bobbing.
   const col = input.watchingPartner
     ? (((timeSec % 8) + 8) % 8 >= 6.6 ? 1 : 0)

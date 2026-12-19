@@ -170,6 +170,8 @@ function buildPreviewGolfer(
     personality,
     capabilities,
     skipPreRoundPurchases: true,
+    // Replaying an invitation must reproduce its signed-off shot and reward history.
+    preservePreviewStrategy: true,
     individualPlayback,
     practice,
   });

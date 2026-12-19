@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { createRetainedShotMotion } from "../rules/shotMotion";
+import { resolveObstacleCollision } from "../rules/obstacleCollision";
 import { Graphics } from "pixi.js";
 import { createOpeningGolfers } from "../../ui/renderer/scenes/openingGolferArt";
 import * as walkPath from "../live/walkPath";
@@ -107,6 +109,26 @@ describe("opening pair", () => {
     expect(pose(switched).golferId).toBe(partner.golferId);
     expect(openingGolferPose(switched, ground, "partner", false, 4).foot).toEqual(rest);
   });
+  it.each([["sand", "disappointed"], ["deep_rough", "disappointed"], ["green", "pleased"]] as const)(
+    "lets both players respond after the ball stops on %s", (lieAfter, expected) => {
+      const flight = resolveObstacleCollision({
+        from, to: landing, flight: { profile: "standard", apexHeightYards: 4 },
+        width: 20, height: 20, yardsPerTile: 10, elevations: Array(400).fill(0), obstacles: [], retainGeometry: true,
+      }).retained!;
+      const position = (point: typeof from) => ({ point, heightYards: 0 });
+      const motion = createRetainedShotMotion({
+        identity: { shotId: "first", holeId: "hole-1", shotNumber: 1, seed: 1, club: "Driver", style: "normal", modelVersion: "physical_shot_v1" },
+        yardsPerTile: 10, from: position(from), landing: position(landing), physicalRest: position(rest),
+        flight, rollPath: [position(landing), position(rest)], holed: false,
+      })!;
+      expect(motion.events.at(-1)?.kind).toBe("rest");
+      const frame = { ...marker, progress: 1, transferProgress: .18, shot: { ...marker.shot, lieAfter, motion } };
+      expect(pose({ ...frame, progress: .97 }).reaction).toBeNull();
+      expect(pose(frame).reaction).toBe(expected);
+      expect(openingGolferPose(frame, ground, "partner", false, 4).reaction).toBe(expected);
+      expect(pose(frame, true).reaction).toBeNull();
+    },
+  );
   it("depends only on observed results and remains still on relief, replay, blocked steps and reduced motion", () => {
     const receipt: OpeningPlaybackFrame = { ...marker, resultReaction: "pleased", progress: 1, transferProgress: .27 };
     const penalty = { ...receipt, shot: { ...marker.shot, penaltyStrokes: 1 } };
@@ -235,6 +257,28 @@ describe("opening transfers on the shared walk router", () => {
     const second = { ...finish, golferId: handoff.golferId };
     const other = openingGolferPose(second, view, "striker", false, 4, openingWalkRoute(second, course, view));
     expect(Math.abs(other.center.x - waiting.center.x)).toBeGreaterThan(30);
+  });
+
+  it.each(ISO_ROTATIONS)("plants the stance foot through a walking conversation at %i°", rotation => {
+    const view = { ...ground, rotation };
+    const path = (y: number) => ({
+      from: { x: 2, y }, to: { x: 12, y }, start: .2, end: 1,
+      route: { length: 10, nextForward: { x: 1, y: 0 },
+        legs: [{ from: { x: 2, y }, direction: { x: 1, y: 0 }, start: 0, end: 10 }] },
+    });
+    const sample = (tiles: number, speaking = true) => {
+      // After a 600 ms start ramp, distance grows linearly for 9.6 seconds.
+      const u = (300 + tiles * 1020) / 10800;
+      return openingGolferPose({ ...transfer, transferDurationMs: 10800 / .8, transferProgress: .2 + .8 * u,
+        speakingId: speaking ? "partner" : undefined }, view, "striker", false, 4, null, path(6), undefined, path(8));
+    };
+    const a = sample(1.42), b = sample(1.61);
+    expect(b.foot.x - a.foot.x).toBeCloseTo(.19);
+    expect(b.feet[1].ankle.x).toBeCloseTo(a.feet[1].ankle.x);
+    expect(b.feet[1].ankle.y).toBeCloseTo(a.feet[1].ankle.y);
+    expect(b.look).not.toEqual(sample(1.61, false).look);
+    expect(b.feet).toEqual(sample(1.61, false).feet);
+    expect(sample(5).look).toEqual(sample(5, false).look);
   });
 
   it("paces each member's stride from their own time in motion without changing the route", () => {

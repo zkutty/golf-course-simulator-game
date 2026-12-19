@@ -48,7 +48,7 @@ export interface StructuresPropsSceneDependencies {
 
 export interface StructuresPropsSceneSystem extends RenderSceneSystem {
   readonly id: "structuresProps";
-  tick(coversGolfer: ReturnType<typeof indexGolferOcclusion> | null): void;
+  tick(coversGolfer: ReturnType<typeof indexGolferOcclusion> | null, followNowMs?: number): void;
   contentCount(): number;
   rebuildCount(): number;
 }
@@ -107,6 +107,7 @@ export function createStructuresPropsSceneSystem(
   }
   let entries: StructuresPropsEntry[] = [];
   let rebuilds = 0;
+  let lastFollowFrame: number | undefined;
 
   const clear = () => {
     for (const entry of entries) {
@@ -118,6 +119,7 @@ export function createStructuresPropsSceneSystem(
       entry.foundation?.destroy();
     }
     entries = [];
+    lastFollowFrame = undefined;
     onContentCount(0);
   };
 
@@ -321,7 +323,10 @@ export function createStructuresPropsSceneSystem(
       for (const texture of bedTextures.values()) texture?.destroy(true);
       bedTextures.clear();
     },
-    tick(coversGolfer) {
+    tick(coversGolfer, followNowMs) {
+      const elapsed = coversGolfer && followNowMs != null && lastFollowFrame != null
+        ? Math.max(0, followNowMs - lastFollowFrame) : Infinity;
+      lastFollowFrame = coversGolfer ? followNowMs : undefined;
       for (const entry of entries) {
         const { sprite } = entry;
         // Deck graphics stay at ground level; only atlas props can cover people.
@@ -330,10 +335,17 @@ export function createStructuresPropsSceneSystem(
         // The upper fifth of the building frame is sky and roof trim.
         // A golfer visible above the roof should leave the facade intact.
         const height = entry.foundation ? sprite.height * .8 : sprite.height;
-        sprite.alpha = coversGolfer?.({
+        const blocked = coversGolfer?.({
           x: sprite.position.x, y: sprite.position.y, width: sprite.width, height,
           anchorX: sprite.anchor.x, anchorY: sprite.anchor.y, depth: sprite.zIndex, solid: true,
-        }) ? Math.min(entry.baseAlpha, .14) : entry.baseAlpha;
+        });
+        const target = blocked ? Math.min(entry.baseAlpha, .14) : entry.baseAlpha;
+        if (entry.foundation && Math.abs(sprite.alpha - target) >= .002 && Number.isFinite(elapsed)) {
+          const blend = 1 - Math.exp(-elapsed / (blocked ? 75 : 155));
+          sprite.alpha += (target - sprite.alpha) * blend;
+        } else {
+          sprite.alpha = target;
+        }
       }
     },
     contentCount: () => entries.length,

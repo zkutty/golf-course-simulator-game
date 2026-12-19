@@ -38,6 +38,7 @@ class FakeDisplay {
 }
 
 class FakeGraphics extends FakeDisplay {
+  rect = vi.fn().mockReturnThis();
   clear = vi.fn().mockReturnThis();
   circle = vi.fn().mockReturnThis();
   ellipse = vi.fn().mockReturnThis();
@@ -718,6 +719,8 @@ describe("retained live ball rendering", () => {
     scene.system.tickEntities({ ...input, golfers: [rest] });
     const relief = rest.ballMotion!.pose.reliefPosition!;
     expect(followCamera).toHaveBeenLastCalledWith(relief.x, relief.y, { elevation: 2 });
+    scene.system.tickEntities({ ...input, golfers: [{ ...rest, segKind: "walk", followStep: true }] });
+    expect(followCamera).toHaveBeenLastCalledWith(rest.x, rest.y, { walking: true, elevation: 2 });
     scene.system.destroy!();
   });
 
@@ -1326,4 +1329,57 @@ describe("quiet tee company rendering", () => {
       expect(g.shot).toBe("swing");
     } finally { scene.system.destroy!(); }
   });
+});
+
+it("grounds one pooled bag, hides it on pickup, and frees it with the golfer", () => {
+  const scene = fixture({ atlasReady: true });
+  const host = new SceneSystemHost([scene.system]);
+  const standing = golfer(1, { segKind: "pause", shot: "swing", standingBag: { x: 4, y: 5 } });
+  for (const rotation of [0, 90, 180, 270] as const) {
+    host.sync(snapshot(rotation + 1, { rotation }));
+    tick(scene, [standing]);
+    const bags = scene.objects.children.filter(c => c.label === "standing-golf-bag");
+    expect(bags).toHaveLength(1);
+    expect(bags[0].visible).toBe(true);
+    expect(bags[0].position).toMatchObject(tileCenterIso(4, 5, 2, rotation));
+    tick(scene, [{ ...standing, clubProgress: .5 }]);
+    expect(bags[0].visible).toBe(false);
+  }
+  const bag = scene.objects.children.find(c => c.label === "standing-golf-bag")!;
+  tick(scene, [golfer(1)]);
+  expect(bag.visible).toBe(false);
+  tick(scene, []);
+  expect(bag.destroy).toHaveBeenCalledTimes(1);
+  expect(scene.objects.children).not.toContain(bag);
+});
+
+it("frames a retained fairway carry and closes the view only as the walker leaves", () => {
+  const scene = fixture();
+  scene.system.create!(snapshot());
+  const value = retainedGolfer(.45);
+  value.ballMotion!.pose = { ...value.ballMotion!.pose, reliefPosition: null };
+  const followCamera = vi.fn();
+  const show = (golfer: GolferRenderData) => scene.system.tickEntities({ nowMs: 1000, animationsEnabled: true,
+    selectedGolferId: golfer.id, followSelected: true, cullBounds: unbounded,
+    worldPointToScreen: (x, y) => ({ x, y }), followCamera, golfers: [golfer],
+    startleAtmosphere: vi.fn(), tickMobilityEntities: vi.fn() });
+  const address = { ...value, ballMotion: null, segKind: "pause" as const, carryFocus: { x: 12, y: 6 } };
+  show({ ...address, segT: .42 });
+  expect(followCamera.mock.lastCall?.[2].context[0].x).toBeCloseTo(6.5);
+  expect(followCamera.mock.lastCall?.[2].movingBall).toBeUndefined();
+  show({ ...address, segT: .95 });
+  expect(followCamera.mock.lastCall?.[2].context[0].x).toBe(12);
+  show(value);
+  expect(followCamera.mock.lastCall?.[2]).toMatchObject({ movingBall: true,
+    context: [{ x: 1, y: 5 }, { x: 12, y: 6 }] });
+  const walking = { ...value, ballMotion: null, shot: null, segKind: "walk" as const, followStep: true };
+  show(walking);
+  expect(followCamera.mock.lastCall?.[2].context[0].x).toBe(12);
+  show({ ...walking, x: 3 });
+  const focus = followCamera.mock.lastCall?.[2].context[0].x;
+  expect(focus).toBeGreaterThan(3);
+  expect(focus).toBeLessThan(12);
+  show({ ...walking, x: 5 });
+  expect(followCamera.mock.lastCall?.[2]).toEqual({ walking: true, elevation: 2 });
+  scene.system.destroy!();
 });

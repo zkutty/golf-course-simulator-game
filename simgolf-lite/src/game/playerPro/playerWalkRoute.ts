@@ -1,3 +1,4 @@
+import { walkDistance, walkProfile, type WalkProfile } from "../presentation/walking";
 import type { PlayerRoundCourseSnapshot } from "../models/playerProTypes";
 import type { Point } from "../models/types";
 import { ELEVATION_STEP_YARDS } from "../rules/obstacleCollision";
@@ -5,6 +6,7 @@ import { decodeControlledRoundSnapshotV2 } from "../rules/roundSnapshot";
 
 /** Presentation geometry only. Distances use the frozen course's tile units. */
 export interface PlayerWalkRoute {
+  profile?: WalkProfile;
   points: Point[];
   distance: number;
 }
@@ -74,7 +76,11 @@ export function playerWalkRoute(course: PlayerRoundCourseSnapshot, from: Point, 
     return true;
   };
   if (!safe(from, from) || !safe(to, to)) return undefined;
-  if (safe(from, to)) return { points: [{ ...from }, { ...to }], distance: direct };
+  const timed = (points: Point[], distance: number) => {
+    const profile = walkProfile(course, points, .5);
+    return profile ? { points, distance, profile } : { points, distance };
+  };
+  if (safe(from, to)) return timed([{ ...from }, { ...to }], direct);
   type Node = { point: Point; cost: number; estimate: number; parent?: Node };
   const open: Node[] = [], costs = new Map<string, number>();
   const key = (point: Point) => `${point.x},${point.y}`;
@@ -108,7 +114,7 @@ export function playerWalkRoute(course: PlayerRoundCourseSnapshot, from: Point, 
         index = end;
       }
       const total = smooth.slice(1).reduce((sum, point, index) => sum + distance(smooth[index]!, point), 0);
-      return total <= limit ? { points: smooth, distance: total } : undefined;
+      return total <= limit ? timed(smooth, total) : undefined;
     }
     for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]]) {
       const point = { x: node.point.x + dx!, y: node.point.y + dy! };
@@ -124,7 +130,7 @@ export function playerWalkRoute(course: PlayerRoundCourseSnapshot, from: Point, 
 
 /** Travel by arc length, so a turn never shortcuts an obstacle or resets the feet. */
 export function playerWalkSample(route: PlayerWalkRoute, progress: number) {
-  const distance = route.distance * Math.max(0, Math.min(1, progress));
+  const distance = walkDistance(route.distance, Math.max(0, Math.min(1, progress)), route.profile);
   let remaining = distance;
   for (let i = 1; i < route.points.length; i++) {
     const a = route.points[i - 1]!, b = route.points[i]!;

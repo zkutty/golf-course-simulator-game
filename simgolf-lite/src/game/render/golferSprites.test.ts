@@ -304,3 +304,13 @@ describe("directional social gestures", () => {
     }
   });
 });
+
+it("varies a long idle without overriding attention, a short wait or a real stroke", () => {
+  const idle = { ...base, segKind: "pause", segDurationMinutes: 2.8, segT: .3, patience: .8 } as const;
+  expect(golferPose(idle).anim).toBe("lean");
+  expect(golferPose({ ...idle, patience: .2 })).toMatchObject({ anim: "idle", col: 1 });
+  expect(golferPose({ ...idle, patience: .2, resting: true }).anim).toBe("lean");
+  expect(golferPose({ ...idle, watchingPartner: true }).anim).toBe("idle");
+  expect(golferPose({ ...idle, segDurationMinutes: .8 }).anim).toBe("idle");
+  expect(golferPose({ ...idle, shot: "putt" }).anim).toBe("putt");
+});

@@ -74,6 +74,8 @@ export type GolferArchetypeName =
   | "pro";
 
 export interface Golfer {
+  /** Cumulative effort on foot this visit, independent of idle and cart time. */
+  walkLoad?: number;
   detour?: import("./refreshmentDetour").RefreshmentDetour;
   vendorOffer?: import("./refreshmentDetour").VendorOffer;
   /** A partner may finish the current hole and walk on before waiting at the tee. */
@@ -323,6 +325,9 @@ export interface RoundReactions {
 // the canvas never triggers React re-renders.
 export interface GolferRenderData {
   arrival?: import("./paidArrival").PaidArrival;
+  /** Only on a borrowed follow frame. Never stored on a golfer or itinerary. */
+  followStep?: boolean;
+  followReaction?: { kind: "ack" | "miss" | "cheer"; progress: number };
   vendorOffer?: {
     phase: "offer" | "reply";
     progress: number;
@@ -334,6 +339,14 @@ export interface GolferRenderData {
   detourKind?: "cart" | "snack";
   vendorId?: string;
   handoffProgress?: number;
+  gait?: ReturnType<typeof import("./walkingStyle").walkingStyle>;
+  walkPartnerId?: number;
+  walkTalk?: boolean;
+  readyClub?: string;
+  clubProgress?: number;
+  standingBag?: Point;
+  bagPickup?: { base: Point; progress: number };
+  patience?: number;
   courseRemark?: import("./courseEncounters").CourseRemark;
   speaker?: string;
   id: number;
@@ -351,6 +364,8 @@ export interface GolferRenderData {
   ballMotion?: LiveBallMotionV1 | null;
   addressingPutt?: boolean;
   ballMarked?: boolean;
+  carryFocus?: Point;
+  greenResponse?: { kind: "clap" | "wince" | "nod" | "salute"; remark?: import("./courseEncounters").CourseRemark; progress: number; target: Point; partnerId: number; shotId: string };
   greenAction?: import("../greens/ballMarker").GreenAction;
   /** Upcoming / active retained chip, independent of the previous ball at rest. */
   compactSwing?: boolean;
@@ -364,6 +379,7 @@ export interface GolferRenderData {
   greenExit?: {
     phase: "clearing" | "waiting" | "leaving";
     partnerId?: number;
+    departureTiles?: number;
     waitElapsed?: number;
     waitRemaining?: number;
   };

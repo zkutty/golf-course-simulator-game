@@ -5,12 +5,17 @@ import { PIN_ROTATIONS, TEE_SETS, type Point, type TeeSet } from "../../../game/
 import { TILE_H, TILE_W, tileCenterIso } from "../../../game/render/iso";
 import { entityDepth } from "../../../game/render/objectPlacement";
 import { drawGreenExitSign, drawTeeDeck, drawTeeWalk, teeWalkClearance } from "./teeDecks";
+import { greenExitSigns } from "./teeWayfinding";
 import type { RenderSnapshot } from "../RenderSnapshot";
 import type { RenderSceneSystem } from "../SceneSystemHost";
 
-import { greenExitSigns } from "./teeWayfinding";
-
-type LivePosition = Point & { currentHoleId?: string; teeSet?: TeeSet };
+type LivePosition = Point & {
+  currentHoleId?: string;
+  shot?: "putt" | "swing" | null;
+  greenAction?: { kind: string };
+  teeSet?: TeeSet;
+  ballMotion?: { identity: { holeId: string }; events: readonly { kind: string }[] } | null;
+};
 
 const MARKER_LABEL = "hole-marker";
 const FLAG_LABEL = "hole-pin-flag";
@@ -86,8 +91,8 @@ export function createHoleMarkersSceneSystem(
       snapshot.rotation,
     );
     graphic.ellipse(center.x, center.y, 3.2, 1.6);
-    graphic.fill({ color: 0x1c2b1c, alpha });
-    graphic.stroke({ width: 0.65, color: 0xe9efe4, alpha: 0.6 * alpha });
+    graphic.fill({ color: 0x112e25, alpha });
+    graphic.stroke({ width: 0.65, color: 0xfff8d9, alpha: 0.6 * alpha });
   };
 
   const drawFlag = (graphic: PIXI.Graphics, snapshot: RenderSnapshot, holeIndex: number, nowMs: number, golfers?: readonly LivePosition[], tendedHoleId?: string, practice?: readonly Box[]) => {
@@ -110,8 +115,16 @@ export function createHoleMarkersSceneSystem(
         const nearby = (p: Point) => Math.hypot(pin.x - p.x, pin.y - p.y) <= 1.35;
         if (from && nearby(from)) return;
         if (golfers?.some(g => {
-          if (g.currentHoleId && hole.id && g.currentHoleId !== hole.id) return false;
-          if (nearby(g)) return true;
+          if (g.currentHoleId && hole.id && g.currentHoleId !== hole.id) {
+            // Scoring advances the hole before the golfer finishes the
+            // acknowledgement and walks clear of the previous cup.
+            return g.ballMotion?.identity.holeId === hole.id
+              && g.ballMotion.events.at(-1)?.kind === "hole_out" && nearby(g);
+          }
+          // Position-only previews cannot tell us when a ball is being
+          // retrieved. In live play keep the flag up for a clear sightline.
+          if (nearby(g) && (g.shot === undefined || g.greenAction?.kind === "pickup"
+            || Math.hypot(g.x - pin.x, g.y - pin.y) < .42)) return true;
           // From across the green, a golfer beyond the usual tending
           // radius can still sit directly behind the pole or pennant.
           if (Math.abs(g.x - pin.x) > 3 || Math.abs(g.y - pin.y) > 3) return false;

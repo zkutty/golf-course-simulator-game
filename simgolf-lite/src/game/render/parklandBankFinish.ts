@@ -30,12 +30,14 @@ export function bankExposure(dx: number, dy: number): number {
 
 /** Only carry a fairway cut behind a bank surrounded by that same cut.
  * A rough or path boundary keeps its natural underlay. */
-export function fairwayUnderSand(cells: readonly number[], tiles: readonly string[], width: number) {
+export function fairwayUnderBank(cells: readonly number[], tiles: readonly string[], width: number) {
+  const surface = tiles[cells[0]];
+  if (surface !== "sand" && surface !== "water" && surface !== "wetland") return;
   let anchor: number | undefined;
   for (const i of cells) {
     if (i % width === 0 || i % width === width - 1) return undefined;
     for (const n of [i - 1, i + 1, i - width, i + width]) {
-      if (tiles[n] === "sand") continue;
+      if (tiles[n] === surface) continue;
       if (tiles[n] !== "fairway") return undefined;
       anchor ??= n;
     }

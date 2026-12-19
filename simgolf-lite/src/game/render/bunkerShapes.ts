@@ -40,20 +40,30 @@ function pondRing(
   const phase = random01(seed, 0) * Math.PI * 2;
   const secondary = random01(seed, 1) * Math.PI * 2;
   const bays = Math.max(2, Math.round(perimeter / (wetland ? 3.1 : 4.2)));
-  const amplitude = Math.min(1, perimeter / 9);
-  return smooth.map((point, i) => {
+  const amplitude = Math.min(1, perimeter / 9) ** 2;
+  // Broad coves on long shores, with the short ripples damped on narrow
+  // turns. Preserve the existing one-cell pond and dry island footprint.
+  const variation = Math.min(1, Math.max(0, (perimeter - 5) / 6));
+  const scalloped = smooth.map((point, i) => {
     const previous = smooth[(i + count - 1) % count];
     const next = smooth[(i + 1) % count];
     const dx = next.x - previous.x;
     const dy = next.y - previous.y;
     const angle = i / count * Math.PI * 2;
     const inset = (wetland ? 0.085 : 0.067) + amplitude * (
-      0.046 * Math.sin(bays * angle + phase) +
-      0.014 * Math.sin((2 * bays + 1) * angle + secondary)
+      (.077 + .044 * variation) * Math.sin(bays * angle + phase) +
+      .066 * variation * Math.sin((bays + 1) * angle + secondary) +
+      0.026 * Math.sin((2 * bays + 1) * angle + secondary) +
+      0.006 * Math.sin((5 * bays + 2) * angle + phase + secondary)
     );
     // Filled terrain is on the right, even for a counter-wound island.
-    const offset = inset / Math.max(1e-6, Math.hypot(dx, dy));
+    const offset = Math.max(-.11, Math.min(.205, inset)) / Math.max(1e-6, Math.hypot(dx, dy));
     return { x: point.x - dy * offset, y: point.y + dx * offset };
+  });
+  if (!variation) return scalloped;
+  return scalloped.map((p, i) => {
+    const a = scalloped[(i + count - 1) % count], b = scalloped[(i + 1) % count];
+    return { x: (a.x + 2 * p.x + b.x) / 4, y: (a.y + 2 * p.y + b.y) / 4 };
   });
 }
 

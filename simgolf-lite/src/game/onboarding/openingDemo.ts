@@ -1,3 +1,4 @@
+import { walkingMs } from "../presentation/walking";
 import { puttPresentationMs } from "../playerPro/shotPlayback";
 import type { RetainedShotMotionV1 } from "../rules/shotMotion";
 import { ROLLOUT_STEP_SECONDS } from "../greens/greenRollout";
@@ -36,6 +37,8 @@ export interface OpeningDemo {
 
 export interface OpeningShotMarker {
   pair?: OpeningPair;
+  /** Optional routed time in the same presentation clock as the stroke. */
+  pairWalkMs?: number;
   previewId: string;
   golferId: string;
   golferName: string;
@@ -94,11 +97,12 @@ export interface OpeningPlaybackFrame extends OpeningShotMarker {
   addressProgress?: number;
   readProgress?: number;
   farewell?: number;
+  speakingId?: string;
   pose?: RetainedPreviewPose;
   walkTo?: Point;
   walkAim?: Point;
   transferProgress?: number;
-  /** Presentation time for the whole post-shot interval, before individual starts. */
+  /** Time scale of the walking interval. The final 80% includes individual starts. */
   transferDurationMs?: number;
   resultReaction?: "pleased" | "disappointed";
   partner?: { golferId: string; position: Point; ball?: Point; finished?: boolean };
@@ -153,15 +157,15 @@ export function openingStrokeTiming(shots: OpeningShotMarker[], index: number) {
   if (pair) {
     // The first handoff clears the tee. The second covers both drives, even
     // when the second drive was short. Tiny putts still get a change of stance.
-    const walkMs = Math.min(5800, 1150 + pairTravel(pair) * 365);
+    const walkMs = walkingMs(pairTravel(pair)) / .8;
     const pickupMs = !shot.penaltyStrokes && shot.motion?.events.at(-1)?.kind === "hole_out" ? 1050 : 0;
     const markerMs = pair.end.some((p, i) => !!p.marked !== !!pair.start[i]?.marked) ? 950 : 0;
-    return { strokeMs, readMs, totalMs: readMs + strokeMs + walkMs + pickupMs + markerMs, walkTo: undefined };
+    return { strokeMs, readMs, totalMs: readMs + strokeMs + (shots[index].pairWalkMs ?? (walkMs + pickupMs + markerMs)), walkTo: undefined };
   }
   // Keep walking out of the swing/flight clock. Stepping the cursor still
   // traverses exactly one receipt, including on legacy and reduced motion.
   const travel = walkTo ? Math.hypot(walkTo.x - shot.from.x, walkTo.y - shot.from.y) : 0;
-  const walkMs = travel > .55 ? Math.min(3900, 560 + travel * 255) : 0;
+  const walkMs = travel > .55 ? walkingMs(travel) : 0;
   return { strokeMs, readMs, totalMs: strokeMs + walkMs, walkTo: walkMs ? walkTo : undefined };
 }
 
@@ -214,7 +218,12 @@ export function projectOpeningTurn(evidence: InvitedPreviewEvidence | null, shot
   const elapsed = complete ? 1 : clamp01(phase);
   const { readMs, strokeMs, totalMs, walkTo } = openingStrokeTiming(shots, index);
   const strokeTime = (elapsed * totalMs - readMs) / strokeMs;
-  const transferDurationMs = totalMs - readMs - strokeMs * (ADDRESS_FRACTION + MOTION_FRACTION);
+  // A long walk must not stretch the celebration or delay the first step.
+  const motionEndMs = readMs + strokeMs * (ADDRESS_FRACTION + MOTION_FRACTION);
+  const tailMs = totalMs - motionEndMs;
+  const holdMs = marker.pair || walkTo ? Math.min(tailMs * .2, strokeMs * (1 - ADDRESS_FRACTION - MOTION_FRACTION)) : tailMs * .2;
+  const transferDurationMs = (tailMs - holdMs) / .8;
+  const postMs = elapsed * totalMs - motionEndMs;
   // Event poses use exact retained times. Restore that time when the clock
   // stopped at a checkpoint to avoid a floating-point round trip at contact.
   const exact = marker.shot.motion?.events.find(({ time }) => elapsed === openingTurnPhase(time, strokeMs, totalMs, readMs));
@@ -233,7 +242,7 @@ export function projectOpeningTurn(evidence: InvitedPreviewEvidence | null, shot
     ball: pose.ball, pose, walkTo,
     walkAim: walkTo && !last ? (shots[index + 1].shot.club === "Putter" ? shots[index + 1].shot.rest : shots[index + 1].shot.landing) : undefined,
     transferDurationMs,
-    transferProgress: clamp01((elapsed * totalMs - readMs - strokeMs * (ADDRESS_FRACTION + MOTION_FRACTION)) / transferDurationMs),
+    transferProgress: elapsed === 1 ? 1 : clamp01(postMs < holdMs ? .2 * postMs / holdMs : .2 + (postMs - holdMs) / transferDurationMs),
     ...(waiting ? { partner: { golferId: waiting.golferId, finished: waiting.finished, position: waiting.lie, ball: waiting.ball } }
       : partner ? { partner: { golferId: partner.id, finished: !!previous, position: { ...(previous?.shot.rest ?? partner.shots[0].from) } } } : {}),
     resultReaction: reaction === "neutral" ? undefined

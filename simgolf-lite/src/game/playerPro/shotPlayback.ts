@@ -1,3 +1,4 @@
+import { walkingFraction, walkingMs } from "../presentation/walking";
 import { fairwayWalk, type FairwayWalk } from "./fairwayWalk";
 import { fieldOutcome } from "./fieldOutcome";
 import type { PlayerPlayableRound, PlayerRoundCourseSnapshot, PlayerShotTrace } from "../models/playerProTypes";
@@ -107,7 +108,7 @@ export function playerStrokeTimeline(shot: PlayerShotTrace, course?: PlayerRound
   const pair = !routes[1] && round?.course === course ? fairwayWalk(round, shot) : undefined;
   const tails = outcomes.map((outcome, i) => (outcome?.durationMs ?? 0) + (i === 0 && pair ? pair.durationMs : 0));
   const motionLimit = (i: number) => tails[i] ? .94 : 1;
-  const walks = routes.map(route => route ? Math.round(Math.max(650, Math.min(4000, route.distance * course!.yardsPerTile * 85))) : 0);
+  const walks = routes.map(route => route ? walkingMs(route.profile?.effort ?? route.distance) : 0);
   const transitionDurations = walks.map(walk => walk ? walk + 220 + 180 : 0);
   // V1 progress keeps its stroke boundaries, contacts and save shape. Travel
   // stretches the next address; a verified result reserves a short tail after
@@ -161,7 +162,7 @@ export function playerStrokeTimeline(shot: PlayerShotTrace, course?: PlayerRound
     const phase = elapsed < walk ? "walk" : elapsed < walk + 220 ? "turn" : "settle";
     const t = Math.max(0, Math.min(1, elapsed / walk));
     return { phase, progress: elapsed / duration, fromStrokeIndex: index - 1,
-      route: routes[index], walkProgress: t * t * (3 - 2 * t), turnProgress: Math.max(0, Math.min(1, (elapsed - walk) / 220)) };
+      route: routes[index], walkProgress: walkingFraction(t, routes[index]!.distance), turnProgress: Math.max(0, Math.min(1, (elapsed - walk) / 220)) };
   };
   const strokeProgressAt = (progress: number) => {
     const span = spans[indexAt(progress)]!;

@@ -1,3 +1,5 @@
+import { buildingAtTile, buildingEntranceCandidates } from "../models/buildings";
+import { walkExertion } from "./walkingStyle";
 import type { ConcessionType, Course, PinRotation, Point, TeeSet } from "../models/types";
 import type { GolferProfile } from "../sim/golferProfiles";
 import { solveShotsToGreen } from "../sim/shots/solveShotsToGreen";
@@ -182,10 +184,14 @@ export function planFromHole(args: {
 }
 
 export function entryPoint(course: Course): Point {
-  return {
+  const gate = {
     x: Math.max(0, Math.min(course.width - 1, Math.round(course.width * LIVE.entry.xFrac))),
     y: Math.max(0, Math.min(course.height - 1, Math.round(course.height * LIVE.entry.yFrac))),
   };
+  // A building over the legacy gate would invalidate both route endpoints
+  // and force a straight walk through the clubhouse on arrival and exit.
+  const building = buildingAtTile(course, gate.x, gate.y);
+  return building ? buildingEntranceCandidates(course, building)[0] ?? gate : gate;
 }
 
 function lerp(a: Point, b: Point, t: number): Point {
@@ -214,7 +220,7 @@ function ballArc(segment: Segment, t: number): Point {
 // golfer (mutated in place for the caller's array).
 export function advanceGolfer(g: Golfer, dtMin: number, condition: number,
   onWalkArrival?: (golfer: Golfer) => boolean,
-  canAddress?: (golfer: Golfer, minutes: number) => boolean): void {
+  canAddress?: (golfer: Golfer, minutes: number) => boolean, yardsPerTile = 10): void {
   if (g.finished) return;
   let remaining = dtMin;
   let guard = 0;
@@ -251,6 +257,10 @@ export function advanceGolfer(g: Golfer, dtMin: number, condition: number,
     }
     const left = seg.dur - g.segElapsed;
 
+    if (seg.kind === "walk" && seg.dur > 0 && g.walkLoad != null) {
+      const fraction = Math.max(0, Math.min(remaining, left)) / seg.dur;
+      g.walkLoad = Math.min(1, g.walkLoad + walkExertion(seg, yardsPerTile) * fraction);
+    }
     if (remaining < left) {
       g.segElapsed += remaining;
       remaining = 0;

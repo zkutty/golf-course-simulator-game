@@ -1,3 +1,4 @@
+import { timeWalkingLegs } from "../live/walkingStyle";
 import type { ConcessionTransaction, Course, Point, Terrain } from "../models/types";
 import { adaptPathMovementRoute } from "../paths/pathMovementAdapter";
 import { buildingEntrance } from "../models/buildings";
@@ -298,6 +299,7 @@ function applyAssignmentToGolfers(course: Course, state: LiveState, golfers: Gol
     // Cart Rental commerce is owned by M51. Any old generic planner segment is
     // discarded before it can create a duplicate concession charge.
     golfer.segments = golfer.segments.filter((segment) => segment.concession?.buildingType !== "cart_rental");
+    if (selection.mode === "walk") timeWalkingLegs(golfer, course.yardsPerTile);
     const evidence = selection.mode === "walk" ? walkingEvidence(golfer)
       : travelEvidence(course, state, golfer, selection.mode, geometryVersion ??= mobilityGeometryVersion(course));
     if (includeService && assignment.serviceDelayMinutes > 0 && selection.mode !== "walk") {

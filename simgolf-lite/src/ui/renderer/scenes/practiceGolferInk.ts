@@ -4,6 +4,7 @@ import { GOLFER_DISPLAY_W, GOLFER_FRAME_W } from "../../../game/render/golferSpr
 import { golferLooks, bag, canvas, cup, face, leg, mix, move, navy, polo, sleeve, steel, white,
   type Painter, type Pixel, type Portrait } from "../../../game/render/golferInk.mjs";
 import type { OpeningGolferPose } from "../../../game/render/openingGolfers";
+import type { GolferRenderData } from "../../../game/live/types";
 import type { Point } from "../../../game/models/types";
 import type { openingGolferKit } from "../../openingGolferKit";
 
@@ -132,6 +133,24 @@ export function practiceFigure() {
       g.setFillStyle({ alpha: actor.opacity });
       g.texture(texture, 0xffffff, center.x - cx * scale, center.y - cy * scale, width * scale, height * scale);
     },
+    respond(g: Graphics, kind: NonNullable<GolferRenderData["greenResponse"]>["kind"], progress: number, target: Point, variant: number, shirt: number) {
+      const unit = GOLFER_DISPLAY_W / GOLFER_FRAME_W;
+      const key = [variant, shirt, target.x, target.y, progress, { clap: 3, wince: 4, nod: 5, salute: 6 }[kind]];
+      if (previous.length === key.length && key.every((v, i) => v === previous[i])) return;
+      paintGreenResponse(paint, kind, progress, target, variant);
+      upload(shirt);
+      previous = key;
+      g.clear().texture(texture, 0xffffff, -cx * unit, -cy * unit, width * unit, height * unit);
+    },
+    shoulderBag(g: Graphics, base: Point, progress: number, variant: number, shirt: number) {
+      const unit = GOLFER_DISPLAY_W / GOLFER_FRAME_W;
+      const key = [variant, shirt, base.x, base.y, progress, 2];
+      if (previous.length === key.length && key.every((v, i) => v === previous[i])) return;
+      paintBagPickup(paint, [cx + base.x / unit, cy + base.y / unit], progress, variant);
+      upload(shirt);
+      previous = key;
+      g.clear().texture(texture, 0xffffff, -cx * unit, -cy * unit, width * unit, height * unit);
+    },
     drawGreen(g: Graphics, action: GreenAction, target: Point, variant: number, shirt: number) {
       const unit = GOLFER_DISPLAY_W / GOLFER_FRAME_W;
       const key = [variant, shirt, target.x, target.y, action.progress, Number(action.kind === "replace")];
@@ -175,4 +194,77 @@ export function paintGreenHands(p: Painter, action: GreenAction, target: Pixel, 
   face(p, v, head, turn, depth < -.2, "", reach > .3);
   if (ball) p.oval(hand, 3.4, 3.4, white, navy);
   return hand;
+}
+
+// Both shoes stay planted as the player bends, takes the strap, then
+// raises the rim to shoulder height. Start at the parked bag's exact heel.
+export function paintBagPickup(p: Painter, base: Pixel, progress: number, variant: number) {
+  const v = golferLooks[variant];
+  const smooth = (t: number) => {
+    t = Math.max(0, Math.min(1, t));
+    return t * t * (3 - 2 * t);
+  };
+  const dx = base[0] - cx, dy = (base[1] - cy) * 2;
+  const side = dx < 0 ? -1 : 1;
+  const turn = dx / (Math.hypot(dx, dy) || 1), depth = dy / (Math.hypot(dx, dy) || 1);
+  const reach = smooth(progress / .34), lift = smooth((progress - .34) / .58);
+  const bend = reach * (1 - lift);
+  const hip: Pixel = [cx - 2 * turn * bend, cy - 24 + 5 * bend];
+  const chest: Pixel = [cx + turn * 9 * bend, cy - 40 + (12 + depth * 3) * bend];
+  const heel = mix(base, move(hip, side * 12, 9), lift);
+  const rim = mix(move(base, 4, -21), move(chest, side * 10, 1), lift);
+  const hand = mix(move(hip, side * 9, 0), move(rim, -side * 3, 2), reach);
+  const shoulder = move(chest, side * 5, 0);
+  p.pixels.fill(0);
+  for (const sign of [-1, 1]) {
+    const ankle: Pixel = [cx + sign * 5, cy - 3 - sign * turn * 1.5];
+    leg(p, v, move(hip, sign * 3, 0), move(mix(ankle, hip, .48), turn * 6 * bend, 0),
+      ankle, move(ankle, turn * 4 + sign, 1), sign === side);
+  }
+  const brace = move(hip, -side * 9, 2);
+  sleeve(p, v, move(chest, -side * 5, 0), move(brace, -side * 2, -7), brace, true);
+  if (depth < 0) bag(p, heel, rim);
+  polo(p, v, hip, chest, turn, depth, 8);
+  if (depth >= 0) bag(p, heel, rim);
+  p.line(rim, mix(move(rim, -side * 3, 7), move(hip, -side * 2, -2), lift), 1.3, navy);
+  sleeve(p, v, shoulder, move(mix(shoulder, hand, .5), -side * 2, 4 + 6 * lift), hand, false);
+  face(p, v, move(chest, turn * (1 + 4 * bend), -11 + 3 * bend), turn, depth < -.2, "", bend > .3);
+  return { heel, rim, hand };
+}
+
+// Both soles stay planted. The gloved hand rises to the brim on a narrow
+// miss, or meets the bare hand twice for a playing partner's finish.
+export function paintGreenResponse(p: Painter, kind: NonNullable<GolferRenderData["greenResponse"]>["kind"], progress: number, target: Point, variant: number) {
+  const v = golferLooks[variant];
+  const length = Math.hypot(target.x, target.y * 2) || 1;
+  const turn = target.x / length, depth = 2 * target.y / length;
+  const t = Math.max(0, Math.min(1, progress));
+  const lift = Math.sin(Math.min(1, t * 5, (1 - t) * 4) * Math.PI / 2);
+  const wince = kind === "wince" ? lift : 0;
+  const nod = kind === "nod" ? Math.sin(Math.PI * t) ** 3 : 0;
+  const beat = Math.sin(Math.PI * Math.min(2, Math.max(0, (t - .2) * 3.6))) ** 2;
+  const hip: Pixel = [cx - turn * wince * 2, cy - 24 + wince * 2];
+  const chest: Pixel = [cx + turn * wince * 4, cy - 40 + 5 * wince - (kind === "clap" ? lift * beat : 0) + nod * 2];
+  const head = move(chest, turn * (1 + 4 * wince + nod * 4), -11 + wince * 2 + nod * 3);
+  p.pixels.fill(0);
+  const hands: Pixel[] = [];
+  for (const side of [-1, 1]) {
+    const ankle: Pixel = [cx + side * 5, cy - 3 - side * turn * 1.5];
+    leg(p, v, move(hip, side * 3, 0), move(mix(hip, ankle, .5), 3 * wince * turn, 0),
+      ankle, move(ankle, turn * 4 + side, 1), side * turn <= 0);
+  }
+  polo(p, v, hip, chest, turn, depth, 8);
+  face(p, v, head, turn, depth < -.2, "", wince > .4);
+  for (const side of [-1, 1]) {
+    const shoulder = move(chest, side * 5, 1);
+    const rest = move(hip, side * 9, 1);
+    const raised = kind === "clap" ? move(chest, turn * 9 + side * (9 - 8 * beat), -5 + depth * 3)
+      : kind === "nod" ? move(rest, turn * 3, -3)
+      : kind === "salute" ? side < 0 ? move(chest, -13 + turn * 4, -19) : move(hip, 8, -2)
+      : side < 0 ? move(head, turn * 5 - 3, -3) : move(hip, 8, -2);
+    const hand = mix(rest, raised, lift);
+    hands.push(hand);
+    sleeve(p, v, shoulder, move(mix(shoulder, hand, .5), side * (4 + 3 * lift), 7 * lift), hand, side < 0);
+  }
+  return hands;
 }

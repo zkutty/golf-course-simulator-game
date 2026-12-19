@@ -115,7 +115,7 @@ it("restores every putt transition phase with the ball held, then emits each con
     expect(createPlayerShotPlaybackDriver(sequence, JSON.parse(JSON.stringify(driver.cursor())), course).frame()).toEqual(frame);
     const events: string[] = [];
     let completed = 0;
-    for (let index = 0; index < 200; index++) {
+    for (let index = 0; index < Math.ceil(timeline.totalMs / 20) + 1; index++) {
       const result = driver.advance(20);
       events.push(...result.events.map(event => event.kind));
       if (result.complete) completed++;
