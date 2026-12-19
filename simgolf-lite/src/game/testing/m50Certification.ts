@@ -1306,8 +1306,10 @@ function runBoundedRoundCheck(course: Course) {
   const aiRoundMs = performance.now() - aiStarted;
   const repeatedAi = buildAi();
   const aiScore = ai.holeStrokes.reduce((sum, strokes) => sum + strokes, 0);
+  // Audit independently of the round scorer. The approach carries its
+  // automatic putts, which do not have separate shot outcome records.
   const aiOutcomeScore = ai.shotOutcomes?.reduce(
-    (sum, outcome) => sum + 1 + outcome.penaltyStrokes,
+    (sum, outcome) => sum + 1 + outcome.penaltyStrokes + (outcome.greenPutting?.putts ?? 0),
     0,
   ) ?? 0;
   const retainedOutcomesCoverWholeRound = (ai.shotOutcomes?.length ?? 0) < M47_MAX_OUTCOMES;

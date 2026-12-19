@@ -21,7 +21,7 @@ function fragment(begin: string, end: string): string {
   return source.slice(start, finish);
 }
 const nativeDispatch = fragment("        const underlayTerrain = hazardChunkUnderlay(", "        if (!joinedMaintainedTop && props.terrainPatterns");
-const lowDispatch = fragment('    if (quality === "low" && !composableActive) {', "    const bandLayer = new PIXI.Container();");
+const lowDispatch = fragment('    const appendPuttingCut = (parent: PIXI.Container) => {', "    const bandLayer = new PIXI.Container();");
 const parsed = ts.createSourceFile("PixiStage.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const tintHelpers = parsed.statements.filter((node) => ts.isFunctionDeclaration(node) && ["darken", "shade"].includes(node.name?.text ?? ""))
   .map((node) => node.getText(parsed)).join("\n");
