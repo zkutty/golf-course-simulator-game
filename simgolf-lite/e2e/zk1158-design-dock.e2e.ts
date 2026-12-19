@@ -55,8 +55,10 @@ test("DesignDock keeps geometry stable across inspector and card states", async 
   await page.getByTestId("design-placement-details").click();
   const bridge = page.getByTestId("design-card-decor-bridge");
   const ornamentalFeature = page.getByTestId("design-card-decor-ornamental_feature");
+  const planter = page.getByTestId("design-card-decor-planter");
   const inspector = page.getByTestId("design-inspector");
-  const decorCards = [bridge, ornamentalFeature] as const;
+  const fallback = inspector.getByText("Safe art fallback", { exact: true });
+  const decorCards = [bridge, ornamentalFeature, planter] as const;
   await bridge.scrollIntoViewIfNeeded();
   await bridge.hover();
   await expect(inspector.getByLabel("Decoration span")).toBeVisible();
@@ -65,7 +67,7 @@ test("DesignDock keeps geometry stable across inspector and card states", async 
 
   await ornamentalFeature.hover();
   await expect(inspector.getByLabel("Decoration span")).toBeHidden();
-  await expect(inspector).toContainText("Safe art fallback");
+  await expect(fallback).toBeHidden();
   expect(await inspector.innerText()).not.toBe(bridgeContent);
   const ornamentalGeometry = await visibleGeometry(page, decorCards);
   expectSameGeometry(bridgeGeometry, ornamentalGeometry);
@@ -74,6 +76,12 @@ test("DesignDock keeps geometry stable across inspector and card states", async 
   // catches content reflow that would move the hovered card out from under it.
   await page.waitForTimeout(250);
   expectSameGeometry(ornamentalGeometry, await visibleGeometry(page, decorCards));
+
+  await planter.hover();
+  await expect(inspector.getByLabel("Decoration span")).toBeHidden();
+  await expect(fallback).toBeVisible();
+  await expect(inspector).toContainText("The semantic planting uses its same-biome decoration frame.");
+  expectSameGeometry(bridgeGeometry, await visibleGeometry(page, decorCards));
 
   await bridge.click();
   await expect(bridge).toHaveAttribute("aria-selected", "true");
