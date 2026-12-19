@@ -726,16 +726,16 @@ function selectedShotEffects(snapshot: PlayerRoundCourseSnapshot, skills: Player
     ? SHOT_STYLES.find((style) => style.id === styleId)?.flightProfile ?? flightProfileForTechnique(selection.technique, selection.flightProfile)
     : flightProfileForTechnique(selection.technique, selection.flightProfile);
   const performance = resolvePerformanceModifiers(loadout, { clubId, lie, flightProfile: initialFlight });
-  const legacy = calculatePlayerShotEffects({ club: selection.club, lie, recoverySkill: skills.recovery * performance.recovery,
+  const legacy = () => calculatePlayerShotEffects({ club: selection.club, lie, recoverySkill: skills.recovery * performance.recovery,
     technique: selection.technique, flightProfile: initialFlight });
-  if (!usesClubShotModel(snapshot.shotModel)) return { ...legacy, selection, impact: undefined as ClubImpactV1 | undefined };
+  if (!usesClubShotModel(snapshot.shotModel)) return { ...legacy(), selection, impact: undefined as ClubImpactV1 | undefined };
   const styled = calculateShotStyleEffects({ clubId, lie: shotLieForTerrain(lie),
     style: styleId, power: selection.power,
     recoverySkill: clamp(skills.recovery * performance.recovery, 0, 100), shortGameSkill: skills.shortGame,
     spinCapabilityMultiplier: 1 / performance.spin,
     strikeQuality: .7 + skills[skillForClub(selection.club, lie)] / 333.333333,
     flightProfile: initialFlight });
-  if (!styled.ok) return { ...legacy, blocker: styled.blocker.code, selection, impact: undefined as ClubImpactV1 | undefined };
+  if (!styled.ok) return { ...legacy(), blocker: styled.blocker.code, selection, impact: undefined as ClubImpactV1 | undefined };
   const effective = styled.value.effectiveSelection;
   const profile = snapshot.distanceProfile ?? freezeProfileCalibration(skills);
   const registryCarry = DISPERSION_CLUBS.find((candidate) => candidate.id === clubId)!.carryYards;
@@ -754,14 +754,13 @@ export function previewPlayableShot(round: PlayerPlayableRound, skills: PlayerPr
   const flightProfile = flightProfileForTechnique(selection.technique, selection.flightProfile);
   const clubId = shotClubIdForLabel(selection.club) ?? "pitching_wedge";
   const performance = resolvePerformanceModifiers(round.performanceLoadout, { clubId, lie: round.lie, flightProfile });
-  const legacyCalculated = calculatePlayerShotEffects({
+  const calculated = usesClubShotModel(round.course.shotModel) ? selected : calculatePlayerShotEffects({
     club: selection.club,
     lie: round.lie,
     recoverySkill: clamp(skills.recovery * performance.recovery, 0, 100),
     technique: selection.technique,
     flightProfile,
   });
-  const calculated = usesClubShotModel(round.course.shotModel) ? selected : legacyCalculated;
   const baseCarry = calculated.effects.carryYards * (usesClubShotModel(round.course.shotModel) ? 1 : 0.82 + skills.power / 500) * (round.course.weather?.carryMultiplier ?? 1) * performance.carry;
   const invalidAim = usesClubShotModel(round.course.shotModel) && (!point(selection.aim) || !Number.isFinite(selection.power)
     || selection.aim.x < 0 || selection.aim.y < 0 || selection.aim.x >= round.course.width || selection.aim.y >= round.course.height);
@@ -1090,14 +1089,13 @@ export function resolvePlayableShot(args: {
   const flightProfile = flightProfileForTechnique(args.selection.technique, args.selection.flightProfile);
   const clubId = shotClubIdForLabel(club.name) ?? "pitching_wedge";
   const performance = resolvePerformanceModifiers(args.performanceLoadout, { clubId, lie: args.lie, flightProfile });
-  const legacyCalculated = calculatePlayerShotEffects({
+  const calculated = usesClubShotModel(args.snapshot.shotModel) ? selected : calculatePlayerShotEffects({
     club: club.name,
     lie: args.lie,
     recoverySkill: clamp(args.skills.recovery * performance.recovery, 0, 100),
     technique: args.selection.technique,
     flightProfile,
   });
-  const calculated = usesClubShotModel(args.snapshot.shotModel) ? selected : legacyCalculated;
   const course = courseFromSnapshot(args.snapshot);
   const profile = profileForPlayer(args.snapshot, args.skills, club);
   const adjustedClub = profile.clubs[0];
@@ -1107,8 +1105,9 @@ export function resolvePlayableShot(args: {
   const aimDistance = Math.max(0.001, Math.hypot(dx, dy));
   const ux = dx / aimDistance;
   const uy = dy / aimDistance;
-  const obstacleClose = args.snapshot.obstacles.some((obstacle) => Math.hypot(obstacle.x - args.from.x, obstacle.y - args.from.y) < 1.6);
-  const obstructionPenalty = !usesClubShotModel(args.snapshot.shotModel) && obstacleClose && args.selection.technique !== "punch" && club.name !== "Sand Wedge" && club.name !== "Chip";
+  const obstructionPenalty = !usesClubShotModel(args.snapshot.shotModel)
+    && args.selection.technique !== "punch" && club.name !== "Sand Wedge" && club.name !== "Chip"
+    && args.snapshot.obstacles.some(obstacle => Math.hypot(obstacle.x - args.from.x, obstacle.y - args.from.y) < 1.6);
   const weatherCarry = args.snapshot.weather?.carryMultiplier ?? 1;
   const powerScale = usesClubShotModel(args.snapshot.shotModel) ? 1 : 0.82 + args.skills.power / 500;
   const unweatheredCarryYards = calculated.effects.carryYards * powerScale * power * performance.carry;

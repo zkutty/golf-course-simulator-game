@@ -87,6 +87,11 @@ export function manualStrategicRoundHoleSummary(
   return { holes };
 }
 
+// courseForRoundSetup returns one immutable view per course revision,
+// tee and pin. Only the privately derived, frozen map is shared. Saved rules
+// remain specific to the caller and never populate this cache.
+const setupRules = new WeakMap<Course, ControlledRoundSnapshotV2>();
+
 export function buildStrategicGolferRound(args: {
   course: Course;
   entry: Point;
@@ -113,16 +118,18 @@ export function buildStrategicGolferRound(args: {
   const teeSet = args.teeSet ?? "member";
   const pinRotation = args.pinRotation ?? args.course.activePinRotation ?? "A";
   const course = courseForRoundSetup(args.course, teeSet, pinRotation);
+  const rulesSnapshot = args.rulesSnapshot ?? setupRules.get(course);
   const snapshot = liveCourseSnapshot({
     course,
     teeSet,
     pinRotation,
-    rulesSnapshot: args.rulesSnapshot,
+    rulesSnapshot,
     weather: args.weather,
     drainageLevel: args.drainageLevel,
     modernShotModel: args.modernShotModel !== false,
     capabilities: args.capabilities,
   });
+  if (!rulesSnapshot && snapshot.rulesSnapshot) setupRules.set(course, snapshot.rulesSnapshot);
   const practice = course.holes.length === 1 ? args.practice : undefined;
   const summary = practice ? { holes: [{ isComplete: true, isValid: true, par: practice.par }] }
     : manualStrategicRoundHoleSummary(args.course, course, teeSet, pinRotation) ?? scoreCourseHoles(course);

@@ -39,13 +39,19 @@ function deriveRulesSnapshot(course: Course, holes: PlayerRoundCourseSnapshot["h
   if (!base.ok) return undefined;
   const decoded = decodeControlledRoundSnapshotV2(base.value);
   if (!decoded.ok) return undefined;
-  const snapshot = {
+  // Each hole uses the same decoded map. Freezing these private arrays
+  // lets the rules validator reuse its checked geometry for every route.
+  for (const component of decoded.value.components) Object.freeze(component);
+  Object.freeze(decoded.value.components);
+  Object.freeze(decoded.value.inBounds);
+  Object.freeze(decoded.value.penaltyComponents);
+  const snapshot = Object.freeze({
     width: decoded.value.snapshot.width,
     height: decoded.value.snapshot.height,
     inBounds: decoded.value.inBounds,
     penaltyComponents: decoded.value.penaltyComponents,
     components: decoded.value.components,
-  };
+  });
   const classifications = holes.map((hole) => classifyPenaltyAreaComponents({
     snapshot,
     holeId: hole.id,
