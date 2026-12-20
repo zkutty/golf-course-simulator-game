@@ -1,3 +1,4 @@
+import { hasCartVacancy, STAFF_HIRE_COST, STAFF_WAGES } from "./staffTerms";
 import { normalizeFavorite, normalizeFavoriteSample, observeClubFavorite } from "./clubFavorite";
 import { validSharedShot, validRefreshment, validReturningPersonality } from "../live/courseEncounters";
 import { requestedPinForHole } from "../live/pinSetup";
@@ -1117,14 +1118,13 @@ export type StaffCommand =
 export function applyStaffCommand(world: World, command: StaffCommand): { ok: boolean; world: World; reason?: string } {
   let roster = (world.staffRoster ?? []).map((item, index) => normalizeStaffCharacter(item, index, world.week));
   if (command.type === "hire") {
-    const cost = 900;
+    if (command.role === "cart_attendant" && !hasCartVacancy(world, command.courseId)) {
+      return { ok: false, world, reason: "cartFilled" };
+    }
+    const cost = STAFF_HIRE_COST;
     if (world.cash < cost) return { ok: false, world, reason: "cash" };
     const sequence = normalizeLivingClub(world.livingClub).sequence;
     const id = `staff-${world.runSeed >>> 0}-${sequence}`;
-    const wages: Record<StaffRole, number> = {
-      groundskeeper: 500, cart_attendant: 420, pro_shop: 480, marshal: 560, tournament_director: 650,
-      club_pro: 1050, food_service: 620, locker_attendant: 440, front_desk: 590, housekeeping: 560, shuttle_driver: 540,
-    };
     roster = [...roster, normalizeStaffCharacter({
       id,
       name: STAFF_NAMES[hashText(id) % STAFF_NAMES.length],
@@ -1132,7 +1132,7 @@ export function applyStaffCommand(world: World, command: StaffCommand): { ok: bo
       courseId: command.courseId,
       shiftStart: 0,
       shiftEnd: 840,
-      weeklyWage: wages[command.role],
+      weeklyWage: STAFF_WAGES[command.role],
     }, roster.length, world.week)];
     const living = normalizeLivingClub(world.livingClub);
     return { ok: true, world: { ...world, cash: world.cash - cost, staffLevel: clamp(roster.length, 0, 5), staffRoster: roster, livingClub: { ...living, sequence: living.sequence + 1 } } };

@@ -1,3 +1,6 @@
+import { economicPressureForWorld, getEffectiveBalance } from "../game/balance/experience";
+import { hasCartVacancy, STAFF_HIRE_COST, STAFF_WAGES } from "../game/livingClub/staffTerms";
+import { hasOnDutyStaff, isStaffOnDuty } from "../game/live/pace";
 import { closingEstimate, estimateDailyUpkeep } from "../game/live/closingEstimate";
 import { refreshmentNote } from "./courseEncounterNotes";
 import { useEffect, useId, useMemo, useState } from "react";
@@ -20,6 +23,31 @@ import { normalizeM51CourseMobilityState } from "../game/m51/mobility";
 import type { MobilityMode } from "../game/m51/types";
 
 const TAB_LABELS = { golfers: "live.tab.golfers", leaderboard: "live.tab.leaderboard", staff: "live.tab.staff", pace: "live.tab.pace", mobility: "live.tab.mobility" } as const;
+
+function CartStaffing({ world, courseName, status, hire }: {
+  world: World; courseName: string; status: LiveStatus; hire: () => string | null;
+}) {
+  const { t, locale } = useI18n();
+  const [failure, setFailure] = useState<string | null>(null);
+  const id = status.pace.courseId;
+  const attendant = world.staffRoster?.find(m => m.role === "cart_attendant" && (!m.courseId || m.courseId === id));
+  if (attendant) return <section className="cc-cart-staff" data-testid="cart-assignment">
+    <strong>{t("live.cart.assigned", { name: attendant.name })}</strong>
+    <span>{isStaffOnDuty(attendant, status.dayMinute) ? t("live.cart.future") : t("live.cart.offShift")}</span>
+  </section>;
+  if (!hasCartVacancy(world, id)) return null;
+  const remaining = world.cash - STAFF_HIRE_COST;
+  const overhead = getEffectiveBalance(economicPressureForWorld(world)).ops.staffCostPerLevel;
+  return <section className="cc-cart-staff" data-testid="cart-offer">
+    <strong>{t("live.cart.name")}</strong>
+    <span>{t("live.cart.terms", { course: courseName, wage: formatCurrency(STAFF_WAGES.cart_attendant, locale), overhead: formatCurrency(overhead, locale) })}</span>
+    <button type="button" disabled={remaining < 0} onClick={() => setFailure(hire())}>
+      {t("live.cart.hire", { cost: formatCurrency(STAFF_HIRE_COST, locale) })}
+    </button>
+    <span>{t(remaining < 0 ? "live.cart.short" : "live.cart.afterHire", { amount: formatCurrency(Math.abs(remaining), locale) })}</span>
+    {failure && <span role="status">{t(failure === "cash" ? "staff.command.error.cash" : "staff.command.error.cartFilled")}</span>}
+  </section>;
+}
 
 function score(value: number) { return value === 0 ? "E" : value > 0 ? `+${value}` : `${value}`; }
 
@@ -100,7 +128,7 @@ function MobilityProductEditor(props: {
   </article>;
 }
 
-export function LiveOverview(props: { course?: Course; world?: World; publicThreeHoleOperation?: boolean; onReturnPace?: () => void; cash?: number; reservedMobilityFleetUnitIds?: readonly string[]; operationsFocus?: { system: "staffing" | "pace" | "mobility"; nonce: number }; status: LiveStatus; reputation: number; staffLevel: number; staffRoster?: StaffMember[]; courses?: Array<{ id: string; name: string }>; paceVisibility: SystemControlVisibility; mobilityVisibility: SystemControlVisibility; staffingVisibility: SystemControlVisibility; onOperationsFocusHandled?: (nonce: number) => void; onAssignStaff?: (staffId: string, courseId: string) => void; onScheduleStaff?: (staffId: string, shiftStart: number, shiftEnd: number) => void; onConfigureMobility?: (buildingId: string, mode: PaidMobilityMode, policy: { enabled: boolean; price: number }) => void; onPurchaseMobility?: (buildingId: string, mode: PaidMobilityMode, quantity: number) => void; onSalvageMobility?: (buildingId: string, mode: PaidMobilityMode, quantity: number) => void; onSelectGolfer: (id: number) => void; onFocusHole?: (holeId: string) => void; onSetPacePreset?: (preset: PacePreset) => void; onUpdatePaceOperations?: (patch: CourseOperationsPatch) => void; onClose: () => void }) {
+export function LiveOverview(props: { course?: Course; world?: World; publicThreeHoleOperation?: boolean; onReturnPace?: () => void; cash?: number; reservedMobilityFleetUnitIds?: readonly string[]; operationsFocus?: { system: "staffing" | "pace" | "mobility"; nonce: number }; status: LiveStatus; reputation: number; staffLevel: number; staffRoster?: StaffMember[]; courses?: Array<{ id: string; name: string }>; paceVisibility: SystemControlVisibility; mobilityVisibility: SystemControlVisibility; staffingVisibility: SystemControlVisibility; onOperationsFocusHandled?: (nonce: number) => void; onHireCartAttendant?: () => string | null; onAssignStaff?: (staffId: string, courseId: string) => void; onScheduleStaff?: (staffId: string, shiftStart: number, shiftEnd: number) => void; onConfigureMobility?: (buildingId: string, mode: PaidMobilityMode, policy: { enabled: boolean; price: number }) => void; onPurchaseMobility?: (buildingId: string, mode: PaidMobilityMode, quantity: number) => void; onSalvageMobility?: (buildingId: string, mode: PaidMobilityMode, quantity: number) => void; onSelectGolfer: (id: number) => void; onFocusHole?: (holeId: string) => void; onSetPacePreset?: (preset: PacePreset) => void; onUpdatePaceOperations?: (patch: CourseOperationsPatch) => void; onClose: () => void }) {
   const { t } = useI18n();
   const id = useId();
   const operationsFocus = props.operationsFocus;
@@ -114,6 +142,11 @@ export function LiveOverview(props: { course?: Course; world?: World; publicThre
     ? props.status.tournament.standings.map((row) => ({ id: row.entrantId, name: row.name, scoreToPar: row.scoreToPar, thru: row.holesCompleted }))
     : [...golfers].sort((a, b) => a.scoreToPar - b.scoreToPar || b.currentHole - a.currentHole).map((row) => ({ id: String(row.id), name: row.name, scoreToPar: row.scoreToPar, thru: Math.max(0, row.currentHole) }));
   const roles = unlockedStaffRoles(props.reputation);
+  const cart = props.status.refreshments ?? [];
+  const activeCourse = props.status.pace.courseId;
+  const reviewCart = props.staffingVisibility !== "hidden" && !props.status.tournament
+    && props.status.pace.beverageMenu !== "off" && activeCourse === props.course?.activeCourseId;
+  const missing = cart.filter(stop => stop.result === "unavailable");
   const availableTabs = liveOverviewTabs({ pace: props.paceVisibility, mobility: props.mobilityVisibility });
   const activeTab = availableTabs.includes(tab) ? tab : "golfers";
   useEffect(() => {
@@ -141,13 +174,22 @@ export function LiveOverview(props: { course?: Course; world?: World; publicThre
       {t(`live.invite.${props.status.invitation.stage}`, { host: props.status.invitation.host, partner: props.status.invitation.partner })}
     </p>}
     {activeTab === "golfers" && !!props.status.refreshments?.length && <details data-testid="refreshment-log" style={{ paddingBlock: 6, fontSize: ".8rem" }}>
-      <summary>{t("live.cart.log")} · {props.status.refreshments.length}</summary>
+      <summary>{t("live.cart.log")} · {cart.length}
+        <span className="cc-cart-recent">{t("live.cart.results", {
+          served: cart.filter(stop => stop.result === "served").length, missed: missing.length,
+        })}</span>
+      </summary>
       {props.status.refreshments.map(stop => <div key={stop.id} style={{ paddingBlock: 4 }}>
         {refreshmentNote(stop)}
         {golfers.some(g => g.id === stop.guestId && g.personId === stop.personId && g.courseId === stop.courseId) &&
           <button onClick={() => props.onSelectGolfer(stop.guestId)}>{t("live.receipt.view", { guest: stop.guest })}</button>}
       </div>)}
     </details>}
+    {activeTab === "golfers" && reviewCart && props.world && props.onHireCartAttendant
+      && !hasOnDutyStaff(props.world, "cart_attendant", activeCourse, props.status.dayMinute, props.course)
+      && (hasCartVacancy(props.world, activeCourse) || props.world.staffRoster?.some(m => m.role === "cart_attendant"))
+      && missing.some(stop => stop.courseId === activeCourse)
+      && <button type="button" className="cc-review-cart" onClick={() => setTab("staff")}>{t("live.cart.review")}</button>}
     {activeTab === "golfers" && !!props.status.receipts?.length && <details data-testid="visit-history" open={historyOpen}
       onToggle={event => setHistoryOpen(event.currentTarget.open)} style={{ padding: "4px 0 8px", fontSize: ".75rem" }}>
       <summary style={{ cursor: "pointer" }}>{t("live.receipt.history")} · {props.status.receipts.length}</summary>
@@ -163,7 +205,11 @@ export function LiveOverview(props: { course?: Course; world?: World; publicThre
     </details>}
     {activeTab === "golfers" && <div style={{ display: "grid", gap: 5 }}>{golfers.length === 0 ? <small>{translateCurrent("live.noGolfers")}</small> : golfers.map((golfer) => <button key={golfer.id} onClick={() => props.onSelectGolfer(golfer.id)} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto auto", gap: 8, textAlign: "left", alignItems: "center", padding: 8, borderRadius: 8, border: "1px solid rgba(255,255,255,.12)", background: "rgba(255,255,255,.06)", color: "inherit" }}><span><b>{golfer.name}</b><br /><small style={{ opacity: .65 }}>{golfer.currentHole >= 0 ? translateCurrent("live.hole", { hole: golfer.currentHole + 1 }) : translateCurrent("live.clubhouse")}{golfer.waitingForGroup && <> · {t("live.queued")}</>}</small></span><span>{score(golfer.scoreToPar)}</span><span className="cc-live-golfer-mood">{t(golfer.mood >= .65 ? "live.mood.good" : golfer.mood < .35 ? "live.mood.poor" : "live.mood.neutral")}</span></button>)}</div>}
     {activeTab === "leaderboard" && <ol style={{ margin: 0, paddingLeft: 24 }}>{leaderboard.slice(0, 12).map((row) => <li key={row.id} style={{ padding: "5px 0" }}><span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>{row.name}</b><span>{score(row.scoreToPar)} · {row.thru} {translateCurrent("golfer.thru")}</span></span></li>)}</ol>}
-    {activeTab === "staff" && <div data-operation-system="staffing"><div style={{ padding: 9, borderRadius: 8, background: "rgba(255,255,255,.07)" }}><strong>{translateCurrent("live.staffCoverage", { active: props.staffRoster?.length ?? props.staffLevel, available: roles.length })}</strong><div style={{ fontSize: "0.75rem", opacity: .72 }}>{translateCurrent("live.staffHint")}</div>{props.staffingVisibility === "full" && <div data-testid="staff-shift-readonly" style={{ marginTop: 5, fontSize: "0.6875rem", opacity: .82 }}>{translateCurrent("live.staffShiftReadOnly")}</div>}</div>{props.staffRoster?.length ? <div style={{ display: "grid", gap: 6, marginTop: 8 }}>{props.staffRoster.map((member) => <article key={member.id} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, padding: 7, borderRadius: 7, background: "rgba(255,255,255,.06)" }}><span><b>{member.name}</b><br/><small style={{ textTransform: "capitalize", opacity: .7 }}>{member.role.replaceAll("_", " ")} · {translateCurrent("live.weeklyWage", { wage: member.weeklyWage })}</small>{props.staffingVisibility === "full" && <small data-testid={`staff-shift-${member.id}`} style={{ display: "block", marginTop: 3, opacity: .88 }}>{translateCurrent("live.staffShift", { start: formatStaffShiftMinute(member.shiftStart), end: formatStaffShiftMinute(member.shiftEnd) })}</small>}</span><select aria-label={translateCurrent("live.assignStaff", { name: member.name })} value={member.courseId ?? ""} onChange={(event) => props.onAssignStaff?.(member.id, event.target.value)} style={{ maxWidth: 120 }}>{props.courses?.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</select>{props.staffingVisibility === "full" && <StaffShiftEditor key={`${member.id}:${member.shiftStart}:${member.shiftEnd}`} member={member} onSchedule={props.onScheduleStaff} />}</article>)}</div> : <ul style={{ marginBottom: 0 }}>{roles.map((role, index) => <li key={role} style={{ opacity: index < props.staffLevel ? 1 : .55, padding: "3px 0" }}>{index < props.staffLevel ? "●" : "○"} {role} — {index < props.staffLevel ? translateCurrent("live.onDuty") : translateCurrent("live.available")}</li>)}</ul>}</div>}
+    {activeTab === "staff" && <div data-operation-system="staffing">
+      {reviewCart && props.world && props.onHireCartAttendant && <CartStaffing
+        key={activeCourse} world={props.world} status={props.status} hire={props.onHireCartAttendant}
+        courseName={props.courses?.find(c => c.id === activeCourse)?.name ?? props.course?.name ?? ""} />}
+      <div style={{ padding: 9, borderRadius: 8, background: "rgba(255,255,255,.07)" }}><strong>{translateCurrent("live.staffCoverage", { active: props.staffRoster?.length ?? props.staffLevel, available: roles.length })}</strong><div style={{ fontSize: "0.75rem", opacity: .72 }}>{translateCurrent("live.staffHint")}</div>{props.staffingVisibility === "full" && <div data-testid="staff-shift-readonly" style={{ marginTop: 5, fontSize: "0.6875rem", opacity: .82 }}>{translateCurrent("live.staffShiftReadOnly")}</div>}</div>{props.staffRoster?.length ? <div style={{ display: "grid", gap: 6, marginTop: 8 }}>{props.staffRoster.map((member) => <article key={member.id} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, padding: 7, borderRadius: 7, background: "rgba(255,255,255,.06)" }}><span><b>{member.name}</b><br/><small style={{ textTransform: "capitalize", opacity: .7 }}>{member.role.replaceAll("_", " ")} · {translateCurrent("live.weeklyWage", { wage: member.weeklyWage })}</small>{props.staffingVisibility === "full" && <small data-testid={`staff-shift-${member.id}`} style={{ display: "block", marginTop: 3, opacity: .88 }}>{translateCurrent("live.staffShift", { start: formatStaffShiftMinute(member.shiftStart), end: formatStaffShiftMinute(member.shiftEnd) })}</small>}</span><select aria-label={translateCurrent("live.assignStaff", { name: member.name })} value={member.courseId ?? ""} onChange={(event) => props.onAssignStaff?.(member.id, event.target.value)} style={{ maxWidth: 120 }}>{props.courses?.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</select>{props.staffingVisibility === "full" && <StaffShiftEditor key={`${member.id}:${member.shiftStart}:${member.shiftEnd}`} member={member} onSchedule={props.onScheduleStaff} />}</article>)}</div> : <ul style={{ marginBottom: 0 }}>{roles.map((role, index) => <li key={role} style={{ opacity: index < props.staffLevel ? 1 : .55, padding: "3px 0" }}>{index < props.staffLevel ? "●" : "○"} {role} — {index < props.staffLevel ? translateCurrent("live.onDuty") : translateCurrent("live.available")}</li>)}</ul>}</div>}
     {activeTab === "pace" && <div data-testid={props.paceVisibility === "full" ? "pace-operations" : "pace-summary-surface"} style={{ display: "grid", gap: 9 }}>
       <section data-testid="pace-summary" style={{ padding: 9, borderRadius: 8, background: "rgba(255,255,255,.07)", display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 5, fontSize: "0.75rem" }}>
         <span>{translateCurrent("live.pace.currentPolicy")}</span><b style={{ textTransform: "capitalize" }}>{t(`live.pace.preset.${props.status.pace.preset}`)}</b>

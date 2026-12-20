@@ -51,3 +51,26 @@
 .cc-closing-estimate dd { margin: 0; font-size: .9375rem; font-weight: 750; }
 .cc-closing-estimate details { margin-top: .5rem; border-top: 1px solid #ffffff30; padding-top: .375rem; }
 .cc-closing-estimate summary { cursor: pointer; }
+
+.cc-cart-recent { display: block; margin: .18rem 0 0 .9rem; color: #d5e2d5; font-size: .75rem; }
+.cc-cart-staff {
+  display: grid;
+  gap: .375rem;
+  margin-bottom: .625rem;
+  padding: .625rem .75rem;
+  border-radius: .5rem;
+  background: #243429;
+  font-size: .8125rem;
+}
+.cc-live-overview-accessible .cc-review-cart,
+.cc-cart-staff button {
+  color: #14281c;
+  background: #f1e3b6;
+  border: 1px solid #d7b874;
+  border-radius: .42rem;
+  padding: .42rem .625rem;
+  cursor: pointer;
+  font-weight: 650;
+}
+.cc-review-cart { margin: 0 0 .625rem; }
+.cc-cart-staff button:disabled { opacity: .65; cursor: default; }

@@ -1,3 +1,4 @@
+import { hasCartVacancy } from "../game/livingClub/staffTerms";
 import { PublicShotKeepsake } from "./PublicShotKeepsake";
 import type { PublicShot } from "../game/retention/publicShot";
 import { refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
@@ -117,6 +118,7 @@ export function LivingClubPanel(props: {
   const tabLabels = tabs.map(item => item === "visits" ? t("opening.keepsake.book") + (newFavorite ? " · 1" : "") : t(`livingClub.tab.${item}`) + (item === "stories" && unresolved.length ? ` · ${formatNumber(unresolved.length, locale)}` : ""));
   const [tab, setTab] = useState<Tab>(props.openRecordBook && props.publicShot ? "visits" : unresolved.length ? "stories" : newFavorite ? "visits" : "people");
   const [selectedId, setSelectedId] = useState(living.regulars[0]?.id ?? "");
+  const [hireRole, setHireRole] = useState<StaffRole>("groundskeeper");
   const [staffMessage, setStaffMessage] = useState("");
   const [keptVisit, setKeptVisit] = useState(loadOpeningKeepsake);
   const [keepsakeRemovalFailed, setKeepsakeRemovalFailed] = useState(false);
@@ -131,6 +133,9 @@ export function LivingClubPanel(props: {
     const favorite = props.profile.favoritePersonIds.includes(id);
     props.onProfile({ ...props.profile, favoritePersonIds: favorite ? props.profile.favoritePersonIds.filter((item) => item !== id) : [...props.profile.favoritePersonIds, id].slice(-100) });
   };
+  const hireRoles: StaffRole[] = ["groundskeeper", "marshal", "club_pro", "food_service"];
+  const cartOpen = hasCartVacancy(props.world, props.course.activeCourseId);
+  if (cartOpen || hireRole === "cart_attendant") hireRoles.push("cart_attendant");
   const run = (command: StaffCommand) => {
     const reason = props.onStaffCommand(command);
     setStaffMessage(reason ? t(`staff.command.error.${reason}` as MessageKey) : t("staff.command.done"));
@@ -201,8 +206,8 @@ export function LivingClubPanel(props: {
 
         {tab === "staff" && <div>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginBottom: 10 }}>
-            <label>{t("staff.hire")}<select id="staff-hire-role" defaultValue="groundskeeper">{(["groundskeeper", "marshal", "club_pro", "food_service"] as StaffRole[]).map((role) => <option key={role} value={role}>{t(`livingClub.staffRole.${role}` as MessageKey)}</option>)}</select></label>
-            <button onClick={() => run({ type: "hire", role: (document.getElementById("staff-hire-role") as HTMLSelectElement)?.value as StaffRole, courseId: props.course.activeCourseId })}>{t("staff.hireCost")}</button>
+            <label>{t("staff.hire")}<select id="staff-hire-role" value={hireRole} onChange={event => setHireRole(event.target.value as StaffRole)}>{hireRoles.map((role) => <option disabled={role === "cart_attendant" && !cartOpen} key={role} value={role}>{t(`livingClub.staffRole.${role}` as MessageKey)}</option>)}</select></label>
+            <button disabled={hireRole === "cart_attendant" && !cartOpen} onClick={() => run({ type: "hire", role: hireRole, courseId: props.course.activeCourseId })}>{t("staff.hireCost")}</button>
             {staffMessage && <span role="status">{staffMessage}</span>}
           </div>
           <div className="cc-living-club__staff">{staff.map((member) => <article key={member.id} data-testid={`staff-${member.id}`} style={{ background: "#fffdf6", border: "1px solid #b9aa91", borderRadius: 12, padding: 12 }}>
