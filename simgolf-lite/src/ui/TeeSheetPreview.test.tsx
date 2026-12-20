@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { createSystemControlState } from "../game/experience/systemControl";
+import { emptyPaceDayMetrics } from "../game/live/pace";
+import { recordPaceDay } from "../game/live/paceHistory";
 import { previewNextSheet } from "../game/live/teeSheetPreview";
 import { greenFeePolicy } from "../game/seasons/seasons";
 import { activeCourseLayout, updateLayout } from "../game/models/courseLayouts";
@@ -11,6 +13,28 @@ import { translate } from "../i18n/core";
 import { TeeSheetPreview } from "./TeeSheetPreview";
 
 describe("the public tee sheet in Pace", () => {
+  it("separates the last settled course result from any next-opening estimate", () => {
+    const course = releaseBalanceProperty("parkland", 9);
+    const id = activeCourseLayout(course).id;
+    const world = { ...DEFAULT_WORLD, experienceProfile: "relaxed" as const, systemControl: createSystemControlState("relaxed") };
+    const pace = emptyPaceDayMetrics([id, "other"]);
+    const render = () => renderToStaticMarkup(
+      <I18nContext.Provider value={{ locale: "en", setLocale() {}, t: (key, params) => translate("en", key, params) }}>
+        <TeeSheetPreview course={course} world={recordPaceDay(world, course, 1, pace)} dayIndex={2}
+          publicThreeHoleOperation={false} full={false} />
+      </I18nContext.Provider>,
+    );
+    pace.perCourse.other.roundsCompleted = 51;
+    expect(render()).not.toContain("Last close");
+    Object.assign(pace.perCourse[id], { roundsCompleted: 31, roundsIncomplete: 5,
+      compensationCost: 122, totalWaitMinutes: 4904 });
+    const result = render();
+    expect(result).toContain("day 2 · 31/36 finished");
+    expect(result).toContain("136.2 min average wait · $122.00 compensation");
+    expect(result).not.toContain("51/51");
+    expect(result.indexOf("Last close")).toBeLessThan(result.indexOf("Next opening"));
+  });
+
   it.each([9, 18] as const)("withholds an unreliable finish on a crowded fixed %i and restores the adaptive estimate", holes => {
     const course = releaseBalanceProperty("parkland", holes);
     const layout = activeCourseLayout(course);

@@ -8,6 +8,8 @@ export const pacePreviewEn = {
   "sheet.sharing": "Small parties can share a start.",
   "sheet.fixedParties": "Each party starts separately.",
   "sheet.uncertainFinish": "Last start {last} · Finish uncertain.",
+  "sheet.settled": "Last close · Week {week}, day {day} · {finished}/{played} finished",
+  "sheet.outcome": "{wait} min average wait · {cost} compensation",
   "sheet.title": "Next opening · Tee sheet estimate",
   "sheet.automatic": "Automatic Pace",
   "sheet.manual": "Manual Pace",
