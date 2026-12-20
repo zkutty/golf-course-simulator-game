@@ -24,7 +24,7 @@ it("checks a softer chip across a flat corner without changing the physical lie"
   const from = { x: 85.054946, y: 58.98414 };
   const hole = course.holes[0];
   const args = { course, snapshot, capabilities, personality, from, hole: { ...hole, tee: from },
-    holeId: hole.id, shotNumber: 3, lie: "rough" as const };
+    holeId: "hole-7", shotNumber: 3, lie: "rough" as const };
   const selected = followUpIntent(args);
   expect(selected.club).toBe("Chip");
   expect(selected.flightProfile).toBe("high");
