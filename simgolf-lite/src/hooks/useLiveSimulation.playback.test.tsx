@@ -230,6 +230,16 @@ function queuedGuests() {
   return day;
 }
 
+it.each([true, false])("saves Follow %s independently of selection while waiting", followSelected => {
+  const day = queuedGuests();
+  const selectedGolferId = day.golfers[1].id;
+  const save = snapshotLiveSimulation({ state: day, speed: "paused", pendingCash: 0, selectedGolferId });
+  const { clock } = mount(save, { followSelected });
+  expect(clock.getSnapshot()).toMatchObject({ selectedGolferId, followSelected });
+  clock.selectGolfer(null);
+  expect(clock.getSnapshot()?.followSelected).toBeUndefined();
+});
+
 it("checks a queue jump against live play and forgets the return link on an unrelated selection or reload", () => {
   const day = queuedGuests();
   const [front, visitor] = day.golfers;

@@ -3349,8 +3349,9 @@ export default function App() {
     const restored = gameSession.restore(loaded);
     live.restoreSnapshot(loaded.live, restored.world.week);
     beforeWatchSpeed.current = null;
-    setFirstWatch(loaded.live?.focusedShot ? "dismissed" : "offer");
-    setFollowSelected(Boolean(loaded.live?.focusedShot));
+    const resumeFollow = loaded.live?.followSelected ?? Boolean(loaded.live?.focusedShot);
+    setFirstWatch(resumeFollow ? "dismissed" : "offer");
+    setFollowSelected(resumeFollow);
     const loadedHistory = loaded.history ?? [];
     historyRef.current = loadedHistory;
     setHistory(loadedHistory);

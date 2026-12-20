@@ -1350,12 +1350,13 @@ export function normalizeLoadedSaveResult(input: unknown): SaveLoadResult {
       }
       const snapshot = translatedLive as LiveSimulationSnapshotV1;
       const liveExperience = normalizeExperienceAxes(snapshot.state);
-      const { focusedShot: _unvalidatedFocus, ...baseSnapshot } = snapshot;
+      const { focusedShot: _unvalidatedFocus, followSelected: _unvalidatedFollow, ...baseSnapshot } = snapshot;
       const { difficulty: _legacyLiveDifficulty, ...liveState } = snapshot.state;
       void _legacyLiveDifficulty;
       live = {
         ...baseSnapshot,
         ...(restored.focusedShot && { focusedShot: restored.focusedShot }),
+        ...(restored.followSelected != null && { followSelected: restored.followSelected }),
         ...(trainingTime && { trainingTime }),
         state: {
           ...liveState,

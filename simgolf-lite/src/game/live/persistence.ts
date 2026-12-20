@@ -39,6 +39,8 @@ export interface LiveSimulationSnapshotV1 {
   pendingCash: number;
   speed: SpeedName;
   selectedGolferId: number | null;
+  /** Older saves only imply Follow during a watched shot. */
+  followSelected?: boolean;
   clockRemainderMinutes?: number;
   weekLedger?: LiveWeekLedger;
   trainingTime?: TrainingTimeRemainder;
@@ -51,6 +53,7 @@ export interface RestoredLiveSimulation {
   pendingCash: number;
   speed: SpeedName;
   selectedGolferId: number | null;
+  followSelected?: boolean;
   clockRemainderMinutes: number;
   weekLedger: LiveWeekLedger;
   trainingTime?: TrainingTimeRemainder;
@@ -364,6 +367,7 @@ export function snapshotLiveSimulation(args: {
   pendingCash: number;
   speed: SpeedName;
   selectedGolferId: number | null;
+  followSelected?: boolean;
   clockRemainderMinutes?: number;
   weekLedger?: LiveWeekLedger;
   trainingTime?: TrainingTimeRemainder;
@@ -378,6 +382,7 @@ export function snapshotLiveSimulation(args: {
     pendingCash: args.pendingCash,
     speed: args.speed,
     selectedGolferId: args.selectedGolferId,
+    ...(args.selectedGolferId != null && args.followSelected != null && { followSelected: args.followSelected }),
     clockRemainderMinutes: Math.max(0, args.clockRemainderMinutes ?? 0),
     weekLedger: args.weekLedger ?? createWeekLedger(1),
     ...(args.trainingTime && { trainingTime: { ...args.trainingTime } }),
@@ -533,6 +538,9 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
   const focus = restoreFocusedShot(input.focusedShot, restoredState);
   return {
     state: restoredState,
+    ...(input.version === 6 && typeof input.followSelected === "boolean"
+      && restoredState.golfers.some(g => g.id === input.selectedGolferId)
+      && { followSelected: input.followSelected }),
     ...(focus && focus.golferId === input.selectedGolferId && { focusedShot: snapshotFocusedShot(focus) }),
     ...(weekReportPending && { weekReportPending }),
     pendingCash: input.pendingCash,

@@ -1032,6 +1032,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       pendingCash: pendingCashRef.current,
       speed: speedRef.current,
       selectedGolferId: selectedIdRef.current,
+      followSelected: settingsRef.current.followSelected,
       focusedShot: focusRef.current ? snapshotFocusedShot(focusRef.current) : undefined,
       clockRemainderMinutes: clockRemainderRef.current,
       weekLedger: weekLedgerRef.current,
