@@ -1320,9 +1320,9 @@ function physicalShortGreenChip(args: {
     // Keep the nominal plan when only one edge sample favors the adjustment.
     return incumbentSamples !== undefined && (best.value?.greenSamples ?? 0) < incumbentSamples + 2 ? null : best.value;
   };
-  const low = search("low", "chip");
-  if (!checkFringe && !close && low?.onGreen && Math.floor(args.from.x) !== Math.floor(center.x) && Math.floor(args.from.y) !== Math.floor(center.y)
-    && hasFlatChipCorridor(args.snapshot, args.from, center, args.lie)) {
+  let low = search("low", "chip");
+  const acrossCorner = !checkFringe && !close && Math.floor(args.from.x) !== pinX && Math.floor(args.from.y) !== pinY;
+  if (acrossCorner && low?.onGreen && hasFlatChipCorridor(args.snapshot, args.from, center, args.lie)) {
     const spread = landingSpread(low.dispersionTiles);
     if (spread) {
       const line = unit(args.from, low.target);
@@ -1330,7 +1330,7 @@ function physicalShortGreenChip(args: {
       const cornerY = center.y - Math.sign(direction.y) * .5 - low.target.y;
       const cornerOffset = Math.hypot((cornerX * line.x + cornerY * line.y) / spread.along,
         (-cornerX * line.y + cornerY * line.x) / spread.across);
-      if (cornerOffset <= 1) return search("low", "chip", low.target) ?? low;
+      if (cornerOffset <= 1) low = search("low", "chip", low.target) ?? low;
     }
   }
   // Inside twenty yards, deep rough can hold the nominal line while its
@@ -1339,9 +1339,10 @@ function physicalShortGreenChip(args: {
     && distance(args.from, args.pin) * args.snapshot.yardsPerTile <= 20
     && low?.greenSamples !== 9;
   if (!low) return null;
-  // Longer bumps must hold their landing spread as well as the nominal line.
-  // Otherwise compare the softer flight before accepting a repeat chip.
-  const reliableBump = checkFringe ? low.greenSamples >= 8 : close ? low.cost <= .08
+  // A short bump diagonally across a corner can roll through the green
+  // even on flat ground. Compare loft if at least two probes miss.
+  const cornerBump = acrossCorner && args.lie === "rough" && yards <= 20;
+  const reliableBump = checkFringe || cornerBump ? low.greenSamples >= 8 : close ? low.cost <= .08
     : yards > 20 && (args.lie === "rough" || args.lie === "fairway")
       ? low.greenSamples >= 8 : !dispersedShortRecovery;
   if (low.onGreen && reliableBump) return low;
