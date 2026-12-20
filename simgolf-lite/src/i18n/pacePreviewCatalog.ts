@@ -25,7 +25,7 @@ export const pacePreviewEn = {
   "sheet.restore": "Preview adaptive spacing",
   "sheet.returnControl": "Applying this returns Pace to automatic for all courses. Other saved manual intervals stay fixed.",
   "sheet.apply": "Apply spacing",
-  "sheet.preset": "On short courses with automatic Pace in Relaxed play, Balanced and Relaxed use this interval as a minimum. Group size and daylight can widen the gaps.",
+  "sheet.preset": "With automatic Pace in Relaxed play, Balanced and Relaxed use this interval as a minimum. Group size and daylight can widen the gaps.",
   "pacePreview.preset": "Preset",
   "pacePreview.choose": "Preview a pace preset",
   "pacePreview.title": "Preview {preset}",

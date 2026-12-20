@@ -26,20 +26,46 @@ The longer test uses a different starter on wooded Parkland seed 995463. It star
 | Fairway width from hole 4 | Cash at 3 | Cash at 9 | Income needed before the back nine | Cash at 18 |
 | --- | ---: | ---: | --- | ---: |
 | Three tiles | $5,790.96 | $4,200.39 | None | $1,696.93 |
-| Five tiles | $5,790.96 | $3,401.99 | One day, 36 starts, $707.86 profit | $331.39 |
+| Five tiles | $5,790.96 | $3,401.99 | One day, 36 starts, $1,097.86 profit | $721.39 |
 
 The wide route met the daily objective and retained it on reload. The day ran headlessly through the live simulation and settlement, equivalent to 40 minutes at 1×. The test measures waiting for operating income. Time spent designing, reviewing the close or adding optional facilities is excluded. Run `npx vitest run src/game/balance/clubPricing.test.ts` to repeat both routes, check the three themes on seed 995463, and exercise refunds, permits, original prices and save compatibility.
 
-### Does a $50 snack permit pay for itself?
+## Relaxed public openings and closing estimates
 
-[Four operating weeks](club-price-weeks.json) compare each fresh nine with and without a level-one stand at (100, 58) near the second green. Each week served 244 paid starts and collected $15,028 in green fees. The stand had no grading costs and charged $9. Both tests kept automatic operations in control.
+Automatic Pace now spaces new bookings on full nines and eighteens as it already did on starter courses. It keeps the same first tee time, parties, minimum gaps, planned capacity and rate per golfer. Larger groups get more clearance. Additional spacing compresses near the last tee time, reserving 21 in-game minutes per hole for the final party. The estimate uses the previous routing's duration only when the number of holes still matches. Contracted tournaments, legacy partial routes, manual intervals and active bookings retain their schedules. This applies to automatic Relaxed play independently of the price selection.
+
+[The 76 simulated days](relaxed-tee-sheets.json) used Stone Meadows seed 995463. The fixed controls used the original interval and the same guest and green-fee settings. Each nine-hole row covers seven days with 244 starts and $15,028 in green fees. The 18-hole comparison covers three days with 140 starts and $8,740 in fees. Completion counts use the course's scored rounds. A guest who leaves early counts as a start only. Wait is total in-game minutes spent queuing per starter over their round.
+
+| Route | Finished, fixed → adaptive | Average wait, fixed → adaptive | Pace compensation, fixed → adaptive | Operating profit, fixed → adaptive |
+| --- | ---: | ---: | ---: | ---: |
+| Standard nine | 166 → 239 | 111 → 9 | $1,929 → $124 | $4,918 → $6,723 |
+| Standard nine with stand | 163 → 240 | 112 → 11 | $2,000 → $99 | $5,305 → $7,311 |
+| Wide nine | 161 → 239 | 110 → 9 | $2,051 → $124 | $4,789 → $6,717 |
+| Wide nine with stand | 149 → 238 | 111 → 10 | $2,350 → $146 | $4,942 → $7,309 |
+| Standard eighteen | 98 → 116 | 163 → 68 | $1,052 → $597 | $3,315 → $3,771 |
+
+No marshal pickups occurred. Congestion withdrawals accounted for the lost rounds on these finish-started sheets. Tee time spacing also changes when money comes in. On the first standard morning, 12 of 36 starters had paid by minute 10, down from all 36 under fixed spacing. All nine-hole days finished in 40 minutes. On the eighteen, a 24-minute reserve per hole yielded 104 completions over the same three days. The 21-minute setting yielded 116. Both reserves and the original schedule finished at about 40, 40.8 and 41.6 minutes at 1×. The eighteen still lost 24 rounds. Investigate which holes accumulate the longest queues before altering withdrawal rules.
+
+### Shop income with automatic spacing
+
+At the same site near the second green, the $50 stand recovered the permit by the second close on the standard nine and the first close on the wide nine. After paying the permit, the seven-day advantage over operating without a stand was $537 and $543 respectively. On the standard nine, a separate pair of weeks started both clubs at the 45 reputation unlock. A $125 pro shop at (105, 65) added $183 in first-day operating profit and $1,419 after the permit over the week. This measures performance once eligible. It does not measure how long it takes to earn the unlock.
+
+### Reading the live estimate
+
+Open **Live overview → Golfers** on a public day. Collected cash includes actual fees and sales. The remaining booking line uses scheduled public starts with a saved quote inside the tee window. Estimated profit adds those fees to collections and subtracts estimated closing costs. The display never banks a sale. Property upkeep, known parking overflow, tax, operating costs, and pace charges to date use the settlement rules. Future service sales, extra visitors, claims, new pace charges and automatic care decisions can change the close. Hosted events have separate contracts and omit this estimate.
+
+Across the 28 adaptive nine-hole days, mean absolute error in daily profit was $34.56 at minute 10, $9.96 at minute 30 and $6.53 immediately before settlement. Those rows use the uninterrupted 1× clock. Null estimates in the eighteen-hole comparison were not recorded. All settlements reconciled with banked receipts. The new estimates and original schedules are covered in `closingEstimate.test.ts` and `openingOperations.test.ts`. The browser check in `zk1725-closing-estimate.e2e.ts` verifies the numbers and cash balance on desktop and phone.
+
+### Original fixed-interval snack stand study
+
+[Four operating weeks](club-price-weeks.json) compare each fresh nine with and without a level-one stand at (100, 58) near the second green. Each week served 244 paid starts and collected $15,028 in green fees. The stand had no grading costs and charged $9. These runs predate automatic spacing on published nines.
 
 | Layout | First day change in operating profit | First close covering $50 | Weekly snack sales | Extra cash after paying the permit |
 | --- | ---: | --- | ---: | ---: |
 | Three tiles | +$71.83 | Day 1 | $630 | +$336.72 |
 | Five tiles | −$31.98 | Day 2 | $621 | +$102.58 |
 
-On the wide course the stand generated $99 in first-day sales, but pace compensation rose from $416 to $520. Both stands paid for themselves within two closes. One-day payback depends on the site and traffic. Check how service stops affect congestion and forced pickups before lowering prices again. These figures cover one site and seed. The pro shop payback figures below remain estimates.
+On the wide course the stand generated $99 in first-day sales, but pace compensation rose from $416 to $520. Both stands paid for themselves within two closes. One-day payback depends on the site and traffic. The follow-up above measured service stops and congestion on this same site.
 
 ### Rollback
 

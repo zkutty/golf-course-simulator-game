@@ -5,6 +5,7 @@ import type { M51LiveMobilityState, MobilityMode, MobilityProductSettlement } fr
 export type MobilityReportEvidence = "observed" | "predicted" | "unavailable";
 
 export interface MobilityOperationsReport {
+  estateOperatingCost?: number;
   days: 1 | 7 | 28;
   label: string;
   sparse: boolean;
@@ -54,7 +55,8 @@ function buildReport(args: {
     const day = absolute(ledger.week, ledger.dayIndex);
     return day >= first && day <= last;
   });
-  const currentProducts = args.days === 1 && live ? productsFor(m51MobilityAggregateSummary(live).products, courseId) : [] as MobilityProductSettlement[];
+  const today = args.days === 1 && live ? m51MobilityAggregateSummary(live) : undefined;
+  const currentProducts = today ? productsFor(today.products, courseId) : [];
   const products = args.days === 1 && live ? currentProducts : productsFor(historical.flatMap((ledger) => ledger.products), courseId);
   const observations = [
     ...(args.world.m51?.history.observedEvidence ?? []).filter((row) => row.courseId === courseId && absolute(row.settledAtWeek, row.settledAtDay) >= first && absolute(row.settledAtWeek, row.settledAtDay) <= last),
@@ -87,6 +89,7 @@ function buildReport(args: {
     : completedRentals / Math.max(1, completedRentals + stockouts);
   const demand = { stockout: stockoutDemand, lowDemand, unaffordable, evidence: args.days === 1 && live ? "predicted" as const : "unavailable" as const };
   const base = {
+    estateOperatingCost: today?.operatingCosts,
     days: args.days, label: reportLabel(args.days, args.days === 1 && live ? 1 : historical.length), sparse: (args.days === 1 && live ? 1 : historical.length) < args.days,
     evidence: observations.length ? "observed" as const : "mixed" as const, modeMix: mix,
     fleet: { owned, available, inUse, peakUtilization: Math.min(1, peakUtilization) }, completedRentals, stockouts,

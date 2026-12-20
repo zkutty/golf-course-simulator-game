@@ -61,7 +61,9 @@ export function starterSheetPolicy(course: Course, world: World) {
   const policy = resolveSystemControlPolicy(world);
   const operations = courseOperations(course, layout.id);
   const defaults = PACE_PRESETS[operations.preset];
-  const eligible = policy.profile === "relaxed" && !layout.legacyPartial && built >= 3 && built < 9;
+  const fullRoute = (built === 9 || built === 18) && layout.publishedHoleIds.length === built;
+  const eligible = policy.profile === "relaxed" && !layout.legacyPartial
+    && built >= 3 && (built < 9 || fullRoute);
   const automated = policy.systems.some(system => system.id === "pace" && system.mode === "automated");
   const presetSheet = operations.preset !== "brisk"
     && operations.teeIntervalMinutes === defaults.teeIntervalMinutes
@@ -80,7 +82,11 @@ export function starterSheetPolicy(course: Course, world: World) {
   // the observed starter-route floor and extend it for slower bottlenecks.
   const clearance = Math.min(45, Math.max(33, ...clearances));
   const measured = clearances.length ? Math.max(0, ...clearances) : undefined;
-  return { adaptive, eligible, automated, clearance, measured, previous, built, operations };
+  // Allow 21 game minutes per hole for the final party on a full route.
+  // Using queued durations here would compress the next day's sheet again.
+  // See the 18-hole daylight trials in docs/RELAXED_ECONOMY.md.
+  const finishReserve = fullRoute ? built * 21 : 0;
+  return { adaptive, eligible, automated, clearance, measured, previous, built, operations, finishReserve };
 }
 
 /**
@@ -91,7 +97,7 @@ export function starterSheetPolicy(course: Course, world: World) {
  */
 export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: World): Arrival[] {
   if (world.experienceProfile !== "relaxed" || arrivals.length < 2) return arrivals;
-  const { adaptive, clearance, operations: ops } = starterSheetPolicy(course, world);
+  const { adaptive, clearance, operations: ops, finishReserve } = starterSheetPolicy(course, world);
   if (!adaptive) return arrivals;
   const groups = new Map<string, Arrival[]>();
   for (const guest of arrivals) {
@@ -103,7 +109,7 @@ export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: Wo
   if (groups.size < 2) return arrivals;
   const bookings = [...groups.values()];
   // Reserve one minute for the fixed-step clock crossing the inclusive cutoff.
-  const last = Math.min(ops.lastTeeMinute, LIVE.day.lastArrivalMinute) - 1;
+  const last = Math.min(ops.lastTeeMinute, LIVE.day.lastArrivalMinute, LIVE.day.closeMinute - finishReserve) - 1;
   const slack = last - bookings[bookings.length - 1][0].atMinute;
   if (slack <= 0) return arrivals;
   // Staged larger parties need more time, but all groups share walking and

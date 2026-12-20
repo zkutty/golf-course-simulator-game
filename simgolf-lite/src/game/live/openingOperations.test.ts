@@ -70,7 +70,7 @@ describe("automated starter tee sheet", () => {
     expect(sheet({ ...relaxed, teeIntervalMinutes: 15, starterSpacing: "adaptive" })).not.toBe(initial);
   });
 
-  it("keeps manual controls, other profiles, long courses and single groups intact", () => {
+  it("keeps manual controls, other profiles, legacy partial routes and single groups intact", () => {
     const { course, world } = opening();
     const initial = planDay(course, world, 995458);
     const single = initial.filter(a => a.groupId === initial[0].groupId);
@@ -82,7 +82,10 @@ describe("automated starter tee sheet", () => {
     const adjusted = { ...course, layouts: [{ ...course.layouts[0], operations: PACE_PRESETS.brisk }] };
     expect(spaceStarterSheet(initial, adjusted, world)).toBe(initial);
     const full = { ...course, holes: course.holes.map(h => ({ ...h, tee: course.holes[0].tee, green: course.holes[0].green })) };
-    expect(spaceStarterSheet(initial, full, world)).toBe(initial);
+    const legacy = { ...full, layouts: [{ ...full.layouts[0], legacyPartial: true }] };
+    expect(spaceStarterSheet(initial, legacy, world)).toBe(initial);
+    expect(spaceStarterSheet(initial, full, world).at(-1)!.atMinute).toBeGreaterThan(initial.at(-1)!.atMinute);
+    expect(spaceStarterSheet(initial, full, { ...world, systemControl: controls })).toBe(initial);
   });
 
   it("reaches the same paid starts and retained bookings at 1× and 2× with a mid-session reload", () => {
@@ -138,14 +141,20 @@ describe("booking previews", () => {
     expect(controls.overrides.pace).toBe("manual");
   });
 
-  it("excludes tournament fields and leaves a full route on its own schedule", () => {
+  it("spaces full public routes and excludes contracted tournament fields", () => {
     const course = createTournamentStandardsCourse();
     const world = { ...opening().world, reputation: 80, cash: 100_000 };
     const booking = createTournamentEvent({ course, world, tier: "local", currentDay: 0, daysAhead: 1 });
     if (!booking.ok) throw new Error(booking.reason);
-    expect(previewTeeSheet(course, world, 1, true).eligible).toBe(false);
+    const preview = previewTeeSheet(course, world, 1, true);
+    const day = createLiveState(course, world, 1);
+    expect(preview).toMatchObject({ eligible: true, adaptive: true });
+    expect(preview.starts).toEqual(day.groups!.map(g => g.bookedAt));
+    expect(preview.starts.length).toBeGreaterThan(1);
+    expect(preview.last!).toBeLessThanOrEqual(LIVE.day.closeMinute - course.holes.length * 21);
+    expect(previewTeeSheet(course, world, 1, true, 10).starts.slice(0, 2)).toEqual([20, 30]);
     const scheduled = scheduleTournament(world, booking.event);
-    expect(previewNextSheet(course, scheduled, 0, true)).toMatchObject({ tournament: true, starts: [], backlog: false });
+    expect(previewNextSheet(course, scheduled, 0, true)).toMatchObject({ tournament: true, starts: [], adaptive: false, eligible: false, backlog: false });
   }, 20_000);
 
   it("does not promise public starts on closed or ineligible courses", () => {

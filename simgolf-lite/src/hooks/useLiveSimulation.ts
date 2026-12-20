@@ -1,3 +1,4 @@
+import { publicBookings } from "../game/live/publicBookings";
 import { EditPlanner } from "../game/live/editPlanner";
 import { ArrivalPlanner } from "../game/live/arrivalPlanner";
 import { affectedItineraries } from "../game/live/objectEdits";
@@ -124,6 +125,7 @@ export interface LiveStatus {
   invitation?: ReturnType<typeof invitationStatus>;
   refreshments?: LiveState["refreshments"];
   receiptWeek?: number;
+  bookings?: ReturnType<typeof publicBookings>;
   greenFeesToday: number;
   concessionsToday: number;
   arrivalsRemaining: number;
@@ -297,6 +299,7 @@ function receiptStatus(live: LiveState, week: number) {
   return {
     firstPublicTee: first || waiting ? { golferId: first?.id ?? null } : undefined,
     invitation: invitationStatus(live),
+    bookings: publicBookings(live),
     paidStartsToday: live.paidStarts,
     completedToday: Object.values(live.perCourse ?? {}).reduce((sum, stats) => sum + stats.roundsFinished, 0),
     receipts: live.receipts,
@@ -715,6 +718,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       onCourse: 0,
       roundsToday: 0,
       ...receiptStatus(next, preparedNext.world.week),
+      mobility: buildMobilityOperationsReports({ course: nextCourse, world: preparedNext.world, live: next.m51, week: preparedNext.world.week, dayIndex: next.dayIndex }),
       greenFeesToday: 0,
       concessionsToday: 0,
       refreshments: undefined,

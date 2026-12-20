@@ -1,5 +1,6 @@
+import { closingEstimate, estimateDailyUpkeep } from "../game/live/closingEstimate";
 import { refreshmentNote } from "./courseEncounterNotes";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { GameTabs } from "./gameui/GameTabs";
 import { IconUi } from "../assets/icons/IconUi";
 import { useI18n } from "../i18n/useI18n";
@@ -21,6 +22,23 @@ import type { MobilityMode } from "../game/m51/types";
 const TAB_LABELS = { golfers: "live.tab.golfers", leaderboard: "live.tab.leaderboard", staff: "live.tab.staff", pace: "live.tab.pace", mobility: "live.tab.mobility" } as const;
 
 function score(value: number) { return value === 0 ? "E" : value > 0 ? `+${value}` : `${value}`; }
+
+function ClosingEstimate({ course, world, status }: { course: Course; world: World; status: LiveStatus }) {
+  const { t, locale } = useI18n();
+  const upkeep = useMemo(() => estimateDailyUpkeep(course, world, status.dayIndex), [course, world, status.dayIndex]);
+  if (!status.bookings) return null;
+  const estimate = closingEstimate(world, upkeep, status.bookings,
+    status.greenFeesToday + status.concessionsToday, status.roundsToday, status.mobility.current.estateOperatingCost ?? 0);
+  return <section className="cc-closing-estimate" data-testid="closing-estimate">
+    <dl>
+      <div><dt>{t("close.received")}</dt><dd>{formatCurrency(estimate.receipts, locale)}</dd></div>
+      <div><dt>{t("close.booked")}</dt><dd>{formatCurrency(estimate.bookedFees, locale)}</dd></div>
+      <div><dt>{t("close.due")}</dt><dd>{formatCurrency(estimate.costs, locale)}</dd></div>
+      <div><dt>{t("close.net")}</dt><dd style={{color: estimate.net < 0 ? "#ffb497" : "#bcf5c6"}}>{formatCurrency(estimate.net, locale)}</dd></div>
+    </dl>
+    <details><summary>{t("close.method")}</summary>{t("close.help")}</details>
+  </section>;
+}
 
 function StaffShiftEditor(props: { member: StaffMember; onSchedule?: (staffId: string, shiftStart: number, shiftEnd: number) => void }) {
   const [start, setStart] = useState(() => staffShiftInputValue(props.member.shiftStart));
@@ -116,6 +134,9 @@ export function LiveOverview(props: { course?: Course; world?: World; publicThre
       <GameTabs id={`${id}-tabs`} panelId={`${id}-panel`} tabs={availableTabs.map(name => t(TAB_LABELS[name]))} activeTab={t(TAB_LABELS[activeTab])} onTabChange={label => { const next = availableTabs.find(name => t(TAB_LABELS[name]) === label); if (next) setTab(next); }} />
     </nav>
     <div id={`${id}-panel`} className="cc-live-overview-body" role="tabpanel" tabIndex={0} aria-labelledby={`${id}-tabs-tab-${availableTabs.indexOf(activeTab)}`}>
+    {activeTab === "golfers" && props.course && props.world && props.status.bookings && !props.status.tournament
+      && !props.status.unopened && (props.status.roundsToday > 0 || props.status.bookings.bookedStarts > 0)
+      && <ClosingEstimate course={props.course} world={props.world} status={props.status} />}
     {activeTab === "golfers" && props.status.invitation && <p data-testid="playing-invitation">
       {t(`live.invite.${props.status.invitation.stage}`, { host: props.status.invitation.host, partner: props.status.invitation.partner })}
     </p>}

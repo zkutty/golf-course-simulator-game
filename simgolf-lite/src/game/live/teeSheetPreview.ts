@@ -24,19 +24,22 @@ export function previewTeeSheet(course: Course, world: World, dayIndex: number,
       : { ...current, teeIntervalMinutes: draft, starterSpacing: "manual" } });
   }
   const view = courseForLayout(course, layout.id);
-  const { adaptive, eligible, automated, previous, clearance, measured, operations, built } = starterSheetPolicy(view, world);
+  const { adaptive, eligible, automated, previous, clearance, measured, operations, built, finishReserve } = starterSheetPolicy(view, world);
   const day = createLiveState(course, world, dayIndex, { tutorialThreeHolePreview: publicThreeHoleOperation });
   const starts = day.tournament ? [] : (day.groups ?? [])
     .filter(group => group.courseId === layout.id && group.bookedAt <= operations.lastTeeMinute)
     .map(group => group.bookedAt);
   const last = starts.at(-1);
-  const duration = previous?.p90DurationMinutes || (eligible
-    ? built * clearance : groupTimeParMinutes(built, operations.maxGroupSize, operations));
+  // Yesterday's three-hole preview can share the newly published nine's ID.
+  const recentDuration = eligible && finishReserve && previous?.holes.length !== built
+    ? undefined : previous?.p90DurationMinutes;
+  const duration = recentDuration || (eligible
+    ? finishReserve || built * clearance : groupTimeParMinutes(built, operations.maxGroupSize, operations));
   const finish = last == null ? undefined : Math.round(last + duration);
   const averageGap = last != null && starts.length > 1 ? (last - starts[0]) / (starts.length - 1) : undefined;
   const estimatedClearance = eligible ? clearance : measured;
   return {
-    adaptive, eligible, automated, starts, last, finish,
+    adaptive: adaptive && !day.tournament, eligible: eligible && !day.tournament, automated, starts, last, finish,
     tournament: !!day.tournament, interval: operations.teeIntervalMinutes,
     clearance: estimatedClearance == null ? undefined : Math.round(estimatedClearance),
     backlog: averageGap != null && estimatedClearance != null && averageGap < estimatedClearance * .9,
