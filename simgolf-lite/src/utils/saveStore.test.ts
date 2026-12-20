@@ -31,7 +31,7 @@ function payload(week = 1, cash = 25_000, name = "Test Links"): SavePayload {
 
 /** Runs the production driver against serialized transactions and durable storage. */
 function transactionalIndexedDb() {
-  const values = new Map<string, string>();
+  const values = new Map<string, string | Blob>();
   const transactions: Array<{ mode: IDBTransactionMode; operations: string[] }> = [];
   const pending: Array<() => Promise<void>> = [];
   let running = false;
@@ -63,11 +63,11 @@ function transactionalIndexedDb() {
         },
         objectStore: () => ({
           get: (key: string) => request("get", () => staged.get(key)),
-          put: (value: string, key: string) => request("put", () => { staged.set(key, value); return key; }),
+          put: (value: string | Blob, key: string) => request("put", () => { staged.set(key, value); return key; }),
           delete: (key: string) => request("delete", () => { staged.delete(key); }),
         }),
       };
-      let staged = new Map<string, string>();
+      let staged = new Map<string, string | Blob>();
       let aborted = false;
       function request<T>(operation: string, perform: () => T) {
         record.operations.push(operation);
@@ -126,8 +126,26 @@ describe("atomic IndexedDB slot publication", () => {
     const meta = await saveToSlot("atomic", "manual", "Atomic", payload(4));
     expect(fake.transactions).toHaveLength(1);
     expect(fake.transactions[0]).toEqual({ mode: "readwrite", operations: ["get", "put", "put"] });
-    expect(JSON.parse(fake.values.get("coursecraft_saves_manifest_v1")!)).toMatchObject([{ id: meta.id, week: 4 }]);
-    expect(JSON.parse(fake.values.get(meta.storageKey!)!).world.week).toBe(4);
+    expect(JSON.parse(String(fake.values.get("coursecraft_saves_manifest_v1")!))).toMatchObject([{ id: meta.id, week: 4 }]);
+    expect(JSON.parse(String(fake.values.get(meta.storageKey!)!)).world.week).toBe(4);
+  });
+
+  it("keeps a large live round out of the inline request and exports its original text", async () => {
+    const fake = transactionalIndexedDb();
+    const driver = __createIndexedDbKVForTests(fake.factory);
+    await driver.ready;
+    __setSaveStoreKVForTests(driver);
+    const meta = await saveToSlot("busy", "manual", "Busy", payload());
+    const replacement = { ...meta, storageKey: "busy-large" };
+    const text = '{"name":"Café ⛳","data":"' + "a".repeat(32 * 1024 * 1024) + '"}';
+    await driver.commitSlot!(replacement, async () => text);
+    expect(fake.values.get(replacement.storageKey)).toBeInstanceOf(Blob);
+    expect(fake.values.has(meta.storageKey!)).toBe(false);
+    expect(await exportSlot(meta.id) === text).toBe(true);
+    const next = await saveToSlot("busy", "manual", "Quiet", payload(5));
+    expect(typeof fake.values.get(next.storageKey!)).toBe("string");
+    expect(fake.values.has(replacement.storageKey)).toBe(false);
+    expect((await loadSlot(meta.id))?.world.week).toBe(5);
   });
 
   it("publishes the replacement and notifies listeners only after transaction completion", async () => {
@@ -201,7 +219,7 @@ describe("atomic IndexedDB slot publication", () => {
     const saved = await Promise.all([saveToSlot("first", "manual", "First", payload(2)), saveToSlot("second", "manual", "Second", payload(9))]);
     expect(fake.transactions).toHaveLength(2);
     expect((await listSlots()).map((meta) => meta.id).sort()).toEqual(["first", "second"]);
-    expect(JSON.parse(fake.values.get("coursecraft_saves_manifest_v1")!).map((meta: { id: string }) => meta.id)).toEqual(["first", "second"]);
+    expect(JSON.parse(String(fake.values.get("coursecraft_saves_manifest_v1")!)).map((meta: { id: string }) => meta.id)).toEqual(["first", "second"]);
     expect(saved.every((meta) => fake.values.has(meta.storageKey!))).toBe(true);
   });
 
@@ -236,7 +254,8 @@ describe("atomic IndexedDB slot publication", () => {
     __setSaveStoreKVForTests(reader);
     const previous = await saveToSlot("shared", "manual", "Shared", payload(2));
     const prepared = await saveToSlot("prepared", "manual", "Prepared", payload(9));
-    const bytes = fake.values.get(prepared.storageKey!)!;
+    const bytes = await writer.get(prepared.storageKey!);
+    if (bytes === null) throw new Error("Missing staged slot");
     await writer.commitSlot!({
       ...prepared, id: previous.id, name: previous.name, storageKey: "coursecraft_save_shared@external",
     }, async () => bytes);
