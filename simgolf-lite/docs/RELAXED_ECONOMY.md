@@ -2,6 +2,8 @@
 
 19 December 2026 · ZK-1725 · [Daily results](relaxed-economy-days.json) · [Movement study](GROUNDS_REVIEW.md)
 
+See [the follow-up on shared starts and clearing the final green](RELAXED_OPERATIONS.md) for the current 18-hole results. The earlier adaptive figures below are the comparison baseline.
+
 ## Friendly prices for new games
 
 Quick Start and new Friendly challenge and sandbox games use club prices by default. The player can select **Use original Friendly prices** in New Game → Details. A player can choose Friendly independently of the experience profile. Movement, day length, guest spending, green fees, loans and recurring care costs are unchanged.
