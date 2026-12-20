@@ -1,6 +1,6 @@
 # Following the hold on fifteen
 
-19 December 2026 · Operations · [Daily comparison](relaxed-queue-watch.json) · [Previous handoff](RELAXED_HOLE_FOUR.md)
+19 December 2026 · Operations · [Daily comparison](relaxed-queue-watch.json) · [Previous handoff](RELAXED_HOLE_FOUR.md) · [Follow-up on split groups](RELAXED_SPLIT_GROUPS.md)
 
 Riley F. is stuck near the previous cup, and the party immediately ahead is stuck too. The inspector now says how many groups are holding up play. Choose **Watch Drew T. on hole 15** to see the first party playing. When that group clears, choose **Watch Drew A. on hole 15** or return to Riley. The return button stays available and the status changes when Riley can play. There is no automatic change of golfer while the player being watched remains on the course.
 
