@@ -3,7 +3,7 @@ import { DEFAULT_COURSE } from "../models/defaults";
 import type { Point } from "../models/types";
 import { createRetainedShotMotion } from "../rules/shotMotion";
 import { walkPathAuthority } from "../live/walkPath";
-import { openingGolferPose, openingPairRoutes, pairWalkingMs } from "../render/openingGolfers";
+import { openingGolferPose, openingPairRoutes, pairWalkingMs, stationFeet } from "../render/openingGolfers";
 import { ISO_ROTATIONS, tileCenterIso } from "../render/iso";
 import type { InvitedPreviewEvidence, InvitedPreviewGolferEvidence, InvitedPreviewShotEvidence } from "./invitedPreview";
 import { routedOpeningShots } from "./openingWalkTiming";
@@ -444,6 +444,69 @@ describe("independent invited pair", () => {
     expect(pose(.62, "partner").foot).toEqual(pose(0, "partner").foot);
     expect(pose(.4, "partner", true)).toEqual(pose(0, "partner", true));
     expect(pose(1, "striker")).toEqual(pose(0, "striker"));
+  });
+
+  function lastExchange() {
+    // Two short leaves at the lip put the returning marker owner directly
+    // between the first finisher and the usual waiting spot.
+    const tap = { x: pin.x + .00686, y: pin.y + .00981 };
+    const leave = { x: pin.x + .00586, y: pin.y + .00461 };
+    return { ...visit, group: [
+      golfer("A", [{ x: pin.x + .4215, y: pin.y + .2043 }], [tap, pin]),
+      golfer("B", [leave], [pin]),
+    ] };
+  }
+
+  it("steps back after pickup without moving the hand contacts, marker or next address", () => {
+    const evidence = lastExchange(), saved = structuredClone(evidence);
+    const turns = routedOpeningShots(evidence, course);
+    const frame = projectOpeningTurn(evidence, turns, 3, 1)!;
+    const trips = openingPairRoutes(frame, course, ground);
+    const a = trips.get("A")!, b = trips.get("B")!;
+    const original = openingPairRoutes(openingPlaybackFrame(evidence, 3, 1)!, course, ground);
+    const before = original.get("A")!;
+    expect(a.stop?.kind).toBe("pickup");
+    expect(b.stop?.kind).toBe("replace");
+    expect(b).toEqual(original.get("B"));
+    expect(a.stop?.point).toEqual(before.stop?.point);
+    expect(pairWalkingMs(trips)).toBe(pairWalkingMs(original));
+    expect(turns[3].pairWalkMs).toBe(pairWalkingMs(original));
+    for (const key of ["arrive", "leave"] as const) {
+      expect(a.start + (a.end - a.start) * a.stop![key])
+        .toBeCloseTo(before.start + (before.end - before.start) * before.stop![key], 10);
+    }
+    let gap = Infinity, cup = Infinity;
+    for (let i = 0; i <= 160; i++) {
+      const step = { ...frame, transferProgress: i / 160 };
+      const p = openingGolferPose(step, ground, "striker", false, 4, null, a).foot;
+      const q = openingGolferPose(step, ground, "partner", false, 4, null, b).foot;
+      gap = Math.min(gap, Math.hypot(p.x - q.x, p.y - q.y));
+      cup = Math.min(cup, Math.hypot(p.x - pin.x, p.y - pin.y));
+    }
+    expect(gap).toBeGreaterThan(.78);
+    expect(cup).toBeGreaterThan(.32);
+    expect(evidence).toEqual(saved);
+  });
+
+  it("keeps the waiting spot on a seek, rotation and departure without crossing a blocked bank", () => {
+    const evidence = lastExchange();
+    const turns = routedOpeningShots(evidence, course);
+    const last = projectOpeningTurn(evidence, turns, 4, 0)!;
+    const retreat = turns[3].pair!.end[0].retreat;
+    expect(retreat).toBeDefined();
+    for (const rotation of ISO_ROTATIONS) {
+      const view = { ...ground, rotation };
+      const paths = openingPairRoutes(last, course, view);
+      expect(paths.get("A")).toMatchObject({ from: retreat, to: retreat, route: null });
+      expect(stationFeet(last.pair!.end, pin, view, course)[0]).toEqual(retreat);
+      expect(pairWalkingMs(paths)).toBe(turns[4].pairWalkMs);
+    }
+    const blocked = { ...course, tiles: course.tiles.slice() };
+    blocked.tiles[pin.y * blocked.width + pin.x - 2] = "water";
+    const rerouted = routedOpeningShots(evidence, blocked);
+    expect(rerouted[3].pair!.end[0].retreat).toBeUndefined();
+    expect(rerouted[4].pair!.end[0].retreat).toBeUndefined();
+    expect(routedOpeningShots(evidence, course, .9)[4].pair!.end[0].retreat).toEqual(retreat);
   });
 
   it("keeps the returning marker owner out of the pickup lane", () => {

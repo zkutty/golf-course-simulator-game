@@ -14,6 +14,8 @@ export interface OpeningStation {
   /** Consecutive putts played while this one coin stays on the green. */
   markedFor?: { lie: Point; aim: Point }[];
   finished: boolean;
+  /** First finisher's waiting spot through the last pickup and next departure. */
+  retreat?: Point;
   /** The first finisher steps clear of every remaining address just once. */
   remaining?: { lie: Point; aim: Point }[];
 }

@@ -319,7 +319,9 @@ export function stationFeet(stations: OpeningStation[], pin: Point, ground: Open
   )]);
   const avoid = active && striker ? [striker, active.lie, pin] : [pin];
   if (reserved) avoid.push(reserved);
-  return stations.map((player, i) => player === active ? striker!
+  return stations.map((player, i) =>
+    player.finished && player.retreat && supported(ground, pin, player.retreat, .23) ? player.retreat
+    : player === active ? striker!
     : i === firstOut ? reserved : waitingSpot(player, i, avoid));
 }
 
@@ -538,6 +540,62 @@ function yieldOnApproach(wait: OpeningTransfer, passer: OpeningTransfer, course:
   }
 }
 
+/** Step back on the pickup side rather than crossing the returning player's
+ * path. Keep their clock, including the exact beat the hand leaves the cup. */
+function stepBack(trip: OpeningTransfer, to: Point, course: Course, ground: OpeningGround) {
+  const pickup = trip.stop;
+  if (pickup?.kind !== "pickup" || !supported(ground, pickup.point, to, .23)) return;
+  const exit = walkThrough(course, ground, pickup.point, [to], bearing(to, pickup.target));
+  if (!exit) return;
+  const ms = transferMs(trip);
+  const total = pickup.leave * ms + walkingMs(exit.profile?.effort ?? exit.length);
+  const end = trip.start + (trip.end - trip.start) * total / ms;
+  if (end > 1) return;
+  const stop = { ...pickup, exit, arrive: pickup.arrive * ms / total, leave: pickup.leave * ms / total };
+  return { ...trip, stop, to, end };
+}
+
+/** Reserve a single supported spot through the last replacement, putt and
+ * pickup. Both turns use the same point even on an out-of-order replay. */
+export function pickupRetreat(out: OpeningTransfer, incoming: OpeningTransfer, last: OpeningTransfer,
+  course: Course, ground: OpeningGround) {
+  if (out.stop?.kind !== "pickup" || incoming.stop?.kind !== "replace" || last.stop?.kind !== "pickup") return;
+  const pin = out.stop.target;
+  // Only retreat if the pickup already faces this side. A sideways
+  // departure cuts across the coin even if it clears the other golfer.
+  const away = bearing(out.to, pin), start = bearing(pin, out.stop.point);
+  if (start.x * away.x + start.y * away.y < Math.SQRT1_2) return;
+  // Stand one stride beyond the normal 1.45-tile finishing station.
+  const target = move(pin, away, 2.3);
+  if (!supported(ground, pin, target, .23)) return;
+  for (const hole of course.holes) {
+    const other = getPinPosition(hole, course.activePinRotation ?? "A") ?? hole.green;
+    if (other && Math.hypot(other.x - pin.x, other.y - pin.y) > .01 &&
+      Math.hypot(other.x - target.x, other.y - target.y) < 3) return;
+  }
+  const trial = stepBack(out, target, course, ground);
+  if (!trial || clearance(target, incoming.to) < .78) return;
+  // Recomputing the interval can round up by a millisecond.
+  const budget = (t: OpeningTransfer) => Math.ceil(transferMs(t) * .8 / (t.end - t.start));
+  if (budget(trial) !== budget(out)) return;
+  const at = (trip: OpeningTransfer, t: number) => transferPoint(trip, clamp((t - trip.start) / (trip.end - trip.start)));
+  const clear = (a: Point, b: Point) => {
+    const dx = a.x - b.x, dy = a.y - b.y;
+    const u = Math.abs(dx - dy), v = Math.abs(dx + dy);
+    return Math.hypot(dx, dy) >= .78 && Math.max(sharedArea(u, v), sharedArea(v, u)) < .12;
+  };
+  let collision = false;
+  for (let i = 0; i <= 80; i++) {
+    const t = .2 + i / 100;
+    const p = at(trial, t), q = at(incoming, t), prior = at(out, t);
+    if (Math.hypot(prior.x - q.x, prior.y - q.y) < .5) collision = true;
+    if (Math.hypot(p.x - pin.x, p.y - pin.y) < .32 ||
+      Math.hypot(p.x - incoming.stop.target.x, p.y - incoming.stop.target.y) < .32) return;
+    if (!clear(p, q) || !clear(target, at(last, t))) return;
+  }
+  return collision ? target : undefined;
+}
+
 /** Two independent routes between the exact same stations used for address.
  * Only movement after the ball has stopped consumes this clock. */
 export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, ground: OpeningGround) {
@@ -545,7 +603,11 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
   const pair = marker.pair;
   if (!pair) return transfers;
   const from = stationFeet(pair.start, pair.startPin ?? pair.pin, ground, course);
-  const to = stationFeet(pair.end, pair.pin, ground, course);
+  // Plan the same pickup and stagger before substituting its shorter exit.
+  // All later walks and detours start at the reserved, supported station.
+  const end = pair.end.some((p, i) => p.retreat && !pair.start[i].finished)
+    ? pair.end.map(p => ({ ...p, retreat: undefined })) : pair.end;
+  const to = stationFeet(end, pair.pin, ground, course);
   const striker = pair.end.find(player => player.aim);
   for (const [i, player] of pair.end.entries()) {
     const companion = !striker && player.finished ? to[1 - i] : undefined;
@@ -593,6 +655,11 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
     if (clearance(read, striker.lie) >= .44) {
       yieldOnApproach(active, other, course, ground, [pair.pin, striker.lie, other.stop.target], read);
     }
+  }
+  const retreat = pair.end.find(p => p.golferId === marker.golferId)?.retreat;
+  if (active && retreat) {
+    const adjusted = stepBack(active, retreat, course, ground);
+    if (adjusted) transfers.set(marker.golferId, adjusted);
   }
   return transfers;
 }

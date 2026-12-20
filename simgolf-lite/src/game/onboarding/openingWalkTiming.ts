@@ -1,4 +1,4 @@
-import { openingPairRoutes, pairWalkingMs } from "../render/openingGolfers";
+import { openingPairRoutes, pairWalkingMs, pickupRetreat } from "../render/openingGolfers";
 import { walkPathAuthority } from "../live/walkPath";
 import type { Course } from "../models/types";
 import type { InvitedPreviewEvidence } from "./invitedPreview";
@@ -20,8 +20,27 @@ export function routedOpeningShots(evidence: InvitedPreviewEvidence | null, cour
   const cached = plans.get(evidence);
   if (cached?.course === course && cached.rate === rate) return cached.shots;
   const shots = openingShots(evidence);
+  const ground = { walkable: walkPathAuthority(course).isWalkable, rotation: 0 as const, surfaceHeightAt: () => 0 };
+  let previous: ReturnType<typeof openingPairRoutes> | undefined;
   for (const [index, shot] of shots.entries()) {
-    if (shot.pair) shot.pairWalkMs = routeTime(course, projectOpeningTurn(evidence, shots, index, 0)!) * rate;
+    if (!shot.pair) continue;
+    const routes = openingPairRoutes(projectOpeningTurn(evidence, shots, index, 0)!, course, ground);
+    shot.pairWalkMs = pairWalkingMs(routes) * rate;
+    if (index === shots.length - 2) previous = routes;
+    if (index !== shots.length - 1 || !previous) continue;
+    const before = shots[index - 1];
+    const out = previous.get(before.golferId), incoming = previous.get(shot.golferId), last = routes.get(shot.golferId);
+    if (out && incoming && last && before.pair) {
+      const point = pickupRetreat(out, incoming, last, course, ground);
+      if (point) {
+        // The next start shares the preceding end. Include the final station
+        // so an excursion or the next walk starts where the golfer stood.
+        for (const stations of [before.pair.end, shot.pair.end]) {
+          const finished = stations.find(p => p.golferId === before.golferId && p.finished);
+          if (finished) finished.retreat = point;
+        }
+      }
+    }
   }
   plans.set(evidence, { course, rate, shots });
   return shots;
