@@ -2962,18 +2962,36 @@ function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent): ShotInte
       power: selection.power, previewSeed: undefined, previewLanding: undefined, previewRest: undefined };
     consider(candidate, assess(candidate, 0, 12, heavyOrLong ? baseline.adverse : Infinity));
   }
-  if (!finalists.length) return null;
-  const before = assess(ordinary, 12, 24);
+  const before = finalists.length ? assess(ordinary, 12, 24) : null;
   // A narrow gap can win the first spread and fail the wider check. Keep
   // a bounded safer alternative rather than discarding the whole fan.
-  const best = finalists.find(candidate => {
+  const best = before && finalists.find(candidate => {
     const after = assess(candidate.intent, 12, 24, heavyOrLong ? 0 : before.adverse);
     return improves(before, after) && (!heavyOrLong || after.adverse === 0
       && assess(candidate.intent, 36, 64, 0).adverse === 0);
   });
-  if (!best) return null;
-  return withSelectedPreview({ ...args, intent: { ...best.intent, facts: [...best.intent.facts.slice(0, 11),
+  if (best) return withSelectedPreview({ ...args, intent: { ...best.intent, facts: [...best.intent.facts.slice(0, 11),
     { code: "context", detail: `short-game:long-green-carry; independent-strikes:${heavyOrLong ? 100 : 36}` }] } });
+
+  // A low chip can have enough speed to clear the bank but too much
+  // runout. Adjust the landing within the mid-range dispersion band.
+  // Longer chips already use a separate reach-constrained search.
+  if (yards > 30 || args.lie !== "rough" || ordinary.flightProfile !== "low"
+    || distance(from, baseline.meanRest) <= distance(from, center)) return null;
+  const target = {
+    x: ordinary.target.x + .75 * clamp(center.x - baseline.meanRest.x, -.5, .5),
+    y: ordinary.target.y + .75 * clamp(center.y - baseline.meanRest.y, -.5, .5),
+  };
+  if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))
+    || routeObstacle(args.course, from, target)) return null;
+  const intent = { ...ordinary, target, previewSeed: undefined, previewLanding: undefined, previewRest: undefined };
+  if (!improves(baseline, assess(intent, 0, 12, baseline.adverse))) return null;
+  // Small shifts near a turf boundary can reverse the result in a small
+  // sample. Validate the two lines on a wider, independent strike set.
+  const check = assess(ordinary, 12, 128);
+  if (!improves(check, assess(intent, 12, 128, check.adverse))) return null;
+  return withSelectedPreview({ ...args, intent: { ...intent, facts: [...intent.facts.slice(0, 11),
+    { code: "context", detail: "short-game:rough-runout; independent-strikes:140" }] } });
 }
 
 function isShortBankReturn(args: FollowUpArgs, pin: Point, yardsPerTile: number): boolean {

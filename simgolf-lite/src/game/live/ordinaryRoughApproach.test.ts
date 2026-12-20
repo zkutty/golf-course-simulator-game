@@ -90,3 +90,50 @@ it.each(cases)("increases physical green arrivals from ordinary rough for $label
   expect(leave / 160).toBeLessThan(10);
   expect(resolveLiveShot({ ...args, intent: selected, seed: selected.previewSeed! }).rest).toEqual(selected.previewRest);
 });
+
+it("shortens a rough run-up without losing the speed needed to clear the bank", () => {
+  const personality = {
+    skill: 0.5021080914139748, consistency: 0.5100791043788194, patience: 0.33860785171389585,
+    spendPropensity: 0.6878331397101283, pacePreference: 0.579686986617744,
+    prefs: { difficulty: -0.3243333940487355, scenery: 0.4869189961533994, price: -0.1925012665614486 },
+  };
+  const args = { ...fixture(personality, 671745369), from: { x: 84.577424, y: 44.271144 },
+    holeId: "hole-9", shotNumber: 2, lie: "rough" };
+  const plan = followUpIntent(args);
+  const former = { ...plan, target: { x: 85.80329235894143, y: 45.6923018876657 } };
+  expect(plan).toMatchObject({ club: "Chip", flightProfile: "low", power: .947359 });
+  const play = (intent: ShotIntent, seed: number) => resolveLiveShot({ ...args, intent, shotNumber: 3, seed });
+  const preview = play(plan, plan.previewSeed!);
+  expect(preview.rest).toEqual(plan.previewRest);
+  expect(preview.landing).toEqual(plan.previewLanding);
+  const run = (intent: ShotIntent) => {
+    let greens = 0, leave = 0, penalties = 0;
+    for (let i = 0; i < 512; i++) {
+      const shot = play(intent, (0xb29acd05 + Math.imul(i, 0x9e3779b9)) >>> 0);
+      greens += Number(shot.lieAfter === "green");
+      leave += Math.hypot(shot.rest.x - 86, shot.rest.y - 46);
+      penalties += shot.penaltyStrokes;
+    }
+    return { greens, leave, penalties };
+  };
+  const before = run(former), after = run(plan);
+  expect(after.greens).toBeGreaterThan(before.greens);
+  expect(after.greens).toBeLessThan(512);
+  expect(after.leave).toBeLessThan(before.leave);
+  expect(after.penalties).toBe(0);
+});
+
+it("keeps a running line when its apparent improvement fails on a wider spread", () => {
+  const personality = {
+    skill: 0.4195584448147565, consistency: 0.42026987551711503, patience: 0.4014281792938709,
+    spendPropensity: 0.6431290172599256, pacePreference: 0.5677197268232703,
+    prefs: { difficulty: -0.31643164982087907, scenery: 0.3417317955475301, price: -0.26798586369492117 },
+  };
+  const args = { ...fixture(personality, 992386044), from: { x: 85.756395, y: 48.547649 },
+    holeId: "hole-9", shotNumber: 2, lie: "rough" };
+  const plan = followUpIntent(args);
+  expect(plan).toMatchObject({ club: "Chip", flightProfile: "low" });
+  const shot = resolveLiveShot({ ...args, intent: plan, shotNumber: 3, seed: 779386485 });
+  expect(shot.lieAfter).toBe("green");
+  expect(shot.rest).toEqual(shot.sharedOutcome?.physicalRest);
+});
