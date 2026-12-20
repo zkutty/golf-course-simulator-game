@@ -1,0 +1,582 @@
+{
+  "baseline": "6cb0f03b",
+  "teeChange": "b9161ae7",
+  "stepGameMinutes": 0.05,
+  "profile": "relaxed",
+  "pressure": "friendly",
+  "prices": "club-v1",
+  "terrain": 995463,
+  "inputs": {
+    "Std": "standard",
+    "Fresh": "swap 7/8",
+    "Reserve": "swap 11/12",
+    "Extra": "swap 6/7",
+    "Draw": "995460 guest draw",
+    "Try": "swap 8/9",
+    "Seed": "995451 guest draw"
+  },
+  "matched": [
+    {
+      "route": "Std",
+      "days": 3,
+      "paidAndFinished": 140,
+      "shots": 11461,
+      "near20": [
+        13,
+        0
+      ],
+      "near10": [
+        0,
+        0
+      ],
+      "paused": [
+        0,
+        0
+      ],
+      "lastStart": 461.0,
+      "credit": 0,
+      "netBoth": [
+        1687.71,
+        1339.85,
+        1339.82
+      ],
+      "forecastError": [
+        4.83,
+        15.21,
+        0.0
+      ],
+      "queue": [
+        1826.55,
+        1702.05
+      ],
+      "queue15to18": [
+        652.15,
+        608.95
+      ],
+      "queue18": [
+        37.4,
+        59.45
+      ],
+      "longest": [
+        15.7,
+        14.7
+      ],
+      "addedSetup": 66.25,
+      "changeTotal": -58.25,
+      "changeFromHoles15to18": [
+        -16.15,
+        -28.15,
+        -28.15,
+        19.15
+      ],
+      "groups": 41,
+      "earlier": 14,
+      "later": 2,
+      "maxLater": 0.45
+    },
+    {
+      "route": "Fresh",
+      "days": 3,
+      "paidAndFinished": 140,
+      "shots": 11487,
+      "near20": [
+        9,
+        0
+      ],
+      "near10": [
+        1,
+        0
+      ],
+      "paused": [
+        0,
+        0
+      ],
+      "lastStart": 461.0,
+      "credit": 0,
+      "netBoth": [
+        1687.71,
+        1339.85,
+        1339.82
+      ],
+      "forecastError": [
+        4.83,
+        15.21,
+        0.0
+      ],
+      "queue": [
+        1736.05,
+        1646.05
+      ],
+      "queue15to18": [
+        693.15,
+        652.1
+      ],
+      "queue18": [
+        138.35,
+        167.65
+      ],
+      "longest": [
+        15.7,
+        14.85
+      ],
+      "addedSetup": 56.45,
+      "changeTotal": -33.55,
+      "changeFromHoles15to18": [
+        -19.3,
+        -0.8,
+        -0.8,
+        29.3
+      ],
+      "groups": 41,
+      "earlier": 16,
+      "later": 1,
+      "maxLater": 1.2
+    },
+    {
+      "route": "Reserve",
+      "days": 3,
+      "paidAndFinished": 140,
+      "shots": 11528,
+      "near20": [
+        10,
+        0
+      ],
+      "near10": [
+        1,
+        0
+      ],
+      "paused": [
+        0,
+        0
+      ],
+      "lastStart": 461.0,
+      "credit": 0,
+      "netBoth": [
+        1687.71,
+        1339.85,
+        1339.82
+      ],
+      "forecastError": [
+        4.83,
+        15.21,
+        0.0
+      ],
+      "queue": [
+        1860.7,
+        1763.2
+      ],
+      "queue15to18": [
+        426.95,
+        454.25
+      ],
+      "queue18": [
+        39.45,
+        52.45
+      ],
+      "longest": [
+        15.7,
+        14.7
+      ],
+      "addedSetup": 38.45,
+      "changeTotal": -59.05,
+      "changeFromHoles15to18": [
+        40.55,
+        33.0,
+        33.6,
+        12.5
+      ],
+      "groups": 41,
+      "earlier": 19,
+      "later": 0,
+      "maxLater": 0.0
+    },
+    {
+      "route": "Extra",
+      "days": 3,
+      "paidAndFinished": 140,
+      "shots": 11481,
+      "near20": [
+        4,
+        0
+      ],
+      "near10": [
+        1,
+        0
+      ],
+      "paused": [
+        0,
+        0
+      ],
+      "lastStart": 461.0,
+      "credit": 0,
+      "netBoth": [
+        1687.71,
+        1339.85,
+        1339.82
+      ],
+      "forecastError": [
+        4.83,
+        15.21,
+        0.0
+      ],
+      "queue": [
+        1608.95,
+        1501.2
+      ],
+      "queue15to18": [
+        502.4,
+        483.0
+      ],
+      "queue18": [
+        59.75,
+        66.85
+      ],
+      "longest": [
+        15.7,
+        14.7
+      ],
+      "addedSetup": 23.5,
+      "changeTotal": -84.25,
+      "changeFromHoles15to18": [
+        -11.3,
+        -5.7,
+        -5.5,
+        7.4
+      ],
+      "groups": 41,
+      "earlier": 20,
+      "later": 0,
+      "maxLater": 0.0
+    },
+    {
+      "route": "Draw",
+      "days": 1,
+      "paidAndFinished": 50,
+      "shots": 4010,
+      "near20": [
+        1,
+        0
+      ],
+      "near10": [
+        0,
+        0
+      ],
+      "paused": [
+        0,
+        0
+      ],
+      "lastStart": 461.0,
+      "credit": 0,
+      "netBoth": [
+        1687.35
+      ],
+      "forecastError": [
+        5.12
+      ],
+      "queue": [
+        614.0,
+        587.95
+      ],
+      "queue15to18": [
+        253.55,
+        255.15
+      ],
+      "queue18": [
+        3.0,
+        3.0
+      ],
+      "longest": [
+        15.2,
+        15.4
+      ],
+      "addedSetup": 10.4,
+      "changeTotal": -15.65,
+      "changeFromHoles15to18": [
+        6.55,
+        8.0,
+        8.05,
+        -0.25
+      ],
+      "groups": 15,
+      "earlier": 6,
+      "later": 0,
+      "maxLater": 0.0
+    },
+    {
+      "route": "Try",
+      "days": 3,
+      "paidAndFinished": 140,
+      "shots": 11443,
+      "near20": [
+        10,
+        0
+      ],
+      "near10": [
+        1,
+        0
+      ],
+      "paused": [
+        0,
+        0
+      ],
+      "lastStart": 461.0,
+      "credit": 0,
+      "netBoth": [
+        1687.71,
+        1339.85,
+        1339.82
+      ],
+      "forecastError": [
+        4.83,
+        15.21,
+        0.0
+      ],
+      "queue": [
+        1810.4,
+        1726.9
+      ],
+      "queue15to18": [
+        738.9,
+        717.1
+      ],
+      "queue18": [
+        158.3,
+        181.3
+      ],
+      "longest": [
+        16.05,
+        16.15
+      ],
+      "addedSetup": 33.15,
+      "changeTotal": -50.35,
+      "changeFromHoles15to18": [
+        -5.05,
+        -16.85,
+        -16.9,
+        23.5
+      ],
+      "groups": 41,
+      "earlier": 12,
+      "later": 4,
+      "maxLater": 0.4
+    },
+    {
+      "route": "Seed",
+      "days": 1,
+      "paidAndFinished": 51,
+      "shots": 4138,
+      "near20": [
+        6,
+        0
+      ],
+      "near10": [
+        1,
+        0
+      ],
+      "paused": [
+        0,
+        0
+      ],
+      "lastStart": 461.0,
+      "credit": 0,
+      "netBoth": [
+        1727.67
+      ],
+      "forecastError": [
+        5.0
+      ],
+      "queue": [
+        1250.05,
+        1208.55
+      ],
+      "queue15to18": [
+        354.0,
+        352.9
+      ],
+      "queue18": [
+        25.6,
+        29.45
+      ],
+      "longest": [
+        18.5,
+        18.3
+      ],
+      "addedSetup": 23.85,
+      "changeTotal": -17.65,
+      "changeFromHoles15to18": [
+        7.75,
+        4.3,
+        4.6,
+        4.4
+      ],
+      "groups": 16,
+      "earlier": 7,
+      "later": 2,
+      "maxLater": 0.4
+    }
+  ],
+  "additional": {
+    "readyStd": [
+      {
+        "choice": 20.29,
+        "firstSale": null,
+        "maxBlock": 14.7,
+        "balance": 3384.64,
+        "shop": 0,
+        "dayIndex": 0,
+        "starts": 50,
+        "completed": 50,
+        "wait": 10.7,
+        "refund": 0,
+        "sales": 0,
+        "profit": 1687.71,
+        "last": 461
+      },
+      {
+        "choice": 8.19,
+        "firstSale": null,
+        "maxBlock": 12.75,
+        "balance": 4724.49,
+        "shop": 0,
+        "dayIndex": 1,
+        "starts": 45,
+        "completed": 45,
+        "wait": 16.49,
+        "refund": 0,
+        "sales": 0,
+        "profit": 1339.85,
+        "last": 461
+      },
+      {
+        "choice": 0,
+        "firstSale": null,
+        "maxBlock": 12.35,
+        "balance": 6064.31,
+        "shop": 0,
+        "dayIndex": 2,
+        "starts": 45,
+        "completed": 45,
+        "wait": 9.45,
+        "refund": 0,
+        "sales": 0,
+        "profit": 1339.82,
+        "last": 461
+      }
+    ],
+    "readyShop": [
+      {
+        "choice": 20.29,
+        "firstSale": 8.61,
+        "maxBlock": 16.2,
+        "balance": 3472.14,
+        "shop": 1,
+        "dayIndex": 0,
+        "starts": 50,
+        "completed": 50,
+        "wait": 11.71,
+        "refund": 0,
+        "sales": 189,
+        "profit": 1825.21,
+        "last": 461
+      },
+      {
+        "choice": 8.19,
+        "firstSale": 11.79,
+        "maxBlock": 15.25,
+        "balance": 4903.65,
+        "shop": 1,
+        "dayIndex": 1,
+        "starts": 45,
+        "completed": 45,
+        "wait": 18.01,
+        "refund": 0,
+        "sales": 126,
+        "profit": 1431.51,
+        "last": 461
+      }
+    ],
+    "readyWide": [
+      {
+        "choice": 12.29,
+        "firstSale": null,
+        "maxBlock": 28.3,
+        "balance": 4499.85,
+        "shop": 0,
+        "dayIndex": 0,
+        "starts": 36,
+        "completed": 35,
+        "wait": 8.14,
+        "refund": 26,
+        "sales": 0,
+        "profit": 1097.86,
+        "last": 551
+      },
+      {
+        "choice": 12.29,
+        "firstSale": 5.97,
+        "maxBlock": 32.45,
+        "balance": 4574.06,
+        "shop": 1,
+        "dayIndex": 0,
+        "starts": 36,
+        "completed": 36,
+        "wait": 9.95,
+        "refund": 0,
+        "sales": 135,
+        "profit": 1222.07,
+        "last": 551
+      }
+    ],
+    "baseManual": [
+      {
+        "choice": 10,
+        "firstSale": null,
+        "maxBlock": 255.55,
+        "balance": 2942.64,
+        "shop": 0,
+        "dayIndex": 0,
+        "starts": 50,
+        "completed": 33,
+        "wait": 141.72,
+        "refund": 442,
+        "sales": 0,
+        "profit": 1245.71,
+        "last": 250
+      }
+    ],
+    "readyManual": [
+      {
+        "choice": 10,
+        "firstSale": null,
+        "maxBlock": 255.55,
+        "balance": 2968.64,
+        "shop": 0,
+        "dayIndex": 0,
+        "starts": 50,
+        "completed": 34,
+        "wait": 141.36,
+        "refund": 416,
+        "sales": 0,
+        "profit": 1271.71,
+        "last": 250
+      }
+    ],
+    "readyJamie": [
+      {
+        "choice": 19.24,
+        "firstSale": null,
+        "maxBlock": 19.25,
+        "balance": 3398.74,
+        "shop": 0,
+        "dayIndex": 0,
+        "starts": 51,
+        "completed": 50,
+        "wait": 17.32,
+        "refund": 26,
+        "sales": 0,
+        "profit": 1701.81,
+        "last": 461
+      }
+    ]
+  }
+}
