@@ -21,15 +21,17 @@ describe("the public tee sheet in Pace", () => {
     const render = (courseId: string, bookedTeeTimes: number[]) => renderToStaticMarkup(
       <I18nContext.Provider value={{ locale: "en", setLocale() {}, t: (key, params) => translate("en", key, params) }}>
         <TeeSheetPreview course={course} world={world} dayIndex={6} bookings={{ courseId, bookedTeeTimes }}
-          publicThreeHoleOperation={false} full={false} />
+          publicThreeHoleOperation={false} full />
       </I18nContext.Provider>,
     );
     const view = render(id, [20, 30, 40, 180]);
-    expect(view).toContain("Today · Week 3, day 7 · Bookings unchanged");
+    expect(view).toContain("Today · Week 3, day 7 · Bookings locked");
     expect(view).toContain("6:20 AM · 6:30 AM · 6:40 AM · Last 9:00 AM");
     expect(view).toContain("Next opening · Week 4, day 1");
-    expect(render("other", [20])).not.toContain("Bookings unchanged");
-    expect(render(id, [])).not.toContain("Bookings unchanged");
+    // The default focus tooltip sits over the next date on narrow panels.
+    expect(view).toMatch(/<input[^>]*data-tooltip-skip[^>]*aria-label="Tee interval minutes"/);
+    expect(render("other", [20])).not.toContain("Bookings locked");
+    expect(render(id, [])).not.toContain("Bookings locked");
     expect(render(id, [20])).not.toContain("Last 6:20 AM");
   });
 

@@ -67,7 +67,7 @@ export function TeeSheetPreview({ course, world, dayIndex, bookings, publicThree
       <strong tabIndex={-1} ref={heading}>{t("sheet.title", opening)}</strong>
       <span>{t(current.automated ? "sheet.automatic" : "sheet.manual")} · {t(current.adaptive ? "sheet.floor" : "sheet.fixed", { minutes: current.interval })}</span>
       {(full || draft != null) && draft !== "adaptive" && <label>{t("live.pace.teeInterval")}
-        <input aria-label={t("live.pace.teeIntervalAria")} type="number" min={7} max={15}
+        <input data-tooltip-skip aria-label={t("live.pace.teeIntervalAria")} type="number" min={7} max={15}
           value={draft ?? current.interval} onChange={event => setDraft(event.target.value)} />
       </label>}
       <div aria-live="polite">

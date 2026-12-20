@@ -11,7 +11,7 @@ export const pacePreviewEn = {
   "sheet.settled": "Last close · Week {week}, day {day} · {finished}/{played} finished",
   "sheet.outcome": "{wait} min average wait · {cost} compensation",
   "sheet.queuedHistory": "Long queues at the last close make finish times hard to predict.",
-  "sheet.booked": "Today · Week {week}, day {day} · Bookings unchanged",
+  "sheet.booked": "Today · Week {week}, day {day} · Bookings locked",
   "sheet.lastBooking": "Last {last}",
   "sheet.title": "Next opening · Week {week}, day {day}",
   "sheet.automatic": "Automatic Pace",
