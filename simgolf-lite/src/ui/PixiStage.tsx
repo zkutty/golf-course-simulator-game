@@ -1097,10 +1097,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
     course.tiles,
     course.width,
   ]);
-  const landscapeComponentCacheRef = useRef(createLandscapeComponentCache({ immutableTiles: true, reuseLayoutAcrossTiers: true }));
+  const playableComponentCacheRef = useRef(createLandscapeComponentCache({ immutableTiles: true, reuseLayoutAcrossTiers: true }));
   const landscapeComponents = useMemo(() => {
     const options = landscapeOptionsForQuality(props.graphicsQuality);
-    const snapshot = landscapeComponentCacheRef.current.update(
+    const snapshot = playableComponentCacheRef.current.update(
       effectiveTiles,
       course.width,
       course.height,
@@ -3181,7 +3181,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const buildWasteAreaField = useMemo(createWasteAreaFieldCache, []);
   // A path's turf backing can differ from the actual lie. Don't evict the
   // playable surface's immutable layout when drawing its presentation.
-  const backingComponents = useMemo(() => createLandscapeComponentCache({ immutableTiles: true, reuseLayoutAcrossTiers: true }), []);
+  const backingComponentCacheRef = useRef(createLandscapeComponentCache({ immutableTiles: true, reuseLayoutAcrossTiers: true }));
 
   // Connected landscape presentation. Gameplay remains whole-tile. The
   // original chunk renderer remains the failure fallback, while Low receives
@@ -3216,11 +3216,14 @@ export function PixiStage(requestedProps: PixiStageProps) {
       parklandComposableDiagnosticsRef.current = composableRuntime.inactiveParklandComposableDiagnostics(quality);
     }
     const subdivisions = quality === "high" ? 4 : quality === "medium" ? 2 : 1;
-    const components = sameTerrainTiles(effectiveTiles, presentationTiles)
-      ? landscapeComponents
-      : backingComponents.update(
-        presentationTiles, course.width, course.height, landscapeOptionsForQuality(quality),
-      ).components;
+    const landscapeComponentCacheRef = sameTerrainTiles(effectiveTiles, presentationTiles)
+      ? playableComponentCacheRef : backingComponentCacheRef;
+    const components = landscapeComponentCacheRef.current.update(
+      presentationTiles,
+      course.width,
+      course.height,
+      landscapeOptionsForQuality(quality),
+    ).components;
     const heightfield = visualHeightfield;
     const project = (point: Point) => worldToIso(
       point.x,
@@ -4123,7 +4126,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
     buildMacroLandformRaster,
     bankTrees,
     buildWasteAreaField,
-    backingComponents,
     appReady,
     atlasRevision,
     effectiveTiles,
