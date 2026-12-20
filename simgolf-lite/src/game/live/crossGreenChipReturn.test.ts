@@ -145,3 +145,32 @@ it("compares loft on the same line after a clean miss beside a raised green", ()
   expect(highGreens).toBeGreaterThanOrEqual(lowGreens);
   expect(highLeave).toBeLessThan(lowLeave);
 });
+
+it("replans from a bank rebound without treating a long rough approach as a stall", () => {
+  const course = cornerCourse();
+  const from = { x: 130.293759, y: 71.992231 };
+  const personality = {"skill": 0.9488876503457625, "consistency": 0.9011796853939692, "patience": 0.7371915119762221, "spendPropensity": 0.4924481828759114, "prefs": {"difficulty": 0.6099485336492458, "scenery": 0.19912292197346687, "price": 0.3286849494030078}, "pacePreference": 0.7883359637980658};
+  const capabilities = createGolferCapabilities({ personality, seed: 2561724421 });
+  const snapshot = rainySnapshot(course, capabilities);
+  const args = { course, hole: course.holes[0], snapshot, capabilities, personality, from,
+    lie: "rough", holeId: "hole-5", shotNumber: 2 };
+  const plan = (terrain: "green" | "rough") => {
+    const prior = { club: "Chip", from: { x: 127.952256, y: 71.380221 }, rest: from,
+      lieBefore: "fairway", lieAfter: "rough", penaltyStrokes: 0,
+      sharedOutcome: { collision: { kind: "terrain", point: from, terrain, distanceFromStartYards: 24.218866 } },
+    } as LiveShotOutcome;
+    return followUpIntent({ ...args, recentOutcomes: [prior] });
+  };
+  const rebound = plan("green");
+  const ordinary = plan("rough");
+  expect(ordinary).toEqual(followUpIntent(args));
+  expect(rebound.facts.some(fact => fact.detail.includes("physical-chip-return"))).toBe(true);
+  let greens = 0, previous = 0;
+  for (let i = 0; i < 128; i++) {
+    const seed = (0xc9147ab3 + Math.imul(i, 0x9e3779b9)) >>> 0;
+    const play = (intent: typeof rebound) => resolveLiveShot({ ...args, shotNumber: 3, intent, seed });
+    greens += Number(play(rebound).lieAfter === "green");
+    previous += Number(play(ordinary).lieAfter === "green");
+  }
+  expect(greens).toBeGreaterThan(previous);
+});

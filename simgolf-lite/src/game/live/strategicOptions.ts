@@ -2961,24 +2961,29 @@ function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent): ShotInte
     { code: "context", detail: `short-game:long-green-carry; independent-strikes:${heavyOrLong ? 100 : 36}` }] } });
 }
 
-// A clean missed chip can reveal a seam that the nominal rollout search
+// A missed chip can reveal a seam that the nominal rollout search
 // cannot see. Compare complete strikes, then verify the improvement against
 // a separate spread before changing the next return.
 function refineShortChipReturn(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent | null {
   const { snapshot, capabilities, from } = args;
   const pin = args.hole.green;
   const prior = args.recentOutcomes?.at(-1);
+  const contact = prior?.sharedOutcome?.collision;
   // A clean miss can leave the next return outside ten yards. Check that
   // short recovery before another minimum-effort chip repeats the miss.
   if (!snapshot || !pin || !usesClubShotModel(snapshot.shotModel) || ordinary.club !== "Chip"
     || (args.lie !== "rough" && args.lie !== "fairway") || args.obstacleRecoveryContext
     || distance(from, pin) * snapshot.yardsPerTile > 20 || routeObstacle(args.course, from, pin)
-    || prior?.club !== "Chip" || prior.penaltyStrokes || prior.sharedOutcome?.collision.kind !== "none"
+    || prior?.club !== "Chip" || prior.penaltyStrokes || (contact?.kind !== "none" && contact?.kind !== "terrain")
     || prior.lieAfter === "green" || distance(prior.rest, from) > .01) return null;
-  // A chip that could not advance past the bank gives no evidence that
-  // a more aggressive line at the cup will be safe from its new lie. A
-  // clean flight across the green already demonstrates a playable seam.
   const remaining = distance(from, pin) * snapshot.yardsPerTile;
+  // Reconsider a rebound off the green or a short chip that failed
+  // to halve the distance. A long approach stopping in rough is ordinary.
+  if (contact.kind === "terrain") {
+    const previous = distance(prior.from, pin) * snapshot.yardsPerTile;
+    if (remaining > 10 || (contact.terrain !== "green" && (previous > 10 || remaining < previous / 2))) return null;
+  }
+  // A clean flight across the green demonstrates a playable seam.
   const greenCenter = { x: Math.floor(pin.x) + .5, y: Math.floor(pin.y) + .5 };
   const crossedGreen = segmentDistance(greenCenter, prior.from, from).distance <= .5;
   if (remaining > 10 && distance(prior.from, pin) * snapshot.yardsPerTile < remaining + 2
