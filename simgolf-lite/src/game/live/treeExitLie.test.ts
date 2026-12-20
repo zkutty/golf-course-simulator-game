@@ -209,10 +209,7 @@ it("turns out after a clean drive only when the next club can hold the green mor
   expect(followUpIntent(setup(wide)).facts.at(-1)?.detail).not.toContain("tree-exit-lie");
 });
 
-// Both alternatives clear the trees here. The first holds nine greens,
-// the runner-up ten. The direct line reaches its sixth hold on shot 18
-// and seventh on shot 21, ruling out each alternative in turn.
-it("resumes the direct comparison for a better second exit without replaying the prefix", () => {
+function wetNinth() {
   const { course, hole, snapshot: conditions } = fixture();
   hole.id = "hole-9";
   const personality = { skill: .5199092927388846, consistency: .5625099346973002, patience: .7429882862605155,
@@ -221,6 +218,14 @@ it("resumes the direct comparison for a better second exit without replaying the
   const capabilities = createGolferCapabilities({ personality, seed: 2398997127 });
   const snapshot = liveCourseSnapshot({ course, capabilities, teeSet: "member", pinRotation: "A", modernShotModel: true,
     weather: { ...conditions.weather!, carryMultiplier: .9602999999999999 } });
+  return { course, hole, personality, capabilities, snapshot };
+}
+
+// Both alternatives clear the trees here. The first holds nine greens,
+// the runner-up ten. The direct line reaches its sixth hold on shot 18
+// and seventh on shot 21, ruling out each alternative in turn.
+it("resumes the direct comparison for a better second exit without replaying the prefix", () => {
+  const { course, hole, personality, capabilities, snapshot } = wetNinth();
   const from = { x: 92.525006, y: 41.418001 };
   const previous = { from: hole.tee, rest: from, lieBefore: "tee", lieAfter: "rough", club: "5 Iron", penaltyStrokes: 0,
     sharedOutcome: { collision: { kind: "none" }, ruling: { penaltyKind: "none" } } } as LiveShotOutcome;
@@ -238,4 +243,33 @@ it("resumes the direct comparison for a better second exit without replaying the
   } finally {
     probe.mockRestore();
   }
+});
+
+it("allows a wedge to finish a long chip escape while preserving real fringe misses", () => {
+  const { course, hole, personality, capabilities, snapshot } = wetNinth();
+  const drive = { x: 92.555006, y: 41.968001 };
+  const previous = { from: hole.tee, rest: drive, lieBefore: "tee", lieAfter: "rough", club: "5 Iron", penaltyStrokes: 0,
+    sharedOutcome: { collision: { kind: "none" }, ruling: { penaltyKind: "none" } } } as LiveShotOutcome;
+  const start = { course, hole: { ...hole, tee: drive }, from: drive, lie: "rough", personality, capabilities,
+    shotNumber: 1, snapshot, recentOutcomes: [previous], obstacleRecoveryContext: false };
+  const escape = followUpIntent(start);
+  expect(escape.facts.at(-1)?.detail).toContain("tree-exit-lie");
+  const play = (i: number) => {
+    const exit = resolveLiveShot({ ...start, holeId: hole.id!, shotNumber: 2, intent: escape,
+      seed: (0x376fec57 + Math.imul(i, 0x9e3779b9)) >>> 0 });
+    const next = { ...start, hole: { ...hole, tee: exit.rest }, from: exit.rest, lie: exit.lieAfter,
+      shotNumber: 2, recentOutcomes: [previous, exit] };
+    const intent = followUpIntent(next);
+    return resolveLiveShot({ ...next, holeId: hole.id!, shotNumber: 3, intent,
+      seed: (0xd2349ecf + Math.imul(i, 0x9e3779bb)) >>> 0 });
+  };
+  const held = play(21);
+  expect(held).toMatchObject({ club: "Sand Wedge", flightProfile: "standard", lieAfter: "green", penaltyStrokes: 0 });
+  expect(held.sharedOutcome?.collision.kind).toBe("none");
+  // A low wedge already cleared the original check on this return.
+  expect(play(0)).toMatchObject({ club: "Sand Wedge", flightProfile: "low", lieAfter: "green" });
+  // Extra carry can still finish short. No lie or score correction.
+  const short = play(39);
+  expect(short).toMatchObject({ club: "Sand Wedge", flightProfile: "standard", lieAfter: "rough", holed: false, penaltyStrokes: 0 });
+  expect(short.sharedOutcome?.physicalRest).toEqual(short.rest);
 });
