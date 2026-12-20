@@ -42,7 +42,21 @@ function terrainAt(tiles: readonly (Terrain | string)[], width: number, height: 
   return x >= 0 && y >= 0 && x < width && y < height ? String(tiles[y * width + x] ?? "rough") : "out_of_bounds";
 }
 
-function stableHash(value: string): number {
+export function landingRollout(snapshot: PlayerRoundCourseSnapshot) {
+  return createGreenRolloutContext({
+    width: snapshot.width,
+    height: snapshot.height,
+    tiles: snapshot.tiles,
+    obstacles: snapshot.obstacles,
+    elevations: snapshot.elevations,
+    holes: snapshot.holes.map((hole) => ({ id: hole.id, green: hole.pin })),
+    greenSurface: snapshot.greenSnapshot?.surface,
+    greenProgram: snapshot.greenSnapshot?.program,
+    greenLocalState: snapshot.greenSnapshot?.localState,
+  });
+}
+
+export function stableHash(value: string): number {
   let hash = 2166136261;
   for (let index = 0; index < value.length; index++) {
     hash ^= value.charCodeAt(index);
@@ -214,17 +228,7 @@ export function planGreenLandingZones(args: {
   const center = (greenZones.length ? greenZones : zones).reduce((sum, point) => ({ x: sum.x + point.x, y: sum.y + point.y }), { x: 0, y: 0 });
   center.x /= Math.max(1, greenZones.length || zones.length);
   center.y /= Math.max(1, greenZones.length || zones.length);
-  const rolloutContext = createGreenRolloutContext({
-    width: args.snapshot.width,
-    height: args.snapshot.height,
-    tiles: args.snapshot.tiles,
-    obstacles: args.snapshot.obstacles,
-    elevations: args.snapshot.elevations,
-    holes: args.snapshot.holes.map((hole) => ({ id: hole.id, green: hole.pin })),
-    greenSurface: args.snapshot.greenSnapshot?.surface,
-    greenProgram: args.snapshot.greenSnapshot?.program,
-    greenLocalState: args.snapshot.greenSnapshot?.localState,
-  });
+  const rolloutContext = landingRollout(args.snapshot);
   const pinSample = rolloutContext.sampleSurface(pin);
   const approachLength = Math.max(.001, distance(args.from, pin));
   const approach = { x: (pin.x - args.from.x) / approachLength, y: (pin.y - args.from.y) / approachLength };

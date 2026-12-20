@@ -317,6 +317,38 @@ it("allows a wedge to finish a long chip escape while preserving real fringe mis
   expect(short.sharedOutcome?.physicalRest).toEqual(short.rest);
 });
 
+// The two approaches use the same club in rain. One can run in across
+// the front edge. The shorter strike still has to recover from rough.
+it.each([
+  { drive: { x: 92.592006, y: 41.900001 }, exitSeed: 4103164281, shotSeed: 836936022, lie: "green" },
+  { drive: { x: 92.664006, y: 42.047001 }, exitSeed: 3841361539, shotSeed: 1110351194, lie: "rough" },
+])("leaves room for a low return and scores the real $lie finish", ({ drive, exitSeed, shotSeed, lie }) => {
+  const { input, previous } = afterCleanDrive(drive);
+  const escape = followUpIntent({ ...input, recentOutcomes: [previous] });
+  expect(escape.facts.at(-1)?.detail).toContain("tree-exit-lie");
+  const exit = resolveLiveShot({ ...input, intent: escape, holeId: input.hole.id!, shotNumber: 2,
+    seed: exitSeed, individualPlayback: true });
+  expect(exit.sharedOutcome?.collision.kind).toBe("none");
+  expect(exit.lieAfter).toBe("rough");
+  const next = { ...input, hole: { ...input.hole, tee: exit.rest }, from: exit.rest, lie: exit.lieAfter,
+    shotNumber: 2, recentOutcomes: [previous, exit] };
+  const intent = followUpIntent(next);
+  expect(intent).toMatchObject({ club: "Sand Wedge", flightProfile: "low" });
+  const center = { x: 86.5, y: 46.5 };
+  expect(Math.hypot(intent.target.x - center.x, intent.target.y - center.y)).toBeLessThan(.4);
+  const play = (seed: number) => resolveLiveShot({ ...next, intent, holeId: input.hole.id!,
+    shotNumber: 3, seed, individualPlayback: true });
+  const shot = play(shotSeed);
+  expect(shot.landing.x).toBeGreaterThan(87);
+  expect(shot.lieAfter).toBe(lie);
+  expect(shot.sharedOutcome?.physicalRest).toEqual(shot.rest);
+  expect(shot.relief?.status).toBe("not_required");
+  const spread = Array.from({ length: 96 }, (_, i) => play((0x67cd7813 + Math.imul(i, 0x9e3779b9)) >>> 0));
+  expect(spread.every(s => !s.penaltyStrokes && s.sharedOutcome?.collision.kind === "none")).toBe(true);
+  expect(spread.filter(s => s.holed || s.lieAfter === "green").length).toBeGreaterThan(42);
+  expect(spread.some(s => s.lieAfter === "rough")).toBe(true);
+});
+
 // The wedge rolled through the green, so the golfer now has to chip.
 // The next ball lands on the putting surface but finishes over the seam.
 it("allows the next putt from a mown apron without turning the same rough miss into a putt", () => {
