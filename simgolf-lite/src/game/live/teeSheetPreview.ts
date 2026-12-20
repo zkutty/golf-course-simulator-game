@@ -1,3 +1,4 @@
+import { BALANCE } from "../balance/balanceConfig";
 import { applySystemControlCommand } from "../experience/systemControl";
 import { activeCourseLayout, courseForLayout, updateLayout } from "../models/courseLayouts";
 import type { Course, World } from "../models/types";
@@ -46,6 +47,8 @@ export function previewTeeSheet(course: Course, world: World, dayIndex: number,
   return {
     adaptive: adaptive && !day.tournament, eligible: eligible && !day.tournament, automated, starts, last, finish,
     golfers: guests.length,
+    compensationPolicy: operations.compensationPolicy,
+    departureCost: Math.round(layout.greenFee * BALANCE.paceOperations.congestionCreditRate * 100) / 100,
     soloStarts: eligible && built === 18 && !day.tournament
       ? [...sizes.values()].filter(size => size === 1).length : undefined,
     sharedStarts: built === 18 && adaptive && !day.tournament,

@@ -3,6 +3,7 @@ import type { Course, World } from "../game/models/types";
 import { previewNextSheet } from "../game/live/teeSheetPreview";
 import type { CourseOperationsPatch } from "../hooks/useLiveSimulation";
 import { registerPacePreviewCatalog } from "../i18n/pacePreviewCatalog";
+import { formatCurrency } from "../i18n/format";
 import { useI18n } from "../i18n/useI18n";
 import { formatStaffShiftMinute } from "./liveOverviewPresentation";
 
@@ -12,7 +13,7 @@ export function TeeSheetPreview({ course, world, dayIndex, publicThreeHoleOperat
   course: Course; world: World; dayIndex: number; publicThreeHoleOperation: boolean; full: boolean;
   onApply?: (patch: CourseOperationsPatch) => void; onReturnPace?: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [draft, setDraft] = useState<string | null>(null);
   const current = useMemo(() => previewNextSheet(course, world, dayIndex, publicThreeHoleOperation),
     [course, world, dayIndex, publicThreeHoleOperation]);
@@ -55,7 +56,11 @@ export function TeeSheetPreview({ course, world, dayIndex, publicThreeHoleOperat
             : t("sheet.end", { last: formatStaffShiftMinute(sheet.last), finish: formatStaffShiftMinute(sheet.finish) })}</span>
           {sheet.clearance != null && sheet.starts.length > 1 && <span>{t(sheet.adaptive ? "sheet.clearance" : sheet.clearance >= sheet.interval ? "sheet.difference" : "sheet.buffer",
             { minutes: sheet.clearance, gap: Math.abs(sheet.clearance - sheet.interval) })}</span>}
-          {sheet.backlog && <strong className="cc-tee-warning">{t(uncertainFinish ? "sheet.withdrawal" : "sheet.backlog")}</strong>}
+          {sheet.backlog && <strong className="cc-tee-warning">{uncertainFinish
+            ? t(`sheet.withdrawal.${sheet.compensationPolicy}`, {
+              amount: formatCurrency(sheet.departureCost, locale, { maximumFractionDigits: 2 }),
+            })
+            : t("sheet.backlog")}</strong>}
           {sheet.late && <strong className="cc-tee-warning">{t(sheet.strict ? "sheet.sunset" : "sheet.overtime")}</strong>}
         </>}
     </div>
