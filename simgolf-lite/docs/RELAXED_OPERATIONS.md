@@ -2,6 +2,8 @@
 
 19 December 2026 · Operations · [Day-by-day figures](relaxed-shared-starts.json) · [Pricing and earlier controls](RELAXED_ECONOMY.md)
 
+[Next pass on Chris J., solo starts and the live overview](RELAXED_HOLE_FOUR.md)
+
 Alex can play alongside Dana instead of standing at the entrance. If the previous group still occupies the hole, the guest list marks the wait and the inspector explains it. The label disappears when the group is free. The Pace preview shows both golfers and tee times. Players can compare manual spacing before changing the next opening.
 
 ## Reproduce locally
