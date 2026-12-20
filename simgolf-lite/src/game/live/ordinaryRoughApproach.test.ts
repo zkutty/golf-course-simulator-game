@@ -25,20 +25,21 @@ function fixture(personality: Personality, seed: number) {
   for (let x = 88; x <= 106; x++) course.tiles[46 * course.width + x] = "fairway";
   course.tiles[46 * course.width + 108] = "tee";
   course.tiles[46 * course.width + 86] = "green";
+  // Include the raised tee and the downhill approach through the trees.
   const elevations = [
-    "221111122222222222211",
-    "211111111112222222111",
-    "211111111111111222111",
-    "111111111111111122111",
-    "111000001111111111111",
-    "111000000111111111111",
-    "111000000111111111111",
-    "111100001111111111111",
-    "111111111111111111111",
-    "111111111111111111112",
-    "111111111111111111112",
-    "111111111111111111112",
-    "111111111111111111112"
+    "22111112222222222221111112222222",
+    "21111111111222222211111112222222",
+    "21111111111111122211111112222222",
+    "11111111111111112211111122222222",
+    "11100000111111111111111122222222",
+    "11100000011111111111111122222222",
+    "11100000011111111111111122222222",
+    "11110000111111111111111222222222",
+    "11111111111111111111122222222222",
+    "11111111111111111111222222222222",
+    "11111111111111111111222222222222",
+    "11111111111111111111222222222222",
+    "11111111111111111111222222222222"
   ];
   elevations.forEach((row, j) => [...row].forEach((height, i) => {
     course.elevations[(37 + j) * course.width + 80 + i] = Number(height);
@@ -136,4 +137,62 @@ it("keeps a running line when its apparent improvement fails on a wider spread",
   const shot = resolveLiveShot({ ...args, intent: plan, shotNumber: 3, seed: 779386485 });
   expect(shot.lieAfter).toBe("green");
   expect(shot.rest).toEqual(shot.sharedOutcome?.physicalRest);
+});
+
+function woodlandApproach(personality: Personality, golferSeed: number, seed: number, power: number) {
+  const initial = fixture(personality, golferSeed);
+  const tee = initial.hole.tee!;
+  const drive: ShotIntent = { id: "hole-9-positional", from: tee, target: { x: 95, y: 43 }, kind: "positional",
+    club: "5 Iron", power, technique: "normal", flightProfile: "standard", style: "straight_run",
+    expectedStrokes: 1, variance: 0, hazardRisk: 0, nextShotQuality: 0, facts: [] };
+  const first = resolveLiveShot({ ...initial, holeId: "hole-9", from: tee, lie: "tee", shotNumber: 1, intent: drive, seed });
+  expect(first.lieAfter).toBe("rough");
+  return { ...initial, holeId: "hole-9", from: first.rest, lie: first.lieAfter, shotNumber: 1, recentOutcomes: [first] };
+}
+
+it("pitches wide of the crown when a full chip brings the same trees back into play", () => {
+  const personality = {
+    skill: 0.41832896968349814, consistency: 0.38852743749506774, patience: 0.4675463306065649,
+    spendPropensity: 0.7036993626598268, pacePreference: 0.555879461048171,
+    prefs: { difficulty: -0.3433249489031732, scenery: 0.3213297716341913, price: -0.21988599651493135 },
+  };
+  const args = woodlandApproach(personality, 2549590820, 3494867876, .98);
+  expect(args.from).toEqual({ x: 93.250256, y: 41.923367 });
+  const plan = followUpIntent(args);
+  expect(plan).toMatchObject({ club: "Pitching Wedge", flightProfile: "high" });
+  expect(followUpIntent(args)).toEqual(plan);
+  const chip: ShotIntent = { ...plan, club: "Chip", flightProfile: "low", style: "chip", power: 1.15,
+    target: { x: 86.83107911058629, y: 46.27553035275701 } };
+  const play = (intent: ShotIntent, seed: number) => resolveLiveShot({ ...args, intent, shotNumber: 2, seed });
+  const preview = play(plan, plan.previewSeed!);
+  expect(preview.rest).toEqual(plan.previewRest);
+  expect(preview.landing).toEqual(plan.previewLanding);
+  function sample(intent: ShotIntent) {
+    let trees = 0, deep = 0, leave = 0, penalties = 0;
+    for (let i = 0; i < 512; i++) {
+      const shot = play(intent, (0x2741905b + Math.imul(i, 0x9e3779b9)) >>> 0);
+      trees += Number(shot.sharedOutcome?.collision.kind === "obstacle");
+      deep += Number(shot.lieAfter === "deep_rough");
+      leave += Math.hypot(shot.rest.x - 86, shot.rest.y - 46);
+      penalties += shot.penaltyStrokes;
+    }
+    return { trees, deep, leave, penalties };
+  }
+  const before = sample(chip), after = sample(plan);
+  expect(after.trees).toBeLessThan(before.trees);
+  expect(after.trees).toBeGreaterThan(0);
+  expect(after.deep).toBeLessThan(before.deep);
+  expect(after.leave).toBeLessThan(before.leave);
+  expect(after.penalties).toBe(0);
+});
+
+it("keeps the low escape when pitching through the gap adds tree risk", () => {
+  const personality = {
+    skill: 0.49791434439830484, consistency: 0.6022119101136922, patience: 0.8197340849554167,
+    spendPropensity: 0.535840342892334, pacePreference: 0.5203174321213738,
+    prefs: { difficulty: -0.18134649940766395, scenery: 0.5983554787002504, price: 0.05378428013063968 },
+  };
+  const args = woodlandApproach(personality, 2561724421, 633616761, .9471622461776866);
+  expect(args.from).toEqual({ x: 93.070364, y: 42.526392 });
+  expect(followUpIntent(args)).toMatchObject({ club: "Chip", flightProfile: "low" });
 });

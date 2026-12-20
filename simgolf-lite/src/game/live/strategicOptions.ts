@@ -2859,27 +2859,32 @@ function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent): ShotInte
     || !["rough", "fairway", "deep_rough"].includes(args.lie)) return null;
   const yards = distance(from, pin) * snapshot.yardsPerTile;
   const heavyOrLong = args.lie === "deep_rough" || yards > 40;
-  if (yards <= 20 || yards > 75 || ordinary.club !== "Chip"
+  if (yards <= 20 || yards > 100 || ordinary.club !== "Chip"
+    || (yards > 75 && (args.lie !== "rough" || ordinary.power < 1.08))
     || (!heavyOrLong && ((args.lie !== "rough" && ordinary.power < 1.08)
       || args.obstacleRecoveryContext || routeObstacle(args.course, from, pin)))) return null;
   if (yards > 40 && args.lie !== "deep_rough" && !snapshot.obstacles.some(obstacle => obstacle.type === "tree"
     && segmentDistance(obstacle, from, pin).distance <= 3)) return null;
   const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
   // Fixed discarded samples are independent of golfer identity and future play.
-  const assess = (intent: ShotIntent, start: number, count: number, maximumAdverse = Infinity) => {
-    let greens = 0, adverse = 0, cost = 0, deep = 0, leave = 0;
+  const assess = (intent: ShotIntent, start: number, count: number, maximumAdverse = Infinity, pitch = false) => {
+    let greens = 0, adverse = 0, trees = 0, cost = 0, deep = 0, leave = 0;
     const meanRest = { x: 0, y: 0 };
     for (let index = start; index < start + count; index++) {
       const shot = resolveLivePlanningShot({ snapshot, capabilities, holeId, shotNumber: args.shotNumber,
         from, lie: args.lie, intent, seed: stableHash(`long-green-chip:${index}`) });
       const green = shot.holed || shot.lieAfter === "green";
-      const hazard = shot.penaltyStrokes || shot.sharedOutcome?.collision.kind !== "none"
-        || !playable.has(shot.lieAfter) || shot.lieAfter === "sand";
+      const collision = shot.sharedOutcome?.collision;
+      const tree = collision?.kind === "obstacle" && collision.obstacleType === "tree";
+      const badLie = shot.penaltyStrokes || !playable.has(shot.lieAfter) || shot.lieAfter === "sand";
+      const hazard = badLie || collision?.kind !== "none";
       greens += Number(green);
+      trees += Number(tree);
       adverse += Number(Boolean(hazard));
-      // Blocked low lanes cannot improve a safer baseline. Stop their
-      // discarded flight probes as soon as that safety gate fails.
-      if (adverse > maximumAdverse) return { greens, adverse, cost: Infinity, meanRest, deep, leave };
+      // A pitch may reduce tree exposure, never trade it for a different hazard.
+      if (adverse > maximumAdverse || (pitch && (badLie || (hazard && !tree)))) {
+        return { greens, adverse, trees, cost: Infinity, meanRest, deep, leave };
+      }
       meanRest.x += shot.rest.x / count;
       meanRest.y += shot.rest.y / count;
       deep += Number(shot.lieAfter === "deep_rough");
@@ -2887,7 +2892,7 @@ function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent): ShotInte
       cost += (green ? 0 : 10) + distance(shot.rest, pin) * snapshot.yardsPerTile + (hazard ? 20 : 0)
         + (heavyOrLong && shot.lieAfter === "deep_rough" ? 5 : 0);
     }
-    return { greens, adverse, cost: cost / count, meanRest, deep, leave };
+    return { greens, adverse, trees, cost: cost / count, meanRest, deep, leave };
   };
   const baseline = assess(ordinary, 0, 12);
   if (baseline.greens >= 11) return null;
@@ -2905,6 +2910,36 @@ function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent): ShotInte
       if (finalists.length > (heavyOrLong ? 4 : 1)) finalists.pop();
     }
   };
+  // A full running chip can stop under the same trees. Check the landing
+  // on each side of the pin before accepting another deep-rough recovery.
+  if (yards > 40 && baseline.trees > 0 && baseline.deep >= 6 && baseline.leave > 20 && !args.obstacleRecoveryContext) {
+    const lanes: { intent: ShotIntent; cost: number }[] = [];
+    for (const offset of [0, -.5, .5, -1, 1, -1.5, 1.5, -2, 2]) {
+      const target = pointAt(from, center, 1, offset);
+      if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))) continue;
+      const selection = legalRecoverySelection({ ...args, snapshot, lie: args.lie as ShotLie, target,
+        route: "safe", technique: "normal", flightProfile: "high", club: "Pitching Wedge", yardsPerTile: snapshot.yardsPerTile });
+      if (!selection) continue;
+      const intent: ShotIntent = { ...ordinary, target, club: "Pitching Wedge", technique: "normal", flightProfile: "high",
+        style: "straight_run", power: selection.power, previewSeed: undefined, previewLanding: undefined, previewRest: undefined };
+      const check = assess(intent, 0, 12, baseline.trees, true);
+      if (improves(baseline, check) && check.deep < baseline.deep && check.leave < baseline.leave - 6)
+        lanes.push({ intent, cost: check.cost });
+    }
+    if (lanes.length) {
+      // A tie on a handful of strikes can hide a new tree line. Require
+      // a clear margin over the chip on a separate, wider sample.
+      const reference = assess(ordinary, 12, 256);
+      for (const { intent } of lanes.sort((a, b) => a.cost - b.cost)) {
+        const check = assess(intent, 12, 256, Math.floor(reference.trees / 2), true);
+        if (check.trees < reference.trees && improves(reference, check) && check.deep < reference.deep && check.leave < reference.leave - 6) {
+          return withSelectedPreview({ ...args, intent: { ...intent, facts: [...intent.facts.slice(0, 11),
+            { code: "context", detail: "short-game:woodland-pitch; independent-strikes:268" }] } });
+        }
+      }
+    }
+  }
+  if (yards > 75) return null;
   // From ordinary rough, verify the softer chip with real carry and roll.
   // Landing-only ranking can favor a bump whose actual spread misses the seam.
   if (!heavyOrLong && args.lie === "rough") {
