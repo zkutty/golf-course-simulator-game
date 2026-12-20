@@ -21,6 +21,7 @@ export function TeeSheetPreview({ course, world, dayIndex, publicThreeHoleOperat
   const sheet = useMemo(() => proposal == null ? current
     : previewNextSheet(course, world, dayIndex, publicThreeHoleOperation, proposal),
   [course, world, dayIndex, publicThreeHoleOperation, current, proposal]);
+  const uncertainFinish = sheet.eligible && sheet.backlog && !sheet.adaptive;
   const returnControl = draft === "adaptive" && !current.automated;
   const apply = () => {
     if (proposal == null) return;
@@ -49,12 +50,12 @@ export function TeeSheetPreview({ course, world, dayIndex, publicThreeHoleOperat
           {sheet.soloStarts != null && <span>{t("sheet.solo", { count: sheet.soloStarts })} · {t(sheet.sharedStarts
             ? "sheet.sharing" : "sheet.fixedParties")}</span>}
           <b>{sheet.starts.slice(0, 3).map(formatStaffShiftMinute).join(" · ")}</b>
-          <span>{sheet.soloStarts != null && sheet.backlog && !sheet.adaptive
+          <span>{uncertainFinish
             ? t("sheet.uncertainFinish", { last: formatStaffShiftMinute(sheet.last) })
             : t("sheet.end", { last: formatStaffShiftMinute(sheet.last), finish: formatStaffShiftMinute(sheet.finish) })}</span>
           {sheet.clearance != null && sheet.starts.length > 1 && <span>{t(sheet.adaptive ? "sheet.clearance" : sheet.clearance >= sheet.interval ? "sheet.difference" : "sheet.buffer",
             { minutes: sheet.clearance, gap: Math.abs(sheet.clearance - sheet.interval) })}</span>}
-          {sheet.backlog && <strong className="cc-tee-warning">{t("sheet.backlog")}</strong>}
+          {sheet.backlog && <strong className="cc-tee-warning">{t(uncertainFinish ? "sheet.withdrawal" : "sheet.backlog")}</strong>}
           {sheet.late && <strong className="cc-tee-warning">{t(sheet.strict ? "sheet.sunset" : "sheet.overtime")}</strong>}
         </>}
     </div>
