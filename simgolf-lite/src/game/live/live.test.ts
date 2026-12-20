@@ -752,6 +752,71 @@ describe("M29 grouped pace operations", () => {
     expect(first.segElapsed).toBeGreaterThan(.05);
   });
 
+  function transferQueue() {
+    const f = teeParty(12);
+    const { first, last, ahead } = f;
+    const tee = { x: 5, y: 12 }, bend = { x: 2, y: 12 }, green = { x: 0, y: 9 };
+    const walk = (from: typeof tee, to: typeof tee, dur: number) =>
+      ({ kind: "walk" as const, from, to, dur, holeIndex: 12 });
+    const plan = first.segments;
+    for (const g of [first, last]) {
+      g.currentHole = 12;
+      g.pos = green;
+      g.segments = [walk(green, bend, 1), walk(bend, tee, g === first ? 2 : 3), ...plan];
+    }
+    ahead.pos = tee;
+    ahead.segments = plan;
+    const tick = (dt = .05) => stepLive(f.live, f.course, dt, f.world);
+    function leaveTee(minutes: number, point = { x: 22, y: 12 }) {
+      ahead.segments = [plan[1], { kind: "pause", from: point, to: point, holeIndex: 12, dur: minutes }];
+      ahead.pos = point;
+      ahead.segIndex = 1;
+      ahead.segElapsed = 0;
+      ahead.lastMotionSegmentIndex = 0;
+    }
+    return { ...f, tick, leaveTee };
+  }
+
+  it("releases a backed-up transfer in one continuous walk through the bend", () => {
+    const { first, last, live, tick, leaveTee } = transferQueue();
+    tick();
+    expect(live.groups![1].queuedTeeIndex).toBe(12);
+    leaveTee(3.08);
+    tick();
+    tick();
+    expect(first.segElapsed).toBe(0);
+    // Ahead is still in the drive lane but will be gone by the first arrival.
+    for (let j = 0; j < 60; j++) {
+      tick();
+      expect(live.groups![1].blocked, `tick ${j} leg ${first.segIndex} elapsed ${first.segElapsed}`).toBe(false);
+      expect(first.segIndex).toBeLessThan(3);
+      expect(last.segIndex).toBeLessThan(2);
+    }
+    expect(first.pos.x).toBeCloseTo(5);
+    expect(last.pos.x).toBeCloseTo(4);
+    expect(first.waitMinutes).toBeCloseTo(.15);
+  });
+
+  it("keeps ordinary transfers, approaching players, the tee and imminent contact protected", () => {
+    const { ahead, first, last, live, tick, leaveTee } = transferQueue();
+    leaveTee(2);
+    tick();
+    expect(live.groups![1].queuedTeeIndex).toBeUndefined();
+    expect(first.segElapsed).toBe(0);
+    live.groups![1].queuedTeeIndex = 12;
+    ahead.lastMotionSegmentIndex = undefined;
+    tick();
+    expect(first.segElapsed).toBe(0);
+    leaveTee(2, { x: 6, y: 12 });
+    tick();
+    expect(first.segElapsed).toBe(0);
+    leaveTee(2);
+    first.segIndex = 2;
+    tick(.3);
+    expect(first.segIndex).toBe(2);
+    expect(last.segElapsed).toBe(0);
+  });
+
   it("holds a drive on 15 before contact while the last player finishes 14", () => {
     const { course, live, world, ahead, first, last } = teeParty(14);
     const tick = () => stepLive(live, course, .05, world);

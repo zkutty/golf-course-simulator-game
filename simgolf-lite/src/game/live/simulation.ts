@@ -627,7 +627,7 @@ export function stepLive(
       if (relaxed && aheadHole > 0 && current.some(g => g.currentHole === aheadHole)
         && current.every(g => g.holePar.length === 18) && ahead.every(g => g.holePar.length === 18)) {
         if (aheadHole === 17 && ahead.every(clearOfEighteenth)) continue;
-        if (resolveTeeClearance(current, ahead, aheadHole, course.yardsPerTile, dtMin)) continue;
+        if (resolveTeeClearance(current, ahead, aheadHole, course.yardsPerTile, dtMin, ordered[index])) continue;
       }
       if (aheadHole > currentHole) continue;
       if (relaxed) {
@@ -641,6 +641,9 @@ export function stepLive(
   for (const group of state.groups ?? []) {
     group.blocked = blockedGroups.has(group.id);
     const activeGolfers = activeByGroup.get(group.id) ?? [];
+    if (group.queuedTeeIndex != null && !activeGolfers.some(g => g.currentHole === group.queuedTeeIndex)) {
+      delete group.queuedTeeIndex;
+    }
     if (group.startedAt != null && group.finishedAt == null && activeGolfers.length && state.pace) {
       const coursePace = ensureCoursePaceMetrics(state.pace, group.courseId);
       coursePace.occupiedTeeMinutes += dtMin;

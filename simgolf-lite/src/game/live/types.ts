@@ -177,6 +177,8 @@ export interface TeeGroupState {
   lastMarshalMinute?: number;
   lastPickupHole?: number;
   lastRecordedHoleId?: string;
+  /** Reached this transfer before the party ahead had started teeing off. */
+  queuedTeeIndex?: number;
 }
 
 export interface PaceDayMetrics {

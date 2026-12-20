@@ -1,5 +1,5 @@
 import { pointToSegmentDistance } from "../geometry/componentRings";
-import type { Golfer } from "./types";
+import type { Golfer, TeeGroupState } from "./types";
 
 // Allow room for movement and shot shape around both carry and rollout.
 // This is a pacing margin, not a collision test.
@@ -22,21 +22,33 @@ function nextTurn(g: Golfer, hole: number) {
 // A clear lane far in advance can just move the queue to the next tee.
 // On through holes overlap at most the last minute of the prior party's
 // scheduled play. The closing hole has no downstream tee to congest.
-function leavingSoon(g: Golfer, hole: number): boolean {
+function leavingWithin(g: Golfer, hole: number, minutes: number): boolean {
   let remaining = -g.segElapsed;
   for (let i = g.segIndex; i < g.segments.length; i++) {
     const leg = g.segments[i];
     if (leg.holeIndex !== hole) break;
     remaining += leg.dur;
-    if (remaining > 1) return false;
+    if (remaining > minutes) return false;
   }
   return true;
+}
+
+// A transfer can contain several path legs. Only credit time until the
+// first partner reaches the tee, never the address or a service stop.
+function walkRemaining(g: Golfer, hole: number): number {
+  let minutes = -g.segElapsed;
+  for (let i = g.segIndex; i < g.segments.length; i++) {
+    const leg = g.segments[i];
+    if (leg.holeIndex !== hole || leg.kind !== "walk" || leg.concession) break;
+    minutes += leg.dur;
+  }
+  return minutes;
 }
 
 /** Reserve split parties' tee slots and decide whether to release the
  * group. Approaches and unknown plans still use the ordinary hole gate. */
 export function resolveTeeClearance(
-  current: Golfer[], ahead: Golfer[], hole: number, yardsPerTile: number, dt: number,
+  current: Golfer[], ahead: Golfer[], hole: number, yardsPerTile: number, dt: number, group: TeeGroupState,
 ): boolean {
   const turns = current.map(g => nextTurn(g, hole)).filter(t => t !== undefined);
   if (turns.length !== current.length) return false;
@@ -52,7 +64,26 @@ export function resolveTeeClearance(
       pointToSegmentDistance(pos, from.point, landing.point),
       pointToSegmentDistance(pos, landing.point, physicalRest.point),
     ) * yardsPerTile <= DRIVE_MARGIN_YARDS));
-  if (!occupied) return hole === 17 || ahead.every(g => leavingSoon(g, hole));
+  if (!occupied && (hole === 17 || ahead.every(g => leavingWithin(g, hole, 1)))) return true;
+
+  // Only relieve a queue that formed before the first drive ahead.
+  // Advancing every transfer compresses the field at the closing holes.
+  if (hole < 17 && drives.length === current.length && current.every(g => g.currentHole === hole)) {
+    if (group.queuedTeeIndex !== hole && ahead.every(g => g.currentHole === hole
+      && nextTurn(g, hole)?.motion.identity.shotNumber === 1)) group.queuedTeeIndex = hole;
+
+    if (group.queuedTeeIndex === hole) {
+      const walk = Math.min(...current.map(g => walkRemaining(g, hole)));
+      // Distance alone could be an incoming player. Require a completed
+      // stroke, a vacated tee and enough time to finish before arrival.
+      // Permission ends with the walk. The ordinary lane gate owns contact.
+      if (walk > 0 && drives.every(t => t.untilContact > dt) && ahead.every(g => g.currentHole > hole || (g.lastMotionSegmentIndex != null
+        && g.segments[g.lastMotionSegmentIndex]?.holeIndex === hole && leavingWithin(g, hole, walk + 1e-8)
+        && drives.every(({ motion: { from } }) =>
+          Math.hypot(g.pos.x - from.point.x, g.pos.y - from.point.y) * yardsPerTile > DRIVE_MARGIN_YARDS)))) return true;
+    }
+  }
+  if (!occupied) return false;
 
   // The party hold starts when the last partner leaves the prior hole.
   // Reserve only the missing gap so tee slots stay in sync without
