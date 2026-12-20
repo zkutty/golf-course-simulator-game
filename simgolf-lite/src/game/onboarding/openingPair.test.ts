@@ -494,13 +494,43 @@ describe("independent invited pair", () => {
     expect(pose(1, "striker")).toEqual(pose(0, "striker"));
   });
 
-  it("reads from the side when both walkers would round the coin together", () => {
+  function closeChip() {
     const at = (x: number, y: number) => ({ x: pin.x + x, y: pin.y + y });
     const evidence = { ...visit, group: [
       golfer("A", [at(.204596, -.624322), at(.421515, .204321)], [at(.006864, .009812), pin]),
       golfer("B", [at(.005858, .004607)], [pin]),
     ] };
     evidence.group[0].shots[1].landing = at(.404, .061);
+    return evidence;
+  }
+
+  it("keeps the bag pocket clear of the other ball when bending to mark", () => {
+    const frame = openingPlaybackFrame(closeChip(), 2, 1)!;
+    const trip = openingPairRoutes(frame, course, ground).get("B")!;
+    const stop = trip.stop!;
+    const transferProgress = trip.start + (trip.end - trip.start) * (stop.arrive + stop.leave) / 2;
+    for (const rotation of ISO_ROTATIONS) {
+      const view = { ...ground, rotation };
+      const pose = openingGolferPose({ ...frame, transferProgress }, view, "partner", false, 4, null, trip);
+      expect(pose.foot).toEqual(stop.point);
+      const { base, rim } = pose.bag!;
+      // A ball already clear of the bag keeps the same ordinary carry.
+      const clear = { ...frame.shot, rest: { x: pin.x + 1, y: pin.y + 1 } };
+      const normal = openingGolferPose({ ...frame, shot: clear, transferProgress }, view, "partner", false, 4, null, trip);
+      expect(normal.bag!.base).not.toEqual(base);
+      expect(normal.foot).toEqual(pose.foot);
+      expect(normal.arms).toEqual(pose.arms);
+      expect(normal.marked).toBe(pose.marked);
+      const ball = tileCenterIso(frame.shot.rest.x, frame.shot.rest.y, 0, rotation);
+      // The widest part of the bag is the pocket just above its heel.
+      const x = base.x + .36 * (rim.x - base.x);
+      const y = base.y + .36 * (rim.y + 2 - base.y);
+      expect(Math.hypot(x - ball.x, y - (ball.y - 4))).toBeGreaterThan(5);
+    }
+  });
+
+  it("reads from the side when both walkers would round the coin together", () => {
+    const evidence = closeChip();
     const frame = openingPlaybackFrame(evidence, 2, 1)!;
     const trips = openingPairRoutes(frame, course, ground);
     const a = trips.get("A")!, b = trips.get("B")!;

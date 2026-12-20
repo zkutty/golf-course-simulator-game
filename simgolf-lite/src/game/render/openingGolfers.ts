@@ -872,9 +872,22 @@ export function openingGolferPose(
   // Rest the bag beside the planted feet during the post-hole exchange.
   // The partners lift it in succession before turning for the next tee.
   const rest = ease((idle - (waiting ? .055 : 0)) / .14) * (1 - ease((idle - (waiting ? .76 : .83)) / .16));
+  // Keep the bag against the back when reaching next to a second ball.
+  // Settle the strap on approach, then let it swing free on departure.
+  let tuck = 0;
+  if (waiting && !excursion && change?.kind === "mark" && change.approach && leg > 0 && leg < 1) {
+    const { point, facing } = change;
+    // The untucked pocket sits between heel and rim. Check both axes
+    // so turning the camera cannot change which shoulder carries it.
+    const pocket = move(move(point, turn(facing), .16), facing, -.1);
+    if (Math.hypot(point.x - shot.rest.x, point.y - shot.rest.y) < .5 &&
+      clearance(pocket, shot.rest) < .09 && clearance(point, shot.rest) > .2) {
+      tuck = ease(2 * leg / change.arrive - 1) * (1 - ease(3 * (leg - change.leave) / (1 - change.leave)));
+    }
+  }
   const bag = handsFree ? {
-    base: joint(-.15 - .13 * rest, -.108, 8 - rest * 7.5),
-    rim: joint(-.178 - .06 * rest, -.08, 23.8 - rest * 7.5),
+    base: joint(-.15 - .13 * rest + (.12 + .08 * reach) * tuck, -.108 + .04 * tuck, 8 - rest * 7.5 + tuck),
+    rim: joint(-.178 - .06 * rest + (.06 + .03 * reach) * tuck, -.08, 23.8 - rest * 7.5 - 2 * reach * tuck),
     strap: joint(.08 - .27 * rest, -.03, shoulderHeight - 11 * rest),
   } : null;
   const waist = joint(.02 * wind + weight, 0, 18.6 - crouch * 5);
