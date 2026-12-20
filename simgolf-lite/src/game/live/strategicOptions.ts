@@ -1874,7 +1874,8 @@ function refineTreeExitLie(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent
   // a longer leave only if the next line opens up consistently.
   const wider = cleanDrive || ordinary.power < 1.08;
   const assess = (intent: ShotIntent, start: number, count: number) => {
-    let holds = 0, blocked = 0, heavy = 0, leave = 0, cost = 0, contacts = 0;
+    const returns: LiveShotOutcome[] = [];
+    let blocked = 0, heavy = 0, leave = 0, cost = 0, contacts = 0;
     for (let index = start; index < start + count; index++) {
       const shot = sampleFollowUp(args, snapshot, intent, (stableHash("tree-exit-lie") + Math.imul(index, 0x9e3779b9)) >>> 0, "individual");
       if (shot.penaltyStrokes || !shot.holed && !["green", "fairway", "rough", "deep_rough", "tee"].includes(shot.lieAfter)) return null;
@@ -1883,22 +1884,12 @@ function refineTreeExitLie(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent
       if (wider && routeObstacle(args.course, shot.rest, pin)) blocked++;
       heavy += Number(shot.lieAfter === "deep_rough");
       if (intent !== ordinary && (contacts || wider && (heavy || blocked))) return null;
-      // For a clean drive, screen the return club from actual sampled rests
-      // on the confirmation pass. Only plan one stroke ahead. A generous
-      // fairway can still leave an awkward half wedge beyond the green.
-      if (cleanDrive && start && index < start + 32) {
-        const next = { ...args, from: shot.rest, hole: { ...args.hole, tee: shot.rest }, lie: shot.lieAfter,
-          shotNumber: args.shotNumber + 1, recentOutcomes: [latest, shot],
-          obstacleRecoveryContext: shot.sharedOutcome?.collision.kind === "obstacle" };
-        const approach = sampleFollowUp(next, snapshot, ordinaryFollowUp(next), stableHash(`exit-return:${index}`), "individual");
-        if (intent !== ordinary && !clearStrike(approach)) return null;
-        if (holdsGreen(approach)) holds++;
-      }
+      if (cleanDrive && start && returns.length < 32) returns.push(shot);
       const remaining = distance(shot.rest, pin);
       leave += remaining / count;
       cost += (remaining + (shot.lieAfter === "deep_rough" ? .7 : shot.lieAfter === "rough" ? .2 : 0)) / count;
     }
-    return { holds, blocked, heavy, leave, cost, contacts };
+    return { returns, blocked, heavy, leave, cost, contacts };
   };
   const baseline = assess(ordinary, 0, 16);
   if (!baseline || (cleanDrive ? baseline.contacts < 8 : baseline.heavy < 12 || wider && baseline.blocked < 12)) return null;
@@ -1922,9 +1913,28 @@ function refineTreeExitLie(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent
   ranked.sort((a, b) => a.cost - b.cost);
   const before = ranked.length ? assess(ordinary, 16, 64) : null;
   if (!before) return null;
+  // First reject exits that fail the full spread. Only ask for a return
+  // club from the surviving rests. A route that cannot hold four greens
+  // cannot win even against zero, so defer the ordinary line until needed.
+  const greens = (shots: LiveShotOutcome[]) => {
+    let holds = 0;
+    for (const [i, shot] of shots.entries()) {
+      const next = { ...args, from: shot.rest, hole: { ...args.hole, tee: shot.rest }, lie: shot.lieAfter,
+        shotNumber: args.shotNumber + 1, recentOutcomes: [latest, shot],
+        obstacleRecoveryContext: shot.sharedOutcome?.collision.kind === "obstacle" };
+      const approach = sampleFollowUp(next, snapshot, ordinaryFollowUp(next), stableHash(`exit-return:${16 + i}`), "individual");
+      if (shots !== before.returns && !clearStrike(approach)) return -1;
+      if (holdsGreen(approach)) holds++;
+    }
+    return holds;
+  };
+  let original: number | undefined;
   const best = ranked.slice(0, 2).find(candidate => {
     const after = assess(candidate.intent, 16, 64);
-    return after && improves(before, after, 64) && (!cleanDrive || after.holds >= before.holds + 4);
+    if (!after || !improves(before, after, 64)) return false;
+    if (!cleanDrive) return true;
+    const holds = greens(after.returns);
+    return holds >= 4 && holds >= (original ??= greens(before.returns)) + 4;
   });
   return best ? previewRecovery(args, best.intent, "escape:tree-exit-lie; independent-strikes:80") : null;
 }
