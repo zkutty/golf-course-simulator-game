@@ -609,11 +609,18 @@ export function resolveObstacleCollision(args: ObstacleCollisionInput): Obstacle
   const orderedObstacles = args.obstaclesAreStable ? args.obstacles : prepareObstacleInput(args.obstacles);
   const curveBound = Math.abs(args.flight.curve?.lateralOffsetTiles ?? 0);
   const clearanceMargin = args.clearanceMarginTiles === undefined ? undefined : Math.max(0, args.clearanceMarginTiles);
-  for (const [index, obstacle] of orderedObstacles.entries()) {
-    // The same chord bound gates collision in obstacleEvidence. Planning may
-    // omit clearance beyond that bound without removing any possible contact.
-    if (clearanceMargin !== undefined
-      && segmentDistance(obstacle, args.from, args.to) > OUTER_RADII[obstacle.type] + curveBound + clearanceMargin) continue;
+  // A point farther than the chord span plus the clearance cannot
+  // come within range. Retain the exact test near every boundary.
+  const spanX = Math.abs(args.to.x - args.from.x) + .01;
+  const spanY = Math.abs(args.to.y - args.from.y) + .01;
+  for (let index = 0; index < orderedObstacles.length; index++) {
+    const obstacle = orderedObstacles[index]!;
+    if (clearanceMargin !== undefined) {
+      const reach = OUTER_RADII[obstacle.type] + curveBound + clearanceMargin;
+      if (Math.abs(obstacle.x - args.from.x) > spanX + reach
+        || Math.abs(obstacle.y - args.from.y) > spanY + reach
+        || segmentDistance(obstacle, args.from, args.to) > reach) continue;
+    }
     const resolved = obstacleEvidence({ obstacle, samples, input: args, distanceAt, bounds });
     evidence.push(resolved.evidence);
     if (resolved.collision) candidates.push({ ...resolved.collision, priority: index + 1 });

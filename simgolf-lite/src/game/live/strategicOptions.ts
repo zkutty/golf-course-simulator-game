@@ -245,8 +245,10 @@ function legalRecoverySelection(args: {
   // On a clear short approach, prefer control over the longest legal club.
   const proportionate = calibrated && !args.club && targetYards <= 130
     && !routeObstacle(args.course, args.from, args.target);
-  const legal = availableShotClubs(args.lie).flatMap((club) => {
-    if (args.club && args.club !== club.label) return [];
+  let best: LegalRecoverySelection | null = null;
+  let bestScore = Infinity;
+  for (const club of availableShotClubs(args.lie)) {
+    if (args.club && args.club !== club.label) continue;
     const result = calculateShotEffects({
       clubId: club.id,
       lie: args.lie,
@@ -254,26 +256,28 @@ function legalRecoverySelection(args: {
       technique: args.technique,
       flightProfile: args.flightProfile,
     });
-    if (!result.ok) return [];
+    if (!result.ok) continue;
     const fullCarry = calibrated
       ? result.value.carryYards * (club.id === "putter" ? 1 : calibrated.clubCarryYards[club.id] / club.carryYards)
       : result.value.carryYards * powerScale;
     const power = clamp(targetYards / Math.max(1, fullCarry), .25, 1.15);
+    // A named recovery has one legal club. Its lie, flight and power
+    // checks are complete, so there is no other club to rank.
+    if (args.club) return { club, effects: result.value, power };
     const utilization = targetYards / Math.max(1, fullCarry * power);
     const routeBias = args.route === "safe" || proportionate
       ? result.value.dispersionTiles * .08 + Math.abs(power - .72) * .22
       : args.route === "hero"
         ? Math.max(0, 1 - fullCarry / Math.max(1, targetYards)) * .8 - fullCarry / 2_000
         : result.value.dispersionTiles * .035 + Math.abs(power - .88) * .12;
-    return [{ club, effects: result.value, power, score: Math.abs(1 - utilization) + routeBias }];
-  });
-  const selected = legal.sort((a, b) =>
-    a.score - b.score
-    || a.effects.dispersionTiles - b.effects.dispersionTiles
-    || a.club.carryYards - b.club.carryYards
-    || a.club.id.localeCompare(b.club.id),
-  )[0];
-  return selected ? { club: selected.club, effects: selected.effects, power: selected.power } : null;
+    const score = Math.abs(1 - utilization) + routeBias;
+    if (!best || (score - bestScore || result.value.dispersionTiles - best.effects.dispersionTiles
+      || club.carryYards - best.club.carryYards || club.id.localeCompare(best.club.id)) < 0) {
+      best = { club, effects: result.value, power };
+      bestScore = score;
+    }
+  }
+  return best;
 }
 
 function hasModernShortObstacleRecovery(course: Course, from: Point, pin: Point, snapshot?: PlayerRoundCourseSnapshot): boolean {
