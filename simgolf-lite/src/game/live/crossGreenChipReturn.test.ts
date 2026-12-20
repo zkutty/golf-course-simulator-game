@@ -210,3 +210,54 @@ it.each([
   expect(greens).toBeGreaterThan(flatGreens);
   expect(greens).toBeLessThan(256);
 });
+
+it.each([
+  {
+    profile: "high", from: { x: 136.281605, y: 83.929171 }, seed: 2322090965,
+    skill: .4847927263472229, consistency: .6198127684183419, wide: false,
+    originalAim: { x: 136.489284, y: 84.0473368 },
+  },
+  {
+    profile: "low", from: { x: 136.74282, y: 83.334465 }, seed: 2015965624,
+    skill: .40746984847821294, consistency: .35501338734291493, wide: true,
+    originalAim: { x: 136.97217066666667, y: 83.79438133333333 },
+  },
+])("checks a rough run-up before the first miss and retains a playable $profile line", ({
+  profile, from, seed, skill, consistency, wide, originalAim,
+}) => {
+  const course = bankCourse();
+  const pin = { x: 137, y: 84 };
+  course.holes = [{ ...course.holes[0], id: "hole-3", tee: from, green: pin }];
+  course.tiles.fill("rough");
+  course.tiles[84 * course.width + 137] = "green";
+  for (const y of wide ? [83, 84, 85] : [84]) {
+    for (const x of [134, 135]) course.tiles[y * course.width + x] = "fairway";
+  }
+  const heights = ["2111111", "2111000", "2110000", "1110000", "1110000", "2111001", "2111111"];
+  heights.forEach((row, y) => [...row].forEach((height, x) => {
+    course.elevations[(81 + y) * course.width + 134 + x] = Number(height);
+  }));
+  course.greenLocalState = createHealthyGreenLocalState(course);
+  const personality = {
+    skill, consistency, patience: .6, spendPropensity: .5, pacePreference: .5,
+    prefs: { difficulty: -.2, scenery: .5, price: 0 },
+  };
+  const capabilities = createGolferCapabilities({ personality, seed });
+  const snapshot = rainySnapshot(course, capabilities);
+  const args = { course, hole: course.holes[0], holeId: "hole-3", from, lie: "rough",
+    capabilities, personality, shotNumber: 2, snapshot };
+  const intent = followUpIntent(args);
+  expect(intent).toMatchObject({ club: "Chip", flightProfile: profile });
+  const bump = { ...intent, flightProfile: "low" as const, style: "chip" as const, target: originalAim, power: .25 };
+  const play = (plan: typeof intent, strike: number) =>
+    resolveLiveShot({ ...args, shotNumber: 3, intent: plan, seed: strike });
+  expect(play(intent, intent.previewSeed!).rest).toEqual(intent.previewRest);
+  let holds = 0, bumps = 0;
+  for (let i = 0; i < 256; i++) {
+    const strike = (0x2e83f541 + Math.imul(i, 0x9e3779b9)) >>> 0;
+    holds += Number(play(intent, strike).lieAfter === "green");
+    bumps += Number(play(bump, strike).lieAfter === "green");
+  }
+  expect(holds).toBeGreaterThan(bumps);
+  expect(holds).toBeLessThan(256);
+});

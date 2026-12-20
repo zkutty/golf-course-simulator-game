@@ -2986,28 +2986,30 @@ function isShortBankReturn(args: FollowUpArgs, pin: Point, yardsPerTile: number)
   return remaining <= 10 && (contact.terrain === "green" || (previous <= 10 && remaining >= previous / 2));
 }
 
-// A missed chip can reveal a seam that the nominal rollout search
-// cannot see. Compare complete strikes, then verify the improvement against
-// a separate spread before changing the next return.
-function refineShortChipReturn(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent | null {
+// Verify a vulnerable run-up or a return after a missed chip against
+// a separate spread before changing the plan.
+function refineShortChip(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent | null {
   const { snapshot, capabilities, from } = args;
   const pin = args.hole.green;
   const prior = args.recentOutcomes?.at(-1);
   const contact = prior?.sharedOutcome?.collision;
-  // A clean miss can leave the next return outside ten yards. Check that
-  // short recovery before another minimum-effort chip repeats the miss.
   if (!snapshot || !pin || !usesClubShotModel(snapshot.shotModel) || ordinary.club !== "Chip"
     || (args.lie !== "rough" && args.lie !== "fairway") || args.obstacleRecoveryContext
-    || distance(from, pin) * snapshot.yardsPerTile > 20 || routeObstacle(args.course, from, pin)
-    || prior?.club !== "Chip" || prior.penaltyStrokes || (contact?.kind !== "none" && contact?.kind !== "terrain")
-    || prior.lieAfter === "green" || distance(prior.rest, from) > .01) return null;
+    || distance(from, pin) * snapshot.yardsPerTile > 20 || routeObstacle(args.course, from, pin)) return null;
   const remaining = distance(from, pin) * snapshot.yardsPerTile;
-  if (contact.kind === "terrain" && !isShortBankReturn(args, pin, snapshot.yardsPerTile)) return null;
-  // A clean flight across the green demonstrates a playable seam.
-  const greenCenter = { x: Math.floor(pin.x) + .5, y: Math.floor(pin.y) + .5 };
-  const crossedGreen = segmentDistance(greenCenter, prior.from, from).distance <= .5;
-  if (remaining > 10 && distance(prior.from, pin) * snapshot.yardsPerTile < remaining + 2
-    && args.recentOutcomes?.at(-2)?.club !== "Chip" && !crossedGreen) return null;
+  const center = { x: Math.floor(pin.x) + .5, y: Math.floor(pin.y) + .5 };
+  // A low first chip aimed into rough has to roll onto the green. Check
+  // that crossing before a miss, using the same strikes as a return.
+  const runUp = prior?.club !== "Chip" && args.lie === "rough" && remaining <= 8
+    && ordinary.flightProfile === "low" && terrainAt(args.course, ordinary.target) === "rough";
+  if (!runUp) {
+    if (prior?.club !== "Chip" || prior.penaltyStrokes || (contact?.kind !== "none" && contact?.kind !== "terrain")
+      || prior.lieAfter === "green" || distance(prior.rest, from) > .01) return null;
+    if (contact.kind === "terrain" && !isShortBankReturn(args, pin, snapshot.yardsPerTile)) return null;
+    // A clean flight across the green demonstrates a playable seam.
+    if (remaining > 10 && distance(prior.from, pin) * snapshot.yardsPerTile < remaining + 2
+      && args.recentOutcomes?.at(-2)?.club !== "Chip" && segmentDistance(center, prior.from, from).distance > .5) return null;
+  }
   const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
   const assess = (intent: ShotIntent, start: number, count: number) => {
     let greens = 0, adverse = 0, cost = 0;
@@ -3032,10 +3034,9 @@ function refineShortChipReturn(args: FollowUpArgs, ordinary: ShotIntent): ShotIn
     return { greens, adverse, cost: cost / count, mean };
   };
   const baseline = assess(ordinary, 0, 8);
-  // Keep a reliable short leave. There is no gain in turning a safe chip
-  // into a longer putt simply to move farther from a tile edge.
-  if (baseline.greens >= 7 && baseline.cost <= 7) return null;
-  const center = { x: Math.floor(pin.x) + .5, y: Math.floor(pin.y) + .5 };
+  // Keep reliable returns. A run-up can clear the edge on all eight
+  // initial strikes and still miss it on the confirmation set.
+  if (!runUp && baseline.greens >= 7 && baseline.cost <= 7) return null;
   const corrected = { x: ordinary.target.x + clamp(center.x - baseline.mean.x, -.5, .5),
     y: ordinary.target.y + clamp(center.y - baseline.mean.y, -.5, .5) };
   const targets = [.25, .5, .75, 1].map(inward => ({
@@ -3081,18 +3082,20 @@ function refineShortChipReturn(args: FollowUpArgs, ordinary: ShotIntent): ShotIn
   for (const { intent, cost } of finalists.sort((a, b) => a.cost - b.cost).slice(0, 3)) {
     if (best && (intent.power !== best.intent.power || distance(intent.target, best.intent.target) > 1e-8)) continue;
     const after = assess(intent, 8, 16);
-    // Accept a shorter leave with comparable reliability only when the
-    // held spread still reaches green on all sixteen confirmation strikes.
+    // A perfect confirmation set can justify a smaller gain when
+    // it removes a miss on a run-up. Never relax the cost check.
+    const saferRunUp = runUp && before.greens < 16;
     const reliable = after.greens >= before.greens && after.adverse <= before.adverse
       && after.cost < before.cost - .25
-      && (after.greens >= before.greens + 3 || after.greens === 16 && after.cost < before.cost - 1);
+      && (after.greens >= before.greens + 3 || after.greens === 16 && (saferRunUp || after.cost < before.cost - 1));
     if (!reliable) continue;
     const combined = (cost + 2 * after.cost) / 3;
     if (!best || combined < best.cost) best = { intent, cost: combined };
     if (remaining > 10) break;
   }
   return best ? withSelectedPreview({ ...args, intent: { ...best.intent, facts: [...best.intent.facts.slice(0, 11),
-    { code: "context", detail: "short-game:physical-chip-return; independent-strikes:24" }] } }) : null;
+    { code: "context", detail: runUp ? "short-game:rough-run-up; independent-strikes:24"
+      : "short-game:physical-chip-return; independent-strikes:24" }] } }) : null;
 }
 
 function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
@@ -3152,7 +3155,7 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
     if (contacts.every(sample => sample.sharedOutcome?.collision.kind === "terrain" && sample.lieAfter !== "green")) return null;
   }
   if (direct) return args.lie === "deep_rough" ? selected
-    : refineShortChipReturn(args, selected) ?? refineLongGreenChip(args, selected) ?? selected;
+    : refineShortChip(args, selected) ?? refineLongGreenChip(args, selected) ?? selected;
   // A canopy near the line need not block a chip. Require clear samples;
   // beside the cup, one short fringe miss can accompany two useful returns.
   if (!snapshot.obstacles.some(o => o.type === "tree" && overlapsTreeTrunk(from, o))) {
