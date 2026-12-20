@@ -28,11 +28,25 @@ describe("the public tee sheet in Pace", () => {
     expect(render()).not.toContain("Last close");
     Object.assign(pace.perCourse[id], { roundsCompleted: 31, roundsIncomplete: 5,
       compensationCost: 122, totalWaitMinutes: 4904 });
+    const metrics = pace.perCourse[id];
+    metrics.roundDurations = [464];
+    for (const holeId of activeCourseLayout(course).publishedHoleIds) {
+      metrics.holes[holeId] = { holeId, visits: 10, occupancyMinutes: 330,
+        queueMinutes: 0, recoveryDelayMinutes: 0 };
+    }
     const result = render();
     expect(result).toContain("day 2 · 31/36 finished");
     expect(result).toContain("136.2 min average wait · $122.00 compensation");
     expect(result).not.toContain("51/51");
     expect(result.indexOf("Last close")).toBeLessThan(result.indexOf("Next opening"));
+    expect(result).toContain("Long queues at the last close");
+    expect(result).toContain("Finish uncertain");
+    expect(result).not.toContain("Estimated finish");
+    expect(result).not.toContain("overtime");
+    metrics.roundDurations = [226];
+    metrics.totalWaitMinutes = 260;
+    expect(render()).toContain("Estimated finish");
+    expect(render()).not.toContain("Long queues at the last close");
   });
 
   it.each([9, 18] as const)("withholds an unreliable finish on a crowded fixed %i and restores the adaptive estimate", holes => {

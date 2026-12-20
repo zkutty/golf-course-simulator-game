@@ -39,14 +39,18 @@ export function previewTeeSheet(course: Course, world: World, dayIndex: number,
   // Yesterday's three-hole preview can share the newly published nine's ID.
   const recentDuration = eligible && finishReserve && previous?.holes.length !== built
     ? undefined : previous?.p90DurationMinutes;
-  const duration = recentDuration || (eligible
+  // A full start interval lost to queues makes the prior duration a
+  // poor guide to an adaptive sheet. Keep the daylight reserve itself.
+  const queuedHistory = adaptive && finishReserve > 0 && !day.tournament && !!recentDuration
+    && (previous?.averageWaitMinutes ?? 0) >= clearance;
+  const duration = (!queuedHistory && recentDuration) || (eligible
     ? finishReserve || built * clearance : groupTimeParMinutes(built, operations.maxGroupSize, operations));
   const finish = last == null ? undefined : Math.round(last + duration);
   const averageGap = last != null && starts.length > 1 ? (last - starts[0]) / (starts.length - 1) : undefined;
   const estimatedClearance = eligible ? clearance : measured;
   return {
     adaptive: adaptive && !day.tournament, eligible: eligible && !day.tournament, automated, starts, last, finish,
-    golfers: guests.length,
+    golfers: guests.length, queuedHistory,
     compensationPolicy: operations.compensationPolicy,
     departureCost: Math.round(layout.greenFee * BALANCE.paceOperations.congestionCreditRate * 100) / 100,
     soloStarts: eligible && built === 18 && !day.tournament
