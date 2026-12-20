@@ -145,12 +145,10 @@ export function createOpeningPreviewSceneSystem(
         }
         reveal(subjects);
       }
-      if (marker.partner?.ball) {
+      if (marker.partner?.ball && !actors?.find(a => a.role === "partner")?.marked) {
         const waiting = project(marker.partner.ball);
         graphics.ellipse(waiting.x + .5, waiting.y, 2.6, 1.35).fill({ color: 0x10241a, alpha: .58 });
-        if (actors?.find(a => a.role === "partner")?.marked ?? marker.pair?.start.some(p => p.marked)) {
-          graphics.ellipse(waiting.x, waiting.y - 1, 2.5, 1.2).fill(0xffd36b).stroke({ color: 0x493c22, width: .9 });
-        } else graphics.circle(waiting.x, waiting.y - 3, 2.05).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
+        graphics.circle(waiting.x, waiting.y - 3, 2.05).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
       }
       const animated = !snapshot.reducedMotion && snapshot.graphicsQuality !== "low";
       if (animated && lift > 1 && !pose?.landed) {
@@ -191,9 +189,7 @@ export function createOpeningPreviewSceneSystem(
         graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0x172e30, width: 2.6, alpha: guideAlpha });
         graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0xffe6a3, width: 1.3, alpha: guideAlpha });
       }
-      if (actors?.find(a => a.role === "striker")?.marked) {
-        graphics.ellipse(rest.x, rest.y - 1, 2.5, 1.2).fill(0xffd36b).stroke({ color: 0x493c22, width: .9 });
-      } else if (!sunk && !holed) {
+      if (!sunk && !holed && !actors?.find(a => a.role === "striker")?.marked) {
         graphics.ellipse(ball.x + .6, ball.y, 3, 1.55).fill({ color: 0x10241a, alpha: .68 - lift * .005 });
         graphics.circle(ball.x, ball.y - 4 - lift, 2.45).fill(0xffffff).stroke({ color: 0x142721, width: 1.05 });
       }

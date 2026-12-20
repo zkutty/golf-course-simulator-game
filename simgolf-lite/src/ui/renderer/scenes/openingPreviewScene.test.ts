@@ -1,5 +1,6 @@
 import * as PIXI from "pixi.js";
 import { describe, expect, it, vi } from "vitest";
+import { tileCenterIso } from "../../../game/render/iso";
 import { DEFAULT_STATE } from "../../../game/gameState";
 import type { RenderSnapshot } from "../../../game/render/renderSnapshot";
 import { SceneSystemHost } from "../SceneSystemHost";
@@ -171,6 +172,55 @@ describe("Opening preview endpoint markers", () => {
     const water = { ...shot, contact: "water" as const, penaltyStrokes: 1, lieAfter: "penalty-relief" };
     expect(read(10, .9, { openingMarker: { ...frame, transferProgress: .9, shot: water } }))
       .toEqual({ landing: true, lie: true, ball: false });
+    host.dispose();
+  });
+
+  it.each([0, 90, 180, 270] as const)("keeps a lip-out marker clear of the next putt at %i°", rotation => {
+    const layer = new PIXI.Container();
+    const host = new SceneSystemHost([createOpeningPreviewSceneSystem(layer)]);
+    const pin = { x: 8, y: 4 }, lie = { x: 8.005, y: 4.006 }, other = { x: 8.055, y: 4.276 };
+    const a = { golferId: "one", lie, ball: lie, marked: true, finished: false };
+    const b = { golferId: "two", lie: other, ball: other, aim: pin, finished: false };
+    const turn = { previewId: "p", golferId: "two", golferName: "Lee", shotId: "putt", index: 5, total: 7,
+      shot: { shotNumber: 3, intent: "approach" as const, club: "Putter", from: other, landing: other, rest: pin,
+        lieAfter: "cup", penaltyStrokes: 0 }, progress: 0, golfer: other, ball: other, landing: other, rest: pin,
+      complete: false, partner: { golferId: "one", position: lie, ball: lie },
+      pair: { pin, start: [a, b], end: [{ ...a, marked: false, aim: pin }, { golferId: "two", lie: pin, finished: true }] } };
+    const view = { openingMarker: turn, rotation, reducedMotion: false };
+    host.sync(snapshot(1, view));
+    const graphic = layer.children[0] as PIXI.Graphics;
+    const ellipse = vi.spyOn(graphic, "ellipse");
+    const figure = vi.spyOn(graphic, "texture");
+    const coinIndex = () => ellipse.mock.calls.findIndex(([, , w, h]) => w === 2.5 && h === 1.2);
+    const coin = () => ellipse.mock.calls[coinIndex()]?.slice(0, 2);
+    const cup = tileCenterIso(pin.x, pin.y, 0, rotation);
+    const start = tileCenterIso(other.x, other.y, 0, rotation);
+    host.sync(snapshot(2, view));
+    const mark = coin()!;
+    expect(ellipse.mock.invocationCallOrder[coinIndex()]).toBeLessThan(figure.mock.invocationCallOrder[0]);
+    expect(Math.abs(mark[0] - cup.x)).toBeGreaterThan(8);
+    expect((mark[0] - cup.x) * (start.x - cup.x)).toBeLessThan(0);
+    expect(ellipse.mock.calls.some(([, , w, h]) => w === 2.6 && h === 1.35)).toBe(false);
+    ellipse.mockClear();
+    host.sync(snapshot(3, { ...view, openingMarker: { ...turn, progress: 1, transferProgress: 1 } }));
+    expect(coin()).toBeUndefined();
+    const away = { x: 9, y: 4 };
+    const projected = tileCenterIso(away.x, away.y, 0, rotation);
+    ellipse.mockClear();
+    host.sync(snapshot(4, { ...view, openingMarker: { ...turn, partner: { ...turn.partner, ball: away } } }));
+    expect(coin()).toEqual([projected.x, projected.y - 1]);
+
+    // Step back across the handoff. It must be the very same coin when
+    // the marked player was still the striker.
+    const from = { x: 8.35, y: 4.075 };
+    ellipse.mockClear();
+    host.sync(snapshot(5, { ...view, openingMarker: {
+      ...turn, index: 4, golferId: "one", shotId: "previous", progress: 1, transferProgress: 1,
+      shot: { ...turn.shot, from, landing: from, rest: lie, lieAfter: "green" },
+      ball: lie, golfer: from, rest: lie, landing: from, partner: { golferId: "two", position: other, ball: other },
+      pair: { pin, start: [{ ...a, lie: from, ball: from, aim: lie, marked: false }, { ...b, aim: undefined }], end: [a, b] },
+    } }));
+    expect(coin()).toEqual(mark);
     host.dispose();
   });
 

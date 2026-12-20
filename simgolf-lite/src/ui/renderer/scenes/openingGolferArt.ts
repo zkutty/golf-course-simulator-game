@@ -4,8 +4,30 @@ import { practiceFigure, type Contact } from "./practiceGolferInk";
 import { walkPathAuthority } from "../../../game/live/walkPath";
 import { isWalkableTerrain } from "../../../game/models/terrainRules";
 import { openingGolferPose, openingPairRoutes, openingWalkRoute, type OpeningWalk, type OpeningGround } from "../../../game/render/openingGolfers";
+import { tileCenterIso } from "../../../game/render/iso";
+import type { Point } from "../../../game/models/types";
 import type { RenderSnapshot } from "../../../game/render/renderSnapshot";
 import { openingGolferKit } from "../../openingGolferKit";
+
+// A marked lip-out can be less than a pixel from the pin. Move only the
+// coin to the open side of the rim. The end of the marking turn and the
+// start of the next share the same putter, even as that ball rolls.
+function drawCoin(g: Graphics, ground: OpeningGround, marker: NonNullable<RenderSnapshot["openingMarker"]>, waiting: boolean) {
+  const lie = waiting ? marker.partner?.ball : marker.shot.rest;
+  if (!lie || marker.index < 0) return;
+  const project = (p: Point) => tileCenterIso(p.x, p.y, ground.surfaceHeightAt(p.x + .5, p.y + .5), ground.rotation);
+  const at = project(lie);
+  const pair = marker.pair;
+  const pin = pair && project(pair.pin);
+  let x = at.x, y = at.y - 1;
+  // Allow for both outlines on the 2:1 ground plane.
+  if (pair && pin && Math.hypot(x - pin.x, (y - pin.y + .55) * 2) < 9) {
+    const putter = (waiting ? pair.start : pair.end).find(player => player.aim);
+    x = pin.x + (putter && project(putter.lie).x > pin.x ? -9.5 : 9.5);
+    y = pin.y;
+  }
+  g.ellipse(x, y, 2.5, 1.2).fill(0xffd36b).stroke({ color: 0x493c22, width: .9 });
+}
 
 /** One two-person draw in the existing retained graphics, below the ball.
  * Course-only walkability indices are reused for the lifetime of the scene. */
@@ -69,6 +91,12 @@ export function createOpeningGolfers(alternate = false) {
       }
       group.sort((a, b) => a.center.y - b.center.y);
       for (const actor of group) {
+        // A coin lies under passing feet. Live balls still draw above the figures.
+        const waiting = actor.role === "partner";
+        if (waiting && actor.marked == null) {
+          actor.marked = marker.pair?.start.find(p => p.golferId === actor.golferId)?.marked;
+        }
+        if (actor.marked) drawCoin(g, ground, marker, waiting);
         g.ellipse(actor.center.x + 1.4, actor.center.y + .7, 7.5, 2.8).fill({ color: 0x10291f, alpha: .25 * actor.opacity });
         if (actor.golferId === selected && actor.opacity * g.alpha >= .25) {
           g.ellipse(actor.center.x, actor.center.y + 1, 10, 5).stroke({ color: 0x18382d, width: 3 });
