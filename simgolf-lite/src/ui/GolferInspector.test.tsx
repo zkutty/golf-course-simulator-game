@@ -49,3 +49,13 @@ it("shows the queue depth, the return guest and a new handoff only when availabl
   expect(ready).not.toContain("next-queue");
   expect(render(player)).not.toContain("follow-queue");
 });
+
+it("shows the actual snack purchase instead of an earlier missed drink after leaving the stand", () => {
+  const refreshment = { id: "cart", guestId: 4, guest: "Sid", courseId: "a", holeId: "five",
+    hole: 5, minute: 85, result: "unavailable" as const, item: "refreshment" as const, amount: 0 };
+  expect(render({ ...player, refreshment })).toContain("No attendant was on duty");
+  const receipt = render({ ...player, refreshment, snackPurchase: { amount: 9, atMinute: 180.85 } });
+  expect(receipt).toContain("9:01 AM · Paid $9 at the Snack Bar.");
+  expect(render({ ...player, snackPurchase: { amount: 8.75, atMinute: 180.85 } })).toContain("Paid $8.75");
+  expect(receipt).not.toContain("No attendant was on duty");
+});

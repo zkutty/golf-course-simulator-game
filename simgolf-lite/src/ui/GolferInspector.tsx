@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { arrivalNote, refreshmentNote, sharedShotNote } from "./courseEncounterNotes";
 import type { SelectedGolferDetail } from "../hooks/useLiveSimulation";
+import { formatStaffShiftMinute } from "./liveOverviewPresentation";
 import { formatCurrency } from "../i18n/format";
 import { ARCHETYPES } from "../game/live/archetypes";
 import type { GolferArchetypeName } from "../game/live/types";
@@ -146,8 +147,13 @@ export function GolferInspector(props: {
         {selected.arrival.stage === "direct" && <small>{translateCurrent("live.arrival.fallback")}</small>}
       </section>}
 
-      {(selected.refreshment || selected.sharedShot) && <section className="cc-golfer-section" data-testid="golfer-encounters">
-        {selected.refreshment && <div>{refreshmentNote(selected.refreshment)}</div>}
+      {(selected.snackPurchase || selected.refreshment || selected.sharedShot) && <section className="cc-golfer-section" data-testid="golfer-encounters">
+        {selected.snackPurchase
+          ? <div>{translateCurrent("live.receipt.snack", {
+            time: formatStaffShiftMinute(selected.snackPurchase.atMinute),
+            amount: formatCurrency(selected.snackPurchase.amount, locale, { minimumFractionDigits: 0, maximumFractionDigits: 2 }),
+          })}</div>
+          : selected.refreshment && <div>{refreshmentNote(selected.refreshment)}</div>}
         {selected.sharedShot && <div>{sharedShotNote(selected.sharedShot)}</div>}
       </section>}
 

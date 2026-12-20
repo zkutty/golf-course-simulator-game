@@ -6,7 +6,7 @@ import { affectedItineraries } from "../game/live/objectEdits";
 import { createDayAdvanceRequest, runDayAdvanceChunk, type DayAdvanceRequest } from "../game/live/dayAdvance";
 import { acquireFocusedShot, focusedShotAudioEvents, focusedShotMatches, projectFocusedShot, retainFocusedShotAfterReconcile, restoreFocusedShot, snapshotFocusedShot, type FocusedShotOwner } from "../game/live/focusedShot";
 import { advanceShotPacingCursor, shotPacingFrame } from "../game/live/shotPacing";
-import { invitationStatus } from "../game/live/courseEncounters";
+import { invitationStatus, latestSnackPurchase } from "../game/live/courseEncounters";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Course, CourseOperations, PacePreset, PinRotation, TeeSet, WeekResult, World } from "../game/models/types";
 import { advanceLocalPractice, closeLocalPractice, localPracticeView, reconcileLocalPractice, startLocalPractice } from "../game/onboarding/localPractice";
@@ -79,6 +79,7 @@ export interface SelectedGolferDetail {
   waitingForGroup?: boolean;
   queueLink?: QueueLink;
   arrival?: GolferRenderData["arrival"];
+  snackPurchase?: ReturnType<typeof latestSnackPurchase>;
   refreshment?: import("../game/live/courseEncounters").Refreshment;
   sharedShot?: import("../game/live/courseEncounters").SharedShot;
   id: number;
@@ -242,6 +243,7 @@ function buildSelected(
     mood: g.mood,
     thought: g.thought,
     refreshment: g.refreshment,
+    snackPurchase: latestSnackPurchase(g, live.concessionTransactions),
     sharedShot: g.sharedShot,
     arrival: display.find(row => row.id === id)?.arrival,
     holePar: g.holePar,

@@ -1000,6 +1000,7 @@ export const en = {
   "live.receipt.solo": "First green fee · {guest} paid {amount} to start {course} · {holes, plural, one {# hole} other {# holes}}",
   "live.receipt.party": "First green fee · {guest} paid {amount} to start {course} · {holes, plural, one {# hole} other {# holes}} · {count} players paid {total} in all",
   "live.receipt.sale": "First sale at the {building} · {guest} bought {item} for {amount}",
+  "live.receipt.snack": "{time} · Paid {amount} at the Snack Bar.",
   "live.receipt.view": "See {guest}",
   "live.receipt.history": "First visits",
   "live.cart.name": "Beverage cart",
