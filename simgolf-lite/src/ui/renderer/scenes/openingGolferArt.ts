@@ -11,9 +11,27 @@ import { openingGolferKit } from "../../openingGolferKit";
 
 export type OpeningActors = readonly ReturnType<typeof openingGolferPose>[];
 
-// A marked lip-out can be less than a pixel from the pin. Move only the
-// coin to the open side of the rim. The end of the marking turn and the
-// start of the next share the same putter, even as that ball rolls.
+// A marked lip-out can be less than a pixel from the pin. Prefer the
+// opposite side of the cup unless the planted putter would cover it.
+function rimCoin(pin: Point, ball?: Point, feet?: Point) {
+  const side = ball && ball.x > pin.x ? -1 : 1;
+  const usual = { x: pin.x + side * 9.5, y: pin.y };
+  if (!feet || !ball || feet.y <= pin.y - 3 || feet.y >= pin.y + 34 || Math.abs(feet.x - usual.x) >= 9) return usual;
+
+  // For a putt coming up the screen the near rim can be in the roll.
+  // Check the far shoulder against the line of the ball center (4 px up).
+  const fromBelow = ball.y - 4 > pin.y;
+  const x = pin.x - side * (fromBelow ? 9.5 : 4);
+  const y = pin.y + (fromBelow ? -5 : 6);
+  if (Math.abs(feet.x - x) < 9) return usual;
+  if (fromBelow) {
+    const dx = ball.x - pin.x, dy = ball.y - pin.y;
+    const cross = (x - pin.x) * dy - (y - pin.y + 4) * dx;
+    if (Math.abs(cross) <= 6.5 * Math.hypot(dx, dy)) return usual;
+  }
+  return { x, y };
+}
+
 function drawCoin(g: Graphics, ground: OpeningGround, marker: NonNullable<RenderSnapshot["openingMarker"]>,
   waiting: boolean, routes: ReturnType<typeof openingPairRoutes> | undefined) {
   const lie = waiting ? marker.partner?.ball : marker.shot.rest;
@@ -25,22 +43,14 @@ function drawCoin(g: Graphics, ground: OpeningGround, marker: NonNullable<Render
   let x = at.x, y = at.y - 1;
   // Allow for both outlines on the 2:1 ground plane.
   if (pair && pin && Math.hypot(x - pin.x, (y - pin.y + .55) * 2) < 9) {
-    const putter = (waiting ? pair.start : pair.end).find(player => player.aim);
+    // A partner can mark while the same striker takes another turn.
+    // Use the stance for the putt this coin protects, even during the walk.
+    const alreadyMarked = waiting && pair.start.some(player => player.golferId === marker.partner?.golferId && player.marked);
+    const putter = (alreadyMarked ? pair.start : pair.end).find(player => player.aim);
     const ball = putter && project(putter.lie);
-    const side = ball && ball.x > pin.x ? -1 : 1;
-    x = pin.x + side * 9.5;
-    y = pin.y;
-    // Project the planted stance, not the moving feet. Both sides of the
-    // handoff must pick the same spot even before the putter gets there.
     const route = putter && routes?.get(putter.golferId);
-    if (ball && route && ball.y - 4 <= pin.y) {
-      const feet = project(waiting ? route.from : route.to);
-      const frontX = pin.x - side * 4;
-      if (feet.y > y - 3 && feet.y < y + 34 && Math.abs(feet.x - x) < 9 && Math.abs(feet.x - frontX) >= 9) {
-        x = frontX;
-        y += 6;
-      }
-    }
+    const feet = route && project(alreadyMarked ? route.from : route.to);
+    ({ x, y } = rimCoin(pin, ball, feet));
   }
   g.ellipse(x, y, 2.5, 1.2).fill(0xffd36b).stroke({ color: 0x493c22, width: .9 });
 }

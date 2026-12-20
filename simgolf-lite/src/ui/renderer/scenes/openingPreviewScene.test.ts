@@ -290,6 +290,61 @@ describe("Opening preview endpoint markers", () => {
     host.dispose();
   });
 
+  it("keeps the waiting player's coin clear through a chip, another turn and two simultaneous marks", () => {
+    const layer = new PIXI.Container();
+    const host = new SceneSystemHost([createOpeningPreviewSceneSystem(layer)]);
+    // Fox Run, translated to the flat test green. Jordan chips and then
+    // putts again. Casey marks during the chip handoff, not as the striker.
+    const pin = { x: 8, y: 4 }, from = { x: 8.226765, y: 3.59 };
+    const lie = { x: 8.349614, y: 4.101998 }, rest = { x: 8.004747, y: 4.006136 };
+    const leave = { x: 8.00769, y: 4.004841 };
+    const jordan = { golferId: "j", lie, ball: lie, aim: rest, finished: false };
+    const casey = { golferId: "c", lie: leave, ball: leave, marked: true, finished: false };
+    const turn = { previewId: "fox", golferId: "j", golferName: "Jordan", shotId: "putt", index: 5, total: 8,
+      shot: { shotNumber: 3, intent: "approach" as const, club: "Putter", from: lie, landing: lie, rest,
+        lieAfter: "green", penaltyStrokes: 0 }, progress: 0, golfer: lie, ball: lie, landing: lie, rest,
+      complete: false, partner: { golferId: "c", position: leave, ball: leave },
+      pair: { pin, start: [jordan, casey], end: [
+        { golferId: "j", lie: rest, ball: rest, marked: true, finished: false }, { ...casey, marked: false, aim: pin },
+      ] } };
+    const render = (revision: number, openingMarker: RenderSnapshot["openingMarker"]) =>
+      host.sync(snapshot(revision, { openingMarker, reducedMotion: false }));
+    render(1, turn);
+    const graphic = layer.children[0] as PIXI.Graphics;
+    const ellipse = vi.spyOn(graphic, "ellipse");
+    const coins = () => ellipse.mock.calls.filter(([, , w, h]) => w === 2.5 && h === 1.2).map(([x, y]) => ({ x, y }));
+    render(2, turn);
+    expect(coins()).toHaveLength(1);
+    const [mark] = coins();
+    const cup = tileCenterIso(pin.x, pin.y, 0, 0);
+    expect(Math.abs(mark.x - (cup.x - 9.876))).toBeGreaterThan(9);
+    for (let i = 0; i <= 20; i++) {
+      const at = tileCenterIso(lie.x + (rest.x - lie.x) * i / 20, lie.y + (rest.y - lie.y) * i / 20, 0, 0);
+      expect(Math.hypot(at.x - mark.x, at.y - 4 - mark.y)).toBeGreaterThan(6);
+    }
+    ellipse.mockClear();
+    render(3, { ...turn, index: 4, shotId: "chip", progress: 1, transferProgress: 1,
+      shot: { ...turn.shot, club: "Chip", from, landing: lie, rest: lie }, golfer: from, rest: lie,
+      pair: { pin, start: [{ ...jordan, lie: from, ball: from, aim: lie }, { ...casey, marked: false }], end: turn.pair.start } });
+    expect(coins()).toEqual([mark]);
+    ellipse.mockClear();
+    render(4, { ...turn, progress: .5 });
+    expect(coins()).toEqual([mark]);
+    ellipse.mockClear();
+    render(5, { ...turn, progress: 1, transferProgress: .6, ball: rest });
+    expect(coins()).toHaveLength(2);
+    expect(coins()).toContainEqual(mark);
+    const [one, two] = coins();
+    expect(Math.hypot(one.x - two.x, one.y - two.y)).toBeGreaterThan(6);
+    ellipse.mockClear();
+    render(6, { ...turn, progress: 1, transferProgress: 1, ball: rest });
+    expect(coins()).toHaveLength(1);
+    expect(coins()).not.toContainEqual(mark);
+    const back = tileCenterIso(leave.x, leave.y, 0, 0);
+    expect(ellipse.mock.calls).toContainEqual([back.x + .5, back.y, 2.6, 1.35]);
+    host.dispose();
+  });
+
   it("keeps the penalty ball at touchdown across rotations, elevations, and quality tiers", () => {
     const shot = { id: "shot-relief", shotNumber: 2, intent: "recovery" as const, club: "6i", from: { x: 1, y: 1 }, landing: { x: 5, y: 4 }, rest: { x: 12, y: 12 }, lieAfter: "penalty-relief", penaltyStrokes: 1 };
     for (const rotation of [0, 90, 180, 270] as const) {
