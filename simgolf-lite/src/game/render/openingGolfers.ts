@@ -463,7 +463,7 @@ function stagger(a: OpeningTransfer, b: OpeningTransfer, betweenHoles: boolean) 
   b.start = plan.startB;
   a.end = plan.endA;
   b.end = plan.endB;
-  return compareLeads && plan.closest < .78;
+  return (compareLeads && plan.closest < .78) || (b.stop?.kind === "mark" && plan.closest < .5);
 }
 
 /** A guest whose partner would walk through their waiting spot can step
@@ -471,11 +471,15 @@ function stagger(a: OpeningTransfer, b: OpeningTransfer, betweenHoles: boolean) 
 function yieldOnApproach(wait: OpeningTransfer, passer: OpeningTransfer, course: Course, ground: OpeningGround, avoid: Point[], read?: Point) {
   if (!wait.route || !passer.route || wait.end >= passer.end) return;
   const clock = transferMs(wait) / (wait.end - wait.start);
-  // Give the person stepping aside the existing head start if needed.
-  const shift = Math.max(0, wait.start - passer.start);
-  const start = wait.start - shift;
+  // A late putter can start a beat after the marking player, then settle
+  // before the next shot. Never shift the hand contact to make room.
+  const lateRead = read && wait.start > passer.start;
+  const shift = lateRead ? 0 : Math.max(0, wait.start - passer.start);
+  const start = lateRead ? Math.min(wait.start, passer.start + 180 / clock) : wait.start - shift;
   const passStart = passer.start + shift, passEnd = passer.end + shift;
-  const budget = (1 - start) * clock;
+  const end = lateRead ? 1 - 750 / clock : 1;
+  const budget = (end - start) * clock;
+  if (budget <= 600) return;
   const route = wait.route;
   let at = route.legs.length - 1;
   while (at > 0 && route.length - route.legs[at].start < 2.5) at--;
@@ -489,7 +493,10 @@ function yieldOnApproach(wait: OpeningTransfer, passer: OpeningTransfer, course:
     // Only the final two segments change. Keep their swept shoe area
     // on walkable ground and clear of the cup and recorded balls.
     const pivot = route.legs[at].from;
-    if (!supported(ground, pivot, point, .23) || !supported(ground, point, wait.to, .23)) continue;
+    // Rejoin the existing final stride so the putter crosses the line of
+    // sight at the same angle and speed as before.
+    const resume = lateRead && route.legs.length > 1 ? route.legs.at(-1)!.from : wait.to;
+    if (!supported(ground, pivot, point, .23) || !supported(ground, point, resume, .23)) continue;
     const blocked = avoid.some(p => {
       const near = (end: Point) => {
         const dir = bearing(point, end);
@@ -498,29 +505,29 @@ function yieldOnApproach(wait: OpeningTransfer, passer: OpeningTransfer, course:
         const nearest = move(point, dir, Math.min(length, Math.max(0, along)));
         return Math.hypot(p.x - nearest.x, p.y - nearest.y) < .32;
       };
-      return near(pivot) || near(wait.to);
+      return near(pivot) || near(resume);
     });
     if (blocked) continue;
     const facing = bearing(point, read && passer.stop ? passer.stop.target : wait.to);
     const approach = walkThrough(course, ground, wait.from, [...prefix, point], facing);
-    const exit = walkThrough(course, ground, point, [wait.to], wait.route.nextForward);
+    const exit = walkThrough(course, ground, point, resume === wait.to ? [wait.to] : [resume, wait.to], route.nextForward);
     if (!approach || !exit) continue;
     const arrive = walkingMs(approach.profile?.effort ?? approach.length) / budget;
     const leave = 1 - walkingMs(exit.profile?.effort ?? exit.length) / budget;
     if ((leave - arrive) * budget < 600) continue;
     const passing = { point, facing, approach, exit, arrive, leave, readingLine: !!read };
-    const trial = { ...wait, passing, start, end: 1 };
+    const trial = { ...wait, passing, start, end };
     let clear = true;
     let prior = Infinity, closest = Infinity;
     for (let i = 0; i <= 80; i++) {
       const t = .2 + i / 100;
-      const p = transferPoint(trial, clamp((t - trial.start) / (1 - trial.start)));
+      const p = feetAt(trial, t);
       const q = transferPoint(passer, clamp((t - passStart) / (passEnd - passStart)));
       const dx = p.x - q.x, dy = p.y - q.y;
       const u = Math.abs(dx - dy), v = Math.abs(dx + dy);
       const distance = Math.hypot(dx, dy);
       if (read) {
-        const original = transferPoint(wait, clamp((t - wait.start) / (wait.end - wait.start)));
+        const original = feetAt(wait, t);
         prior = Math.min(prior, Math.hypot(original.x - q.x, original.y - q.y));
         closest = Math.min(closest, distance);
       }
@@ -535,7 +542,7 @@ function yieldOnApproach(wait: OpeningTransfer, passer: OpeningTransfer, course:
       wait.start = start;
       passer.start = passStart;
       passer.end = passEnd;
-      wait.end = 1;
+      wait.end = end;
       return;
     }
   }
@@ -647,7 +654,15 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
   if (active && other && marker.index !== 0 && stagger(active, other, marker.index < 0) && striker) {
     const next = transfers.get(striker.golferId)!;
     const waiter = next === active ? other : active;
-    if (!pair.end.some(player => player.finished || player.marked)) {
+    if (other.stop?.kind === "mark" && other.markedFor && next === active && active.start > other.start &&
+      active.route && active.route.length < 2.5 && !active.stop) {
+      // If both walkers round the same side of the cup, the putter can
+      // watch the mark from a stride off the line before taking address.
+      const side = move(active.from, bearing(pair.pin, striker.lie), 1.32);
+      if (clearance(side, striker.lie) >= .44) {
+        yieldOnApproach(active, other, course, ground, [pair.pin, striker.lie, other.stop.target], side);
+      }
+    } else if (!pair.end.some(player => player.finished || player.marked)) {
       yieldOnApproach(waiter, next, course, ground, [pair.pin, ...pair.end.map(player => player.ball ?? player.lie)]);
     }
   }

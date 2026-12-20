@@ -494,6 +494,40 @@ describe("independent invited pair", () => {
     expect(pose(1, "striker")).toEqual(pose(0, "striker"));
   });
 
+  it("reads from the side when both walkers would round the coin together", () => {
+    const at = (x: number, y: number) => ({ x: pin.x + x, y: pin.y + y });
+    const evidence = { ...visit, group: [
+      golfer("A", [at(.204596, -.624322), at(.421515, .204321)], [at(.006864, .009812), pin]),
+      golfer("B", [at(.005858, .004607)], [pin]),
+    ] };
+    evidence.group[0].shots[1].landing = at(.404, .061);
+    const frame = openingPlaybackFrame(evidence, 2, 1)!;
+    const trips = openingPairRoutes(frame, course, ground);
+    const a = trips.get("A")!, b = trips.get("B")!;
+    expect(b.stop?.kind).toBe("mark");
+    expect(a.passing?.readingLine).toBe(true);
+    expect(a.start).toBeGreaterThan(b.start);
+    expect((1 - a.end) * pairWalkingMs(trips) / .8).toBeGreaterThanOrEqual(749);
+    expect(a.passing!.exit.legs.at(-1)!.from).toEqual(a.route!.legs.at(-1)!.from);
+    expect(a.to).toEqual(stationFeet(frame.pair!.end, pin, ground, course)[0]);
+    // Block only the read. The ordinary path must still work without
+    // retiming either the transfer or the marking hand.
+    const bank = { ...course, tiles: [...course.tiles] };
+    bank.tiles[pin.y * bank.width + pin.x + 2] = "water";
+    const normal = openingPairRoutes(frame, bank, { ...ground, walkable: walkPathAuthority(bank).isWalkable });
+    expect(normal.get("A")!.passing).toBeUndefined();
+    expect(normal.get("B")).toEqual(b);
+    expect(pairWalkingMs(normal)).toBe(pairWalkingMs(trips));
+    const next = openingPlaybackFrame(evidence, 3, 0)!;
+    expect(openingPairRoutes(next, course, ground).get("B")!.from).toEqual(b.to);
+    for (let tick = 0; tick <= 80; tick++) {
+      const turn = { ...frame, transferProgress: .2 + tick / 100 };
+      const p = openingGolferPose(turn, ground, "striker", false, 0, null, a).foot;
+      const q = openingGolferPose(turn, ground, "partner", false, 0, null, b).foot;
+      expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(.78);
+    }
+  });
+
   function lastExchange() {
     // Two short leaves at the lip put the returning marker owner directly
     // between the first finisher and the usual waiting spot.
