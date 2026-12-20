@@ -174,3 +174,39 @@ it("replans from a bank rebound without treating a long rough approach as a stal
   }
   expect(greens).toBeGreaterThan(previous);
 });
+
+it.each([
+  { from: { x: 129.916066, y: 72.343 }, flatAim: { x: 130.08, y: 72.2 }, number: 2 },
+  { from: { x: 130.033811, y: 71.975542 }, flatAim: { x: 130.16, y: 72.12 }, number: 3 },
+])("anticipates sidehill drift at a rough corner on stroke $number", ({ from, flatAim, number }) => {
+  const course = cornerCourse();
+  const personality = {
+    skill: .8089157698489726, consistency: .7042921929992736, patience: .5839651001431048,
+    spendPropensity: .5754422979615629, pacePreference: .7443747471272946,
+    prefs: { difficulty: .3624314732290805, scenery: .37010557552799583, price: .10846923828124999 },
+  };
+  const capabilities = createGolferCapabilities({ personality, seed: 1736415371 });
+  const snapshot = rainySnapshot(course, capabilities);
+  const prior = {
+    from: { x: 129.916066, y: 72.343 }, rest: from, club: "Chip", lieAfter: "rough",
+    penaltyStrokes: 0, sharedOutcome: { collision: { kind: "none" } },
+  } as LiveShotOutcome;
+  const args = { course, hole: course.holes[0], holeId: "hole-5", snapshot, from, lie: "rough",
+    capabilities, personality, shotNumber: number - 1, recentOutcomes: number === 3 ? [prior] : [] };
+  const intent = followUpIntent(args);
+  expect(intent).toMatchObject({ club: "Chip", flightProfile: "high", power: .25 });
+  const play = (target: typeof from, seed: number) =>
+    resolveLiveShot({ ...args, shotNumber: number, intent: { ...intent, target }, seed });
+  expect(play(intent.target, intent.previewSeed!).rest).toEqual(intent.previewRest);
+  let greens = 0, flatGreens = 0;
+  for (let i = 0; i < 256; i++) {
+    const seed = (0x61709c45 + Math.imul(i, 0x9e3779b9)) >>> 0;
+    const shot = play(intent.target, seed);
+    expect(shot.finalPosition).toEqual(shot.sharedOutcome?.physicalRest);
+    expect(shot.lieAfter).toBe(course.tiles[Math.floor(shot.rest.y) * course.width + Math.floor(shot.rest.x)]);
+    greens += Number(shot.lieAfter === "green");
+    flatGreens += Number(play(flatAim, seed).lieAfter === "green");
+  }
+  expect(greens).toBeGreaterThan(flatGreens);
+  expect(greens).toBeLessThan(256);
+});

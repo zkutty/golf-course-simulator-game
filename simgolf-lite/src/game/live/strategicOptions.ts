@@ -1145,7 +1145,7 @@ function sandBesidePin(snapshot: PlayerRoundCourseSnapshot, pin: Point): boolean
 /** Centerline landing search; no preview or committed outcome RNG is consulted. */
 function physicalShortGreenChip(args: {
   course: Course; pin: Point; from: Point; snapshot: PlayerRoundCourseSnapshot;
-  lie: ShotLie; capabilities: GolferCapabilities; stalled?: boolean; boundaryReturn?: boolean; treeExit?: boolean;
+  lie: ShotLie; capabilities: GolferCapabilities; stalled?: boolean; boundaryReturn?: boolean; treeExit?: boolean; bankReturn?: boolean;
 }): ShortGreenChip | null {
   // Search the short-chip range before longer recovery routes share the inset.
   const yards = distance(args.from, args.pin) * args.snapshot.yardsPerTile;
@@ -1201,17 +1201,22 @@ function physicalShortGreenChip(args: {
   // Check the turf beyond the cup on each axis before favoring proximity.
   const horizontal = pinX + (args.pin.x - pinX < .5 ? -1 : 1);
   const vertical = pinY + (args.pin.y - pinY < .5 ? -1 : 1);
-  const roomAtCup = !close && horizontal >= 0 && horizontal < args.snapshot.width
+  const roomAtCup = horizontal >= 0 && horizontal < args.snapshot.width
     && vertical >= 0 && vertical < args.snapshot.height
     && args.snapshot.tiles[pinY * args.snapshot.width + horizontal] === "green"
     && args.snapshot.tiles[vertical * args.snapshot.width + pinX] === "green";
+  // Cross-slope drift can carry a short chip past a corner pin. Longer
+  // returns after a miss already compare complete strikes from a centered
+  // starting line. Keep that search when there is room for it.
+  const slopeTouch = touch && !roomAtCup && args.lie === "rough"
+    && (tiny || !(args.boundaryReturn || args.bankReturn));
   const finishTarget = touch ? args.pin : center;
-  const finishCost = (rest: Point) => distance(rest, finishTarget) + (roomAtCup
+  const finishCost = (rest: Point) => distance(rest, finishTarget) + (!close && roomAtCup
     ? Math.max(0, distance(rest, args.pin) - 8 / args.snapshot.yardsPerTile) : 0);
   const checkFringe = !close && (args.lie === "rough" || args.lie === "fairway")
     && !hasFlatChipCorridor(args.snapshot, args.from, center, args.lie);
   const search = (flightProfile: ShortGreenChip["flightProfile"], style: ShortGreenChip["style"], incumbent?: Point) => {
-    const best: { value: (ShortGreenChip & { rest: Point; cost: number; onGreen: boolean; dispersionTiles: number; greenSamples: number }) | null } = { value: null };
+    const best: { value: (ShortGreenChip & { rest: Point; cost: number; onGreen: boolean; dispersionTiles: number; greenSamples: number; drifted: boolean }) | null } = { value: null };
     let spread: ReturnType<typeof landingSpread> = null;
     const evaluate = (target: Point) => {
       if (!inBounds(args.course, target) || !playable.has(terrainAt(args.course, target))) return;
@@ -1235,9 +1240,9 @@ function physicalShortGreenChip(args: {
           || (onBank && Math.round(rollout.rest.x) === pinX
             && Math.round(rollout.rest.y) === pinY));
       let landing = target;
-      // Include sidehill carry on banks and longer chips before judging
-      // landing spread; the flight resolver applies the same curve once.
-      if (onBank || yards > 20) {
+      // Forecast the shifted landing only. The resolver applies the
+      // curve once to the original aim when the golfer actually hits.
+      if (onBank || slopeTouch || yards > 20) {
         const slope = analyzeShotSlope({ course: args.course, from: args.from, to: target,
           yardsPerTile: args.snapshot.yardsPerTile, handedness: stableGolferHandedness(args.capabilities.seed) });
         const curve = resolveShotCurve({ shotSlope: slope, shotLengthTiles: distance(args.from, target),
@@ -1277,7 +1282,7 @@ function physicalShortGreenChip(args: {
       if (!best.value || (!touch && spread && best.value.greenSamples !== greenSamples
         ? greenSamples > best.value.greenSamples : cost < best.value.cost)) {
         best.value = { target, power: Number(selection.power.toFixed(6)), rest: rollout.rest, cost, onGreen, flightProfile, style,
-          dispersionTiles: styled.value.effects.dispersionTiles, greenSamples };
+          dispersionTiles: styled.value.effects.dispersionTiles, greenSamples, drifted: landing.x !== target.x || landing.y !== target.y };
       }
     };
     if (incumbent) evaluate(incumbent);
@@ -1316,6 +1321,16 @@ function physicalShortGreenChip(args: {
         y: prior.target.y + clamp(center.y - prior.rest.y, -.4, .4) };
       if (distance(corrected, args.from) > distance(center, args.from) + .5) break;
       evaluate(corrected);
+    }
+    // The corner grid can skip a close leave between two otherwise
+    // safe targets. Refine locally without giving up a green sample.
+    if (slopeTouch && best.value?.onGreen && best.value.drifted) {
+      const safe = best.value;
+      const step = .4 / args.snapshot.yardsPerTile;
+      for (const dx of [-step, 0, step]) for (const dy of [-step, 0, step]) {
+        if (dx || dy) evaluate({ x: safe.target.x + dx, y: safe.target.y + dy });
+      }
+      if (!best.value.onGreen || best.value.greenSamples < safe.greenSamples) best.value = safe;
     }
     // Keep the nominal plan when only one edge sample favors the adjustment.
     return incumbentSamples !== undefined && (best.value?.greenSamples ?? 0) < incumbentSamples + 2 ? null : best.value;
@@ -2961,6 +2976,16 @@ function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent): ShotInte
     { code: "context", detail: `short-game:long-green-carry; independent-strikes:${heavyOrLong ? 100 : 36}` }] } });
 }
 
+function isShortBankReturn(args: FollowUpArgs, pin: Point, yardsPerTile: number): boolean {
+  const prior = args.recentOutcomes?.at(-1);
+  const contact = prior?.sharedOutcome?.collision;
+  if (prior?.club !== "Chip" || contact?.kind !== "terrain") return false;
+  const remaining = distance(args.from, pin) * yardsPerTile;
+  const previous = distance(prior.from, pin) * yardsPerTile;
+  // Reconsider a green rebound or a short chip that failed to halve the distance.
+  return remaining <= 10 && (contact.terrain === "green" || (previous <= 10 && remaining >= previous / 2));
+}
+
 // A missed chip can reveal a seam that the nominal rollout search
 // cannot see. Compare complete strikes, then verify the improvement against
 // a separate spread before changing the next return.
@@ -2977,12 +3002,7 @@ function refineShortChipReturn(args: FollowUpArgs, ordinary: ShotIntent): ShotIn
     || prior?.club !== "Chip" || prior.penaltyStrokes || (contact?.kind !== "none" && contact?.kind !== "terrain")
     || prior.lieAfter === "green" || distance(prior.rest, from) > .01) return null;
   const remaining = distance(from, pin) * snapshot.yardsPerTile;
-  // Reconsider a rebound off the green or a short chip that failed
-  // to halve the distance. A long approach stopping in rough is ordinary.
-  if (contact.kind === "terrain") {
-    const previous = distance(prior.from, pin) * snapshot.yardsPerTile;
-    if (remaining > 10 || (contact.terrain !== "green" && (previous > 10 || remaining < previous / 2))) return null;
-  }
+  if (contact.kind === "terrain" && !isShortBankReturn(args, pin, snapshot.yardsPerTile)) return null;
   // A clean flight across the green demonstrates a playable seam.
   const greenCenter = { x: Math.floor(pin.x) + .5, y: Math.floor(pin.y) + .5 };
   const crossedGreen = segmentDistance(greenCenter, prior.from, from).distance <= .5;
@@ -3109,7 +3129,8 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
   // the next touch more room for dispersion before trying another line.
   const treeExit = boundaryReturn && impact?.kind === "obstacle" && impact.obstacleType === "tree"
     && !!struckTree && distance(prior.from, struckTree.rest) < .1;
-  const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie, stalled, boundaryReturn, treeExit });
+  const chip = physicalShortGreenChip({ ...args, pin: target, snapshot, lie: args.lie as ShotLie, stalled, boundaryReturn, treeExit,
+    bankReturn: isShortBankReturn(args, target, snapshot.yardsPerTile) });
   if (!chip) return null;
   const club = { name: "Chip", power: chip.power };
   const profile = profileFor(args.capabilities, args.course, snapshot);
