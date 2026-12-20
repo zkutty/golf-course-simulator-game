@@ -256,6 +256,7 @@ import type { TournamentTier } from "./game/tournaments/types";
 import { debugLog } from "./utils/debugLog";
 import { activeCourseLayout, courseForLayout, courseLayouts, normalizeCourseLayouts, selectLayout } from "./game/models/courseLayouts";
 import { analyzeArchitecture } from "./game/architecture/architecture";
+import { staffUpgradePrice, upgradeStaffLevel } from "./game/livingClub/staffUpgrade";
 import { emptyPaceDayMetrics, ensureCoursePaceMetrics, normalizedStaff, staffFromLevel } from "./game/live/pace";
 import { recordPaceDay } from "./game/live/paceHistory";
 import { appendDayToLedger, createWeekLedger } from "./game/live/weeklyLedger";
@@ -6088,10 +6089,7 @@ export default function App() {
     setTeePar("member", { mode: "MANUAL", par });
   }
 
-  const staffUpgradeCost = useMemo(() => {
-    if (world.staffLevel >= reputationTier(world.reputation).staffCap) return null;
-    return 2500 * (world.staffLevel + 1);
-  }, [world.reputation, world.staffLevel]);
+  const staffUpgradeCost = staffUpgradePrice(world);
 
   const marketingUpgradeCost = useMemo(() => {
     if (world.marketingLevel >= 5) return null;
@@ -6104,19 +6102,7 @@ export default function App() {
 
   function onUpgradeStaff() {
     if (staffUpgradeCost == null) return;
-    setWorld((w) => {
-      if (w.isBankrupt) return w;
-      if (w.staffLevel >= reputationTier(w.reputation).staffCap) return w;
-      if (w.cash < staffUpgradeCost) return w;
-      const nextCash = w.cash - staffUpgradeCost;
-      return {
-        ...w,
-        cash: nextCash,
-        staffLevel: w.staffLevel + 1,
-        staffRoster: staffFromLevel(w.staffLevel + 1, activeLayout.id),
-        isBankrupt: w.isBankrupt || nextCash < -10_000,
-      };
-    });
+    setWorld((w) => upgradeStaffLevel(w, course, staffUpgradeCost));
   }
 
   function onUpgradeMarketing() {
