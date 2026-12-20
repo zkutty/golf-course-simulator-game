@@ -187,3 +187,29 @@ it("rounds path corners without advancing held golfers, scores or purchases", ()
   g.hospitalityDelay = .5;
   expect(livePresentationState(state, .04).golfers[0]).toBe(g);
 });
+
+it("reads current rental reservations without serializing the day or retaining stale IDs", () => {
+  const day = opening("paused");
+  const assignments = day.state.m51!.assignments;
+  for (const status of ["active", "reserved", "released", "cancelled"] as const) {
+    assignments.push({
+      id: "assignment-" + status, groupId: "group", courseId: "course-primary", selectionId: "selection",
+      mode: "riding_cart", buildingId: "rental", productId: "rental:riding_cart", fleetUnitIds: ["cart-" + status],
+      riders: [], status, routeCacheKey: "route", serviceDelayMinutes: 0, availableUnitsAtSelection: 4,
+      actualTravelMinutes: 0, walkingFallbackMinutes: 0, offPathTiles: 0, seed: 51, decisionOrder: assignments.length + 1,
+    });
+  }
+  const { clock } = mount(day);
+  const serialize = vi.spyOn(JSON, "stringify");
+  try {
+    const ids = clock.readReservedFleetUnitIds();
+    expect(serialize).not.toHaveBeenCalled();
+    expect(ids).toEqual(["cart-active", "cart-reserved"]);
+    ids.pop();
+    expect(clock.readReservedFleetUnitIds()).toHaveLength(2);
+  } finally {
+    serialize.mockRestore();
+  }
+  expect(clock.restoreSnapshot(opening("paused"))).toBe(true);
+  expect(clock.readReservedFleetUnitIds()).toEqual([]);
+});

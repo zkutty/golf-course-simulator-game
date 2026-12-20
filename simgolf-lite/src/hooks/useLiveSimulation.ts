@@ -50,6 +50,7 @@ import {
   type PaceIdentitySummary,
   type PaceReportSummary,
 } from "../game/live/paceHistory";
+import { reservedMobilityFleetUnitIds } from "../game/m51/rentalBusiness";
 import { buildMobilityOperationsReports } from "../game/m51/operationsReport";
 import { livePropertyShotTraces } from "../game/live/safetyEvidence";
 import { captureCurrentShotEvidenceInputs, currentShotEvidence, type CurrentShotEvidence } from "../game/live/currentShotEvidence";
@@ -426,6 +427,9 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const lastTsRef = useRef<number | null>(null);
   const pendingCashRef = useRef(0);
   const clockRemainderRef = useRef(0);
+  // The overview needs only current reservations. A save snapshot here
+  // would flush the edit planner and copy every golfer on each refresh.
+  const readReservedFleetUnitIds = useCallback(() => reservedMobilityFleetUnitIds(liveRef.current?.m51), []);
   const readParkingClock = useCallback(() => {
     const day = liveRef.current;
     return day ? { day, minute: day.dayMinute + clockRemainderRef.current,
@@ -1185,6 +1189,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     golfersRef,
     readLivePopulation,
     readParkingClock,
+    readReservedFleetUnitIds,
     reviewedStarterId,
     liveActive,
     selectGolfer,
