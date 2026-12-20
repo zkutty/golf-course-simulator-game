@@ -246,3 +246,31 @@ it("checks a queue jump against live play and forgets the return link on an unre
   expect(clock.followQueue(back)).toBe(false);
   expect(clock.getSnapshot()!.state.dayMinute).toBe(70);
 });
+
+it("lands a watched drive before a Relaxed queue can swallow time during shot completion", () => {
+  const shot = startShot("1x").clock.getSnapshot()!;
+  const player = shot.state.golfers[0];
+  const courseId = player.courseId!;
+  const ahead = { ...structuredClone(player), id: player.id + 1, groupId: "ahead", name: "Leading player",
+    segIndex: 0, segElapsed: 0, ball: null,
+    segments: [{ kind: "pause" as const, dur: 16, from: player.pos, to: player.pos, holeIndex: player.currentHole },
+      ...player.segments.slice(player.segIndex)] };
+  player.groupId = "following";
+  shot.state.golfers.push(ahead);
+  shot.state.groups = [ahead, player].map((g, i) => ({
+    id: g.groupId!, courseId, bookedAt: i, startedAt: i, finishedAt: null, blocked: false,
+    golferIds: [g.id], waitMinutes: 0, interventions: 0, pickups: 0,
+  }));
+  const { clock } = mount(shot, { world: { ...DEFAULT_WORLD, experienceProfile: "relaxed" } });
+  expect(clock.getWatchedShot()?.golferId).toBe(player.id);
+  clock.skipWatchedShot();
+  for (let i = 0; i < 20 && clock.getWatchedShot(); i++) clock.advanceTime(16);
+  const landed = clock.getSnapshot()!.state;
+  expect(landed.dayMinute - shot.state.dayMinute).toBeLessThan(2);
+  expect(landed.golfers[0].segIndex).toBe(player.segIndex + 1);
+  clock.advanceTime(500);
+  const waiting = clock.getSnapshot()!.state;
+  expect(waiting.groups![1].blocked).toBe(true);
+  expect(waiting.golfers[0].waitMinutes).toBeGreaterThan(0);
+  expect(waiting.golfers[0].segElapsed).toBe(landed.golfers[0].segElapsed);
+});

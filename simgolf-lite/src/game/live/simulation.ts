@@ -609,7 +609,12 @@ export function stepLive(
       const currentHole = Math.min(...current.map((golfer) => golfer.currentHole).filter((hole) => hole >= 0));
       const aheadHole = Math.min(...ahead.map((golfer) => golfer.currentHole).filter((hole) => hole >= 0));
       if (!Number.isFinite(currentHole) || !Number.isFinite(aheadHole) || aheadHole > currentHole) continue;
-      if (world?.experienceProfile === "relaxed" && !state.tournament && ahead.every(clearOfEighteenth)) continue;
+      if (world?.experienceProfile === "relaxed" && !state.tournament) {
+        if (ahead.every(clearOfEighteenth)) continue;
+        // Hold the party between shots. Freezing an airborne ball makes
+        // watched-shot completion consume the entire queue to reach rest.
+        if (current.some(g => g.segments[g.segIndex]?.kind === "flight")) continue;
+      }
       blockedGroups.add(ordered[index].id);
     }
   }
