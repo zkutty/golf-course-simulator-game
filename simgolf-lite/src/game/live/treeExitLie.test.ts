@@ -209,9 +209,10 @@ it("turns out after a clean drive only when the next club can hold the green mor
   expect(followUpIntent(setup(wide)).facts.at(-1)?.detail).not.toContain("tree-exit-lie");
 });
 
-function wetNinth() {
+function wetNinth(edge?: "rough" | "fairway") {
   const { course, hole, snapshot: conditions } = fixture();
   hole.id = "hole-9";
+  if (edge) course.tiles[45 * course.width + 86] = edge;
   const personality = { skill: .5199092927388846, consistency: .5625099346973002, patience: .7429882862605155,
     spendPropensity: .5454916061600671, prefs: { difficulty: -.185332519793883, scenery: .5772439605323597,
       price: -.053529110038653016 }, pacePreference: .6458213374717162 };
@@ -272,4 +273,32 @@ it("allows a wedge to finish a long chip escape while preserving real fringe mis
   const short = play(39);
   expect(short).toMatchObject({ club: "Sand Wedge", flightProfile: "standard", lieAfter: "rough", holed: false, penaltyStrokes: 0 });
   expect(short.sharedOutcome?.physicalRest).toEqual(short.rest);
+});
+
+// The wedge rolled through the green, so the golfer now has to chip.
+// The next ball lands on the putting surface but finishes over the seam.
+it("allows the next putt from a mown apron without turning the same rough miss into a putt", () => {
+  const play = (edge: "rough" | "fairway") => {
+    const { course, hole, snapshot, personality, capabilities } = wetNinth(edge);
+    const from = { x: 85.964031, y: 46.735263 };
+    const args = { course, hole: { ...hole, tee: from }, snapshot, personality, capabilities,
+      from, lie: "rough", shotNumber: 3, obstacleRecoveryContext: false };
+    const intent = followUpIntent(args);
+    const chip = resolveLiveShot({ ...args, holeId: hole.id!, intent, shotNumber: 4, seed: 3405086343, individualPlayback: true });
+    const next = followUpIntent({ ...args, hole: { ...hole, tee: chip.rest }, from: chip.rest,
+      lie: chip.lieAfter, shotNumber: 4, recentOutcomes: [chip] });
+    return { chip, next };
+  };
+  const rough = play("rough");
+  const apron = play("fairway");
+  expect(rough.chip).toMatchObject({ club: "Chip", lieAfter: "rough", penaltyStrokes: 0, holed: false });
+  expect(apron.chip).toMatchObject({ club: "Chip", lieAfter: "fairway", penaltyStrokes: 0, holed: false });
+  expect(rough.chip.landing).toEqual(apron.chip.landing);
+  expect(Math.floor(rough.chip.landing.x)).toBe(86);
+  expect(Math.floor(rough.chip.landing.y)).toBe(46);
+  expect(Math.floor(rough.chip.rest.y)).toBe(45);
+  expect(Math.floor(apron.chip.rest.y)).toBe(45);
+  expect(rough.chip.aim).toEqual(apron.chip.aim);
+  expect(rough.next.club).toBe("Chip");
+  expect(apron.next.club).toBe("Putter");
 });
