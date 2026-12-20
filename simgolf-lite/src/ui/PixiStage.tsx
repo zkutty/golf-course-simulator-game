@@ -1558,6 +1558,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     cameraState,
     openingWatch: props.openingWatch,
     openingFollow: props.openingFollow,
+    openingPair: props.openingMarker?.pair,
     openingFocus: props.openingMarker
       ? props.openingMarker.ball ?? props.openingMarker.golfer
       : null,

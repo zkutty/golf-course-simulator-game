@@ -1,6 +1,7 @@
 import type * as PIXI from "pixi.js";
 import type { Keybindings, BindingAction } from "../../accessibility/keybindings";
 import { bindingFromEvent } from "../../accessibility/keybindings";
+import type { OpeningPair, OpeningStation } from "../../game/onboarding/openingPair";
 import type { BoundingBox, CameraState, IsoCameraSnapshot } from "../../game/render/camera";
 import { FLYOVER_DURATION_MS, sampleFlyover, type FlyoverKey } from "../../game/render/flyover";
 import {
@@ -132,6 +133,14 @@ export interface ViewportEditorConfig {
   pickGolfer?(globalX: number, globalY: number, controller: ViewportInputController): boolean;
 }
 
+// A short chip can interrupt a run of putts. Frame the two lies at both
+// ends of the turn so a change of club alone never changes the scale.
+function pairAtGreen(pair?: OpeningPair): boolean {
+  if (!pair?.start.length || !pair.end.length) return false;
+  const near = ({ lie }: OpeningStation) => Math.hypot(lie.x - pair.pin.x, lie.y - pair.pin.y) <= 1;
+  return pair.start.every(near) && pair.end.every(near);
+}
+
 export interface ViewportInputConfig {
   course: Course;
   rotation: IsoRotation;
@@ -146,6 +155,7 @@ export interface ViewportInputConfig {
   cameraState?: CameraState | null;
   openingWatch?: { id: string; points: readonly Point[] } | null;
   openingFollow?: boolean;
+  openingPair?: OpeningPair;
   openingFocus?: Point | null;
   onOpeningFollowCanceled?: () => void;
   /** Set only after an explicit public-golfer Follow action. */
@@ -980,6 +990,11 @@ export class ViewportInputController {
     }
     if (!this.flyover && this.config.openingFollow && this.config.openingFocus && !this.rotationTween) {
       if (!this.openingSaved) this.openingSaved = { cx: camera.tcx, cy: camera.tcy, zoom: camera.tzoom };
+      // The whole-hole fit can shrink a ball to two pixels on a phone.
+      if (this.config.openingWatch) {
+        const close = this.config.cameraSmoothing && this.viewport().width <= 560 && pairAtGreen(this.config.openingPair);
+        camera.tzoom = Math.max(this.openingSaved.zoom, this.minimumZoom(), close ? 1.35 : 0);
+      }
       const center = this.clampCenter(this.config.openingFocus.x, this.config.openingFocus.y);
       camera.tcx = center.x;
       camera.tcy = center.y;

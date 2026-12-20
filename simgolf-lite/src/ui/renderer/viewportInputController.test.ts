@@ -1340,6 +1340,88 @@ describe("first fairway camera ownership", () => {
     expect(controller.cameraSnapshot().zoom).toEqual(original.zoom);
     controller.destroy();
   });
+  function greenPair(pin: { x: number; y: number }) {
+    const stations = [
+      { golferId: "A", lie: { ...pin, x: pin.x - .5 }, finished: false },
+      { golferId: "B", lie: pin, finished: false },
+    ];
+    return { pin, start: stations, end: stations };
+  }
+
+  it("holds a close phone view across greenside turns and restores the saved view", () => {
+    const { config, controller, resize, advance } = harness({ cameraSmoothing: true });
+    controller.initializeDefault();
+    resize(390, 844);
+    const points = [{ x: 8, y: 11 }, { x: 23, y: 15 }];
+    const watch = { ...config, openingWatch: { id: "a", points } };
+    controller.update(watch);
+    const original = controller.cameraSnapshot();
+    expect(original.zoom).toBeLessThan(1);
+    const follow = { ...watch, openingFollow: true, openingFocus: points[1] };
+    const pair = greenPair(points[1]);
+    const putt = { ...follow, openingPair: pair };
+    controller.update(follow);
+    advance(50);
+    expect(controller.cameraSnapshot().tzoom).toBe(original.zoom);
+    controller.update(putt);
+    advance(50);
+    const first = controller.cameraSnapshot();
+    expect(first.tzoom).toBe(1.35);
+    expect(first.zoom).toBeGreaterThan(original.zoom);
+    expect(first.zoom).toBeLessThan(first.tzoom);
+    controller.update({ ...putt, openingFocus: { x: 22.8, y: 15 } });
+    advance(50);
+    expect(controller.cameraSnapshot().tzoom).toBe(first.tzoom);
+    // A short chip between putts stays close. An incoming approach, a distant
+    // partner or a shot leaving the green still needs the full frame.
+    controller.update({ ...putt, openingPair: greenPair({ x: 22.9, y: 15 }) });
+    advance(50);
+    expect(controller.cameraSnapshot().tzoom).toBe(first.tzoom);
+    const separated = [pair.start[0], { ...pair.start[1], lie: points[0] }];
+    for (const other of [follow, { ...putt, cameraSmoothing: false },
+      { ...putt, openingPair: { ...pair, start: separated } },
+      { ...putt, openingPair: { ...pair, end: separated } }]) {
+      controller.update(other);
+      advance(50);
+      expect(controller.cameraSnapshot().tzoom).toBe(original.zoom);
+      controller.update(putt);
+      advance(50);
+    }
+    resize(900, 844);
+    advance(50);
+    expect(controller.cameraSnapshot().tzoom).toBe(original.zoom);
+    resize(390, 844);
+    advance(50);
+    expect(controller.cameraSnapshot().tzoom).toBe(first.tzoom);
+    controller.update(watch);
+    advance(50);
+    expect(controller.cameraSnapshot()).toMatchObject({ tcx: original.tcx, tcy: original.tcy, tzoom: original.tzoom });
+    controller.destroy();
+  });
+
+  it("keeps a tighter phone view and yields to manual zoom during a putt", () => {
+    const onOpeningFollowCanceled = vi.fn();
+    const { config, controller, element, resize, advance } = harness({ cameraSmoothing: true, onOpeningFollowCanceled });
+    controller.initializeDefault();
+    resize(390, 844);
+    const openingFocus = { x: 18, y: 12 };
+    const watch = { ...config, openingWatch: { id: "short", points: [openingFocus] } };
+    controller.update(watch);
+    const original = controller.cameraSnapshot().tzoom;
+    expect(original).toBeGreaterThan(1.35);
+    controller.update({ ...watch, openingPair: greenPair(openingFocus), openingFollow: true, openingFocus });
+    advance(100);
+    expect(controller.cameraSnapshot().tzoom).toBe(original);
+    element.dispatchEvent(pointerEvent("wheel", { deltaY: 120, deltaMode: 0 }));
+    expect(onOpeningFollowCanceled).toHaveBeenCalledOnce();
+    const manual = controller.cameraSnapshot().tzoom;
+    expect(manual).toBeLessThan(original);
+    controller.update(watch);
+    advance(100);
+    expect(controller.cameraSnapshot().tzoom).toBe(manual);
+    controller.destroy();
+  });
+
   it("hands the camera to the player immediately after a wheel gesture", () => {
     const { config, controller, element, advance } = harness();
     controller.autoFit("builder");
