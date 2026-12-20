@@ -50,7 +50,7 @@ import {
   withNormalizedGreenContract,
 } from "../greens/greenSurface";
 import { createSharedShotOutcome, resolveSharedRules } from "../rules/sharedOutcome";
-import { ELEVATION_STEP_YARDS, prepareObstacleInput, resolveObstacleCollision, type FlightObstacle, type ObstacleCollisionResolution } from "../rules/obstacleCollision";
+import { ELEVATION_STEP_YARDS, prepareObstacleInput, resolveObstacleCollision, type FlightObstacle, type AuthoritativeFlightGeometryV1, type ObstacleCollisionResolution } from "../rules/obstacleCollision";
 import {
   calculateShotEffects,
   type CalculatedShotEffects,
@@ -1058,8 +1058,9 @@ export function resolvePlayableShot(args: {
   individualPlayback?: boolean;
   /** Set only when building an ordinary public golfer’s itinerary. */
   allowPublicGimme?: boolean;
-  /** Internal candidate probes consume only terminal outcomes and rulings. */
-  planningProbe?: true;
+  /** Discarded strategy probes skip motion. A corridor check can also
+   * request the exact curve that was sampled before any collision. */
+  planningProbe?: true | { geometry?: AuthoritativeFlightGeometryV1 };
   snapshot: PlayerRoundCourseSnapshot;
   rulesSnapshot?: unknown;
   holeId: string;
@@ -1239,6 +1240,7 @@ export function resolvePlayableShot(args: {
         elevations: args.snapshot.elevations, tiles: args.snapshot.tiles as Terrain[],
         obstacles: obstacleInputFor(args.snapshot), obstaclesAreStable: true, retainGeometry: true,
         ...(args.planningProbe ? { clearanceMarginTiles: 0 } : {}) }) : null;
+  if (typeof args.planningProbe === "object") args.planningProbe.geometry = physicalFlight?.retained?.geometry;
   if (physicalFlight && physicalFlight.collision.kind !== "none") landing = { ...physicalFlight.collision.point };
   const outside = landing.x < 0 || landing.y < 0 || landing.x >= args.snapshot.width || landing.y >= args.snapshot.height;
   const rawLanding = { ...landing };

@@ -1,6 +1,7 @@
 import { ballTerrainAt } from "../geometry/bunkerContact";
 import { calculateShotStyleEffects, defaultShotStyle, isShotStyleId, shotStyleForTechnique, SHOT_STYLES } from "../rules/shotStyles";
 import { dispersionClub, dispersionClubIdForLabel } from "../rules/dispersionRegistry";
+import type { AuthoritativeFlightGeometryV1 } from "../rules/obstacleCollision";
 import type { ShotLie } from "../rules/contracts";
 import { createShotModelSnapshotV1, usesClubShotModel } from "../rules/shotModelSnapshot";
 import { freezeProfileCalibration } from "../rules/profileCalibration";
@@ -144,13 +145,14 @@ export function resolveLiveShot(args: ResolveLiveShotInput): LiveShotOutcome {
 export function resolveLivePlanningShot(
   args: Omit<ResolveLiveShotInput, "individualPlayback">,
   cup: "simplified" | "individual" = "simplified",
+  flight?: { geometry?: AuthoritativeFlightGeometryV1 },
 ) {
   // A short return can stop well outside the cup but inside the simplified
   // scoring radius. Use individual play for those discarded strikes only.
-  return resolveLiveShotInternal({ ...args, individualPlayback: cup === "individual" }, true);
+  return resolveLiveShotInternal({ ...args, individualPlayback: cup === "individual" }, flight ?? true);
 }
 
-function resolveLiveShotInternal(args: ResolveLiveShotInput, planningProbe?: true): LiveShotOutcome {
+function resolveLiveShotInternal(args: ResolveLiveShotInput, planningProbe?: true | { geometry?: AuthoritativeFlightGeometryV1 }): LiveShotOutcome {
   let selection: PlayerShotSelection = {
     club: args.intent.club,
     aim: args.intent.target,

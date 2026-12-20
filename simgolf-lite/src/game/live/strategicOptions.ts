@@ -19,7 +19,7 @@ import {
 } from "../rules/shotEffects";
 import { DISPERSION_CLUBS } from "../rules/dispersionRegistry";
 import { resolveBivariateDispersionRuntime } from "../rules/dispersionRuntime";
-import { overlapsGroundObstacle, overlapsTreeTrunk, resolveObstacleCollision, type FlightObstacle } from "../rules/obstacleCollision";
+import { ELEVATION_STEP_YARDS, overlapsGroundObstacle, overlapsTreeTrunk, resolveObstacleCollision, type AuthoritativeFlightGeometryV1, type FlightObstacle } from "../rules/obstacleCollision";
 import type { GolferCapabilities, LiveShotOutcome, RejectedAlternative, ShotIntent, StrategicHolePlan, StrategicIntentKind, StrategyFact } from "./m47Types";
 import type { Personality } from "./personality";
 import { liveCourseSnapshot, resolveLivePlanningShot, terrainAt } from "./livePhysics";
@@ -782,6 +782,11 @@ function evaluateIntent(
   };
 }
 
+interface TeeFlightPreview {
+  geometry?: AuthoritativeFlightGeometryV1;
+  shot?: LiveShotOutcome;
+}
+
 function withSelectedPreview(args: {
   course: Course;
   hole: Hole;
@@ -791,7 +796,7 @@ function withSelectedPreview(args: {
   lie: string;
   shotNumber: number;
   snapshot?: PlayerRoundCourseSnapshot;
-}): ShotIntent {
+}, flight?: TeeFlightPreview): ShotIntent {
   const retainedPreview = args.intent.previewSeed != null && args.intent.previewLanding && args.intent.previewRest;
   if (retainedPreview && (!usesClubShotModel(args.snapshot?.shotModel) || args.intent.style !== undefined)) return args.intent;
   const snapshot = args.snapshot ?? liveCourseSnapshot({
@@ -842,7 +847,8 @@ function withSelectedPreview(args: {
     lie: args.lie,
     intent: args.intent,
     seed: previewSeed,
-  }, args.intent.club === "Putter" && args.lie === "fairway" ? "individual" : "simplified");
+  }, args.intent.club === "Putter" && args.lie === "fairway" ? "individual" : "simplified", flight);
+  if (flight) flight.shot = preview;
   return {
     ...args.intent,
     shotSlope: preview.shotSlope,
@@ -985,6 +991,7 @@ export function generateStrategicHolePlan(args: {
       : legacyScore;
   const ordered = candidates.slice().sort((a, b) => score(a) - score(b) || INTENTS.indexOf(a.kind) - INTENTS.indexOf(b.kind));
   const chosenCandidate = ordered[0];
+  const flight: TeeFlightPreview = {};
   const previewed = args.includeSelectedPreview === false
     ? chosenCandidate
     : withSelectedPreview({
@@ -996,19 +1003,23 @@ export function generateStrategicHolePlan(args: {
         lie: teeLie ?? "tee",
         shotNumber: 1,
         snapshot,
-      });
+      }, flight);
   const escape = snapshot && teeLie === "tee" && args.includeSelectedPreview !== false
     ? bankedTeeExit({ ...args, snapshot, from: previewed.from, lie: teeLie, shotNumber: 1 }, previewed)
     : null;
-  const chosen = escape ?? previewed;
+  const canopy = !escape && snapshot && teeLie === "tee" && args.includeSelectedPreview !== false
+    ? teeCanopyAim({ ...args, snapshot, from: previewed.from, lie: teeLie, shotNumber: 1 }, previewed, flight)
+    : null;
+  const chosen = escape ?? canopy ?? previewed;
   if (escape) ordered.unshift(escape);
+  else if (canopy) ordered.unshift(canopy);
   const rejected: RejectedAlternative[] = ordered.slice(1, 6).map((alternative) => ({
     intentId: alternative.id,
     kind: alternative.kind,
     target: { ...alternative.target },
     score: Number(score(alternative).toFixed(3)),
     expectedStrokes: Number(alternative.expectedStrokes.toFixed(3)),
-    reason: escape && alternative === chosenCandidate ? "drive exposes a blocked launch or tree deflection penalty"
+    reason: (escape || canopy) && alternative === chosenCandidate ? "drive exposes a blocked launch or tree canopy corridor"
       : landingCandidates.length > 0
       ? score(alternative) > score(chosen) + .25
         ? "higher expected putts, miss risk, or rollout exposure"
@@ -1365,6 +1376,80 @@ interface FollowUpArgs {
   snapshot?: PlayerRoundCourseSnapshot;
   obstacleRecoveryContext?: boolean;
   recentOutcomes?: readonly (Pick<LiveShotOutcome, "from" | "rest" | "sharedOutcome"> & Partial<Pick<LiveShotOutcome, "aim" | "club" | "penaltyStrokes" | "lieAfter" | "lieBefore">>)[];
+}
+
+// Check a dispersion-width corridor beside distant crowns before committing
+// a tee line. A single clean preview can hide a marginal canopy strike.
+function teeCanopyAim(args: FollowUpArgs & { snapshot: PlayerRoundCourseSnapshot }, drive: ShotIntent, preview: TeeFlightPreview): ShotIntent | null {
+  const { snapshot, capabilities, from } = args;
+  if (!usesClubShotModel(snapshot.shotModel) || drive.previewSeed == null || !args.hole.green) return null;
+  const trees: FlightObstacle[] = [];
+  const minX = Math.min(from.x, drive.target.x) - 3, maxX = Math.max(from.x, drive.target.x) + 3;
+  const minY = Math.min(from.y, drive.target.y) - 3, maxY = Math.max(from.y, drive.target.y) + 3;
+  for (const o of snapshot.obstacles) {
+    if (o.type !== "tree" || o.x < minX || o.x > maxX || o.y < minY || o.y > maxY || distance(o, from) <= 4) continue;
+    const projection = segmentDistance(o, from, drive.target);
+    if (projection.progress > .02 && projection.progress < .8 && projection.distance < 3) {
+      trees.push({ x: o.x, y: o.y, type: "tree" });
+    }
+  }
+  if (!trees.length) return null;
+  const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
+  const simulate = (intent: ShotIntent, seed: number, flight?: { geometry?: AuthoritativeFlightGeometryV1 }) =>
+    resolveLivePlanningShot({ snapshot, capabilities, holeId, shotNumber: 1, from, lie: args.lie, intent, seed }, "simplified", flight);
+  const corridor = (intent: ShotIntent, flight: TeeFlightPreview) => {
+    // Reuse the discarded preview. Retained plans supplied by a caller may
+    // have only their endpoints, in which case recover the same seeded arc.
+    const shot = flight.shot ?? simulate(intent, intent.previewSeed!, flight);
+    const shared = shot.sharedOutcome;
+    const geometry = flight.geometry;
+    if (shared?.collision.kind === "obstacle" && shared.collision.obstacleType === "tree") return "tree";
+    if (!shared || !geometry || shot.penaltyStrokes || shared.collision.kind !== "none") return "blocked";
+    const line = unit(from, intent.target);
+    const dispersion = shared.appliedDispersion;
+    const sample = dispersion?.sample;
+    const end = {
+      x: shared.flight.carryEnd.x - line.x * (sample?.longitudinalTiles ?? 0) + line.y * (sample?.lateralTiles ?? 0),
+      y: shared.flight.carryEnd.y - line.y * (sample?.longitudinalTiles ?? 0) - line.x * (sample?.lateralTiles ?? 0),
+    };
+    const spread = shared.requestedDispersionTiles;
+    // This check supplements bank and water handling. A non-tree contact
+    // alone must not redirect an otherwise intentional route.
+    let result = "clear";
+    for (const offset of [-spread, 0, spread]) {
+      const { collision, clearance } = resolveObstacleCollision({ from,
+        to: { x: end.x - line.y * offset, y: end.y + line.x * offset },
+        flight: { profile: shared.flight.profile, apexHeightYards: geometry.apexHeightYards,
+          apexFraction: geometry.apexFraction, curve: geometry.curve },
+        endpointHeightsYards: { from: geometry.startHeightYards, to: geometry.endHeightYards },
+        width: snapshot.width, height: snapshot.height, yardsPerTile: snapshot.yardsPerTile,
+        elevations: snapshot.elevations, tiles: snapshot.tiles as Course["tiles"], obstacles: trees,
+      });
+      // Clearance is measured at the closest horizontal pass. A rising ball
+      // can still catch the near rim of a crown before reaching that height.
+      if (clearance.some(c => c.relationship === "over" && c.clearanceYards < ELEVATION_STEP_YARDS)) return "tree";
+      if (collision.kind === "obstacle" && collision.obstacleType === "tree") return "tree";
+      if (collision.kind !== "none") result = "blocked";
+    }
+    return result;
+  };
+  if (corridor(drive, preview) !== "tree") return null;
+  const line = unit(from, drive.target);
+  const seeds = Array.from({ length: 8 }, (_, i) => stableHash(`${capabilities.seed}:tee-canopy:${i}`));
+  for (const offset of [-1, 1, -2, 2, -3, 3]) {
+    const target = { x: drive.target.x - line.y * offset, y: drive.target.y + line.x * offset };
+    if (!inBounds(args.course, target) || lieQuality(terrainAt(args.course, target)) < lieQuality(terrainAt(args.course, drive.target))) continue;
+    const candidate: TeeFlightPreview = {};
+    const intent = withSelectedPreview({ ...args, intent: { ...drive, target, id: `${drive.id}-canopy-${offset}`,
+      previewSeed: undefined, previewLanding: undefined, previewRest: undefined,
+      facts: [...drive.facts, { code: "context", detail: "tee aim clears a dispersion-width canopy corridor" }] } }, candidate);
+    if (corridor(intent, candidate) === "clear" && seeds.every(seed => {
+      const shot = simulate(intent, seed);
+      return !shot.penaltyStrokes && shot.sharedOutcome?.collision.kind === "none"
+        && lieQuality(shot.lieAfter) >= .34;
+    })) return intent;
+  }
+  return null;
 }
 
 // A tree can share the tee itself, or sit just ahead on the uphill face.
@@ -2404,6 +2489,67 @@ function refineFairwayTouch(args: FollowUpArgs, ordinary: ShotIntent): ShotInten
       { code: "context", detail: "short-game:fairway-touch; independent-strikes:24" }] } });
 }
 
+// A clear chip after a heavy-lie escape can retain excess loft and effort.
+// Compare legal profiles on discarded strikes, including the longest leaves,
+// and retain the original aim unless both independent spreads improve.
+function refinePostEscapeChip(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent | null {
+  const { snapshot, capabilities, from } = args;
+  const pin = args.hole.green;
+  const recent = args.recentOutcomes;
+  const prior = recent?.at(-1);
+  if (!snapshot || !usesClubShotModel(snapshot.shotModel) || !pin || args.lie !== "fairway"
+    || ordinary.club !== "Chip" || ordinary.technique !== "normal" || ordinary.flightProfile !== "high"
+    || args.obstacleRecoveryContext || routeObstacle(args.course, from, pin)
+    || !prior || prior.club !== "Chip" || prior.lieBefore !== "deep_rough" || prior.lieAfter !== "fairway"
+    || prior.penaltyStrokes || prior.sharedOutcome?.collision.kind !== "none" || distance(prior.rest, from) > .01
+    || !recent?.some(shot => shot.sharedOutcome?.collision.kind === "obstacle"
+      && shot.sharedOutcome.collision.obstacleType === "tree")) return null;
+  const yards = distance(from, pin) * snapshot.yardsPerTile;
+  if (yards <= 20 || yards > 40) return null;
+  const assess = (intent: ShotIntent, start: number, count: number) => {
+    let greens = 0;
+    const leaves: number[] = [];
+    for (let index = start; index < start + count; index++) {
+      const shot = resolveLivePlanningShot({ snapshot, capabilities, holeId: args.hole.id ?? "hole-1",
+        shotNumber: args.shotNumber, from, lie: args.lie, intent, seed: stableHash(`post-escape-touch:${index}`) });
+      if (shot.penaltyStrokes || shot.sharedOutcome?.collision.kind !== "none"
+        || !shot.holed && !["green", "fairway", "rough"].includes(shot.lieAfter)) return null;
+      greens += Number(shot.holed || shot.lieAfter === "green");
+      leaves.push(distance(shot.rest, pin) * snapshot.yardsPerTile);
+    }
+    leaves.sort((a, b) => a - b);
+    const leave = leaves.reduce((sum, value) => sum + value, 0) / count;
+    const tail = leaves.slice(Math.floor(count * .9));
+    const tailLeave = tail.reduce((sum, value) => sum + value, 0) / tail.length;
+    return { greens, leave, tailLeave, cost: leave + tailLeave * .25 + (1 - greens / count) * 10 };
+  };
+  const baseline = assess(ordinary, 0, 32);
+  if (!baseline || baseline.greens >= 30) return null;
+  const improves = (before: NonNullable<ReturnType<typeof assess>>, after: NonNullable<ReturnType<typeof assess>>) =>
+    after.greens >= before.greens && after.leave < before.leave - .5
+    && after.tailLeave < before.tailLeave && after.cost < before.cost - .5;
+  const candidates: { intent: ShotIntent; cost: number }[] = [];
+  for (const flightProfile of ["high", "standard"] as const) for (const effort of [.85, 1, 1.1]) {
+    if (flightProfile === ordinary.flightProfile && effort === 1) continue;
+    const intent: ShotIntent = { ...ordinary, flightProfile, style: "straight_run",
+      power: clamp(ordinary.power * effort, .25, 1.15),
+      previewSeed: undefined, previewLanding: undefined, previewRest: undefined };
+    const check = assess(intent, 0, 32);
+    if (check && improves(baseline, check)) candidates.push({ intent, cost: check.cost });
+  }
+  candidates.sort((a, b) => a.cost - b.cost);
+  if (!candidates.length) return null;
+  const before = assess(ordinary, 32, 64);
+  if (!before) return null;
+  const best = candidates.slice(0, 2).find(candidate => {
+    const after = assess(candidate.intent, 32, 64);
+    return after && improves(before, after);
+  });
+  return best ? withSelectedPreview({ ...args, intent: { ...best.intent,
+    facts: [...best.intent.facts.slice(0, 11),
+      { code: "context", detail: "short-game:post-escape-touch; independent-strikes:96" }] } }) : null;
+}
+
 // A nominal clear approach can still roll into a nearby bunker. Compare
 // small legal changes using the incoming lie and independent strike samples.
 function fairwaySandApproach(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent | null {
@@ -2498,7 +2644,8 @@ export function followUpIntent(args: FollowUpArgs): ShotIntent {
   const pin = args.hole.green;
   const refined = pin && (args.lie === "deep_rough" || distance(args.from, pin) * (args.snapshot?.yardsPerTile ?? args.course.yardsPerTile) > 40)
     && carry.club === "Chip" ? refineLongGreenChip(args, carry) ?? carry : carry;
-  return refineTreeExitLie(args, refined) ?? refined;
+  const touch = refinePostEscapeChip(args, refined) ?? refined;
+  return refineTreeExitLie(args, touch) ?? touch;
 }
 
 // A penalty drop beside the green can put the ball under another crown.
@@ -2828,10 +2975,13 @@ function refineShortChipReturn(args: FollowUpArgs, ordinary: ShotIntent): ShotIn
     || prior?.club !== "Chip" || prior.penaltyStrokes || prior.sharedOutcome?.collision.kind !== "none"
     || prior.lieAfter === "green" || distance(prior.rest, from) > .01) return null;
   // A chip that could not advance past the bank gives no evidence that
-  // a more aggressive line at the cup will be safe from its new lie.
+  // a more aggressive line at the cup will be safe from its new lie. A
+  // clean flight across the green already demonstrates a playable seam.
   const remaining = distance(from, pin) * snapshot.yardsPerTile;
+  const greenCenter = { x: Math.floor(pin.x) + .5, y: Math.floor(pin.y) + .5 };
+  const crossedGreen = segmentDistance(greenCenter, prior.from, from).distance <= .5;
   if (remaining > 10 && distance(prior.from, pin) * snapshot.yardsPerTile < remaining + 2
-    && args.recentOutcomes?.at(-2)?.club !== "Chip") return null;
+    && args.recentOutcomes?.at(-2)?.club !== "Chip" && !crossedGreen) return null;
   const holeId = args.hole.id ?? snapshot.holes[0]?.id ?? "hole-1";
   const assess = (intent: ShotIntent, start: number, count: number) => {
     let greens = 0, adverse = 0, cost = 0;
@@ -3039,6 +3189,22 @@ function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
         || sample.sharedOutcome?.collision.kind === "terrain" && distance(sample.rest, args.from) < .5;
     }).length >= (distance(args.from, target) <= 4 ? 1 : 2)) {
       chosen = generateRecoveryCandidates({ ...args, sampleCount: 3 })[0] ?? chosen;
+    }
+    // A clean sideways departure can strand the next stroke deeper in the
+    // wood. When a short rough recovery starts inside a trunk and projects
+    // farther from the cup, compare three strikes before accepting the detour.
+    const currentYards = leave * course.yardsPerTile;
+    const departingTrunk = modernShortObstacleRecovery && snapshot && args.lie === "rough"
+      && currentYards <= 40 && (expectedLeaveYards(chosen) ?? 0) > currentYards + 4
+      && snapshot.obstacles.some(tree => tree.type === "tree" && overlapsTreeTrunk(args.from, tree));
+    if (departingTrunk) {
+      const reranked = generateRecoveryCandidates({ ...args, sampleCount: 3 });
+      const cycleRisk = !!latest && distance(args.from, target)
+        >= distance(prior?.rest ?? latest.from, target) - .4;
+      const exitCost = (candidate: ShotIntent) => recoveryScore(candidate, args.capabilities)
+        + recoveryProgressPenalty(candidate, currentYards, cycleRisk)
+        + ((expectedLeaveYards(candidate) ?? currentYards) >= currentYards - 4 ? .5 : 0);
+      chosen = reranked.sort((a, b) => exitCost(a) - exitCost(b) || a.id.localeCompare(b.id))[0] ?? chosen;
     }
     const intent: ShotIntent = {
       ...chosen,
