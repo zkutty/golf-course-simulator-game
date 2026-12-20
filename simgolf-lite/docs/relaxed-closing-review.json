@@ -1,0 +1,864 @@
+{
+  "baseline": "91c630a9",
+  "profile": "relaxed",
+  "economicPressure": "friendly",
+  "priceBook": "club-v1",
+  "schema": 31,
+  "live": 6,
+  "seed": 995463,
+  "stepGameMinutes": 0.05,
+  "unedited": {
+    "Std": {
+      "days": 3,
+      "finishes": 140,
+      "shots": 11461,
+      "lastStart": 461.0,
+      "queuePlayerMinutes": 1702.05,
+      "near20": 0,
+      "heldFlights": 0,
+      "changesToFinish": 0,
+      "credit": 0
+    },
+    "Fresh": {
+      "days": 3,
+      "finishes": 140,
+      "shots": 11487,
+      "lastStart": 461.0,
+      "queuePlayerMinutes": 1646.05,
+      "near20": 0,
+      "heldFlights": 0,
+      "changesToFinish": 0,
+      "credit": 0
+    },
+    "Reserve": {
+      "days": 3,
+      "finishes": 140,
+      "shots": 11528,
+      "lastStart": 461.0,
+      "queuePlayerMinutes": 1763.2,
+      "near20": 0,
+      "heldFlights": 0,
+      "changesToFinish": 0,
+      "credit": 0
+    },
+    "Extra": {
+      "days": 3,
+      "finishes": 140,
+      "shots": 11481,
+      "lastStart": 461.0,
+      "queuePlayerMinutes": 1501.2,
+      "near20": 0,
+      "heldFlights": 0,
+      "changesToFinish": 0,
+      "credit": 0
+    },
+    "Try": {
+      "days": 3,
+      "finishes": 140,
+      "shots": 11443,
+      "lastStart": 461.0,
+      "queuePlayerMinutes": 1726.9,
+      "near20": 0,
+      "heldFlights": 0,
+      "changesToFinish": 0,
+      "credit": 0
+    },
+    "Draw": {
+      "days": 1,
+      "finishes": 50,
+      "shots": 4010,
+      "lastStart": 461.0,
+      "queuePlayerMinutes": 587.95,
+      "near20": 0,
+      "heldFlights": 0,
+      "changesToFinish": 0,
+      "credit": 0
+    },
+    "Seed": {
+      "days": 1,
+      "finishes": 51,
+      "shots": 4138,
+      "lastStart": 461.0,
+      "queuePlayerMinutes": 1208.55,
+      "near20": 0,
+      "heldFlights": 0,
+      "changesToFinish": 0,
+      "credit": 0
+    }
+  },
+  "intervention": {
+    "Fresh": [
+      {
+        "kept": {
+          "starts": 50,
+          "finishes": 50,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1687.71,
+          "closingCash": 3384.64,
+          "contactsUnder1Yd": 34,
+          "playersHittingRock": 5,
+          "queue18": 72.45,
+          "totalQueue": 446.75,
+          "timeFrom15": 4194.55,
+          "longestGroupHold": 14.7,
+          "pausedOrNear20": 0,
+          "lastFinish": 821.95
+        },
+        "removed": {
+          "starts": 50,
+          "finishes": 50,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1687.71,
+          "closingCash": 3382.94,
+          "contactsUnder1Yd": 0,
+          "playersHittingRock": 0,
+          "queue18": 3.6,
+          "totalQueue": 377.9,
+          "timeFrom15": 4091.5,
+          "longestGroupHold": 14.7,
+          "pausedOrNear20": 0,
+          "lastFinish": 822.5
+        }
+      },
+      {
+        "kept": {
+          "starts": 45,
+          "finishes": 45,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1339.85,
+          "closingCash": 4724.49,
+          "contactsUnder1Yd": 32,
+          "playersHittingRock": 4,
+          "queue18": 56.85,
+          "totalQueue": 746.35,
+          "timeFrom15": 4078.45,
+          "longestGroupHold": 14.85,
+          "pausedOrNear20": 0,
+          "lastFinish": 816.35
+        },
+        "removed": {
+          "starts": 45,
+          "finishes": 45,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1339.85,
+          "closingCash": 4722.79,
+          "contactsUnder1Yd": 0,
+          "playersHittingRock": 0,
+          "queue18": 7.8,
+          "totalQueue": 697.3,
+          "timeFrom15": 4000.45,
+          "longestGroupHold": 14.85,
+          "pausedOrNear20": 0,
+          "lastFinish": 816.35
+        }
+      },
+      {
+        "kept": {
+          "starts": 45,
+          "finishes": 45,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1339.82,
+          "closingCash": 6064.31,
+          "contactsUnder1Yd": 40,
+          "playersHittingRock": 5,
+          "queue18": 38.35,
+          "totalQueue": 452.95,
+          "timeFrom15": 3749.05,
+          "longestGroupHold": 12.5,
+          "pausedOrNear20": 0,
+          "lastFinish": 817.35
+        },
+        "removed": {
+          "starts": 45,
+          "finishes": 45,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1339.82,
+          "closingCash": 6062.61,
+          "contactsUnder1Yd": 0,
+          "playersHittingRock": 0,
+          "queue18": 8.8,
+          "totalQueue": 423.4,
+          "timeFrom15": 3694.4,
+          "longestGroupHold": 12.5,
+          "pausedOrNear20": 0,
+          "lastFinish": 817.35
+        }
+      }
+    ],
+    "Std": [
+      {
+        "kept": {
+          "starts": 50,
+          "finishes": 50,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1687.71,
+          "closingCash": 3384.64,
+          "contactsUnder1Yd": 18,
+          "playersHittingRock": 3,
+          "queue18": 35.0,
+          "totalQueue": 534.9,
+          "timeFrom15": 4120.2,
+          "longestGroupHold": 14.7,
+          "pausedOrNear20": 0,
+          "lastFinish": 814.2
+        },
+        "removed": {
+          "starts": 50,
+          "finishes": 50,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1687.71,
+          "closingCash": 3382.94,
+          "contactsUnder1Yd": 0,
+          "playersHittingRock": 0,
+          "queue18": 8.85,
+          "totalQueue": 508.75,
+          "timeFrom15": 4076.55,
+          "longestGroupHold": 14.7,
+          "pausedOrNear20": 0,
+          "lastFinish": 814.2
+        }
+      },
+      {
+        "kept": {
+          "starts": 45,
+          "finishes": 45,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1339.85,
+          "closingCash": 4724.49,
+          "contactsUnder1Yd": 8,
+          "playersHittingRock": 1,
+          "queue18": 18.25,
+          "totalQueue": 742.05,
+          "timeFrom15": 4033.85,
+          "longestGroupHold": 12.75,
+          "pausedOrNear20": 0,
+          "lastFinish": 808.1
+        },
+        "removed": {
+          "starts": 45,
+          "finishes": 45,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1339.85,
+          "closingCash": 4722.79,
+          "contactsUnder1Yd": 0,
+          "playersHittingRock": 0,
+          "queue18": 7.9,
+          "totalQueue": 731.7,
+          "timeFrom15": 4033.35,
+          "longestGroupHold": 12.75,
+          "pausedOrNear20": 0,
+          "lastFinish": 808.1
+        }
+      },
+      {
+        "kept": {
+          "starts": 45,
+          "finishes": 45,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1339.82,
+          "closingCash": 6064.31,
+          "contactsUnder1Yd": 8,
+          "playersHittingRock": 1,
+          "queue18": 6.2,
+          "totalQueue": 425.1,
+          "timeFrom15": 3695.8,
+          "longestGroupHold": 12.35,
+          "pausedOrNear20": 0,
+          "lastFinish": 811.05
+        },
+        "removed": {
+          "starts": 45,
+          "finishes": 45,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1339.82,
+          "closingCash": 6062.61,
+          "contactsUnder1Yd": 0,
+          "playersHittingRock": 0,
+          "queue18": 11.2,
+          "totalQueue": 430.1,
+          "timeFrom15": 3703.2,
+          "longestGroupHold": 12.35,
+          "pausedOrNear20": 0,
+          "lastFinish": 811.05
+        }
+      }
+    ],
+    "New": [
+      {
+        "kept": {
+          "starts": 50,
+          "finishes": 50,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1687.71,
+          "closingCash": 3384.64,
+          "contactsUnder1Yd": 26,
+          "playersHittingRock": 4,
+          "queue18": 21.2,
+          "totalQueue": 592.25,
+          "timeFrom15": 4012.25,
+          "longestGroupHold": 24,
+          "pausedOrNear20": 0,
+          "lastFinish": 833.6
+        },
+        "removed": {
+          "starts": 50,
+          "finishes": 50,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1687.71,
+          "closingCash": 3382.94,
+          "contactsUnder1Yd": 0,
+          "playersHittingRock": 0,
+          "queue18": 4.6,
+          "totalQueue": 575.65,
+          "timeFrom15": 4005.55,
+          "longestGroupHold": 24,
+          "pausedOrNear20": 0,
+          "lastFinish": 833.8
+        }
+      },
+      {
+        "kept": {
+          "starts": 45,
+          "finishes": 45,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1339.85,
+          "closingCash": 4724.49,
+          "contactsUnder1Yd": 24,
+          "playersHittingRock": 3,
+          "queue18": 49.95,
+          "totalQueue": 775.65,
+          "timeFrom15": 3898.7,
+          "longestGroupHold": 18.75,
+          "pausedOrNear20": 0,
+          "lastFinish": 830
+        },
+        "removed": {
+          "starts": 45,
+          "finishes": 45,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1339.85,
+          "closingCash": 4722.79,
+          "contactsUnder1Yd": 0,
+          "playersHittingRock": 0,
+          "queue18": 20.4,
+          "totalQueue": 746.1,
+          "timeFrom15": 3860.3,
+          "longestGroupHold": 18.75,
+          "pausedOrNear20": 0,
+          "lastFinish": 830
+        }
+      },
+      {
+        "kept": {
+          "starts": 45,
+          "finishes": 45,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1339.82,
+          "closingCash": 6064.31,
+          "contactsUnder1Yd": 24,
+          "playersHittingRock": 3,
+          "queue18": 31.8,
+          "totalQueue": 470.25,
+          "timeFrom15": 3726.8,
+          "longestGroupHold": 18.1,
+          "pausedOrNear20": 0,
+          "lastFinish": 826.8
+        },
+        "removed": {
+          "starts": 45,
+          "finishes": 45,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1339.82,
+          "closingCash": 6062.61,
+          "contactsUnder1Yd": 0,
+          "playersHittingRock": 0,
+          "queue18": 35.3,
+          "totalQueue": 473.75,
+          "timeFrom15": 3724.1,
+          "longestGroupHold": 18.1,
+          "pausedOrNear20": 0,
+          "lastFinish": 826.8
+        }
+      }
+    ],
+    "Guest": [
+      {
+        "kept": {
+          "starts": 50,
+          "finishes": 50,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1687.47,
+          "closingCash": 3384.4,
+          "contactsUnder1Yd": 24,
+          "playersHittingRock": 3,
+          "queue18": 78.15,
+          "totalQueue": 1081.8,
+          "timeFrom15": 4162.25,
+          "longestGroupHold": 17.1,
+          "pausedOrNear20": 0,
+          "lastFinish": 784.25
+        },
+        "removed": {
+          "starts": 50,
+          "finishes": 50,
+          "lastStart": 461,
+          "compensation": 0,
+          "profit": 1687.47,
+          "closingCash": 3382.7,
+          "contactsUnder1Yd": 0,
+          "playersHittingRock": 0,
+          "queue18": 19.75,
+          "totalQueue": 1023.4,
+          "timeFrom15": 4087.6,
+          "longestGroupHold": 17.1,
+          "pausedOrNear20": 0,
+          "lastFinish": 780.35
+        }
+      }
+    ]
+  },
+  "operatingCases": {
+    "Std": [
+      {
+        "holes": 18,
+        "width": 3,
+        "dayIndex": 0,
+        "starts": 50,
+        "completed": 50,
+        "balance": 3384.64,
+        "profit": 1687.71,
+        "wait": 10.7,
+        "maxBlock": 14.7,
+        "refund": 0,
+        "sales": 0,
+        "snaps": [
+          [
+            23,
+            1495,
+            1755,
+            1557.46,
+            1692.54
+          ],
+          [
+            50,
+            3250,
+            0,
+            1557.46,
+            1692.54
+          ],
+          [
+            50,
+            3250,
+            0,
+            1557.46,
+            1692.54
+          ]
+        ],
+        "choice": 20.29,
+        "last": 461
+      },
+      {
+        "holes": 18,
+        "width": 3,
+        "dayIndex": 1,
+        "starts": 45,
+        "completed": 45,
+        "balance": 4724.49,
+        "profit": 1339.85,
+        "wait": 16.49,
+        "maxBlock": 12.75,
+        "refund": 0,
+        "sales": 0,
+        "snaps": [
+          [
+            24,
+            1464,
+            1281,
+            1389.94,
+            1355.06
+          ],
+          [
+            45,
+            2745,
+            0,
+            1389.94,
+            1355.06
+          ],
+          [
+            45,
+            2745,
+            0,
+            1389.94,
+            1355.06
+          ]
+        ],
+        "choice": 8.19,
+        "last": 461
+      },
+      {
+        "holes": 18,
+        "width": 3,
+        "dayIndex": 2,
+        "starts": 45,
+        "completed": 45,
+        "balance": 6064.31,
+        "profit": 1339.82,
+        "wait": 9.45,
+        "maxBlock": 12.35,
+        "refund": 0,
+        "sales": 0,
+        "snaps": [
+          [
+            21,
+            1281,
+            1464,
+            1405.18,
+            1339.82
+          ],
+          [
+            45,
+            2745,
+            0,
+            1405.18,
+            1339.82
+          ],
+          [
+            45,
+            2745,
+            0,
+            1405.18,
+            1339.82
+          ]
+        ],
+        "choice": 0,
+        "last": 461
+      }
+    ],
+    "Wide": [
+      {
+        "holes": 9,
+        "width": 5,
+        "dayIndex": 0,
+        "starts": 36,
+        "completed": 35,
+        "balance": 4499.85,
+        "profit": 1097.86,
+        "wait": 8.14,
+        "maxBlock": 28.3,
+        "refund": 26,
+        "sales": 0,
+        "snaps": [
+          [
+            12,
+            780,
+            1560,
+            1211.31,
+            1128.69
+          ],
+          [
+            36,
+            2340,
+            0,
+            1237.31,
+            1102.69
+          ],
+          [
+            36,
+            2340,
+            0,
+            1237.31,
+            1102.69
+          ]
+        ],
+        "choice": 12.29,
+        "last": 551
+      },
+      {
+        "holes": 9,
+        "width": 5,
+        "dayIndex": 0,
+        "starts": 36,
+        "completed": 36,
+        "balance": 4574.06,
+        "profit": 1222.07,
+        "wait": 9.95,
+        "maxBlock": 32.45,
+        "refund": 0,
+        "sales": 135,
+        "snaps": [
+          [
+            12,
+            807,
+            1560,
+            1218.67,
+            1148.33
+          ],
+          [
+            36,
+            2457,
+            0,
+            1243.19,
+            1213.81
+          ],
+          [
+            36,
+            2475,
+            0,
+            1248.1,
+            1226.9
+          ]
+        ],
+        "choice": 12.29,
+        "last": 551
+      }
+    ],
+    "Shop": [
+      {
+        "holes": 18,
+        "width": 3,
+        "dayIndex": 0,
+        "starts": 50,
+        "completed": 50,
+        "balance": 3472.14,
+        "profit": 1825.21,
+        "wait": 11.71,
+        "maxBlock": 16.2,
+        "refund": 0,
+        "sales": 189,
+        "snaps": [
+          [
+            23,
+            1504,
+            1755,
+            1559.92,
+            1699.08
+          ],
+          [
+            50,
+            3439,
+            0,
+            1608.97,
+            1830.03
+          ],
+          [
+            50,
+            3439,
+            0,
+            1608.97,
+            1830.03
+          ]
+        ],
+        "choice": 20.29,
+        "last": 461
+      },
+      {
+        "holes": 18,
+        "width": 3,
+        "dayIndex": 1,
+        "starts": 45,
+        "completed": 45,
+        "balance": 4903.65,
+        "profit": 1431.51,
+        "wait": 18.01,
+        "maxBlock": 15.25,
+        "refund": 0,
+        "sales": 126,
+        "snaps": [
+          [
+            24,
+            1464,
+            1281,
+            1389.94,
+            1355.06
+          ],
+          [
+            45,
+            2862,
+            0,
+            1421.82,
+            1440.18
+          ],
+          [
+            45,
+            2871,
+            0,
+            1424.27,
+            1446.73
+          ]
+        ],
+        "choice": 8.19,
+        "last": 461
+      }
+    ],
+    "Manual": [
+      {
+        "holes": 18,
+        "width": 3,
+        "dayIndex": 0,
+        "starts": 50,
+        "completed": 34,
+        "balance": 2968.64,
+        "profit": 1271.71,
+        "wait": 141.36,
+        "maxBlock": 255.55,
+        "refund": 416,
+        "sales": 0,
+        "snaps": [
+          [
+            42,
+            2730,
+            520,
+            1609.46,
+            1640.54
+          ],
+          [
+            50,
+            3250,
+            0,
+            1973.46,
+            1276.54
+          ],
+          [
+            50,
+            3250,
+            0,
+            1973.46,
+            1276.54
+          ]
+        ],
+        "choice": 10,
+        "last": 250
+      }
+    ],
+    "Jamie": [
+      {
+        "holes": 18,
+        "width": 3,
+        "dayIndex": 0,
+        "starts": 51,
+        "completed": 50,
+        "balance": 3398.74,
+        "profit": 1701.81,
+        "wait": 17.32,
+        "maxBlock": 19.25,
+        "refund": 26,
+        "sales": 0,
+        "snaps": [
+          [
+            25,
+            1625,
+            1690,
+            1582.37,
+            1732.63
+          ],
+          [
+            51,
+            3315,
+            0,
+            1608.37,
+            1706.63
+          ],
+          [
+            51,
+            3315,
+            0,
+            1608.37,
+            1706.63
+          ]
+        ],
+        "choice": 19.24,
+        "last": 461
+      }
+    ]
+  },
+  "source": "353f230d",
+  "replays": {
+    "paidFinal": {
+      "cash": [
+        3384.64,
+        3382.94,
+        3382.94,
+        4722.79
+      ],
+      "firstDayWait": 8.935000000001345,
+      "secondDayWait": 18.3911,
+      "secondDayDuration": 379.1478,
+      "completed": 95,
+      "incomplete": 0,
+      "fees": 5995,
+      "credits": 0
+    },
+    "paidCancel": {
+      "cash": [
+        3384.64,
+        3384.64,
+        3384.64,
+        4724.49
+      ],
+      "firstDayWait": 8.935000000001345,
+      "secondDayWait": 19.0256,
+      "secondDayDuration": 380.1556,
+      "completed": 95,
+      "incomplete": 0,
+      "fees": 5995,
+      "credits": 0
+    }
+  },
+  "frameSamples": {
+    "watchBefore": {
+      "intervals": 3596,
+      "fps": 60.0,
+      "p99": 16.8,
+      "max": 33.4
+    },
+    "paidFinal": {
+      "intervals": 3593,
+      "fps": 60.0,
+      "p99": 16.8,
+      "max": 33.3
+    },
+    "busy": {
+      "intervals": 845,
+      "fps": 59.85,
+      "p99": 16.8,
+      "max": 33.3
+    },
+    "sale": {
+      "intervals": 2235,
+      "fps": 60.03,
+      "p99": 16.8,
+      "max": 16.8
+    },
+    "earlier": {
+      "intervals": 3016,
+      "fps": 59.98,
+      "p99": 16.8,
+      "max": 33.3
+    },
+    "riley": {
+      "intervals": 5413,
+      "fps": 60.0,
+      "p99": 16.8,
+      "max": 33.3
+    }
+  }
+}
