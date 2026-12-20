@@ -1085,6 +1085,7 @@ export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], c
       waitingAfterDrive: !!g.groupId && seg?.kind === "flight" && seg.motion?.identity.shotNumber === 1
         && g.segments[g.segIndex + 1]?.kind === "pause" && !g.segments[g.segIndex + 1].concession
         && g.segments[g.segIndex + 1].holeIndex === seg.holeIndex,
+      fairwayAddressT: undefined,
       addressingPutt: seg?.kind === "pause" && stroke?.kind === "flight" && stroke.motion?.identity.club === "Putter",
       compactSwing: stroke?.kind === "flight" && stroke.motion?.identity.club === "Chip",
       shortWalk,

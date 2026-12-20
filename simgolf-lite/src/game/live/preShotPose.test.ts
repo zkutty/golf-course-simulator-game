@@ -209,6 +209,65 @@ describe("waiting for the fairway to clear", () => {
     expect(distance(arrived, second.pos)).toBeGreaterThan(.5);
   });
 
+  it("lets close partners trade places without starting a swing on the way in", () => {
+    const { course, first, second } = pair();
+    const start = first.segments.reduce((sum, s) => sum + s.dur, 0);
+    second.segments[0].dur = start;
+    first.segments.push({ kind: "walk", holeIndex: 0, from: origin, to: { x: 18, y: 10 }, dur: 1.2 });
+    first.segIndex = 3;
+    second.segIndex = 1;
+    const sample = (t: number) => {
+      first.segElapsed = second.segElapsed = t;
+      const a = row(first, { x: 10 + 8 * t / 1.2, segKind: "walk", segT: t / 1.2 });
+      const b = row(second, { shot: "swing", readyClub: "Driver", segT: t / .9 });
+      spaceFairwayPartners([first, second], [a, b], course);
+      return [a, b];
+    };
+    const [departing, waiting] = sample(.12);
+    expect(waiting.shot).toBeNull();
+    expect(waiting.readyClub).toBeUndefined();
+    expect(waiting.steppingAside).toBe(true);
+    expect(distance(departing, waiting)).toBeGreaterThan(.85);
+    expect(departing.y).toBeLessThan(origin.y);
+    const [clear, striking] = sample(.55);
+    expect(clear.y).toBeCloseTo(origin.y);
+    expect(striking).toMatchObject({ ...second.pos, shot: "swing" });
+    expect(striking.fairwayAddressT).toBeGreaterThan(0);
+    expect(striking.fairwayAddressT).toBeLessThan(striking.segT);
+    expect(sample(.9)[1].fairwayAddressT).toBeCloseTo(1);
+    expect(sample(.12)).toEqual([departing, waiting]);
+  });
+
+  it("bends a through walk around the striker, respecting tight banks and route endpoints", () => {
+    const { course, first, second } = pair();
+    first.segments = [{ kind: "walk", from: { x: 6, y: 10 }, to: { x: 14, y: 10 }, holeIndex: 0, dur: 2 }];
+    second.segments[0].dur = .8;
+    second.segIndex = 1;
+    function at(t: number, c: Course) {
+      const walker = row(first, { segKind: "walk", segT: t, x: 6 + 8 * t });
+      const striker = row(second, { shot: "swing" });
+      spaceFairwayPartners([second, first], [striker, walker], c);
+      expect(striker).toEqual(row(second, { shot: "swing" }));
+      return walker;
+    }
+    const bank = structuredClone(course);
+    bank.tiles.fill("water", 11 * bank.width);
+    const channel = structuredClone(bank);
+    channel.tiles.fill("water", 0, 10 * channel.width);
+    expect(at(.5, bank).y).toBeLessThan(9.5);
+    for (const terrain of [course, bank, channel]) {
+      let previous = at(0, terrain);
+      expect(previous).toMatchObject(first.segments[0].from);
+      for (let i = 1; i <= 100; i++) {
+        const step = at(i / 100, terrain);
+        expect(companyGround(terrain, step)).toBe(true);
+        expect(distance(previous, step)).toBeLessThan(.18);
+        previous = step;
+      }
+      expect(previous).toMatchObject(first.segments[0].to);
+    }
+  });
+
   it("leaves short holds, other groups, rides, real addresses and blocked lies alone", () => {
     for (const mode of ["short", "group", "ride", "water", "blocked", "address", "tee", "putt"]) {
       const { course, first, second } = pair();

@@ -6,12 +6,17 @@ describe("Parkland mineral seams", () => {
     const source = { x: 20, y: 20 };
     const trail = parklandMineralTrail(source, 424243, () => true);
     expect(trail).toEqual(parklandMineralTrail(source, 424243, () => true));
-    expect(trail.length).toBeGreaterThanOrEqual(12);
-    expect(trail.length).toBeLessThanOrEqual(15);
+    expect(trail.length).toBeGreaterThan(15);
+    expect(trail.length).toBeLessThanOrEqual(20);
+    const seam = trail.slice(0, 15);
+    for (const chip of trail.slice(15)) {
+      expect(seam.some(p => p.radius > chip.radius &&
+        Math.hypot(p.x - chip.x, p.y - chip.y) < p.radius + chip.radius + .05)).toBe(true);
+    }
     const distance = (p: { x: number; y: number }) => Math.hypot(p.x - 20.5, p.y - 20.5);
     expect(Math.max(...trail.map(distance))).toBeGreaterThan(5);
     expect(Math.max(...trail.map(distance))).toBeLessThan(6.5);
-    const near = trail.slice(0, 6), far = trail.slice(-2);
+    const near = seam.slice(0, 6), far = seam.slice(-2);
     expect(far.reduce((sum, p) => sum + p.radius, 0) / far.length)
       .toBeLessThan(near.reduce((sum, p) => sum + p.radius, 0) / near.length);
     const direction = { x: trail[0].x - 20.5, y: trail[0].y - 20.5 };

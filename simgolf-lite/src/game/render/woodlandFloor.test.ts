@@ -23,9 +23,9 @@ function floor(course: Course, quality: "high" | "medium" = "high") {
 function pixel(data: WoodlandFloor, id: number, x: number, y: number) {
   const index = data.cells.indexOf(id);
   expect(index).toBeGreaterThanOrEqual(0);
-  const col = index * data.stride % data.width;
-  const row = Math.floor(index * data.stride / data.width) * data.stride;
-  const offset = ((row + y) * data.width + col + x) * 4;
+  const { x: col, y: row, resolution } = data.regions[index];
+  const scale = resolution / (data.stride - 1);
+  const offset = ((row + y * scale) * data.width + col + x * scale) * 4;
   return [...data.pixels.subarray(offset, offset + 4)];
 }
 
@@ -161,6 +161,18 @@ describe("Parkland woodland floor", () => {
       expect(distant.length).toBeGreaterThan(0);
       expect(data.cells.length).toBeLessThan(65);
       const n = data.stride - 1;
+      const fine = data.regions.filter(r => r.resolution > n);
+      expect(fine.length).toBeGreaterThan(0);
+      expect(fine.length).toBeLessThan(data.cells.length);
+      const used = new Set<number>();
+      for (const region of data.regions) {
+        expect(region.x + region.resolution).toBeLessThan(data.width);
+        expect(region.y + region.resolution).toBeLessThan(data.height);
+        for (let y = 0; y <= region.resolution; y++) for (let x = 0; x <= region.resolution; x++) {
+          used.add((region.y + y) * data.width + region.x + x);
+        }
+      }
+      expect(used.size).toBe(data.regions.reduce((sum, r) => sum + (r.resolution + 1) ** 2, 0));
       let visible = 0, grass = 0;
       for (const id of distant) {
         for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) {

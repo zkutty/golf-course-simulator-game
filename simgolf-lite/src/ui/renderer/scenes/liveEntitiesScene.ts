@@ -726,7 +726,7 @@ export function createLiveEntitiesSceneSystem(
         const shot = teeTransition || golfer.shot === "putt" && !retainedPutt ? null : golfer.shot;
         const pose = golferPose({
           segKind: riding || !animationsEnabled ? null : poseSegment,
-          segT: golfer.teeCompany?.addressT ?? golfer.segT,
+          segT: golfer.teeCompany?.addressT ?? golfer.fairwayAddressT ?? golfer.segT,
           segDurationMinutes: golfer.segDurationMinutes,
           shot: animationsEnabled ? shot : null,
           facingOct: facingOctant(sprite.dirX, sprite.dirY, rotation),

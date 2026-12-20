@@ -63,7 +63,21 @@ export function parklandMineralTrail(source: Point, seed: number, open: (x: numb
     if (flecks.length > best.length) best = flecks;
     if (flecks.length === 15) break;
   }
-  return best;
+  // Small fractured chips collect beside the larger stones. Keep the
+  // main seam stable as density changes and leave some pockets bare.
+  const chips: MineralFleck[] = [];
+  for (const [i, rock] of best.entries()) {
+    if (i % 3 === 1 || rock.shade < .2) continue;
+    const angle = rock.angle + (i % 2 ? -1 : 1) * (1 + rock.shade);
+    const radius = rock.radius * (.48 + .23 * rock.shade);
+    const reach = rock.radius + radius + .04;
+    const x = rock.x + Math.cos(angle) * reach, y = rock.y + Math.sin(angle) * reach;
+    if (!clear(x, y, radius) || !clear((x + rock.x) / 2, (y + rock.y) / 2)) continue;
+    if ([...best, ...chips].some(p => Math.hypot(x - p.x, y - p.y) < (radius + p.radius) * .92)) continue;
+    chips.push({ x, y, radius, angle, aspect: .71, shade: 1 - rock.shade });
+    if (chips.length === 5) break;
+  }
+  return best.concat(chips);
 }
 
 /** Angular, unequal faces read as mineral fragments even at the floor LOD. */
@@ -71,5 +85,9 @@ export function sampleMineralFleck(fleck: MineralFleck, x: number, y: number): n
   const dx = x - fleck.x, dy = y - fleck.y;
   const u = (dx * Math.cos(fleck.angle) + dy * Math.sin(fleck.angle)) / fleck.radius;
   const v = (-dx * Math.sin(fleck.angle) + dy * Math.cos(fleck.angle)) / (fleck.radius * fleck.aspect);
-  return Math.min(1 - Math.abs(u), 1 - Math.abs(v), 1.3 - Math.abs(u + .58 * v));
+  // Uneven bevels and an off-centre ridge break up repeated square chips.
+  // Keep the unit box as a hard bound for the protected-ground test.
+  return Math.min(1 - Math.abs(u), 1 - Math.abs(v),
+    1.16 - Math.abs(u * .73 + v + (fleck.shade - .5) * .42),
+    1.07 - Math.abs(u - v * .74 - .15), .86 - Math.abs(.38 * u - .81 * v + .06));
 }

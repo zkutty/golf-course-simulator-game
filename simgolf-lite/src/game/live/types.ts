@@ -340,6 +340,7 @@ export interface GolferRenderData {
   readyClub?: string;
   clubProgress?: number;
   standingBag?: Point;
+  fairwayAddressT?: number;
   bagPickup?: { base: Point; progress: number };
   patience?: number;
   courseRemark?: import("./courseEncounters").CourseRemark;
