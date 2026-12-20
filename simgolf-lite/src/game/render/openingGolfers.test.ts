@@ -9,7 +9,7 @@ import type { Course, Terrain } from "../models/types";
 import { walkPathAuthority } from "../live/walkPath";
 import type { OpeningPlaybackFrame } from "../onboarding/openingDemo";
 import { ISO_ROTATIONS, tileCenterIso } from "./iso";
-import { openingGolferPose, openingStroke, openingWalkRoute, type OpeningGround } from "./openingGolfers";
+import { openingGolferPose, openingPairRoutes, openingStroke, openingWalkRoute, pairWalkingMs, type OpeningGround } from "./openingGolfers";
 
 const from = { x: 6, y: 7 };
 const landing = { x: 14, y: 9 };
@@ -26,6 +26,58 @@ const pose = (patch: Partial<OpeningPlaybackFrame>, reduced = false) =>
   openingGolferPose({ ...marker, ...patch }, ground, "striker", reduced, 4);
 
 describe("opening pair", () => {
+  it("keeps a mark beside the next putter clear without delaying either walk", () => {
+    const tiles = Array<Terrain>(96 * 80).fill("rough");
+    tiles.fill("fairway", 40 * 96 + 59, 40 * 96 + 73);
+    tiles[40 * 96 + 73] = "green";
+    const course: Course = { ...DEFAULT_COURSE, width: 96, height: 80, tiles, elevations: Array(tiles.length).fill(0),
+      buildings: [], obstacles: [], decorations: [], holes: [] };
+    const view = { ...ground, surfaceHeightAt: () => 0 };
+    const start = { x: 73.226765, y: 39.59 }, end = { x: 73.349614, y: 40.101998 };
+    const ball = { x: 73.00769, y: 40.00484 };
+    const partner = { golferId: marker.partner!.golferId, lie: ball, ball, finished: false };
+    const player = { golferId: marker.golferId, finished: false };
+    const frame = { ...marker, index: 4, progress: 1, golfer: start, ball: end, rest: end,
+      shot: { ...marker.shot, club: "Chip", from: start, rest: end, lieAfter: "green" as const },
+      pair: {
+        pin: { x: 73, y: 40 },
+        start: [{ ...player, lie: start, ball: start, aim: { x: 73.353, y: 40.04 } }, partner],
+        end: [{ ...player, lie: end, ball: end, aim: { x: 73.004747, y: 40.006136 } }, { ...partner, marked: true }],
+      },
+    };
+    const routes = openingPairRoutes(frame, course, view);
+    const a = routes.get(player.golferId)!, b = routes.get(partner.golferId)!;
+    expect(b.stop?.kind).toBe("mark");
+    expect(pairWalkingMs(routes)).toBe(4429);
+    // Delaying the striker here would hide the resting ball at 270°.
+    expect(a.start).toBe(.2);
+    expect(a.passing).toBeDefined();
+    expect(a.end).toBe(1);
+    expect(b.stop!.target).toEqual(ball);
+    expect(b.stop!.point.x).toBeCloseTo(ball.x - .36);
+    const pause = a.passing!;
+    expect(Math.hypot(pause.point.x - end.x, pause.point.y - end.y)).toBeCloseTo(.8);
+    expect(a.start + (a.end - a.start) * pause.arrive).toBeLessThan(b.start + (b.end - b.start) * b.stop!.arrive);
+    expect(a.start + (a.end - a.start) * pause.leave).toBeGreaterThan(b.start + (b.end - b.start) * b.stop!.leave);
+    for (let i = 0; i <= 80; i++) {
+      const at = { ...frame, transferProgress: .2 + i / 100 };
+      const golfer = openingGolferPose(at, view, "striker", false, 4, null, a);
+      expect(golfer.bag).toBeNull();
+      expect(golfer.club).not.toBeNull();
+      const p = golfer.foot;
+      const q = openingGolferPose(at, view, "partner", false, 4, null, b).foot;
+      const dx = p.x - q.x, dy = p.y - q.y;
+      expect(Math.hypot(dx, dy)).toBeGreaterThan(1.4);
+      expect(Math.hypot(p.x - end.x, p.y - end.y)).toBeGreaterThan(.32);
+      for (const sign of [-1, 1]) {
+        expect(Math.abs(dx + sign * dy) * 32 < 10 && Math.abs(dx - sign * dy) * 16 < 22).toBe(false);
+      }
+    }
+    // If the reading spot is unsupported, keep the original approach.
+    const blocked = { ...view, walkable: (x: number, y: number) => x !== 74 || y !== 40 };
+    const fallback = openingPairRoutes(frame, course, blocked);
+    expect(fallback.get(player.golferId)?.passing).toBeUndefined();
+  });
   it("starts the hip turn toward the target while the club is still set", () => {
     const top = pose({ addressProgress: .72 });
     const transition = pose({ addressProgress: .84 });

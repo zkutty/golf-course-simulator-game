@@ -339,7 +339,7 @@ interface GroundStop extends WalkPause {
 
 export interface OpeningTransfer {
   markedFor?: { lie: Point; aim: Point; feet: Point }[];
-  passing?: WalkPause;
+  passing?: WalkPause & { readingLine?: boolean };
   plannedSpan?: number;
   stop?: GroundStop;
   companion?: Point;
@@ -465,7 +465,7 @@ function stagger(a: OpeningTransfer, b: OpeningTransfer, betweenHoles: boolean) 
 
 /** A guest whose partner would walk through their waiting spot can step
  * aside along the last few strides. All alternatives end at the same feet. */
-function yieldOnApproach(wait: OpeningTransfer, passer: OpeningTransfer, course: Course, ground: OpeningGround, avoid: Point[]) {
+function yieldOnApproach(wait: OpeningTransfer, passer: OpeningTransfer, course: Course, ground: OpeningGround, avoid: Point[], read?: Point) {
   if (!wait.route || !passer.route || wait.end >= passer.end) return;
   const clock = transferMs(wait) / (wait.end - wait.start);
   // Give the person stepping aside the existing head start if needed.
@@ -476,13 +476,13 @@ function yieldOnApproach(wait: OpeningTransfer, passer: OpeningTransfer, course:
   const route = wait.route;
   let at = route.legs.length - 1;
   while (at > 0 && route.length - route.legs[at].start < 2.5) at--;
-  if (route.length - route.legs[at].start < 2.5) return;
+  if (!read && route.length - route.legs[at].start < 2.5) return;
   const direction = bearing(route.legs[at].from, wait.to);
   const prefix = route.legs.slice(1, at + 1).map(leg => leg.from);
   // Rest just off the incoming line, then walk back to the exact station
   // that starts the next shot. Use only time previously spent standing.
-  for (const side of [1.4, -1.4]) {
-    const point = move(move(wait.to, direction, -1), turn(direction), side);
+  const pauses = read ? [read] : [1.4, -1.4].map(side => move(move(wait.to, direction, -1), turn(direction), side));
+  for (const point of pauses) {
     // Only the final two segments change. Keep their swept shoe area
     // on walkable ground and clear of the cup and recorded balls.
     const pivot = route.legs[at].from;
@@ -498,28 +498,36 @@ function yieldOnApproach(wait: OpeningTransfer, passer: OpeningTransfer, course:
       return near(pivot) || near(wait.to);
     });
     if (blocked) continue;
-    const facing = bearing(point, wait.to);
+    const facing = bearing(point, read && passer.stop ? passer.stop.target : wait.to);
     const approach = walkThrough(course, ground, wait.from, [...prefix, point], facing);
     const exit = walkThrough(course, ground, point, [wait.to], wait.route.nextForward);
     if (!approach || !exit) continue;
     const arrive = walkingMs(approach.profile?.effort ?? approach.length) / budget;
     const leave = 1 - walkingMs(exit.profile?.effort ?? exit.length) / budget;
     if ((leave - arrive) * budget < 600) continue;
-    const passing = { point, facing, approach, exit, arrive, leave };
+    const passing = { point, facing, approach, exit, arrive, leave, readingLine: !!read };
     const trial = { ...wait, passing, start, end: 1 };
     let clear = true;
+    let prior = Infinity, closest = Infinity;
     for (let i = 0; i <= 80; i++) {
       const t = .2 + i / 100;
       const p = transferPoint(trial, clamp((t - trial.start) / (1 - trial.start)));
       const q = transferPoint(passer, clamp((t - passStart) / (passEnd - passStart)));
       const dx = p.x - q.x, dy = p.y - q.y;
       const u = Math.abs(dx - dy), v = Math.abs(dx + dy);
-      if (Math.hypot(dx, dy) < .78 || Math.max(sharedArea(u, v), sharedArea(v, u)) > .12) {
+      const distance = Math.hypot(dx, dy);
+      if (read) {
+        const original = transferPoint(wait, clamp((t - wait.start) / (wait.end - wait.start)));
+        prior = Math.min(prior, Math.hypot(original.x - q.x, original.y - q.y));
+        closest = Math.min(closest, distance);
+      }
+      if (distance < .78 || Math.max(sharedArea(u, v), sharedArea(v, u)) > .12) {
         clear = false;
         break;
       }
     }
-    if (clear) {
+    if (clear && (!read || closest >= prior)) {
+      wait.plannedSpan ??= wait.end - wait.start;
       wait.passing = passing;
       wait.start = start;
       passer.start = passStart;
@@ -574,6 +582,16 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
     const waiter = next === active ? other : active;
     if (!pair.end.some(player => player.finished || player.marked)) {
       yieldOnApproach(waiter, next, course, ground, [pair.pin, ...pair.end.map(player => player.ball ?? player.lie)]);
+    }
+  }
+  // A putter already at address can hide a partner marking at the lip.
+  // Read the line from behind the leave, using the existing waiting time.
+  if (active && other?.stop?.kind === "mark" && !active.stop && striker?.golferId === marker.golferId &&
+    active.start <= other.start && active.end <= other.start + (other.end - other.start) * other.stop.arrive &&
+    clearance(active.to, other.stop.point) < .44 && active.route && active.route.length < 2.5) {
+    const read = move(striker.lie, bearing(pair.pin, striker.lie), .8);
+    if (clearance(read, striker.lie) >= .44) {
+      yieldOnApproach(active, other, course, ground, [pair.pin, striker.lie, other.stop.target], read);
     }
   }
   return transfers;
@@ -643,8 +661,10 @@ export function openingGolferPose(
   // A board frozen on the previous shot must not leave the walking
   // player swinging a club, celebrating, or reaching for a distant ball.
   const betweenHoles = marker.index < 0;
-  const carrying = !!excursion || betweenHoles || (!!paired?.companion && leg === 1) ||
-    (!!paired?.passing && leg > 0) || (!paired?.stop && gait > .5 && stroke !== "putt");
+  // Keep the club in hand through both steps of a short green read.
+  const carryBag = !paired?.passing?.readingLine &&
+    ((!!paired?.passing && leg > 0) || (!paired?.stop && gait > .5 && stroke !== "putt"));
+  const carrying = !!excursion || betweenHoles || (!!paired?.companion && leg === 1) || carryBag;
   const handsFree = waiting || carrying;
   const backswing = reduced || handsFree || progress > 0 ? 0 :
     ease((address - .29) / .43) * (1 - ease((address - .74) / .26));
