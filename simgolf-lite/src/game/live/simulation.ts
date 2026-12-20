@@ -148,7 +148,7 @@ export function createLiveState(
     return {
       ...arrival,
       ...(!arrival.tournament && !arrival.personId ? {
-        personId: ["guest", world.runSeed, world.week, dayIndex, index].join("-"), firstBooking: true,
+        personId: ["guest", world.runSeed, world.week, dayIndex, arrival.publicDrawIndex ?? index].join("-"), firstBooking: true,
       } : {}),
       groupId: arrival.groupId ?? `${courseId}-solo-${index + 1}`,
       paceIdentityAtVisit: paceIdentity(world, courseId).score,
@@ -289,7 +289,9 @@ export type ArrivalPlanningState = Pick<LiveState, "seed" | "nextGolferId" | "da
 export function spawnGolfer(state: ArrivalPlanningState, course: Course, arrival: Arrival): Golfer {
   const id = state.nextGolferId++;
   const arch = ARCHETYPES[arrival.archetype];
-  const rng = mulberry32(state.seed + id * 131);
+  // A new start changes the live ID, but must not reroll the guest.
+  const drawId = arrival.publicDrawIndex == null ? id : arrival.publicDrawIndex + 1;
+  const rng = mulberry32(state.seed + drawId * 131);
   // Roll this individual's personality, then plan their round from the shot
   // model their rolled skill implies (not a fixed per-archetype tier).
   const dp = getEconomicPressure(state.economicPressure);
@@ -302,7 +304,7 @@ export function spawnGolfer(state: ArrivalPlanningState, course: Course, arrival
     : arrival.returningPersonality ?? rolledPersonality;
   const capabilities = createGolferCapabilities({
     personality,
-    seed: arrival.returningSeed ?? stableGolferSeed((arrival.firstBooking ? undefined : arrival.personId) ?? arrival.tournament?.entrantId ?? `${state.seed}:${id}`, state.seed + id),
+    seed: arrival.returningSeed ?? stableGolferSeed((arrival.firstBooking ? undefined : arrival.personId) ?? arrival.tournament?.entrantId ?? `${state.seed}:${drawId}`, state.seed + drawId),
   });
   const courseId = arrival.courseId ?? state.tournament?.courseId ?? activeCourseLayout(course).id;
   const roundCourse = courseForLayout(course, courseId);

@@ -317,6 +317,8 @@ function golfer(value: unknown): value is Golfer {
 function arrival(value: unknown): value is Arrival {
   if (!isRecord(value) || !finite(value.atMinute) || typeof value.archetype !== "string") return false;
   if (value.courseId != null && typeof value.courseId !== "string") return false;
+  if (value.publicDrawIndex !== undefined && (!finite(value.publicDrawIndex)
+    || !Number.isInteger(value.publicDrawIndex) || value.publicDrawIndex < 0 || value.publicDrawIndex >= MAX_ARRIVALS)) return false;
   if (value.invitedPartner !== undefined && (!isRecord(value.invitedPartner)
     || typeof value.invitedPartner.id !== "string" || typeof value.invitedPartner.name !== "string"
     || !value.invitedPartner.name.trim() || !value.invitedPartner.id || value.invitedPartner.id === value.personId

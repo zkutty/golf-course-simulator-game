@@ -146,6 +146,8 @@ export interface Golfer {
 }
 
 export interface Arrival {
+  /** Original zero-based guest draw when a public single shares a nearby start. */
+  publicDrawIndex?: number;
   invitedPartner?: { id: string; name: string; accepted?: true; startedTogether?: true };
   lastSharedShot?: import("./courseEncounters").SharedShot;
   returningPersonality?: Personality;

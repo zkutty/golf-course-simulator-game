@@ -29,6 +29,11 @@ export function previewTeeSheet(course: Course, world: World, dayIndex: number,
   const starts = day.tournament ? [] : (day.groups ?? [])
     .filter(group => group.courseId === layout.id && group.bookedAt <= operations.lastTeeMinute)
     .map(group => group.bookedAt);
+  const guests = day.arrivals.filter(a => a.courseId === layout.id && a.atMinute <= operations.lastTeeMinute);
+  const sizes = new Map<string, number>();
+  for (const guest of guests) {
+    if (guest.groupId) sizes.set(guest.groupId, (sizes.get(guest.groupId) ?? 0) + 1);
+  }
   const last = starts.at(-1);
   // Yesterday's three-hole preview can share the newly published nine's ID.
   const recentDuration = eligible && finishReserve && previous?.holes.length !== built
@@ -40,7 +45,9 @@ export function previewTeeSheet(course: Course, world: World, dayIndex: number,
   const estimatedClearance = eligible ? clearance : measured;
   return {
     adaptive: adaptive && !day.tournament, eligible: eligible && !day.tournament, automated, starts, last, finish,
-    golfers: day.arrivals.filter(a => a.courseId === layout.id && a.atMinute <= operations.lastTeeMinute).length,
+    golfers: guests.length,
+    soloStarts: eligible && built === 18 && !day.tournament
+      ? [...sizes.values()].filter(size => size === 1).length : undefined,
     sharedStarts: built === 18 && adaptive && !day.tournament,
     tournament: !!day.tournament, interval: operations.teeIntervalMinutes,
     clearance: estimatedClearance == null ? undefined : Math.round(estimatedClearance),

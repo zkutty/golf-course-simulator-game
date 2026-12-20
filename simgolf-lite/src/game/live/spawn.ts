@@ -90,12 +90,12 @@ export function starterSheetPolicy(course: Course, world: World) {
 }
 
 /**
- * Respace only the admitted guests. Keep parties intact, in order, at the
- * same fees and with the same first start. A three-hole starter route clears one group
+ * Respace only admitted guests. Keep parties intact, at the same fees and
+ * with the same first start. A three-hole starter route clears one group
  * roughly every half hour, much slower than the ten-minute booking minimum.
  * Keep all actual blocking and walk/shot timing in the live simulation.
  */
-export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: World): Arrival[] {
+export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: World, seatSingles = false): Arrival[] {
   if (world.experienceProfile !== "relaxed" || arrivals.length < 2) return arrivals;
   const { adaptive, clearance, operations: ops, finishReserve, built } = starterSheetPolicy(course, world);
   if (!adaptive) return arrivals;
@@ -120,11 +120,30 @@ export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: Wo
     for (const party of slots) {
       const previous = bookings.at(-1);
       if (!previous || previous.length + party.length > ops.maxGroupSize) bookings.push([]);
-      const slot = slots[bookings.length - 1][0];
-      for (const guest of party) {
-        bookings[bookings.length - 1].push({ ...guest, atMinute: slot.atMinute, groupId: slot.groupId });
+      bookings[bookings.length - 1].push(...party);
+    }
+    // A lone player can repeatedly catch a foursome ahead.
+    // Offer a vacant seat within two starts, before publishing any times.
+    // Larger parties never move past one another or give up a member.
+    if (seatSingles && !arrivals.some(guest => guest.name || guest.publicDrawIndex != null)) {
+      for (const [i, party] of bookings.entries()) {
+        if (party.length !== 1) continue;
+        const host = [i - 1, i + 1, i - 2, i + 2].map(j => bookings[j])
+          .find(group => group && group.length >= 2 && group.length < ops.maxGroupSize);
+        if (host) {
+          host.push(party[0]);
+          bookings[i] = [];
+        }
       }
     }
+    const draw = new Map(arrivals.map((guest, i) => [guest, i]));
+    let seat = 0;
+    bookings = bookings.filter(group => group.length).map((group, i) => group.map(guest => {
+      const original = draw.get(guest)!;
+      const position = seat++;
+      return { ...guest, atMinute: slots[i][0].atMinute, groupId: slots[i][0].groupId,
+        ...(original !== position && { publicDrawIndex: original }) };
+    }));
   }
   const slack = last - bookings[bookings.length - 1][0].atMinute;
   if (slack <= 0 || bookings.length === 1) return bookings === slots ? arrivals : bookings.flat();
@@ -150,7 +169,10 @@ export function planEstateDay(
   dayIndex = 0,
 ): Arrival[] {
   const arrivals = views.flatMap(({ layout, course: view }, index) =>
-    spaceStarterSheet(planDay(view, world, seed + index * 104729, dayIndex).slice(0, layout.roundLength * 4), view, world).map((arrival) => ({ ...arrival, courseId: layout.id }))
+    // A single route owns the whole guest sequence. Interleaved estates
+    // keep their established order across courses.
+    spaceStarterSheet(planDay(view, world, seed + index * 104729, dayIndex).slice(0, layout.roundLength * 4),
+      view, world, views.length === 1).map((arrival) => ({ ...arrival, courseId: layout.id }))
   );
   // Persistent regulars reuse their stable person identity and appearance when
   // they revisit. They replace a bounded share of the ordinary tee sheet, so
