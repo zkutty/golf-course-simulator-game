@@ -476,6 +476,15 @@ export interface StepEvents {
   completedRounds: CompletedRound[];
 }
 
+// currentHole remains on the last scorecard entry during the walk home.
+// Allow the full green-exit staging window (0.3 clearing + 0.7 regrouping)
+// before releasing the following party, without shortening the return walk.
+function clearOfEighteenth(g: Golfer): boolean {
+  const segment = g.segments[g.segIndex];
+  return g.holePar.length === 18 && g.scoredHoles >= g.holePar.length
+    && segment?.kind === "walk" && segment.holeIndex < 0 && g.segElapsed >= 1;
+}
+
 // Advance the live day by dtMin game-minutes. Mutates and returns state; also
 // returns the cash collected this step so the caller can update world.cash.
 export function stepLive(
@@ -596,7 +605,9 @@ export function stepLive(
       const ahead = activeByGroup.get(ordered[index - 1].id) ?? [];
       const currentHole = Math.min(...current.map((golfer) => golfer.currentHole).filter((hole) => hole >= 0));
       const aheadHole = Math.min(...ahead.map((golfer) => golfer.currentHole).filter((hole) => hole >= 0));
-      if (Number.isFinite(currentHole) && Number.isFinite(aheadHole) && aheadHole <= currentHole) blockedGroups.add(ordered[index].id);
+      if (!Number.isFinite(currentHole) || !Number.isFinite(aheadHole) || aheadHole > currentHole) continue;
+      if (world?.experienceProfile === "relaxed" && !state.tournament && ahead.every(clearOfEighteenth)) continue;
+      blockedGroups.add(ordered[index].id);
     }
   }
   for (const group of state.groups ?? []) {

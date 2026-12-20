@@ -698,6 +698,42 @@ describe("M29 grouped pace operations", () => {
     expect(staff.every((member) => member.courseId === "course-primary")).toBe(true);
   });
 
+  it("releases the Relaxed eighteenth only after the last player has cleared the green", () => {
+    const course = makeTestCourse();
+    const world = { ...DEFAULT_WORLD, experienceProfile: "relaxed" as const };
+    const live = createLiveState(course, world, 0);
+    live.dayMinute = 400;
+    live.arrivals = [];
+    live.groups = ["a", "b"].map((id, i) => ({
+      id, courseId: "course-primary", bookedAt: 20 + i * 10, startedAt: 20 + i * 10,
+      golferIds: i ? [3] : [1, 2], waitMinutes: 0, blocked: false, interventions: 0, pickups: 0, finishedAt: null,
+    }));
+    live.golfers = [1, 2, 3].map(id => {
+      const g = freshGolfer(course);
+      const ahead = id < 3;
+      return { ...g, id, groupId: ahead ? "a" : "b", courseId: "course-primary",
+        holePar: Array(18).fill(4), holeStrokes: Array(18).fill(4), currentHole: 17,
+        scoredHoles: id === 1 ? 18 : 17, segIndex: 0, segElapsed: id === 1 ? 2 : 0,
+        segments: [{ kind: "walk" as const, from: g.pos, to: g.pos, holeIndex: ahead ? -1 : 17, dur: 6 }],
+      };
+    });
+    const [, last, next] = live.golfers;
+    stepLive(live, course, .05, world);
+    expect(live.groups[1].blocked).toBe(true);
+    last.scoredHoles = 18;
+    last.segElapsed = .95;
+    stepLive(live, course, .05, world);
+    expect(live.groups[1].blocked).toBe(true);
+    stepLive(live, course, .05, { ...world, experienceProfile: "classic" });
+    expect(live.groups[1].blocked).toBe(true);
+    expect(next.segElapsed).toBe(0);
+    stepLive(live, course, .05, world);
+    expect(live.groups[1].blocked).toBe(false);
+    expect(next.segElapsed).toBeCloseTo(.05);
+    expect(last.finished).toBe(false);
+    expect(live.roundsFinished).toBe(0);
+  });
+
   it("tees a booked party together and records a downstream blocked group", () => {
     const course = makeTestCourse();
     const live = createLiveState(course, { ...DEFAULT_WORLD, staffLevel: 4 }, 0);
