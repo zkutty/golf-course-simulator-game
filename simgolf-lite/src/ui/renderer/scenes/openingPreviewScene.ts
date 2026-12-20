@@ -173,17 +173,23 @@ export function createOpeningPreviewSceneSystem(
       const holed = atRest && !marker.shot.penaltyStrokes && (motion
         ? motion.events.at(-1)?.kind === "hole_out" : marker.shot.lieAfter === "cup");
       const sunk = rolledIn || (pose?.landed && (marker.shot.contact === "water" || impact?.type === "water"));
-      if (showContact && (Math.hypot(landing.x - ball.x, landing.y - ball.y) > 6 || sunk || snapshot.reducedMotion)) {
-        graphics.ellipse(landing.x, landing.y, 5, 2.7).stroke({ color: 0x193330, width: 2, alpha: .8 });
-        graphics.ellipse(landing.x, landing.y, 5, 2.7).stroke({ color: 0xfffdf1, width: .9 });
+      // A second cup-sized oval and a box over the walkers can obscure
+      // the real lip. Keep both through the roll and result hold, then
+      // clear the guides on the replay clock. Relief needs both endpoints.
+      const walkElapsedMs = atRest && !snapshot.reducedMotion && !sunk && !marker.shot.penaltyStrokes && !pose?.hasReliefMarker
+        ? Math.max(0, (marker.transferProgress ?? 0) - .2) * (marker.transferDurationMs ?? 0) : 0;
+      const guideAlpha = Math.max(0, 1 - walkElapsedMs / 500);
+      if (guideAlpha > 0 && showContact && (Math.hypot(landing.x - ball.x, landing.y - ball.y) > 6 || sunk || snapshot.reducedMotion)) {
+        graphics.ellipse(landing.x, landing.y, 5, 2.7).stroke({ color: 0x193330, width: 2, alpha: .8 * guideAlpha });
+        graphics.ellipse(landing.x, landing.y, 5, 2.7).stroke({ color: 0xfffdf1, width: .9, alpha: guideAlpha });
       }
       if (holed && animated && (marker.transferProgress ?? 1) < .24) {
         const t = (marker.transferProgress ?? 0) / .24;
         graphics.ellipse(rest.x, rest.y, 5 + t * 6, 2.5 + t * 3).stroke({ color: 0xffe6a3, width: 1.5, alpha: 1 - t });
       }
-      if (atRest && !holed) {
-        graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0x172e30, width: 2.6 });
-        graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0xffe6a3, width: 1.3 });
+      if (guideAlpha > 0 && atRest && !holed) {
+        graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0x172e30, width: 2.6, alpha: guideAlpha });
+        graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0xffe6a3, width: 1.3, alpha: guideAlpha });
       }
       if (actors?.find(a => a.role === "striker")?.marked) {
         graphics.ellipse(rest.x, rest.y - 1, 2.5, 1.2).fill(0xffd36b).stroke({ color: 0x493c22, width: .9 });

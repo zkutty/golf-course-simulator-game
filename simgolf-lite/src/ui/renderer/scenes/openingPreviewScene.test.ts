@@ -132,6 +132,48 @@ describe("Opening preview endpoint markers", () => {
     host.dispose();
   });
 
+  it.each([0, 90, 180, 270] as const)("clears the landing cue on the walk without losing the ball at %i°", rotation => {
+    const layer = new PIXI.Container();
+    const host = new SceneSystemHost([createOpeningPreviewSceneSystem(layer)]);
+    const from = { x: 2, y: 3 }, landing = { x: 9, y: 3 }, rest = { x: 9.7, y: 3 };
+    const shot = { shotNumber: 1, club: "7 Iron", intent: "approach" as const, from, landing, rest,
+      lieAfter: "rough" as const, penaltyStrokes: 0 };
+    const frame = { previewId: "preview", golferId: "one", golferName: "Lee", shotId: "drive", shot,
+      index: 1, total: 3, progress: 1, golfer: from, ball: rest, landing, rest, complete: false,
+      transferDurationMs: 14000, transferProgress: .1 };
+    const view = { openingMarker: frame, rotation, reducedMotion: false, animationsEnabled: true };
+    host.sync(snapshot(1, view));
+    const graphic = layer.children[0] as PIXI.Graphics;
+    const oval = vi.spyOn(graphic, "ellipse");
+    const box = vi.spyOn(graphic, "rect");
+    const ball = vi.spyOn(graphic, "circle");
+    const stroke = vi.spyOn(graphic, "stroke");
+    const read = (revision: number, transferProgress: number, overrides: Partial<RenderSnapshot> = {}) => {
+      for (const spy of [oval, box, ball, stroke]) spy.mockClear();
+      host.sync(snapshot(revision, { ...view, openingMarker: { ...frame, transferProgress }, ...overrides }));
+      return {
+        landing: oval.mock.calls.some(([, , w, h]) => w === 5 && h === 2.7),
+        lie: box.mock.calls.length > 0,
+        ball: ball.mock.calls.some(([, , r]) => r === 2.45),
+      };
+    };
+    const evidence = { landing: true, lie: true, ball: true };
+    expect(read(2, .1)).toEqual(evidence);
+    expect(read(3, .9)).toEqual({ landing: false, lie: false, ball: true });
+    expect(read(4, .1)).toEqual(evidence);
+    expect(read(5, .9, { reducedMotion: true })).toEqual(evidence);
+    expect(read(6, .9, { openingMarker: { ...frame, transferProgress: .9, shot: { ...shot, penaltyStrokes: 1 } } }))
+      .toEqual({ landing: false, lie: true, ball: true }); // Penalty ball stays at contact, box marks relief.
+    expect(read(7, .2 + 250 / frame.transferDurationMs)).toEqual(evidence);
+    expect(stroke).toHaveBeenCalledWith(expect.objectContaining({ color: 0xffe6a3, width: 1.3, alpha: expect.closeTo(.5) }));
+    expect(read(8, 0, { openingMarker: { ...frame, progress: .96 } })).toEqual({ landing: true, lie: false, ball: true });
+    expect(read(9, .9, { openingMarker: { ...frame, transferDurationMs: undefined, transferProgress: .9 } })).toEqual(evidence);
+    const water = { ...shot, contact: "water" as const, penaltyStrokes: 1, lieAfter: "penalty-relief" };
+    expect(read(10, .9, { openingMarker: { ...frame, transferProgress: .9, shot: water } }))
+      .toEqual({ landing: true, lie: true, ball: false });
+    host.dispose();
+  });
+
   it("keeps the penalty ball at touchdown across rotations, elevations, and quality tiers", () => {
     const shot = { id: "shot-relief", shotNumber: 2, intent: "recovery" as const, club: "6i", from: { x: 1, y: 1 }, landing: { x: 5, y: 4 }, rest: { x: 12, y: 12 }, lieAfter: "penalty-relief", penaltyStrokes: 1 };
     for (const rotation of [0, 90, 180, 270] as const) {
