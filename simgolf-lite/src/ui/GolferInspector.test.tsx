@@ -18,7 +18,7 @@ const player: SelectedGolferDetail = {
 function render(selected: SelectedGolferDetail) {
   return renderToStaticMarkup(
     <I18nContext.Provider value={{ locale: "en", setLocale() {}, t: (key, params) => translate("en", key, params) }}>
-      <GolferInspector selected={selected} following onClose={() => {}} />
+      <GolferInspector selected={selected} following onFollowQueue={() => {}} onClose={() => {}} />
     </I18nContext.Provider>,
   );
 }
@@ -31,4 +31,21 @@ it("keeps a precomputed concession private until scored and includes it in the o
   expect(restored.match(/Includes 1 conceded putt/g)).toHaveLength(1);
   expect(render({ ...player, scoredHoles: 1, holeReactions: undefined })).not.toContain("conceded");
   expect(render({ ...player, scoredHoles: 1 })).not.toContain("Gimme · 1 stroke");
+});
+
+it("shows the queue depth, the return guest and a new handoff only when available", () => {
+  const ahead = { kind: "ahead" as const, id: 11, name: "Drew T.", groups: 2, hole: 15 };
+  const waiting = render({ ...player, waitingForGroup: true, queueLink: ahead });
+  expect(waiting).toContain("Waiting for 2 groups to clear.");
+  expect(waiting).toContain("Watch Drew T. on hole 15");
+  const guest = { kind: "return" as const, id: 7, name: "Riley F.", waiting: true };
+  const visiting = render({ ...player, queueLink: { ...guest, next: ahead } });
+  expect(visiting).toContain("Riley F. is still waiting.");
+  expect(visiting).toContain("Back to Riley F.");
+  expect(visiting).toContain("data-tooltip-skip");
+  expect(visiting).toContain("Watch Drew T. on hole 15");
+  const ready = render({ ...player, queueLink: { ...guest, waiting: false } });
+  expect(ready).toContain("Riley F. is clear to play.");
+  expect(ready).not.toContain("next-queue");
+  expect(render(player)).not.toContain("follow-queue");
 });

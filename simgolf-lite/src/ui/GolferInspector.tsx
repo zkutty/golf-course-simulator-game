@@ -43,6 +43,7 @@ export function GolferInspector(props: {
   following?: boolean;
   firstGroup?: boolean;
   onToggleFollow?: () => void;
+  onFollowQueue?: (link: NonNullable<SelectedGolferDetail["queueLink"]>) => void;
   setupDifficulty?: number;
   onSkipShot?: () => void;
   onToggleFastShots?: () => void;
@@ -59,6 +60,8 @@ export function GolferInspector(props: {
   const moodValue = Math.round(selected.mood * 100);
   const holeText = selected.currentHole >= 0
     ? translateCurrent("live.hole", { hole: selected.currentHole + 1 }) : translateCurrent("live.clubhouse");
+  const link = props.onFollowQueue && selected.queueLink;
+  const next = link?.kind === "return" ? link.next : undefined;
   const played = selected.scoredHoles;
   const capabilities = selected.capabilities;
   const evidence = selected.currentShotEvidence ?? { phase: "unavailable" as const, reason: "missing" as const };
@@ -91,8 +94,22 @@ export function GolferInspector(props: {
         </button>
       </header>
 
-      {selected.waitingForGroup && <div className="cc-golfer-section" data-testid="golfer-waiting">
-        {translateCurrent("live.waitingForGroup")}
+      {(selected.waitingForGroup || link) && <div className="cc-golfer-section" data-testid="golfer-waiting">
+        <span role="status">{link?.kind === "return"
+          ? translateCurrent(link.waiting ? "live.guestWaiting" : "live.guestClear", { name: link.name })
+          : link && link.groups > 1 ? translateCurrent("live.queueSeveral", { count: link.groups })
+            : translateCurrent("live.waitingForGroup")}</span>
+        {link && <div className="cc-queue-links" data-tooltip-skip>
+          <button type="button" className="cc-golfer-follow" data-testid="follow-queue"
+            onClick={() => props.onFollowQueue?.(link)}>
+            {link.kind === "ahead" ? translateCurrent("live.watchAhead", { name: link.name, hole: link.hole })
+              : translateCurrent("live.backToGuest", { name: link.name })}
+          </button>
+          {next && <button type="button" className="cc-golfer-follow" data-testid="next-queue"
+            onClick={() => props.onFollowQueue?.(next)}>
+            {translateCurrent("live.watchAhead", { name: next.name, hole: next.hole })}
+          </button>}
+        </div>}
       </div>}
 
       {props.onToggleFollow && <button type="button" className="cc-golfer-follow cc-golfer-section"

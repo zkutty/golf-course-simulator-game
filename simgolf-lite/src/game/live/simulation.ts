@@ -1,5 +1,6 @@
 import { confirmJointStart, courseRemark, witnessDrive, offerRefreshment } from "./courseEncounters";
 import { recordFacilityVisit, recordFirstFee } from "./visitReceipts";
+import { activeTeeGroups } from "./queueWatch";
 import { stageGroupTurns } from "./groupTurns";
 import type { Course, Point, World } from "../models/types";
 import { bookedPinRotations, frozenCompletedPin, requestedPinForHole } from "./pinSetup";
@@ -601,7 +602,7 @@ export function stepLive(
   }
   const blockedGroups = new Set<string>();
   for (const courseId of new Set(state.golfers.map((golfer) => golfer.courseId).filter(Boolean) as string[])) {
-    const ordered = (state.groups ?? []).filter((group) => group.courseId === courseId && group.startedAt != null && group.finishedAt == null).sort((a, b) => a.startedAt! - b.startedAt!);
+    const ordered = activeTeeGroups(state.groups, courseId);
     for (let index = 1; index < ordered.length; index++) {
       const current = activeByGroup.get(ordered[index].id) ?? [];
       const ahead = activeByGroup.get(ordered[index - 1].id) ?? [];

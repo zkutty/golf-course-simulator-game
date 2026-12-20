@@ -1,3 +1,4 @@
+import { queueLink, type QueueLink } from "../game/live/queueWatch";
 import { publicBookings } from "../game/live/publicBookings";
 import { EditPlanner } from "../game/live/editPlanner";
 import { ArrivalPlanner } from "../game/live/arrivalPlanner";
@@ -76,6 +77,7 @@ export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> 
 
 export interface SelectedGolferDetail {
   waitingForGroup?: boolean;
+  queueLink?: QueueLink;
   arrival?: GolferRenderData["arrival"];
   refreshment?: import("../game/live/courseEncounters").Refreshment;
   sharedShot?: import("../game/live/courseEncounters").SharedShot;
@@ -221,6 +223,7 @@ function buildSelected(
   live: LiveState | null,
   id: number | null,
   display: readonly GolferRenderData[],
+  returnId: number | null = null,
 ): SelectedGolferDetail | null {
   if (live == null || id == null) return null;
   const g = live.golfers.find((x) => x.id === id);
@@ -231,6 +234,7 @@ function buildSelected(
     name: g.name,
     archetype: g.archetype,
     color: g.color,
+    queueLink: queueLink(live, id, returnId),
     waitingForGroup: live.groups?.some(group => group.id === g.groupId && group.blocked),
     currentHole: g.currentHole,
     strokes: g.strokes,
@@ -440,6 +444,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const lastStatusAtRef = useRef(0);
   const statusDirtyRef = useRef(true);
   const selectedIdRef = useRef<number | null>(null);
+  const queueOrigin = useRef<number | null>(null);
   const onDayRef = useRef(args.onDayCommitted);
   const onCashRef = useRef(args.onCashTick);
   const onAudioRef = useRef(args.onAudioEvent);
@@ -581,11 +586,13 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   }, [setWorld]);
 
   const publishStatus = useCallback((live: LiveState) => {
-    const selected = buildSelected(live, selectedIdRef.current, golfersRef.current);
-    // The selected golfer finished/left the course — drop the selection.
+    let selected = buildSelected(live, selectedIdRef.current, golfersRef.current, queueOrigin.current);
+    // If the visiting target has left, resume the original guest if still here.
     if (selectedIdRef.current != null && selected == null) {
-      selectedIdRef.current = null;
-      setSelectedId(null);
+      selected = buildSelected(live, queueOrigin.current, golfersRef.current);
+      queueOrigin.current = null;
+      selectedIdRef.current = selected?.id ?? null;
+      setSelectedId(selectedIdRef.current);
     }
     const nextStatus: LiveStatus = {
       speed: speedRef.current,
@@ -623,12 +630,25 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const reviewedStarterId = useCallback((courseId: string, holeId: string) =>
     liveRef.current?.golfers.find(g => approachingReviewedTee(g, courseId, holeId))?.id, []);
 
-  const selectGolfer = useCallback((id: number | null) => {
+  const selectGolfer = useCallback((id: number | null, returnId: number | null = null) => {
     statusDirtyRef.current = true;
+    queueOrigin.current = returnId;
     selectedIdRef.current = id;
     setSelectedId(id);
-    setStatus((s) => ({ ...s, selected: buildSelected(liveRef.current, id, golfersRef.current) }));
+    setStatus((s) => ({ ...s, selected: buildSelected(liveRef.current, id, golfersRef.current, returnId) }));
   }, []);
+
+  const followQueue = useCallback((expected: QueueLink) => {
+    const live = liveRef.current, id = selectedIdRef.current;
+    if (!live || id == null) return false;
+    // The queue can change between a throttled HUD update and a click.
+    const current = queueLink(live, id, queueOrigin.current);
+    const link = current?.kind === "return" && expected.kind === "ahead" ? current.next : current;
+    if (!link || link.kind !== expected.kind || link.id !== expected.id) return false;
+    if (link.kind === "ahead" && expected.kind === "ahead" && link.hole !== expected.hole) return false;
+    selectGolfer(link.id, link.kind === "ahead" ? queueOrigin.current ?? id : null);
+    return true;
+  }, [selectGolfer]);
 
   // Commit a finished day: apply costs/rep/condition as deltas (green fees were
   // already banked live), then roll the calendar and start the next day.
@@ -695,6 +715,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     liveRef.current = next;
     publishRenderPopulation(next, []);
     if (live.localPractice) setPractice(null);
+    queueOrigin.current = null;
     selectedIdRef.current = null;
     setSelectedId(null);
     const snapshot = snapshotLiveSimulation({
@@ -1000,6 +1021,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     worldWeek = worldRef.current.week,
   ): boolean => {
     if (!snapshot) {
+      queueOrigin.current = null;
       editPlanner.cancel();
       clearRequest();
       clearFocus();
@@ -1021,6 +1043,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     }
     const restored = restoreLiveSimulation(snapshot);
     if (!restored) return false;
+    queueOrigin.current = null;
     editPlanner.cancel();
     clearRequest();
     pendingReportRef.current = restored.weekReportPending;
@@ -1193,6 +1216,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     reviewedStarterId,
     liveActive,
     selectGolfer,
+    followQueue,
     selectedId,
     getSnapshot,
     captureShotEvidenceInputs,

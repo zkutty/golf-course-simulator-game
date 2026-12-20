@@ -7448,6 +7448,7 @@ export default function App() {
               style={{ position: "absolute", left: 14, top: 58, zIndex: 45, padding: "9px 12px", borderRadius: 10, background: "rgba(24, 33, 26, 0.92)", color: "#f5f5f0", boxShadow: "0 6px 22px rgba(0,0,0,0.35)", fontFamily: "Nunito, system-ui, sans-serif", fontSize: 12, fontWeight: 700 }}
             >{t("loading.golferInspector")}</div>}><GolferInspector
               selected={live.status.selected}
+              onFollowQueue={link => { if (live.followQueue(link)) setFollowSelected(true); }}
               setupDifficulty={inspectorSetupDifficulty}
               following={followSelected}
               firstGroup={firstWatch === "watching" && followSelected}

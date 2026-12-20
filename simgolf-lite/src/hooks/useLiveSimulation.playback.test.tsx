@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { DEFAULT_WORLD } from "../game/models/defaults";
 import { createPlayerProReferenceCourse } from "../game/testing/referenceCourse";
-import { createLiveState, livePresentationState } from "../game/live/simulation";
+import { createLiveState, livePresentationState, spawnGolfer } from "../game/live/simulation";
 import { restoreLiveSimulation, snapshotLiveSimulation, type LiveSimulationSnapshotV1 } from "../game/live/persistence";
 import { createWeekLedger } from "../game/live/weeklyLedger";
 import { LIVE, type SpeedName } from "../game/live/liveConfig";
@@ -212,4 +212,37 @@ it("reads current rental reservations without serializing the day or retaining s
   }
   expect(clock.restoreSnapshot(opening("paused"))).toBe(true);
   expect(clock.readReservedFleetUnitIds()).toEqual([]);
+});
+
+it("checks a queue jump against live play and forgets the return link on an unrelated selection or reload", () => {
+  const day = createLiveState(course, DEFAULT_WORLD, 0);
+  const courseId = course.activeCourseId ?? "course-primary";
+  day.dayMinute = 70;
+  day.golfers = ["front", "visitor"].map(groupId => ({
+    ...spawnGolfer(day, course, { groupId, courseId, atMinute: 20, archetype: "casual" }),
+    currentHole: 0,
+  }));
+  day.groups = day.golfers.map((g, i) => ({
+    id: g.groupId!, courseId, bookedAt: 20 + i * 10, startedAt: 20 + i * 10,
+    finishedAt: null, blocked: i === 1, golferIds: [g.id], waitMinutes: 0, interventions: 0, pickups: 0,
+  }));
+  const [front, visitor] = day.golfers;
+  const save = snapshotLiveSimulation({ state: day, speed: "paused", pendingCash: 0, selectedGolferId: visitor.id });
+  const { clock } = mount(save);
+  const ahead = { kind: "ahead" as const, id: front.id, name: front.name, hole: 1, groups: 1 };
+  const back = { kind: "return" as const, id: visitor.id, name: visitor.name, waiting: true };
+  expect(clock.followQueue({ ...ahead, hole: 2 })).toBe(false);
+  expect(clock.followQueue(ahead)).toBe(true);
+  const visiting = clock.getSnapshot()!;
+  expect(visiting.selectedGolferId).toBe(front.id);
+  expect(clock.followQueue(back)).toBe(true);
+  expect(clock.getSnapshot()!.selectedGolferId).toBe(visitor.id);
+  expect(clock.followQueue(ahead)).toBe(true);
+  clock.selectGolfer(front.id);
+  expect(clock.followQueue(back)).toBe(false);
+  clock.selectGolfer(visitor.id);
+  expect(clock.followQueue(ahead)).toBe(true);
+  expect(clock.restoreSnapshot(visiting)).toBe(true);
+  expect(clock.followQueue(back)).toBe(false);
+  expect(clock.getSnapshot()!.state.dayMinute).toBe(70);
 });
