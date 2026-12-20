@@ -1,4 +1,5 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import * as physics from "./livePhysics";
 import type { Course } from "../models/types";
 import { createGolferCapabilities } from "./capabilities";
 import type { LiveShotOutcome, ShotIntent } from "./m47Types";
@@ -206,4 +207,35 @@ it("turns out after a clean drive only when the next club can hold the green mor
   const wide = { ...course, tiles: [...course.tiles] };
   for (const y of [45, 47]) for (let x = 88; x <= 106; x++) wide.tiles[y * course.width + x] = "fairway";
   expect(followUpIntent(setup(wide)).facts.at(-1)?.detail).not.toContain("tree-exit-lie");
+});
+
+// Both alternatives clear the trees here. The first holds nine greens,
+// the runner-up ten. The direct line reaches its sixth hold on shot 18
+// and seventh on shot 21, ruling out each alternative in turn.
+it("resumes the direct comparison for a better second exit without replaying the prefix", () => {
+  const { course, hole, snapshot: conditions } = fixture();
+  hole.id = "hole-9";
+  const personality = { skill: .5199092927388846, consistency: .5625099346973002, patience: .7429882862605155,
+    spendPropensity: .5454916061600671, prefs: { difficulty: -.185332519793883, scenery: .5772439605323597,
+      price: -.053529110038653016 }, pacePreference: .6458213374717162 };
+  const capabilities = createGolferCapabilities({ personality, seed: 2398997127 });
+  const snapshot = liveCourseSnapshot({ course, capabilities, teeSet: "member", pinRotation: "A", modernShotModel: true,
+    weather: { ...conditions.weather!, carryMultiplier: .9602999999999999 } });
+  const from = { x: 92.525006, y: 41.418001 };
+  const previous = { from: hole.tee, rest: from, lieBefore: "tee", lieAfter: "rough", club: "5 Iron", penaltyStrokes: 0,
+    sharedOutcome: { collision: { kind: "none" }, ruling: { penaltyKind: "none" } } } as LiveShotOutcome;
+  const input = { course, hole: { ...hole, tee: from }, from, lie: "rough", personality, capabilities,
+    shotNumber: 1, snapshot, obstacleRecoveryContext: false };
+  const direct = followUpIntent(input);
+  const probe = vi.spyOn(physics, "resolveLivePlanningShot");
+  try {
+    const chosen = followUpIntent({ ...input, recentOutcomes: [previous] });
+    expect(chosen).toEqual(direct);
+    const returns = probe.mock.calls.filter(([shot, mode]) => mode === "individual" && shot.shotNumber === 2);
+    expect(returns).toHaveLength(32 + 32 + 21);
+    expect(new Set(returns.map(([shot]) => shot.seed)).size).toBe(32);
+    expect(new Set(returns.map(([shot]) => shot.from)).size).toBe(returns.length);
+  } finally {
+    probe.mockRestore();
+  }
 });

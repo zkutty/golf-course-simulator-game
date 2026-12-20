@@ -415,14 +415,21 @@ function recoveryScore(intent: ShotIntent, capabilities: GolferCapabilities): nu
 }
 
 function hasRecoveryContext(course: Course, from: Point, green: Point, lie: string): boolean {
+  if (recoveryLies.has(lie) || lie === "water" || lie === "wetland") return true;
   const route = routeObstacle(course, from, green);
-  return recoveryLies.has(lie)
-    || lie === "water"
-    || lie === "wetland"
-    || (route !== null && distance(route.obstacle, from) <= 4);
+  return route !== null && distance(route.obstacle, from) <= 4;
 }
 
-function recoveryCandidate(args: {
+interface RecoveryOption {
+  intent: ShotIntent;
+  score: number;
+  leave: number;
+  detour: boolean;
+  route: RecoveryRoute;
+  shape: RecoveryCandidateSpec["shape"];
+}
+
+interface RecoveryCandidateArgs {
   course: Course;
   hole: Hole;
   from: Point;
@@ -434,7 +441,13 @@ function recoveryCandidate(args: {
   snapshot: PlayerRoundCourseSnapshot;
   spec: RecoveryCandidateSpec;
   sampleCount?: number;
-}, prepared?: readonly FlightObstacle[]): ShotIntent | null {
+}
+
+function recoveryCandidate(args: RecoveryCandidateArgs): ShotIntent | null {
+  return recoveryOption(args)?.intent ?? null;
+}
+
+function recoveryOption(args: RecoveryCandidateArgs, prepared?: readonly FlightObstacle[]): RecoveryOption | null {
   const selection = legalRecoverySelection({
     course: args.course,
     lie: args.lie,
@@ -574,18 +587,24 @@ function recoveryCandidate(args: {
     ? `obstacle:${relevantClearance.obstacleType ?? "terrain"} relationship:${relevantClearance.relationship ?? "clear"} clearance:${relevantClearance.clearanceYards.toFixed(1)}yd collision-risk:${Math.round(collisionRisk * 100)}%`
     : `obstacle:clear collision-risk:${Math.round(collisionRisk * 100)}%`;
   const firstRules = samples[0]?.sharedOutcome;
+  // Preserve the rounded thresholds used by the displayed explanation.
+  // Ranking must not need to parse that explanation for every comparison.
+  const leave = Math.round(averageRemaining * args.course.yardsPerTile);
+  const hazard = Math.round(hazardRisk * 100);
+  const status = firstRules?.ruling.status ?? "legacy";
+  const relief = firstRules?.relief.type ?? "none";
   const facts: StrategyFact[] = [
     { code: "capability-fit", detail: `recovery:${Math.round(args.capabilities.recovery)} accuracy:${Math.round(args.capabilities.accuracy)} consistency:${Math.round(args.capabilities.consistency)}` },
-    { code: "risk", detail: `hazard:${Math.round(hazardRisk * 100)}% collision:${Math.round(collisionRisk * 100)}% penalty:${Math.round(penaltyCost * 100)}%` },
+    { code: "risk", detail: `hazard:${hazard}% collision:${Math.round(collisionRisk * 100)}% penalty:${Math.round(penaltyCost * 100)}%` },
     { code: "terrain", detail: `source:${args.lie} expected-landing:${terrainAt(args.course, args.spec.target)}` },
-    { code: "next-shot", detail: `quality:${Math.round(nextShotQuality * 100)}% remaining:${Math.round(averageRemaining * args.course.yardsPerTile)}yd expected-leave:${Math.round(averageRemaining * args.course.yardsPerTile)}yd` },
+    { code: "next-shot", detail: `quality:${Math.round(nextShotQuality * 100)}% remaining:${leave}yd expected-leave:${leave}yd` },
     { code: "context", detail: `recovery:${args.spec.route} shape:${args.spec.shape} target:${args.spec.shape === "green" ? "cup" : "recovery-lane"} flight:${args.spec.flightProfile} technique:${args.spec.technique} club:${selection.club.label} power:${selection.power.toFixed(2)}` },
     { code: "outcome", detail: collisionDetail },
-    { code: "outcome", detail: `rules:${firstRules?.ruling.status ?? "legacy"} relief:${firstRules?.relief.type ?? "none"} relief-rate:${Math.round(reliefCount / samples.length * 100)}%` },
+    { code: "outcome", detail: `rules:${status} relief:${relief} relief-rate:${Math.round(reliefCount / samples.length * 100)}%` },
     { code: "outcome", detail: `expected-cost:${expectedStrokes.toFixed(3)}` },
     { code: "context", detail: `preference:${args.personality.prefs.difficulty.toFixed(2)}` },
   ];
-  return {
+  const intent = {
     ...baseIntent,
     expectedStrokes,
     variance,
@@ -596,27 +615,12 @@ function recoveryCandidate(args: {
     previewRest: samples[0] ? { ...samples[0].rest } : undefined,
     previewSeed: samples[0]?.seed,
   };
+  return { intent, leave, route: args.spec.route, shape: args.spec.shape, score: recoveryScore(intent, args.capabilities),
+    detour: hazard >= 50 || !!relevantClearance || relief !== "none" || !["legacy", "in_play", "holed"].includes(status) };
 }
 
-function expectedLeaveYards(intent: ShotIntent): number | null {
-  const detail = intent.facts.find((fact) => fact.code === "next-shot")?.detail ?? "";
-  const match = detail.match(/expected-leave:(\d+(?:\.\d+)?)yd/);
-  return match ? Number(match[1]) : null;
-}
-
-function justifiedRecoveryDetour(intent: ShotIntent): boolean {
-  const hazard = intent.facts.find((fact) => fact.code === "risk")?.detail.match(/hazard:(\d+)%/)?.[1];
-  const outcomeDetails = intent.facts.filter((fact) => fact.code === "outcome").map((fact) => fact.detail);
-  const explicitObstacle = outcomeDetails.some((detail) => detail.startsWith("obstacle:") && !detail.startsWith("obstacle:clear"));
-  const rules = outcomeDetails.find((detail) => detail.startsWith("rules:"))?.match(/^rules:([^\s]+) relief:([^\s]+)/);
-  const adverseRuling = rules?.[1] !== undefined && !["legacy", "in_play", "holed"].includes(rules[1]);
-  const nonNoneRelief = rules?.[2] !== undefined && rules[2] !== "none";
-  return Number(hazard ?? 0) >= 50 || explicitObstacle || adverseRuling || nonNoneRelief;
-}
-
-function recoveryProgressPenalty(intent: ShotIntent, currentDistanceYards: number, cycleRisk: boolean): number {
-  const expectedLeave = expectedLeaveYards(intent);
-  if (expectedLeave === null || expectedLeave < currentDistanceYards - 4 || justifiedRecoveryDetour(intent)) return 0;
+function recoveryProgressPenalty(option: RecoveryOption, currentDistanceYards: number, cycleRisk: boolean): number {
+  if (option.leave < currentDistanceYards - 4 || option.detour) return 0;
   // A candidate that cannot project at least a small step toward the cup is
   // still visible for inspection, but cannot win an ordinary recovery rank.
   // Repeated realized stalls receive a decisive extra penalty so the same
@@ -624,12 +628,7 @@ function recoveryProgressPenalty(intent: ShotIntent, currentDistanceYards: numbe
   return 2.4 + (cycleRisk ? 3.6 : 0);
 }
 
-/**
- * Build a stable, legal M50 recovery set from the current ball state. The
- * candidates retain the old M47 intent vocabulary while adding explicit
- * around/under/over flight and authoritative outcome evidence.
- */
-export function generateRecoveryCandidates(args: {
+interface RecoverySearchArgs {
   course: Course;
   hole: Hole;
   from: Point;
@@ -641,7 +640,18 @@ export function generateRecoveryCandidates(args: {
   snapshot?: PlayerRoundCourseSnapshot;
   /** The round loop supplies recent immutable outcomes to break recovery stalls. */
   recentOutcomes?: readonly { from: Point; rest: Point }[];
-}): ShotIntent[] {
+}
+
+/**
+ * Build a stable, legal M50 recovery set from the current ball state. The
+ * candidates retain the old M47 intent vocabulary while adding explicit
+ * around/under/over flight and authoritative outcome evidence.
+ */
+export function generateRecoveryCandidates(args: RecoverySearchArgs): ShotIntent[] {
+  return rankedRecoveryOptions(args).map(option => option.intent);
+}
+
+function rankedRecoveryOptions(args: RecoverySearchArgs): RecoveryOption[] {
   if (!args.hole.green || !hasRecoveryContext(args.course, args.from, args.hole.green, args.lie)) return [];
   const lie = args.lie as ShotLie;
   const snapshot = args.snapshot ?? liveCourseSnapshot({
@@ -665,7 +675,7 @@ export function generateRecoveryCandidates(args: {
   const prepared = prepareObstacleInput(args.course.obstacles);
   const candidates = specs
     .filter(spec => inBounds(args.course, spec.target))
-    .map((spec) => recoveryCandidate({
+    .map((spec) => recoveryOption({
       ...args,
       lie,
       shotNumber: args.shotNumber ?? 1,
@@ -674,19 +684,19 @@ export function generateRecoveryCandidates(args: {
       spec,
       sampleCount: args.sampleCount,
     }, prepared))
-    .filter((candidate): candidate is ShotIntent => candidate !== null);
+    .filter((candidate): candidate is RecoveryOption => candidate !== null);
   // An open repeated stall consumes only candidates that materially shorten
   // the intended leave. Obstructed routes retain their sideways choices.
   const converging = openCycleGuard && !modernShortRecovery
-    ? candidates.filter((candidate) => distance(candidate.target, args.hole.green!) <= Math.max(3, distance(args.from, args.hole.green!) * .5))
+    ? candidates.filter((candidate) => distance(candidate.intent.target, args.hole.green!) <= Math.max(3, distance(args.from, args.hole.green!) * .5))
     : candidates;
   return (converging.length > 0 ? converging : candidates)
     .sort((a, b) =>
-      recoveryScore(a, args.capabilities)
+      a.score
         + recoveryProgressPenalty(a, currentDistanceYards, cycleRisk)
-        - recoveryScore(b, args.capabilities)
+        - b.score
         - recoveryProgressPenalty(b, currentDistanceYards, cycleRisk)
-        || a.id.localeCompare(b.id));
+        || a.intent.id.localeCompare(b.intent.id));
 }
 
 function chooseClub(course: Course, kind: StrategicIntentKind, from: Point, target: Point, capabilities: GolferCapabilities, lie: string, snapshot?: PlayerRoundCourseSnapshot): { name: string; power: number } {
@@ -1870,18 +1880,20 @@ function refineTreeExitLie(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent
     || !(cleanDrive || collision?.kind === "obstacle" && collision.obstacleType === "tree")
     || !["rough", "deep_rough"].includes(args.lie) || ordinary.club !== "Chip"
     || ordinary.flightProfile !== "low" || !ordinary.previewRest) return null;
-  const yards = distance(from, pin) * snapshot.yardsPerTile;
+  const initialLeave = distance(from, pin);
+  const yards = initialLeave * snapshot.yardsPerTile;
   if (yards <= 40 || yards > 80) return null;
   if (cleanDrive ? args.lie !== "rough" || ordinary.power < 1.08 || routeObstacle(args.course, from, pin)?.obstacle.type !== "tree"
     : terrainAt(args.course, ordinary.previewRest) !== "deep_rough") return null;
   // A partial exit may stop on the wrong side of the same tree. Allow
   // a longer leave only if the next line opens up consistently.
   const wider = cleanDrive || ordinary.power < 1.08;
+  const seed = stableHash("tree-exit-lie");
   const assess = (intent: ShotIntent, start: number, count: number) => {
     const returns: LiveShotOutcome[] = [];
     let blocked = 0, heavy = 0, leave = 0, cost = 0, contacts = 0;
     for (let index = start; index < start + count; index++) {
-      const shot = sampleFollowUp(args, snapshot, intent, (stableHash("tree-exit-lie") + Math.imul(index, 0x9e3779b9)) >>> 0, "individual");
+      const shot = sampleFollowUp(args, snapshot, intent, (seed + Math.imul(index, 0x9e3779b9)) >>> 0, "individual");
       if (shot.penaltyStrokes || !shot.holed && !["green", "fairway", "rough", "deep_rough", "tee"].includes(shot.lieAfter)) return null;
       if (cleanDrive && holdsGreen(shot)) return null;
       contacts += Number(shot.sharedOutcome?.collision.kind !== "none");
@@ -1900,7 +1912,7 @@ function refineTreeExitLie(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent
   const improves = (before: NonNullable<ReturnType<typeof assess>>, after: NonNullable<ReturnType<typeof assess>>, count: number) =>
     (cleanDrive ? before.contacts >= count / 2 : after.heavy <= before.heavy - count / 4)
     && (wider
-      ? after.leave < distance(from, pin) - 1
+      ? after.leave < initialLeave - 1
       : after.leave < before.leave + .3 && after.cost < before.cost - .15);
   const dx = ordinary.target.x - from.x, dy = ordinary.target.y - from.y;
   const ranked: { intent: ShotIntent; cost: number }[] = [];
@@ -1917,28 +1929,31 @@ function refineTreeExitLie(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent
   ranked.sort((a, b) => a.cost - b.cost);
   const before = ranked.length ? assess(ordinary, 16, 64) : null;
   if (!before) return null;
-  // First reject exits that fail the full spread. Only ask for a return
-  // club from the surviving rests. A route that cannot hold four greens
-  // cannot win even against zero, so defer the ordinary line until needed.
-  const greens = (shots: LiveShotOutcome[]) => {
-    let holds = 0;
-    for (const [i, shot] of shots.entries()) {
-      const next = { ...args, from: shot.rest, hole: { ...args.hole, tee: shot.rest }, lie: shot.lieAfter,
-        shotNumber: args.shotNumber + 1, recentOutcomes: [latest, shot],
-        obstacleRecoveryContext: shot.sharedOutcome?.collision.kind === "obstacle" };
-      const approach = sampleFollowUp(next, snapshot, ordinaryFollowUp(next), stableHash(`exit-return:${16 + i}`), "individual");
-      if (shots !== before.returns && !clearStrike(approach)) return -1;
-      if (holdsGreen(approach)) holds++;
-    }
-    return holds;
+  const approach = (shot: LiveShotOutcome, i: number) => {
+    const next = { ...args, from: shot.rest, hole: { ...args.hole, tee: shot.rest }, lie: shot.lieAfter,
+      shotNumber: args.shotNumber + 1, recentOutcomes: [latest, shot],
+      obstacleRecoveryContext: shot.sharedOutcome?.collision.kind === "obstacle" };
+    return sampleFollowUp(next, snapshot, ordinaryFollowUp(next), stableHash(`exit-return:${16 + i}`), "individual");
   };
-  let original: number | undefined;
+  // Once the ordinary line has enough holds to disqualify an exit, stop.
+  // A stronger runner-up resumes the same spread, with the same seeds.
+  let original = 0, checked = 0;
   const best = ranked.slice(0, 2).find(candidate => {
     const after = assess(candidate.intent, 16, 64);
     if (!after || !improves(before, after, 64)) return false;
     if (!cleanDrive) return true;
-    const holds = greens(after.returns);
-    return holds >= 4 && holds >= (original ??= greens(before.returns)) + 4;
+    let holds = 0;
+    for (const [i, shot] of after.returns.entries()) {
+      if (holds + after.returns.length - i < original + 4) return false;
+      const result = approach(shot, i);
+      if (!clearStrike(result)) return false;
+      if (holdsGreen(result)) holds++;
+    }
+    while (holds >= original + 4 && checked < before.returns.length) {
+      if (holdsGreen(approach(before.returns[checked], checked))) original++;
+      checked++;
+    }
+    return holds >= original + 4;
   });
   return best ? previewRecovery(args, best.intent, "escape:tree-exit-lie; independent-strikes:80") : null;
 }
@@ -3169,17 +3184,15 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
 // Two sideways exits can leave the same distance but only one can
 // give the golfer a clear next shot. Test the actual rollout on both
 // sides before breaking a close tie. Do not consult the next swing seed.
-function clearerExit(args: FollowUpArgs, chosen: ShotIntent, candidates: ShotIntent[], pin: Point): ShotIntent {
+function clearerExit(args: FollowUpArgs, chosen: RecoveryOption, candidates: RecoveryOption[], pin: Point): RecoveryOption {
   const { course, snapshot, capabilities, from, lie, shotNumber } = args;
   const remaining = distance(from, pin) * course.yardsPerTile;
-  const projected = expectedLeaveYards(chosen);
-  const sideways = (shot: ShotIntent) => shot.club === "Chip" && shot.flightProfile === "low"
-    && shot.facts.some(fact => fact.code === "context" && fact.detail.includes("shape:around"));
+  const sideways = ({ intent, shape }: RecoveryOption) => intent.club === "Chip" && intent.flightProfile === "low" && shape === "around";
   if (!snapshot || remaining <= 40 || lie !== "rough" || !sideways(chosen)
-    || projected === null || projected < remaining || !routeObstacle(course, from, pin)) return chosen;
-  const other = candidates.filter(shot => shot.id !== chosen.id && sideways(shot)
-    && shot.hazardRisk <= chosen.hazardRisk && (expectedLeaveYards(shot) ?? Infinity) <= projected + 2
-    && recoveryScore(shot, capabilities) <= recoveryScore(chosen, capabilities) + .1);
+    || chosen.leave < remaining || !routeObstacle(course, from, pin)) return chosen;
+  const other = candidates.filter(shot => shot.intent.id !== chosen.intent.id && sideways(shot)
+    && shot.intent.hazardRisk <= chosen.intent.hazardRisk && shot.leave <= chosen.leave + 2
+    && shot.score <= chosen.score + .1);
   if (!other.length) return chosen;
   const clearCount = (intent: ShotIntent) => {
     let clear = 0;
@@ -3192,8 +3205,8 @@ function clearerExit(args: FollowUpArgs, chosen: ShotIntent, candidates: ShotInt
     }
     return clear;
   };
-  if (clearCount(chosen) > 2) return chosen;
-  return other.find(shot => clearCount(shot) === 5) ?? chosen;
+  if (clearCount(chosen.intent) > 2) return chosen;
+  return other.find(shot => clearCount(shot.intent) === 5) ?? chosen;
 }
 
 function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
@@ -3234,7 +3247,7 @@ function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
   const modernObstacleLine = modernShortObstacleRecovery
     && routeObstacle(args.course, args.from, target) !== null;
   const recoveryCandidates = !ordinaryLie || args.obstacleRecoveryContext === true || modernObstacleLine
-    ? generateRecoveryCandidates({ ...args, sampleCount: 1 })
+    ? rankedRecoveryOptions({ ...args, sampleCount: 1 })
     : [];
   if (recoveryCandidates.length > 0) {
     const latest = args.recentOutcomes?.at(-1);
@@ -3243,7 +3256,7 @@ function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
       && distance(args.from, target) >= distance(prior?.rest ?? latest.from, target) - .4
       && routeObstacle(args.course, args.from, target) === null;
     let chosen = args.capabilities.riskStyle === "conservative" && !stalledOpenRecovery && !modernShortObstacleRecovery
-      ? recoveryCandidates.find((candidate) => candidate.facts.some((fact) => fact.code === "context" && fact.detail.includes("recovery:safe"))) ?? recoveryCandidates[0]
+      ? recoveryCandidates.find((candidate) => candidate.route === "safe") ?? recoveryCandidates[0]
       : recoveryCandidates[0];
     // A single favorable preview can conceal a dispersed trunk strike.
     // Spend the wider ranking only when independent outcomes expose it.
@@ -3252,33 +3265,33 @@ function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
     const snapshot = args.snapshot;
     if ((modernShortObstacleRecovery || args.obstacleRecoveryContext && usesClubShotModel(snapshot?.shotModel))
       && snapshot && [1, 2].filter(index => {
-      const sample = sampleFollowUp(args, snapshot, chosen, stableHash(`${args.capabilities.seed}:${chosen.id}:${index}`));
+      const sample = sampleFollowUp(args, snapshot, chosen.intent, stableHash(`${args.capabilities.seed}:${chosen.intent.id}:${index}`));
       return sample.sharedOutcome?.collision.kind === "obstacle"
         && sample.sharedOutcome.collision.obstacleType === "tree"
         || sample.sharedOutcome?.collision.kind === "terrain" && distance(sample.rest, args.from) < .5;
     }).length >= (distance(args.from, target) <= 4 ? 1 : 2)) {
-      chosen = generateRecoveryCandidates({ ...args, sampleCount: 3 })[0] ?? chosen;
+      chosen = rankedRecoveryOptions({ ...args, sampleCount: 3 })[0] ?? chosen;
     }
     // A clean sideways departure can strand the next stroke deeper in the
     // wood. When a short rough recovery starts inside a trunk and projects
     // farther from the cup, compare three strikes before accepting the detour.
     const currentYards = leave * course.yardsPerTile;
     const departingTrunk = modernShortObstacleRecovery && snapshot && args.lie === "rough"
-      && currentYards <= 40 && (expectedLeaveYards(chosen) ?? 0) > currentYards + 4
+      && currentYards <= 40 && chosen.leave > currentYards + 4
       && snapshot.obstacles.some(tree => tree.type === "tree" && overlapsTreeTrunk(args.from, tree));
     if (departingTrunk) {
-      const reranked = generateRecoveryCandidates({ ...args, sampleCount: 3 });
+      const reranked = rankedRecoveryOptions({ ...args, sampleCount: 3 });
       const cycleRisk = !!latest && distance(args.from, target)
         >= distance(prior?.rest ?? latest.from, target) - .4;
-      const exitCost = (candidate: ShotIntent) => recoveryScore(candidate, args.capabilities)
+      const exitCost = (candidate: RecoveryOption) => candidate.score
         + recoveryProgressPenalty(candidate, currentYards, cycleRisk)
-        + ((expectedLeaveYards(candidate) ?? currentYards) >= currentYards - 4 ? .5 : 0);
-      chosen = reranked.sort((a, b) => exitCost(a) - exitCost(b) || a.id.localeCompare(b.id))[0] ?? chosen;
+        + (candidate.leave >= currentYards - 4 ? .5 : 0);
+      chosen = reranked.sort((a, b) => exitCost(a) - exitCost(b) || a.intent.id.localeCompare(b.intent.id))[0] ?? chosen;
     }
     if (modernShortObstacleRecovery) chosen = clearerExit(args, chosen, recoveryCandidates, target);
     const intent: ShotIntent = {
-      ...chosen,
-      id: `${args.hole.id ?? "hole"}-follow-${args.shotNumber}-${chosen.id.split("-").slice(-2).join("-")}`,
+      ...chosen.intent,
+      id: `${args.hole.id ?? "hole"}-follow-${args.shotNumber}-${chosen.intent.id.split("-").slice(-2).join("-")}`,
       from: { ...args.from },
     };
     return usesClubShotModel(args.snapshot?.shotModel) ? withSelectedPreview({ ...args, intent }) : intent;
