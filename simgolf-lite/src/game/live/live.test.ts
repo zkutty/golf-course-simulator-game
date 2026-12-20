@@ -698,6 +698,95 @@ describe("M29 grouped pace operations", () => {
     expect(staff.every((member) => member.courseId === "course-primary")).toBe(true);
   });
 
+  function closingTee() {
+    const course = makeTestCourse();
+    const world = { ...DEFAULT_WORLD, experienceProfile: "relaxed" as const };
+    const live = createLiveState(course, world, 0);
+    live.dayMinute = 400;
+    live.arrivals = [];
+    live.groups = ["a", "b"].map((id, i) => ({
+      id, courseId: "course-primary", bookedAt: 20 + i * 10, startedAt: 20 + i * 10,
+      golferIds: i ? [2, 3] : [1], waitMinutes: 0, blocked: false, interventions: 0, pickups: 0, finishedAt: null,
+    }));
+    const tee = { x: 5, y: 12 }, landing = { x: 21, y: 12 }, end = { x: 26, y: 12 };
+    const at = (point: typeof tee) => ({ point, heightYards: 0 });
+    const motion = createRetainedShotMotion({
+      identity: { shotId: "drive", holeId: "last", shotNumber: 1, seed: 41, club: "Chip", style: "chip", modelVersion: "club_styles_v1" },
+      yardsPerTile: 10, from: at(tee), landing: at(tee), physicalRest: at(end),
+      flight: null, rollPath: [at(tee), at(landing), at(end)], holed: false,
+    })!;
+    const pause = (from: typeof tee, dur: number) => ({ kind: "pause" as const, from, to: from, holeIndex: 17, dur });
+    const drive = { kind: "flight" as const, from: tee, to: end, holeIndex: 17, motion, dur: .3 };
+    const make = (id: number, segments: Golfer["segments"]): Golfer => ({
+      ...freshGolfer(course), id, groupId: id === 1 ? "a" : "b", courseId: "course-primary",
+      holePar: Array(18).fill(4), holeStrokes: Array(18).fill(4), currentHole: segments[0].holeIndex,
+      scoredHoles: segments[0].holeIndex, segIndex: 0, segElapsed: 0, pos: segments[0].from, segments,
+    });
+    const ahead = make(1, [pause(landing, 10)]);
+    const first = make(2, [pause(tee, .2), drive, pause(tee, 2)]);
+    const last = make(3, [{ ...drive, holeIndex: 16, motion: undefined, dur: .6 }, pause(tee, .8), drive]);
+    live.golfers = [ahead, first, last];
+    return { course, live, world, ahead, first, last };
+  }
+
+  it("reserves the last tee once while a partner finishes 17 and keeps the tee slots apart", () => {
+    const { course, live, world, ahead, first, last } = closingTee();
+    const tick = () => stepLive(live, course, .05, world);
+    tick();
+    expect(last.segElapsed).toBeCloseTo(.05);
+    expect(first.segments[0].dur).toBeCloseTo(.65);
+    expect(last.segments[1].dur).toBeCloseTo(1.25);
+    for (let i = 0; i < 13; i++) tick();
+    expect(last.scoredHoles).toBe(17);
+    expect(first.segIndex).toBe(0);
+    expect(first.segments[0].dur).toBeCloseTo(.65);
+    expect(live.groups![1].blocked).toBe(true);
+    ahead.pos = ahead.segments[0].from = { x: 46, y: 12 };
+    tick();
+    expect(live.groups![1].blocked).toBe(false);
+    expect(first.segIndex).toBe(1);
+    expect(last.segIndex).toBe(1);
+    ahead.pos = ahead.segments[0].from = { x: 20, y: 12 };
+    tick();
+    expect(live.groups![1].blocked).toBe(false);
+    expect(first.segElapsed).toBeGreaterThan(.05);
+  });
+
+  it("does not book a delay for someone crossing the lane during the walk to the tee", () => {
+    const { course, live, world, ahead, first } = closingTee();
+    first.segments.unshift({ ...first.segments[0], kind: "walk", dur: .1 });
+    stepLive(live, course, .05, world);
+    expect(first.segments[1].dur).toBe(.2);
+    ahead.pos = ahead.segments[0].from = { x: 46, y: 12 };
+    stepLive(live, course, .3, world);
+    expect(first.segIndex).toBe(2);
+    expect(first.segments[1].dur).toBe(.2);
+  });
+
+  it("leaves a clear closing drive on schedule and keeps Classic's party rule", () => {
+    for (const classic of [false, true]) {
+      const { course, live, world, ahead, first } = closingTee();
+      if (!classic) ahead.pos = ahead.segments[0].from = { x: 46, y: 12 };
+      stepLive(live, course, .25, classic ? { ...world, experienceProfile: "classic" } : world);
+      expect(first.segments[0].dur).toBe(.2);
+      expect(first.segIndex).toBe(1);
+    }
+  });
+
+  it("holds approaches and unrecognized shots even with a clear tee lane", () => {
+    for (const known of [false, true]) {
+      const { course, live, world, ahead, first, last } = closingTee();
+      ahead.pos = ahead.segments[0].from = { x: 46, y: 12 };
+      last.currentHole = 17;
+      last.segIndex = 1;
+      const drive = first.segments[1];
+      drive.motion = known ? { ...drive.motion!, identity: { ...drive.motion!.identity, shotNumber: 2 } } : undefined;
+      stepLive(live, course, .25, world);
+      expect(live.groups![1].blocked).toBe(true);
+      expect(first.segElapsed).toBe(0);
+    }
+  });
+
   it("releases the Relaxed eighteenth only after the last player has cleared the green", () => {
     const course = makeTestCourse();
     const world = { ...DEFAULT_WORLD, experienceProfile: "relaxed" as const };

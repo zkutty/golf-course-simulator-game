@@ -1,6 +1,7 @@
 import { confirmJointStart, courseRemark, witnessDrive, offerRefreshment } from "./courseEncounters";
 import { recordFacilityVisit, recordFirstFee } from "./visitReceipts";
 import { activeTeeGroups } from "./queueWatch";
+import { resolveLastTee } from "./lastTee";
 import { stageGroupTurns } from "./groupTurns";
 import type { Course, PaceCompensationPolicy, Point, World } from "../models/types";
 import { bookedPinRotations, frozenCompletedPin, requestedPinForHole } from "./pinSetup";
@@ -621,9 +622,14 @@ export function stepLive(
       const ahead = activeByGroup.get(ordered[index - 1].id) ?? [];
       const currentHole = Math.min(...current.map((golfer) => golfer.currentHole).filter((hole) => hole >= 0));
       const aheadHole = Math.min(...ahead.map((golfer) => golfer.currentHole).filter((hole) => hole >= 0));
-      if (!Number.isFinite(currentHole) || !Number.isFinite(aheadHole) || aheadHole > currentHole) continue;
-      if (world?.experienceProfile === "relaxed" && !state.tournament) {
-        if (ahead.every(clearOfEighteenth)) continue;
+      if (!Number.isFinite(currentHole) || !Number.isFinite(aheadHole)) continue;
+      const relaxed = world?.experienceProfile === "relaxed" && !state.tournament;
+      if (relaxed && aheadHole === 17 && current.some(g => g.currentHole === 17)
+        && current.every(g => g.holePar.length === 18) && ahead.every(g => g.holePar.length === 18)) {
+        if (ahead.every(clearOfEighteenth) || resolveLastTee(current, ahead, course.yardsPerTile, dtMin)) continue;
+      }
+      if (aheadHole > currentHole) continue;
+      if (relaxed) {
         // Hold the party between shots. Freezing an airborne ball makes
         // watched-shot completion consume the entire queue to reach rest.
         if (current.some(g => g.segments[g.segIndex]?.kind === "flight")) continue;
