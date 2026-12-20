@@ -537,7 +537,7 @@ export function stepLive(
     const golfers = prepared?.take(state, course, firstIndex, batch)
       ?? batch.map((arrival) => spawnGolfer(state, course, { ...arrival, groupId }));
     const mobility = reserveGroupMobility(state, course, golfers);
-    stageGroupTurns(golfers);
+    stageGroupTurns(golfers, state.tournament ? undefined : world?.experienceProfile);
     confirmJointStart(batch, golfers);
     state.golfers.push(...golfers);
     if (mobility.concessionTransactions.length) {
@@ -1232,7 +1232,7 @@ function buildEditedRound(
 // freezes committed history but stops golfers from walking a stale itinerary
 // (e.g. flying over freshly-painted water) for the rest of the round.
 export function reconcileGolfers(state: LiveState, course: Course, reason: "geometry" | "daily-pin" = "geometry",
-  affected?: ReadonlySet<number>, plans?: ReadonlyMap<number, EditedRound>): void {
+  affected?: ReadonlySet<number>, plans?: ReadonlyMap<number, EditedRound>, profile?: World["experienceProfile"]): void {
   // A selected member always brings the whole active party. Pin rotation is
   // global and must never accidentally use an object-edit selection.
   const affectedGroups = affected && new Set(state.golfers.filter(g => affected.has(g.id) && !g.finished).map(g => g.groupId).filter(Boolean));
@@ -1305,5 +1305,5 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
       groups.set(g.groupId, members);
     }
   }
-  for (const members of groups.values()) stageGroupTurns(members);
+  for (const members of groups.values()) stageGroupTurns(members, state.tournament ? undefined : profile);
 }

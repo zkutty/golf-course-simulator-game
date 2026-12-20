@@ -554,8 +554,8 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
         if (focusRef.current) projectFocusedShot(focusRef.current, render);
         publishRenderPopulation(live, render);
       };
-      if (affected && editPlanner.start(live, base, course, affected, publish)) return;
-      reconcileGolfers(live, course, pinChanged ? "daily-pin" : "geometry", affected ?? undefined);
+      if (affected && editPlanner.start(live, base, course, affected, publish, worldRef.current.experienceProfile)) return;
+      reconcileGolfers(live, course, pinChanged ? "daily-pin" : "geometry", affected ?? undefined, undefined, worldRef.current.experienceProfile);
       publish();
     }
   }, [buildRenderData, clearFocus, clearRequest, editPlanner, enabled, course, publicThreeHoleOperation, publishRenderPopulation]);

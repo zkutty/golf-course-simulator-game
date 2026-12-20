@@ -248,3 +248,42 @@ describe("render-only tee company", () => {
     for (const r of f.sample(1.5)) if (r.teeCompany) expect(companyGround(f.ground, r)).toBe(true);
   });
 });
+
+describe("Relaxed tee order after the opening hole", () => {
+  function turns(profile: "relaxed" | "classic", holes = 18, hole = 1, tournament = false) {
+    const players = [1, 1.1, 7].map((walk, index) => {
+      const player = golfer(index + 1);
+      player.holePar = Array(holes).fill(4);
+      if (tournament) player.tournamentId = "event";
+      player.segments[0].dur = walk;
+      for (const segment of player.segments) segment.holeIndex = hole;
+      return player;
+    });
+    stageGroupTurns(players, profile);
+    return players.map(player => {
+      const at = (i: number) => player.segments.slice(0, i).reduce((n, s) => n + s.dur, 0);
+      const drive = player.segments.findIndex(s => s.kind === "flight");
+      const depart = player.segments.findIndex((s, i) => i > drive && s.kind === "walk");
+      return { address: at(drive - 1), landed: at(drive + 1), departure: at(depart) };
+    });
+  }
+
+  it("uses the spare time before driving without changing departure, order or shot duration", () => {
+    const early = turns("classic"), grouped = turns("relaxed");
+    expect(grouped[0].address).toBeCloseTo(4);
+    for (const [i, turn] of grouped.entries()) {
+      if (i > 0) expect(turn.address).toBeCloseTo(grouped[i - 1].landed);
+      expect(turn.landed - turn.address).toBeCloseTo(1.5);
+      expect(turn.departure).toBeCloseTo(early[i].departure);
+      expect(turn.departure).toBeCloseTo(8.5);
+    }
+  });
+
+  it("keeps immediate turns for the opener, short layouts, Classic and tournaments", () => {
+    const original = turns("classic");
+    expect(original[0].address).toBeCloseTo(1);
+    expect(turns("relaxed", 9)).toEqual(original);
+    expect(turns("relaxed", 18, 0)).toEqual(original);
+    expect(turns("relaxed", 18, 1, true)).toEqual(original);
+  });
+});

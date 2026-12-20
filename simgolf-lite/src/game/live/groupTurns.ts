@@ -1,9 +1,11 @@
+import type { World } from "../models/types";
 import type { Golfer, Segment } from "./types";
 
 /** Reserve the shared tee, then play ready golf. Only add waits to a fresh
  * itinerary. Each member keeps their walks, shot timings and scored history. */
-export function stageGroupTurns(group: Golfer[]) {
+export function stageGroupTurns(group: Golfer[], profile?: World["experienceProfile"]) {
   if (group.length < 2) return;
+  const together = profile === "relaxed" && group.every(g => g.holePar.length === 18 && !g.tournamentId && !g.tournamentEntrantId);
   const players = group.map(golfer => {
     let elapsed = 0;
     const turns = [];
@@ -35,6 +37,17 @@ export function stageGroupTurns(group: Golfer[]) {
     };
     const ready = (p: typeof players[number]) => p.turns[p.cursor].start + p.delay;
     const tees = cohort.filter(p => p.turns[p.cursor].tee).sort((a,b) => ready(a) - ready(b));
+    // Keep the original departure, but spend gaps before the first drive
+    // instead of sending an early player ahead while partners still putt.
+    // Each player needs to be ready by the end of all preceding tee slots.
+    if (together && hole > 0) {
+      let preceding = 0;
+      for (const p of tees) {
+        const turn = p.turns[p.cursor];
+        free = Math.max(free, ready(p) - preceding);
+        preceding += turn.end - turn.start;
+      }
+    }
     for (const p of tees) play(p);
     for (const p of tees) {
       const turn = p.turns[p.cursor - 1];
