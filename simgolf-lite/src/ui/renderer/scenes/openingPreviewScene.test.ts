@@ -198,8 +198,21 @@ describe("Opening preview endpoint markers", () => {
     host.sync(snapshot(2, view));
     const mark = coin()!;
     expect(ellipse.mock.invocationCallOrder[coinIndex()]).toBeLessThan(figure.mock.invocationCallOrder[0]);
-    expect(Math.abs(mark[0] - cup.x)).toBeGreaterThan(8);
-    expect((mark[0] - cup.x) * (start.x - cup.x)).toBeLessThan(0);
+    const dx = mark[0] - cup.x, dy = mark[1] - cup.y;
+    expect(Math.hypot(dx, 2 * dy)).toBeGreaterThan(8);
+    // At 90° the putter stands directly over the old side marker. In the
+    // reverse view the same player is behind the green and the side is clear.
+    if (rotation === 90) {
+      expect(dy).toBeGreaterThan(4);
+      expect(dx).toBeGreaterThan(0);
+    } else {
+      expect(dx * (start.x - cup.x)).toBeLessThan(0);
+      expect(dy).toBeCloseTo(0);
+    }
+    for (let i = 0; i <= 10; i++) {
+      const x = (start.x - cup.x) * i / 10, y = (start.y - cup.y) * i / 10 - 4;
+      expect(Math.hypot(dx - x, dy - y)).toBeGreaterThan(5.9);
+    }
     expect(ellipse.mock.calls.some(([, , w, h]) => w === 2.6 && h === 1.35)).toBe(false);
     ellipse.mockClear();
     host.sync(snapshot(3, { ...view, openingMarker: { ...turn, progress: 1, transferProgress: 1 } }));
@@ -221,6 +234,13 @@ describe("Opening preview endpoint markers", () => {
       pair: { pin, start: [{ ...a, lie: from, ball: from, aim: lie, marked: false }, { ...b, aim: undefined }], end: [a, b] },
     } }));
     expect(coin()).toEqual(mark);
+
+    // The putter and the player move between these frames. The coin cannot.
+    for (const [revision, progress] of [[6, .6], [7, 1]] as const) {
+      ellipse.mockClear();
+      host.sync(snapshot(revision, { ...view, openingMarker: { ...turn, progress, transferProgress: .15 } }));
+      expect(coin()).toEqual(mark);
+    }
     host.dispose();
   });
 

@@ -12,7 +12,8 @@ import { openingGolferKit } from "../../openingGolferKit";
 // A marked lip-out can be less than a pixel from the pin. Move only the
 // coin to the open side of the rim. The end of the marking turn and the
 // start of the next share the same putter, even as that ball rolls.
-function drawCoin(g: Graphics, ground: OpeningGround, marker: NonNullable<RenderSnapshot["openingMarker"]>, waiting: boolean) {
+function drawCoin(g: Graphics, ground: OpeningGround, marker: NonNullable<RenderSnapshot["openingMarker"]>,
+  waiting: boolean, routes: ReturnType<typeof openingPairRoutes> | undefined) {
   const lie = waiting ? marker.partner?.ball : marker.shot.rest;
   if (!lie || marker.index < 0) return;
   const project = (p: Point) => tileCenterIso(p.x, p.y, ground.surfaceHeightAt(p.x + .5, p.y + .5), ground.rotation);
@@ -23,8 +24,21 @@ function drawCoin(g: Graphics, ground: OpeningGround, marker: NonNullable<Render
   // Allow for both outlines on the 2:1 ground plane.
   if (pair && pin && Math.hypot(x - pin.x, (y - pin.y + .55) * 2) < 9) {
     const putter = (waiting ? pair.start : pair.end).find(player => player.aim);
-    x = pin.x + (putter && project(putter.lie).x > pin.x ? -9.5 : 9.5);
+    const ball = putter && project(putter.lie);
+    const side = ball && ball.x > pin.x ? -1 : 1;
+    x = pin.x + side * 9.5;
     y = pin.y;
+    // Project the planted stance, not the moving feet. Both sides of the
+    // handoff must pick the same spot even before the putter gets there.
+    const route = putter && routes?.get(putter.golferId);
+    if (ball && route && ball.y - 4 <= pin.y) {
+      const feet = project(waiting ? route.from : route.to);
+      const frontX = pin.x - side * 4;
+      if (feet.y > y - 3 && feet.y < y + 34 && Math.abs(feet.x - x) < 9 && Math.abs(feet.x - frontX) >= 9) {
+        x = frontX;
+        y += 6;
+      }
+    }
   }
   g.ellipse(x, y, 2.5, 1.2).fill(0xffd36b).stroke({ color: 0x493c22, width: .9 });
 }
@@ -96,7 +110,7 @@ export function createOpeningGolfers(alternate = false) {
         if (waiting && actor.marked == null) {
           actor.marked = marker.pair?.start.find(p => p.golferId === actor.golferId)?.marked;
         }
-        if (actor.marked) drawCoin(g, ground, marker, waiting);
+        if (actor.marked) drawCoin(g, ground, marker, waiting, routes);
         g.ellipse(actor.center.x + 1.4, actor.center.y + .7, 7.5, 2.8).fill({ color: 0x10291f, alpha: .25 * actor.opacity });
         if (actor.golferId === selected && actor.opacity * g.alpha >= .25) {
           g.ellipse(actor.center.x, actor.center.y + 1, 10, 5).stroke({ color: 0x18382d, width: 3 });
