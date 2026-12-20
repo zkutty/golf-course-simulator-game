@@ -1,6 +1,6 @@
 # When Chris catches the foursome
 
-19 December 2026 · Operations · [Daily results](relaxed-hole-four.json) · [Previous pass](RELAXED_OPERATIONS.md)
+19 December 2026 · Operations · [Daily results](relaxed-hole-four.json) · [Previous pass](RELAXED_OPERATIONS.md) · [Follow-up on Riley’s wait](RELAXED_QUEUE_WATCH.md)
 
 Follow Chris J. from the third green. In the old booking he stands still while another group finishes four. With automatic spacing he shares a start and plays through four. The partners take turns. He spends less time blocked but takes longer to play his own round.
 
