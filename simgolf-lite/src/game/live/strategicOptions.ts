@@ -3125,6 +3125,36 @@ function shortApproach(args: FollowUpArgs, target: Point): ShotIntent | null {
   return null;
 }
 
+// Two sideways exits can leave the same distance but only one can
+// give the golfer a clear next shot. Test the actual rollout on both
+// sides before breaking a close tie. Do not consult the next swing seed.
+function clearerExit(args: FollowUpArgs, chosen: ShotIntent, candidates: ShotIntent[], pin: Point): ShotIntent {
+  const { course, snapshot, capabilities, from, lie, shotNumber } = args;
+  const remaining = distance(from, pin) * course.yardsPerTile;
+  const projected = expectedLeaveYards(chosen);
+  const sideways = (shot: ShotIntent) => shot.club === "Chip" && shot.flightProfile === "low"
+    && shot.facts.some(fact => fact.code === "context" && fact.detail.includes("shape:around"));
+  if (!snapshot || remaining <= 40 || lie !== "rough" || !sideways(chosen)
+    || projected === null || projected < remaining || !routeObstacle(course, from, pin)) return chosen;
+  const other = candidates.filter(shot => shot.id !== chosen.id && sideways(shot)
+    && shot.hazardRisk <= chosen.hazardRisk && (expectedLeaveYards(shot) ?? Infinity) <= projected + 2
+    && recoveryScore(shot, capabilities) <= recoveryScore(chosen, capabilities) + .1);
+  if (!other.length) return chosen;
+  const clearCount = (intent: ShotIntent) => {
+    let clear = 0;
+    for (let i = 0; i < 5; i++) {
+      const shot = resolveLivePlanningShot({ snapshot, capabilities, from, lie, shotNumber, intent,
+        holeId: args.hole.id ?? "hole-1", seed: stableHash(`${capabilities.seed}:sideways-exit:${i}`) });
+      if (shot.penaltyStrokes || shot.sharedOutcome?.collision.kind !== "none"
+        || !["fairway", "rough", "green"].includes(shot.lieAfter)) return -1;
+      if (!routeObstacle(course, shot.rest, pin)) clear++;
+    }
+    return clear;
+  };
+  if (clearCount(chosen) > 2) return chosen;
+  return other.find(shot => clearCount(shot) === 5) ?? chosen;
+}
+
 function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
   // A shot into a rising bank can stop within the launch cell. Look for
   // a lofted landing beyond the lip before repeating the same low approach.
@@ -3207,6 +3237,7 @@ function ordinaryFollowUp(args: FollowUpArgs): ShotIntent {
         + ((expectedLeaveYards(candidate) ?? currentYards) >= currentYards - 4 ? .5 : 0);
       chosen = reranked.sort((a, b) => exitCost(a) - exitCost(b) || a.id.localeCompare(b.id))[0] ?? chosen;
     }
+    if (modernShortObstacleRecovery) chosen = clearerExit(args, chosen, recoveryCandidates, target);
     const intent: ShotIntent = {
       ...chosen,
       id: `${args.hole.id ?? "hole"}-follow-${args.shotNumber}-${chosen.id.split("-").slice(-2).join("-")}`,
