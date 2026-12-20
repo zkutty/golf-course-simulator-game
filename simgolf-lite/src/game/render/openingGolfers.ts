@@ -5,7 +5,7 @@ import { getPinPosition } from "../models/courseSetup";
 import { findWalkPathCells } from "../live/walkPath";
 import type { OpeningStation } from "../onboarding/openingPair";
 import type { OpeningPlaybackFrame } from "../onboarding/openingDemo";
-import { MAX_WALK_CYCLES_PER_SECOND } from "./golferSprites";
+import { GOLFER_DISPLAY_W, GOLFER_FRAME_H, GOLFER_FRAME_W, MAX_WALK_CYCLES_PER_SECOND } from "./golferSprites";
 import { TILE_H, TILE_W, tileCenterIso, worldToIso, type IsoRotation } from "./iso";
 
 /** Presentation only. All timing comes from this one retained playback frame.
@@ -378,44 +378,73 @@ function transferMs({ route, stop }: OpeningTransfer) {
   return route ? walkingMs(route.profile?.effort ?? route.length) : 0;
 }
 
+// Approximate the shared fraction of two golfer silhouettes at zoom 1.
+// Pan and zoom affect both equally. Turning the camera interchanges u and v.
+const figureHeight = GOLFER_DISPLAY_W * GOLFER_FRAME_H / GOLFER_FRAME_W;
+function sharedArea(u: number, v: number) {
+  return Math.max(0, 1 - u * TILE_W / (2 * GOLFER_DISPLAY_W)) *
+    Math.max(0, 1 - v * TILE_H / (2 * figureHeight));
+}
+
 /** Start the leading walker first on a shared fairway or narrow bridge.
  * Evaluate once at route creation, never from previous frames or wall time. */
 function stagger(a: OpeningTransfer, b: OpeningTransfer, betweenHoles: boolean) {
   if (!a.route || !b.route) return;
-  let best = -1;
   // A full-hole walk can be much longer than a green transfer. Try a
   // shorter head start first to keep both guests in the camera together.
   const delays = [.16, -.16, .25, -.25, .36, -.36];
-  if (betweenHoles || Math.max(a.route.length, b.route.length) > 4) delays.unshift(.04, -.04, .08, -.08);
+  const longWalk = Math.max(a.route.length, b.route.length) > 4;
+  if (betweenHoles || longWalk) delays.unshift(.04, -.04, .08, -.08);
   const msA = transferMs(a), msB = transferMs(b);
   const longest = Math.max(msA, msB);
   if (longest > 15000) delays.unshift(640 / longest, -640 / longest);
   const exchange = b.stop?.kind === "replace" && a.stop?.kind === "pickup";
   if (exchange) delays.splice(0, delays.length, .16, .25, .32, .38, .42);
-  for (const delay of delays) {
+  const compareLeads = longWalk && !betweenHoles && !a.stop && !b.stop;
+  const measure = (delay: number) => {
     const startA = .2 + Math.max(0, -delay);
     const startB = .2 + Math.max(0, delay);
     // The guest with a shorter route can settle first. Use those exact
     // clocks during the spacing search as well as during playback.
     const span = .8 - Math.abs(delay);
     const spanA = span * msA / longest, spanB = span * msB / longest;
-    let closest = Infinity;
+    let closest = Infinity, across = 0, along = 0;
     for (let i = 0; i <= 80; i++) {
       const t = .2 + i / 100;
       const p = transferPoint(a, clamp((t - startA) / spanA));
       const q = transferPoint(b, clamp((t - startB) / spanB));
       const separation = Math.hypot(p.x - q.x, p.y - q.y);
+      if (compareLeads) {
+        const dx = p.x - q.x, dy = p.y - q.y;
+        const u = Math.abs(dx - dy), v = Math.abs(dx + dy);
+        across += sharedArea(u, v);
+        along += sharedArea(v, u);
+      }
       closest = Math.min(closest, separation, exchange ? .6 + clearance(p, q) * .42 : Infinity);
     }
-    if (closest > best) {
-      best = closest;
-      a.start = startA;
-      b.start = startB;
-      a.end = startA + spanA;
-      b.end = startB + spanB;
-    }
-    if (best >= .78) break;
+    const endA = startA + spanA, endB = startB + spanB;
+    // Match the rounded playback clock, including fractional route spans.
+    const ms = Math.ceil(Math.max(msA * .8 / (endA - startA), msB * .8 / (endB - startB)));
+    return { delay, closest, across, along, startA, startB, endA, endB, ms };
+  };
+  let plan = measure(delays[0]);
+  for (let i = 1; i < delays.length && plan.closest < .78; i++) {
+    const next = measure(delays[i]);
+    if (next.closest > plan.closest) plan = next;
   }
+  // On a long walk one guest can hide the other even with space underfoot.
+  // Keep the physical plan unless swapping the lead at the same pace
+  // reduces total overlap without worsening either view or the closest pass.
+  if (compareLeads && plan.across + plan.along > .12) {
+    const reverse = measure(-plan.delay);
+    if (reverse.ms === plan.ms && reverse.closest >= plan.closest &&
+      reverse.across <= plan.across && reverse.along <= plan.along &&
+      reverse.across + reverse.along < plan.across + plan.along - .12) plan = reverse;
+  }
+  a.start = plan.startA;
+  b.start = plan.startB;
+  a.end = plan.endA;
+  b.end = plan.endB;
 }
 
 /** Two independent routes between the exact same stations used for address.

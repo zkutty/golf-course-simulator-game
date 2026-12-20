@@ -3,7 +3,7 @@ import { DEFAULT_COURSE } from "../models/defaults";
 import type { Point } from "../models/types";
 import { createRetainedShotMotion } from "../rules/shotMotion";
 import { walkPathAuthority } from "../live/walkPath";
-import { openingGolferPose, openingPairRoutes } from "../render/openingGolfers";
+import { openingGolferPose, openingPairRoutes, pairWalkingMs } from "../render/openingGolfers";
 import { ISO_ROTATIONS, tileCenterIso } from "../render/iso";
 import type { InvitedPreviewEvidence, InvitedPreviewGolferEvidence, InvitedPreviewShotEvidence } from "./invitedPreview";
 import { routedOpeningShots } from "./openingWalkTiming";
@@ -50,6 +50,71 @@ const visit: InvitedPreviewEvidence = {
 };
 
 describe("independent invited pair", () => {
+  it("keeps the two walk-in silhouettes separate on either side of a narrow green", () => {
+    // Two tee shots just beyond and just short of the flag. The guest
+    // already ahead must cross the near side to get to their waiting spot.
+    const from = { x: 4, y: 6 }, cup = { x: 14, y: 6 };
+    const short = { x: 13.499, y: 5.868 };
+    for (const long of [{ x: 14.15, y: 5.678 }, { x: 14.294, y: 5.678 }]) {
+      const a = { golferId: "A", lie: from, ball: long, finished: false };
+      const b = { golferId: "B", lie: from, finished: false };
+      const pair = {
+        pin: cup, start: [a, { ...b, aim: { x: 13.139, y: 5.868 } }],
+        end: [{ ...a, lie: long }, { ...b, lie: short, ball: short, aim: { x: 14.002, y: 6.246 } }],
+      };
+      const frame = { ...openingPlaybackFrame(visit, 1, 1)!, pair };
+      const trips = openingPairRoutes(frame, course, ground);
+      const leader = trips.get("A")!, striker = trips.get("B")!;
+      expect(Math.abs(striker.start - leader.start)).toBeCloseTo(.04);
+      const ms = pairWalkingMs(trips) / .8;
+      for (const trip of trips.values()) {
+        expect(ms * (trip.end - trip.start) / trip.route!.length).toBeCloseTo(1080, -1);
+      }
+      for (const rotation of ISO_ROTATIONS) {
+        const view = { ...ground, rotation };
+        expect(openingPairRoutes(frame, course, view)).toEqual(trips);
+        let worst = 0;
+        for (let i = 20; i <= 100; i++) {
+          const step = { ...frame, transferProgress: i / 100, transferDurationMs: ms };
+          const p = openingGolferPose(step, view, "striker", false, 4, null, striker).center;
+          const q = openingGolferPose(step, view, "partner", false, 4, null, leader).center;
+          worst = Math.max(worst, Math.max(0, 26 - Math.abs(p.x - q.x)) * Math.max(0, 39 - Math.abs(p.y - q.y)));
+        }
+        expect(worst).toBeLessThan(26 * 39 * .12);
+      }
+    }
+  });
+
+  it("limits time spent walking in lockstep when the waiting spot is on the approach", () => {
+    // One elevation step down on the approach changes the two stride profiles.
+    const site = { ...course, width: 78, height: 48, tiles: Array(78 * 48).fill("rough"),
+      elevations: Array.from({ length: 78 * 48 }, (_, i) => i % 78 < (i < 40 * 78 ? 65 : 66) ? 3 : 2) };
+    site.tiles.fill("fairway", 40 * 78 + 59, 40 * 78 + 69);
+    const view = { ...ground, walkable: walkPathAuthority(site).isWalkable };
+    const from = { x: 59, y: 40 };
+    const a = { golferId: "A", lie: from, ball: { x: 67.8, y: 40.14 }, finished: false };
+    const b = { golferId: "B", lie: from, finished: false };
+    const pin = { x: 69, y: 40 }, ball = { x: 68.5, y: 40.7 };
+    const frame = {
+      ...openingPlaybackFrame(visit, 1, 1)!,
+      pair: { pin, start: [a, { ...b, aim: { x: 68.139, y: 39.868 } }],
+        end: [{ ...a, lie: a.ball }, { ...b, lie: ball, ball, aim: pin }] },
+    };
+    const trips = openingPairRoutes(frame, site, view);
+    const first = trips.get("A")!, second = trips.get("B")!;
+    expect(first.start).toBeCloseTo(.2);
+    expect(second.start).toBeCloseTo(.28);
+    expect(pairWalkingMs(trips)).toBe(11264);
+    // The longer walk still passes the parked player. Until then the
+    // walkers should be distinct, even on the straight shared section.
+    for (let i = 30; i <= 70; i++) {
+      const step = { ...frame, transferProgress: i / 100 };
+      const p = openingGolferPose(step, view, "striker", false, 4, null, second).foot;
+      const q = openingGolferPose(step, view, "partner", false, 4, null, first).foot;
+      expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(.78);
+    }
+  });
+
   it("paces the longer drive by the routed feet without stretching the swing or rushing the shorter walk", () => {
     const shots = routedOpeningShots(visit, course);
     const timing = openingStrokeTiming(shots, 1);
