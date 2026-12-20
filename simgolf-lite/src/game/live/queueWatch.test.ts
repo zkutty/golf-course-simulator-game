@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 import { createTournamentStandardsCourse } from "../testing/referenceCourse";
 import { DEFAULT_WORLD } from "../models/defaults";
 import { createLiveState, spawnGolfer } from "./simulation";
-import { queueLink } from "./queueWatch";
+import { createRetainedShotMotion } from "../rules/shotMotion";
+import { queueLink, stoppedShot } from "./queueWatch";
 
 function fixture() {
   const course = createTournamentStandardsCourse();
@@ -45,4 +46,35 @@ it("chooses a member still on the occupied hole and never jumps to an absent or 
   expect(queueLink(live, 1)).toBeUndefined();
   expect(queueLink(live, 5, 1)).toBeUndefined();
   expect(queueLink(live, 42)).toBeUndefined();
+});
+
+it("waits for a stopped shot to finish and forgets it after a new result or hole", () => {
+  const g = fixture().golfers[3];
+  const point = { x: 15, y: 2 }, at = { point, heightYards: 0 };
+  const obstacle = { ...point, type: "rock" as const };
+  const motion = createRetainedShotMotion({
+    identity: { shotId: "blocked", holeId: "15", shotNumber: 2, seed: 41, club: "Chip", style: "chip", modelVersion: "club_styles_v1" },
+    yardsPerTile: 10, from: at, landing: at, physicalRest: at, rollPath: [at], holed: false,
+    flight: {
+      geometry: { version: 1, from: point, to: { x: 16, y: 2 }, startHeightYards: 0, endHeightYards: 0, apexHeightYards: 1 },
+      endSampleIndex: 0, sampleDivisions: 20, obstacle,
+      collision: { kind: "obstacle", point, obstacleType: "rock", distanceFromStartYards: 0,
+        clearance: { point, obstacleType: "rock", relationship: "through", pathHeightYards: 0, requiredHeightYards: 1, clearanceYards: -1 } },
+    },
+    timing: { flightEnd: .7, landing: .7 },
+  })!;
+  const leg = { holeIndex: 14, from: point, to: point, dur: 1 };
+  g.segments = [{ ...leg, kind: "flight", motion }, { ...leg, kind: "pause" }, { ...leg, kind: "flight" }];
+  g.segIndex = 0;
+  expect(stoppedShot(g)).toBeUndefined();
+  g.segIndex = 1;
+  expect(stoppedShot(g)).toEqual({ name: "a", hole: 15, obstacle });
+  g.currentHole++;
+  expect(stoppedShot(g)).toBeUndefined();
+  g.currentHole--;
+  g.segments[0].motion = { ...motion, physicalRest: { ...at, point: { x: 15.2, y: 2 } } };
+  expect(stoppedShot(g)).toBeUndefined();
+  g.segments[0].motion = motion;
+  g.segIndex = 3;
+  expect(stoppedShot(g)).toBeUndefined();
 });

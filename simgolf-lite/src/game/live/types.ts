@@ -243,6 +243,8 @@ export interface LiveState {
   arrivals: Arrival[]; // scheduled, not yet spawned (sorted by atMinute)
   nextArrivalIdx: number;
   nextGolferId: number;
+  /** One optional maintenance reminder, never an approved purchase. */
+  groundReview?: import("../rules/obstacleCollision").FlightObstacle & { hole: number; due: boolean };
   receipts?: import("./visitReceipts").VisitReceipt[];
   paidStarts?: number;
   greenFeeCollected: number; // cash collected today (green fees)

@@ -45,6 +45,8 @@ export function GolferInspector(props: {
   firstGroup?: boolean;
   onToggleFollow?: () => void;
   onFollowQueue?: (link: NonNullable<SelectedGolferDetail["queueLink"]>) => void;
+  onReviewObstacle?: () => void;
+  review?: { hole: number; same: boolean };
   setupDifficulty?: number;
   onSkipShot?: () => void;
   onToggleFastShots?: () => void;
@@ -63,6 +65,8 @@ export function GolferInspector(props: {
     ? translateCurrent("live.hole", { hole: selected.currentHole + 1 }) : translateCurrent("live.clubhouse");
   const link = props.onFollowQueue && selected.queueLink;
   const next = link?.kind === "return" ? link.next : undefined;
+  const stopped = props.onReviewObstacle && selected.stoppedShot;
+  const obstacle = stopped && translateCurrent(`playerPro.shot.obstacle.${stopped.obstacle.type}`);
   const played = selected.scoredHoles;
   const capabilities = selected.capabilities;
   const evidence = selected.currentShotEvidence ?? { phase: "unavailable" as const, reason: "missing" as const };
@@ -111,6 +115,17 @@ export function GolferInspector(props: {
             {translateCurrent("live.watchAhead", { name: next.name, hole: next.hole })}
           </button>}
         </div>}
+      </div>}
+
+      {stopped && obstacle && <div className="cc-golfer-section" data-testid="stopped-shot">
+        <span role="status">{translateCurrent("live.stoppedShot", { name: stopped.name, hole: stopped.hole, obstacle })}</span>
+        <div className="cc-queue-links" data-tooltip-skip>
+          <button type="button" className="cc-golfer-follow" onClick={props.onReviewObstacle}>
+            {props.review?.same ? translateCurrent("live.cancelReview")
+              : props.review ? translateCurrent("live.replaceReview", { hole: props.review.hole })
+              : translateCurrent("live.reviewObstacle", { obstacle })}
+          </button>
+        </div>
       </div>}
 
       {props.onToggleFollow && <button type="button" className="cc-golfer-follow cc-golfer-section"

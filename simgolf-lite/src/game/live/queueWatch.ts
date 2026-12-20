@@ -40,3 +40,20 @@ export function queueLink(live: Field, selectedId: number, returnId: number | nu
   }
   return guest === selected ? next : { kind: "return", id: guest.id, name: guest.name, waiting, next };
 }
+
+/** Only report a completed, stationary contact on the hole being watched.
+ * Never inspect a pending shot, even when the itinerary already contains it. */
+export function stoppedShot(g: Field["golfers"][number]) {
+  if (g.finished || g.currentHole < 0) return;
+  for (let i = g.segIndex - 1; i >= 0; i--) {
+    const leg = g.segments[i];
+    if (leg.holeIndex !== g.currentHole) return;
+    if (leg.kind !== "flight") continue;
+    const motion = leg.motion, flight = motion?.flight;
+    if (!motion || !flight?.obstacle || flight.collision.kind !== "obstacle"
+      || flight.collision.distanceFromStartYards !== 0 || motion.reliefPosition
+      || motion.from.point.x !== motion.physicalRest.point.x
+      || motion.from.point.y !== motion.physicalRest.point.y) return;
+    return { name: g.name, hole: g.currentHole + 1, obstacle: flight.obstacle };
+  }
+}

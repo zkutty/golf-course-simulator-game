@@ -15,10 +15,10 @@ const player: SelectedGolferDetail = {
   }],
 };
 
-function render(selected: SelectedGolferDetail) {
+function render(selected: SelectedGolferDetail, review?: { hole: number; same: boolean }) {
   return renderToStaticMarkup(
     <I18nContext.Provider value={{ locale: "en", setLocale() {}, t: (key, params) => translate("en", key, params) }}>
-      <GolferInspector selected={selected} following onFollowQueue={() => {}} onClose={() => {}} />
+      <GolferInspector selected={selected} review={review} onReviewObstacle={() => {}} following onFollowQueue={() => {}} onClose={() => {}} />
     </I18nContext.Provider>,
   );
 }
@@ -58,4 +58,18 @@ it("shows the actual snack purchase instead of an earlier missed drink after lea
   expect(receipt).toContain("9:01 AM · Paid $9 at the Snack Bar.");
   expect(render({ ...player, snackPurchase: { amount: 8.75, atMinute: 180.85 } })).toContain("Paid $8.75");
   expect(receipt).not.toContain("No attendant was on duty");
+});
+
+it("distinguishes a review at close from paying now without displacing the return link", () => {
+  const selected = {
+    ...player, stoppedShot: { name: "Alex J.", hole: 18, obstacle: { x: 115, y: 2, type: "rock" as const } },
+    queueLink: { kind: "return" as const, id: 39, name: "Sam K.", waiting: true },
+  };
+  const offer = render(selected);
+  expect(offer).toContain("Back to Sam K.");
+  expect(offer).toContain("Alex J. hit the rock on hole 18. The ball stayed put.");
+  expect(offer).toContain("Review rock at close");
+  expect(render(selected, { same: true, hole: 18 })).toContain("Review set for close · Cancel");
+  expect(render(selected, { same: false, hole: 8 })).toContain("Replace hole 8 review");
+  expect(render(player)).not.toContain("stopped-shot");
 });

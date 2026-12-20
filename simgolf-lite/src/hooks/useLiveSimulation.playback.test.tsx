@@ -310,3 +310,31 @@ it.each(["selected", "visiting", "unrelated"] as const)("only reports a queue cr
   }
   clearRetentionEventsForTests();
 });
+
+it("carries a cancellable ground reminder across a save and settlement without spending or changing play", () => {
+  const state = createLiveState(course, DEFAULT_WORLD, 0);
+  state.dayMinute = LIVE.day.closeMinute - .05;
+  state.arrivals = [];
+  const start = snapshotLiveSimulation({ state, pendingCash: 0, selectedGolferId: null, speed: "paused" });
+  const { clock } = mount(start);
+  const reminder = { x: 115, y: 2, type: "rock" as const, hole: 18, due: false };
+  const before = clock.getSnapshot()!;
+  clock.setGroundReview(reminder);
+  const saved = clock.getSnapshot()!;
+  expect(saved).toEqual({ ...before, state: { ...before.state, groundReview: reminder } });
+  const restored = mount(JSON.parse(JSON.stringify(saved)));
+  for (const run of [restored.clock, clock]) {
+    if (run === clock) run.setGroundReview();
+    expect(run.startDayAdvance("finish-day")).toBe(true);
+    run.advanceTime(16);
+  }
+  const next = clock.getSnapshot()!;
+  expect(next.state.groundReview).toBeUndefined();
+  expect(restored.clock.getSnapshot()).toEqual({ ...next, state: { ...next.state, groundReview: { ...reminder, due: true } } });
+  restored.clock.setGroundReview();
+  expect(restored.clock.getSnapshot()).toEqual(next);
+  for (const bad of [{ hole: 0 }, { x: -.5 }, { type: "building" }, { due: "false" }]) {
+    const edited = { ...saved, state: { ...saved.state, groundReview: { ...reminder, ...bad } } };
+    expect(restoreLiveSimulation(edited)!.state.groundReview).toBeUndefined();
+  }
+});

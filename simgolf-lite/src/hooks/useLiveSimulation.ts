@@ -1,4 +1,4 @@
-import { queueLink, type QueueLink } from "../game/live/queueWatch";
+import { queueLink, stoppedShot, type QueueLink } from "../game/live/queueWatch";
 import { publicBookings } from "../game/live/publicBookings";
 import { EditPlanner } from "../game/live/editPlanner";
 import { ArrivalPlanner } from "../game/live/arrivalPlanner";
@@ -78,6 +78,7 @@ export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> 
 export interface SelectedGolferDetail {
   waitingForGroup?: boolean;
   queueLink?: QueueLink;
+  stoppedShot?: ReturnType<typeof stoppedShot>;
   arrival?: GolferRenderData["arrival"];
   snackPurchase?: ReturnType<typeof latestSnackPurchase>;
   refreshment?: import("../game/live/courseEncounters").Refreshment;
@@ -129,6 +130,7 @@ export interface LiveStatus {
   receipts?: LiveState["receipts"];
   invitation?: ReturnType<typeof invitationStatus>;
   refreshments?: LiveState["refreshments"];
+  groundReview?: LiveState["groundReview"];
   receiptWeek?: number;
   bookings?: ReturnType<typeof publicBookings>;
   greenFeesToday: number;
@@ -229,13 +231,16 @@ function buildSelected(
   if (live == null || id == null) return null;
   const g = live.golfers.find((x) => x.id === id);
   if (!g) return null;
+  const link = queueLink(live, id, returnId);
+  const watched = link?.kind === "ahead" ? live.golfers.find(x => x.id === link.id) : g;
   return {
     id: g.id,
     personId: g.personId,
     name: g.name,
     archetype: g.archetype,
     color: g.color,
-    queueLink: queueLink(live, id, returnId),
+    queueLink: link,
+    stoppedShot: watched && stoppedShot(watched),
     waitingForGroup: live.groups?.some(group => group.id === g.groupId && group.blocked),
     currentHole: g.currentHole,
     strokes: g.strokes,
@@ -323,6 +328,7 @@ function receiptStatus(live: LiveState, week: number) {
     completedToday: Object.values(live.perCourse ?? {}).reduce((sum, stats) => sum + stats.roundsFinished, 0),
     receipts: live.receipts,
     refreshments: live.refreshments,
+    groundReview: live.groundReview,
     receiptWeek: week,
   };
 }
@@ -640,6 +646,13 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     setStatus((s) => ({ ...s, selected: buildSelected(liveRef.current, id, golfersRef.current, returnId) }));
   }, []);
 
+  const setGroundReview = useCallback((groundReview?: LiveState["groundReview"]) => {
+    const live = liveRef.current;
+    if (!live) return;
+    live.groundReview = groundReview;
+    setStatus(s => ({ ...s, groundReview }));
+  }, []);
+
   const followQueue = useCallback((expected: QueueLink) => {
     const live = liveRef.current, id = selectedIdRef.current;
     if (!live || id == null) return false;
@@ -714,6 +727,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     if (closesWeek) weekLedgerRef.current = createWeekLedger(preparedNext.world.week);
     const next = createLiveState(nextCourse, preparedNext.world, nextDayIndex, operationPolicyRef.current);
     next.receipts = live.receipts;
+    if (live.groundReview) next.groundReview = { ...live.groundReview, due: true };
     liveRef.current = next;
     publishRenderPopulation(next, []);
     if (live.localPractice) setPractice(null);
@@ -1224,6 +1238,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     liveActive,
     selectGolfer,
     followQueue,
+    setGroundReview,
     selectedId,
     getSnapshot,
     captureShotEvidenceInputs,

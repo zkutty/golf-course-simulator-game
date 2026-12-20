@@ -239,6 +239,7 @@ import { usePwa } from "./hooks/usePwa";
 
 import { newGamePrices, parcelPrice } from "./game/balance/clubPricing";
 import { isOwnedTile } from "./game/estate/estate";
+import type { FlightObstacle } from "./game/rules/obstacleCollision";
 import { isWaterHazard } from "./game/models/terrainRules";
 import {
   concessionMinReputation,
@@ -497,6 +498,14 @@ function createSessionSetters(
   };
 }
 
+function sameObstacle(a: FlightObstacle, b: FlightObstacle) {
+  return a.x === b.x && a.y === b.y && a.type === b.type;
+}
+
+function canReviewObstacle(course: Course, site: FlightObstacle) {
+  return isOwnedTile(course, site.x, site.y) && course.obstacles.some(o => sameObstacle(site, o));
+}
+
 export default function App() {
   const { t } = useI18n();
   const [flow, flowDispatch] = useReducer(reduceScreenFlow, INITIAL_SCREEN_FLOW);
@@ -689,7 +698,7 @@ export default function App() {
   const [sculptRadius, setSculptRadius] = useState<SculptRadius>(1);
   const [fineGreenBrush, setFineGreenBrush] = useState<FineGreenBrush>("raise");
   const [fineGreenRadius, setFineGreenRadius] = useState<FineGreenRadius>(1);
-  const [groundSelection, setGroundSelection] = useState<GroundSelection | null>(null);
+  const [groundSelection, setGroundSelection] = useState<(GroundSelection & { resumeSpeed?: SpeedName }) | null>(null);
   const [teeReview, setTeeReview] = useState<TeeGroundReview | null>(null);
   const [siteToReview, setSiteToReview] = useState<Point | null>(null);
   const [buildingType, setBuildingType] = useState<ConcessionType>("snack_bar");
@@ -6299,6 +6308,35 @@ export default function App() {
       || (firstWatch === "waiting" && !live.status.firstPublicTee)) exitWatch();
   }, [exitWatch, firstGolfer, firstWatch, live.selectedId, live.status.firstPublicTee, selectLiveGolfer]);
 
+  const stopped = live.status.selected?.stoppedShot;
+  const review = live.status.groundReview;
+  const { setGroundReview, speed: reviewSpeed, advancing: reviewingAdvance } = live;
+  const { roundsToday, tournament: reviewTournament } = live.status;
+  const sameReview = !!(review && stopped && sameObstacle(review, stopped.obstacle));
+  const reviewImpact = stopped && world.experienceProfile === "relaxed" && !playerRoundLocksEditing
+    && !activeTutorial && !live.status.tournament && !live.localPlay?.playing && !review?.due
+    && canReviewObstacle(course, stopped.obstacle)
+    ? () => {
+      setGroundReview(sameReview ? undefined : { ...stopped.obstacle, hole: stopped.hole, due: false });
+      markDirty();
+    } : undefined;
+
+  // A live geometry edit restarts unfinished holes. Offer the normal quote
+  // between days, after any weekly report, with no automatic charge.
+  useEffect(() => {
+    if (!review?.due || screen !== "game" || groundSelection || pendingWeekReport || flow.modal || flow.paused
+      || reviewingAdvance || playerRoundLocksEditing || activeTutorial || world.isBankrupt) return;
+    if (world.experienceProfile !== "relaxed" || !canReviewObstacle(course, review)) {
+      setGroundReview();
+      return;
+    }
+    if (roundsToday || reviewTournament) return;
+    setGroundSelection({ phase: "review", point: { x: review.x, y: review.y }, resumeSpeed: reviewSpeed });
+    setLiveSpeed("paused");
+  }, [review, screen, groundSelection, pendingWeekReport, flow.modal, flow.paused, reviewingAdvance, playerRoundLocksEditing,
+    roundsToday, reviewTournament, setGroundReview, setLiveSpeed, reviewSpeed,
+    activeTutorial, world.isBankrupt, world.experienceProfile, course]);
+
   const offerFirstWatch = world.experienceProfile === "relaxed" && firstWatch === "offer"
     && live.status.firstPublicTee && !live.status.selected && !activeTutorial && !watchGroup
     && !flow.paused && !flow.modal && !photoMode && !playerRoundLocksEditing && !live.advancing
@@ -7158,8 +7196,20 @@ export default function App() {
               </DeferredSurface>
               )}
             {groundSelection?.phase === "review" && <GroundObjectDialog course={course} point={groundSelection.point}
+              review={groundSelection.resumeSpeed ? review : undefined}
               cash={world.cash} costMult={costMult} protectedTrees={world.constraints?.protectedTrees}
               onAction={dispatch} select={(selection) => {
+                if (groundSelection.resumeSpeed) {
+                  setGroundReview();
+                  markDirty();
+                  if (selection?.phase === "move") {
+                    exitWatch();
+                    selectWorkspace("design");
+                    setEditorMode("OBSTACLE");
+                    setMinimapJump(current => ({ center: selection.from, nonce: (current?.nonce ?? 0) + 1 }));
+                  }
+                  live.setSpeed(groundSelection.resumeSpeed);
+                }
                 setGroundSelection(selection);
                 setPaintFeedback(selection?.phase === "move" ? t("grounds.choose") : null);
               }} />}
@@ -7448,6 +7498,8 @@ export default function App() {
               style={{ position: "absolute", left: 14, top: 58, zIndex: 45, padding: "9px 12px", borderRadius: 10, background: "rgba(24, 33, 26, 0.92)", color: "#f5f5f0", boxShadow: "0 6px 22px rgba(0,0,0,0.35)", fontFamily: "Nunito, system-ui, sans-serif", fontSize: 12, fontWeight: 700 }}
             >{t("loading.golferInspector")}</div>}><GolferInspector
               selected={live.status.selected}
+              review={review && { same: sameReview, hole: review.hole }}
+              onReviewObstacle={reviewImpact}
               onFollowQueue={link => { if (live.followQueue(link)) setFollowSelected(true); }}
               setupDifficulty={inspectorSetupDifficulty}
               following={followSelected}

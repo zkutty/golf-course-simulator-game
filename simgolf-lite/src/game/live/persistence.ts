@@ -443,6 +443,11 @@ export function restoreLiveSimulation(input: unknown): RestoredLiveSimulation | 
   }
 
   const serializable = cloneSerializableState(state as unknown as Omit<LiveState, "walkCache">);
+  const review = serializable.groundReview;
+  if (review !== undefined && (!isRecord(review) || typeof review.due !== "boolean"
+    || !Number.isSafeInteger(review.hole) || review.hole < 1 || review.hole > 36
+    || !Number.isSafeInteger(review.x) || review.x < 0 || !Number.isSafeInteger(review.y) || review.y < 0
+    || !["tree", "rock", "bush"].includes(review.type))) delete serializable.groundReview;
   if (serializable.localPractice) {
     const restored = normalizeLocalPractice(serializable.localPractice, shotOutcome);
     if (restored) serializable.localPractice = restored;
