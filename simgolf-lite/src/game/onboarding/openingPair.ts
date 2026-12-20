@@ -11,6 +11,8 @@ export interface OpeningStation {
   aim?: Point;
   ball?: Point;
   marked?: boolean;
+  /** Consecutive putts played while this one coin stays on the green. */
+  markedFor?: { lie: Point; aim: Point }[];
   finished: boolean;
   /** The first finisher steps clear of every remaining address just once. */
   remaining?: { lie: Point; aim: Point }[];
@@ -78,6 +80,18 @@ export function pairPlay(evidence: InvitedPreviewEvidence, receipts: OpeningShot
     }));
     if (active === -1) break;
     order.push(queues[active][cursors[active]++]);
+  }
+  // Annotate only uninterrupted marks. A seek into the second putt must
+  // recover the same presentation as watching the first one through.
+  for (let start = 0; start < stations.length; start++) {
+    const seat = stations[start].findIndex(p => p.marked);
+    if (seat < 0 || !stations[start + 1]?.[seat].marked) continue;
+    let end = start + 2;
+    while (stations[end]?.[seat].marked) end++;
+    const turns = stations.slice(start, end);
+    const putts = turns.flatMap(turn => turn.flatMap(p => p.aim ? [{ lie: p.lie, aim: p.aim }] : []));
+    for (const turn of turns) turn[seat].markedFor = putts;
+    start = end - 1;
   }
   const firstOut = stations.findIndex(stage => stage.some(p => p.finished));
   if (firstOut >= 0) {

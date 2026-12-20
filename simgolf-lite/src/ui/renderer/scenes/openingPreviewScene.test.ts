@@ -359,6 +359,56 @@ describe("Opening preview endpoint markers", () => {
     host.dispose();
   });
 
+  it.each([0, 90, 180, 270] as const)("holds one mark through two putts on a direct seek at %i°", rotation => {
+    const layer = new PIXI.Container();
+    const host = new SceneSystemHost([createOpeningPreviewSceneSystem(layer)]);
+    const pin = { x: 8, y: 4 }, first = { x: 8.51, y: 4.136 }, short = { x: 8.011, y: 4.047 };
+    const leave = { x: 8.012, y: 4.017 };
+    const surfaceHeightAt = (x: number) => .4 * (x - pin.x - .5);
+    const markedFor = [{ lie: first, aim: short }, { lie: short, aim: pin }];
+    const waiting = { golferId: "b", lie: leave, ball: leave, marked: true, markedFor, finished: false };
+    const address = (i: number) => ({ ...markedFor[i], golferId: "a", ball: markedFor[i].lie, finished: false });
+    const view = (i: number, progress = 0, transferProgress = 0) => {
+      const { lie: from, aim: rest } = markedFor[i];
+      return { rotation, surfaceHeightAt, reducedMotion: false, openingMarker: {
+        previewId: "repeated", golferId: "a", golferName: "Jordan", shotId: "putt" + i, index: 5 + i, total: 8,
+        shot: { shotNumber: i + 3, intent: "approach" as const, club: "Putter", from, landing: from, rest,
+          lieAfter: i ? "cup" : "green", penaltyStrokes: 0 },
+        progress, transferProgress, golfer: from, ball: from, landing: from, rest, complete: false,
+        partner: { golferId: "b", position: leave, ball: leave },
+        pair: { pin, start: [address(i), waiting], end: i
+          ? [{ golferId: "a", lie: pin, finished: true }, { ...waiting, marked: false, markedFor: undefined, aim: pin }]
+          : [address(1), waiting] },
+      } };
+    };
+    host.sync(snapshot(1, view(1)));
+    const graphic = layer.children[0] as PIXI.Graphics;
+    const ellipse = vi.spyOn(graphic, "ellipse");
+    const coin = (revision: number, frame: ReturnType<typeof view>) => {
+      ellipse.mockClear();
+      host.sync(snapshot(revision, frame));
+      return ellipse.mock.calls.filter(([, , w, h]) => w === 2.5 && h === 1.2).map(([x, y]) => ({ x, y }));
+    };
+    const mark = coin(2, view(1));
+    expect(mark).toHaveLength(1);
+    if (rotation === 0) {
+      const cup = tileCenterIso(pin.x, pin.y, 0, rotation);
+      expect(Math.abs(mark[0].x - (cup.x - 7.91))).toBeGreaterThan(9);
+    }
+    expect(coin(3, view(0))).toEqual(mark);
+    expect(coin(4, view(0, 1, .95))).toEqual(mark);
+    expect(coin(5, view(1, .6))).toEqual(mark);
+    expect(coin(6, view(1, 1, 1))).toEqual([]);
+    for (const { lie, aim } of markedFor) {
+      for (let i = 0; i <= 20; i++) {
+        const x = lie.x + (aim.x - lie.x) * i / 20;
+        const p = tileCenterIso(x, lie.y + (aim.y - lie.y) * i / 20, surfaceHeightAt(x + .5), rotation);
+        expect(Math.hypot(p.x - mark[0].x, p.y - 4 - mark[0].y)).toBeGreaterThan(6);
+      }
+    }
+    host.dispose();
+  });
+
   it("keeps the penalty ball at touchdown across rotations, elevations, and quality tiers", () => {
     const shot = { id: "shot-relief", shotNumber: 2, intent: "recovery" as const, club: "6i", from: { x: 1, y: 1 }, landing: { x: 5, y: 4 }, rest: { x: 12, y: 12 }, lieAfter: "penalty-relief", penaltyStrokes: 1 };
     for (const rotation of [0, 90, 180, 270] as const) {

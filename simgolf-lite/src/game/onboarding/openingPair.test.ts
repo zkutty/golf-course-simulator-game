@@ -327,6 +327,20 @@ describe("independent invited pair", () => {
     expect(b.shot.from).toEqual({ x: 17, y: 6.04 });
   });
 
+  it("shares the protected putts only while the same ball remains marked", () => {
+    const first = { x: 18.51, y: 6.136 }, short = { x: 18.011, y: 6.047 };
+    const leave = { x: 18.012, y: 6.017 };
+    const evidence = { ...visit, group: [golfer("A", [first], [short, pin]), golfer("B", [leave], [pin])] };
+    const original = structuredClone(evidence);
+    const shots = openingShots(evidence);
+    const [mark, putt, tap, replace] = shots.slice(-4);
+    expect([mark, putt, tap, replace].map(s => s.golferId)).toEqual(["B", "A", "A", "B"]);
+    expect(mark.pair!.end[1].markedFor).toEqual([{ lie: first, aim: short }, { lie: short, aim: pin }]);
+    expect(putt.pair!.start[1].markedFor).toBe(tap.pair!.start[1].markedFor);
+    expect(replace.pair!.start[1].markedFor).toBeUndefined();
+    expect(evidence).toEqual(original);
+  });
+
   it("plants both shoes, reaches the cup and lifts the ball only after a physical sink", () => {
     const shots = openingShots(visit);
     for (const [i, turn] of shots.entries()) {

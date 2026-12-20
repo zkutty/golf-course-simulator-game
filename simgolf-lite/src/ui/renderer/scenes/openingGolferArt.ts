@@ -39,6 +39,22 @@ function rimCoin(pin: Point, ball: Point | undefined, feet: Point | undefined, f
   return { x, y };
 }
 
+// One coin for the full exchange. Prefer the earliest stance's spot
+// that clears every address and the segment of each projected roll.
+function sharedCoin(pin: Point, turns: { ball: Point; aim: Point; feet: Point }[], first: boolean) {
+  const spots = turns.map(({ ball, feet }) => rimCoin(pin, ball, feet, first));
+  // On a slope the near rim and both preferred spots can be blocked.
+  // Check both far corners before falling back to a stationary side.
+  spots.push({ x: pin.x - 9.5, y: pin.y - 6 }, { x: pin.x + 9.5, y: pin.y - 6 });
+  return spots.find(spot => turns.every(({ ball, aim, feet }) => {
+    if (Math.abs(feet.x - spot.x) < 9 && feet.y > spot.y - 3 && feet.y < spot.y + 34) return false;
+    const dx = aim.x - ball.x, dy = aim.y - ball.y;
+    const x = spot.x - ball.x, y = spot.y - ball.y + 4;
+    const t = Math.max(0, Math.min(1, (x * dx + y * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(x - dx * t, y - dy * t) > 6.5;
+  })) ?? spots[0];
+}
+
 function drawCoin(g: Graphics, ground: OpeningGround, marker: NonNullable<RenderSnapshot["openingMarker"]>,
   waiting: boolean, routes: ReturnType<typeof openingPairRoutes> | undefined) {
   const lie = waiting ? marker.partner?.ball : marker.shot.rest;
@@ -58,7 +74,12 @@ function drawCoin(g: Graphics, ground: OpeningGround, marker: NonNullable<Render
     const ball = putter && project(putter.lie);
     const route = putter && routes?.get(putter.golferId);
     const feet = route && project(alreadyMarked ? route.from : route.to);
-    ({ x, y } = rimCoin(pin, ball, feet, putter === stations[0]));
+    const owner = waiting ? marker.partner?.golferId : marker.golferId;
+    const run = owner && routes?.get(owner)?.markedFor;
+    const first = putter === stations[0];
+    ({ x, y } = run && run.length > 1
+      ? sharedCoin(pin, run.map(turn => ({ ball: project(turn.lie), aim: project(turn.aim), feet: project(turn.feet) })), first)
+      : rimCoin(pin, ball, feet, first));
   }
   g.ellipse(x, y, 2.5, 1.2).fill(0xffd36b).stroke({ color: 0x493c22, width: .9 });
 }

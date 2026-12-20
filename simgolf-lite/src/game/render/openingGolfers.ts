@@ -338,6 +338,7 @@ interface GroundStop extends WalkPause {
 }
 
 export interface OpeningTransfer {
+  markedFor?: { lie: Point; aim: Point; feet: Point }[];
   passing?: WalkPause;
   plannedSpan?: number;
   stop?: GroundStop;
@@ -557,6 +558,9 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
       }
     }
     transfers.set(player.golferId, {
+      // Resolve the other addresses once per route, never per animation frame.
+      markedFor: (before.marked ? before : player).markedFor?.map(({ lie, aim }) =>
+        ({ lie, aim, feet: pairAddress(lie, aim, pair.pin, ground) })),
       stop: action, companion, startFacing: marker.index < 0 && from[1 - i] ? bearing(from[i], from[1 - i]) : undefined,
       from: from[i], to: to[i], route,
       start: first ? .2 : marker.index === 0 ? .56 : .36,
