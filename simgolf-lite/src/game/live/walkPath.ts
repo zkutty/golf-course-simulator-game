@@ -72,37 +72,28 @@ export function findWalkPathCells(
   const W = course.width;
   const startK = sy * W + sx;
   const goalK = ty * W + tx;
-  const prev = new Map<number, number>();
-  const seen = new Set<number>([startK]);
-  let queue = [startK];
-  let expansions = 0;
-  let found = false;
-
-  while (queue.length && expansions < maxExpansions) {
-    const next: number[] = [];
-    for (const cur of queue) {
-      if (++expansions > maxExpansions) break;
-      if (cur === goalK) { found = true; break; }
-      const cx = cur % W;
-      const cy = (cur - cx) / W;
-      for (const [dx, dy] of DIRS) {
-        const nx = cx + dx;
-        const ny = cy + dy;
-        if (!open(nx, ny)) continue;
-        // Prevent squeezing diagonally through a water pinch.
-        if (dx !== 0 && dy !== 0 && (!open(cx + dx, cy) || !open(cx, cy + dy))) continue;
-        const nk = ny * W + nx;
-        if (seen.has(nk)) continue;
-        seen.add(nk);
-        prev.set(nk, cur);
-        next.push(nk);
-      }
+  // FIFO discovery fixes each predecessor once. The predecessor map also
+  // records visited cells, and the goal can be returned as soon as it enters
+  // the queue (including on the final permitted expansion).
+  const prev = new Map<number, number>([[startK, startK]]);
+  const queue = [startK];
+  search: for (let head = 0; head < queue.length && head + 1 <= maxExpansions; head++) {
+    const cur = queue[head];
+    const cx = cur % W;
+    const cy = (cur - cx) / W;
+    for (const [dx, dy] of DIRS) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      const nk = ny * W + nx;
+      if (prev.has(nk) || !open(nx, ny)) continue;
+      // Prevent squeezing diagonally through a water pinch.
+      if (dx !== 0 && dy !== 0 && (!open(nx, cy) || !open(cx, ny))) continue;
+      prev.set(nk, cur);
+      if (nk === goalK) break search;
+      queue.push(nk);
     }
-    if (found) break;
-    queue = next;
   }
-
-  if (!found && !seen.has(goalK)) return null;
+  if (!prev.has(goalK)) return null;
 
   // Reconstruct tile path start -> goal.
   const cells: number[] = [];
@@ -116,25 +107,18 @@ export function findWalkPathCells(
   }
   cells.reverse();
 
-  // Simplify to direction-change corners (waypoints exclude the start point).
-  // Walking straight between consecutive corners follows the routed cells.
   return cells.map((c) => ({ x: c % W, y: (c - (c % W)) / W }));
 }
 
-function simplifyWalkCells(pts: Point[]): Point[] {
-  const simplified: Point[] = [];
-  let lastDir: { dx: number; dy: number } | null = null;
-  for (let i = 1; i < pts.length; i++) {
-    const d = dirOf(pts[i - 1], pts[i]);
-    if (lastDir && (d.dx !== lastDir.dx || d.dy !== lastDir.dy)) {
-      simplified.push(pts[i - 1]); // corner where direction changed
-    }
-    lastDir = d;
+/** Corners exclude the start. Keep them independent of the full route
+ * evidence retained for terrain validation and worker transfers. */
+export function simplifyWalkCells(cells: readonly Point[]): Point[] {
+  const corners: Point[] = [];
+  for (let i = 1; i < cells.length - 1; i++) {
+    const a = cells[i - 1], b = cells[i], c = cells[i + 1];
+    if (Math.sign(b.x - a.x) !== Math.sign(c.x - b.x)
+      || Math.sign(b.y - a.y) !== Math.sign(c.y - b.y)) corners.push({ ...b });
   }
-  simplified.push(pts[pts.length - 1]); // final target cell
-  return simplified;
-}
-
-function dirOf(a: Point, b: Point): { dx: number; dy: number } {
-  return { dx: Math.sign(b.x - a.x), dy: Math.sign(b.y - a.y) };
+  if (cells.length) corners.push({ ...cells[cells.length - 1] });
+  return corners;
 }

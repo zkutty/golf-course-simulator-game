@@ -1,5 +1,5 @@
 import type { Course, Point } from "../models/types";
-import { findWalkPath, findWalkPathCells, walkPathAuthority } from "../live/walkPath";
+import { simplifyWalkCells, findWalkPathCells, walkPathAuthority } from "../live/walkPath";
 import { buildContinuousPathPlan, continuousPathPlanKey, type ContinuousPathEdge, type ContinuousPathInput, type ContinuousPathNode, type ContinuousPathPlan } from "./continuousPathPlan";
 
 const EPS = 1e-8;
@@ -611,9 +611,10 @@ export function createPathWalkingRouter(course: Course, cache: Map<string, Point
     const key = `${Math.round(from.x)},${Math.round(from.y)}>${Math.round(to.x)},${Math.round(to.y)}`;
     let original = cache.get(key);
     if (original === undefined) {
-      original = findWalkPath(course, from, to);
+      const cells = findWalkPathCells(course, from, to);
+      original = cells && simplifyWalkCells(cells);
       cache.set(key, original);
-      if (original) walkingPresentations.set(original, { tiles: course.tiles, revision, cells: findWalkPathCells(course, from, to) });
+      if (original) walkingPresentations.set(original, { tiles: course.tiles, revision, cells });
     }
     if (!original) return null;
     const evidence = walkingPresentations.get(original), endpoint = original.at(-1);

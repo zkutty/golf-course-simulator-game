@@ -169,7 +169,13 @@ function segmentDistance(point: Point, from: Point, to: Point): number {
 // The distance and collision scans must advance by the same span as each box.
 const FLIGHT_BLOCK = 16;
 
-function flightSampleBounds(samples: readonly FlightPathSample[]): number[][] {
+interface FlightBounds {
+  blocks: number[][];
+  groups: number[][];
+}
+const FLIGHT_GROUP_BLOCKS = 16;
+
+function flightSampleBounds(samples: readonly FlightPathSample[]): FlightBounds {
   const bounds: number[][] = [];
   for (let start = 0; start < samples.length; start += FLIGHT_BLOCK) {
     const box = [Infinity, Infinity, -Infinity, -Infinity];
@@ -178,13 +184,26 @@ function flightSampleBounds(samples: readonly FlightPathSample[]): number[][] {
       box[0] = Math.min(box[0]!, x); box[1] = Math.min(box[1]!, y);
       box[2] = Math.max(box[2]!, x); box[3] = Math.max(box[3]!, y);
     }
-    box.push(Number.EPSILON * 16 * Math.max(1, ...box.map(Math.abs)));
+    box.push(Number.EPSILON * 16 * Math.max(1, Math.abs(box[0]!), Math.abs(box[1]!), Math.abs(box[2]!), Math.abs(box[3]!)));
     bounds.push(box);
   }
-  return bounds;
+  // Coarse boxes contain complete sample blocks. Their margin is at least
+  // every contained block's margin, so skipping one preserves nearest ties.
+  const groups: number[][] = [];
+  for (let start = 0; start < bounds.length; start += FLIGHT_GROUP_BLOCKS) {
+    const group = [Infinity, Infinity, -Infinity, -Infinity, 0];
+    for (let index = start; index < Math.min(start + FLIGHT_GROUP_BLOCKS, bounds.length); index++) {
+      const box = bounds[index]!;
+      group[0] = Math.min(group[0]!, box[0]!); group[1] = Math.min(group[1]!, box[1]!);
+      group[2] = Math.max(group[2]!, box[2]!); group[3] = Math.max(group[3]!, box[3]!);
+      group[4] = Math.max(group[4]!, box[4]!);
+    }
+    groups.push(group);
+  }
+  return { blocks: bounds, groups };
 }
 
-function nearestSample(samples: readonly FlightPathSample[], obstacle: FlightObstacle, curved: boolean, bounds?: readonly number[][]): { sample: FlightPathSample; distance: number } {
+function nearestSample(samples: readonly FlightPathSample[], obstacle: FlightObstacle, curved: boolean, bounds?: FlightBounds): { sample: FlightPathSample; distance: number } {
   const lastIndex = Math.max(0, samples.length - 1);
   const first = samples[0]!;
   const last = samples[lastIndex]!;
@@ -203,23 +222,37 @@ function nearestSample(samples: readonly FlightPathSample[], obstacle: FlightObs
   const margin = Number.EPSILON * 16 * Math.max(1, Math.abs(obstacle.x), Math.abs(obstacle.y));
   let closest = first;
   let closestDistance = Infinity;
-  for (let index = start; index <= end; index += 1) {
-    if (bounds && index % FLIGHT_BLOCK === 0) {
-      const box = bounds[index / FLIGHT_BLOCK]!;
+  let index = start;
+  while (index <= end) {
+    let blockEnd = end + 1;
+    if (bounds) {
+      const blockIndex = index / FLIGHT_BLOCK;
+      if (blockIndex % FLIGHT_GROUP_BLOCKS === 0) {
+        const group = bounds.groups[blockIndex / FLIGHT_GROUP_BLOCKS]!;
+        const gx = Math.max(group[0]! - obstacle.x, 0, obstacle.x - group[2]!);
+        const gy = Math.max(group[1]! - obstacle.y, 0, obstacle.y - group[3]!);
+        const limit = Math.min(seedDistance, closestDistance) + Math.max(margin, group[4]!);
+        if (gx * gx + gy * gy > limit * limit) { index += FLIGHT_BLOCK * FLIGHT_GROUP_BLOCKS; continue; }
+      }
+      const box = bounds.blocks[blockIndex]!;
       const dx = Math.max(box[0]! - obstacle.x, 0, obstacle.x - box[2]!);
       const dy = Math.max(box[1]! - obstacle.y, 0, obstacle.y - box[3]!);
       const limit = Math.min(seedDistance, closestDistance) + Math.max(margin, box[4]!);
-      if (dx * dx + dy * dy > limit * limit) { index += FLIGHT_BLOCK - 1; continue; }
+      blockEnd = Math.min(index + FLIGHT_BLOCK, end + 1);
+      if (dx * dx + dy * dy > limit * limit) { index = blockEnd; continue; }
     }
-    const sample = samples[index]!;
-    const sx = sample.point.x - obstacle.x, sy = sample.point.y - obstacle.y;
-    // Reject only clear losers. Keep hypot and first-in-order tie breaking
-    // for the winner and near-equal distances in saved clearance records.
-    if (sx * sx + sy * sy > closestDistance * closestDistance * (1 + 16 * Number.EPSILON)) continue;
-    const distance = Math.hypot(sx, sy);
-    if (distance < closestDistance) {
-      closest = sample;
-      closestDistance = distance;
+    // Visit surviving samples in their original order, including near ties.
+    for (; index < blockEnd; index++) {
+      const sample = samples[index]!;
+      const sx = sample.point.x - obstacle.x, sy = sample.point.y - obstacle.y;
+      // Reject only clear losers. Keep hypot and first-in-order tie breaking
+      // for the winner and near-equal distances in saved clearance records.
+      if (sx * sx + sy * sy > closestDistance * closestDistance * (1 + 16 * Number.EPSILON)) continue;
+      const distance = Math.hypot(sx, sy);
+      if (distance < closestDistance) {
+        closest = sample;
+        closestDistance = distance;
+      }
     }
   }
   return { sample: closest, distance: closestDistance };
@@ -324,10 +357,16 @@ export function flightPeakProgress(geometry: AuthoritativeFlightGeometryV1): num
 
 /** The sole airborne geometry function, shared by collision and retained playback. */
 export function sampleAuthoritativeFlightGeometry(geometry: AuthoritativeFlightGeometryV1, progress: number): Omit<FlightPathSample, "terrainHeightYards"> {
-  const t = Math.max(0, Math.min(1, typeof progress !== "number" || Number.isNaN(progress) ? 0 : progress));
   const dx = geometry.to.x - geometry.from.x;
   const dy = geometry.to.y - geometry.from.y;
-  const distance = Math.hypot(dx, dy);
+  return sampleFlightGeometry(geometry, progress, dx, dy, Math.hypot(dx, dy));
+}
+
+// The chord is fixed for the entire flight. Bulk sampling shares these values
+// without changing the arithmetic used by standalone geometry sampling.
+function sampleFlightGeometry(geometry: AuthoritativeFlightGeometryV1, progress: number,
+  dx: number, dy: number, distance: number): Omit<FlightPathSample, "terrainHeightYards"> {
+  const t = Math.max(0, Math.min(1, typeof progress !== "number" || Number.isNaN(progress) ? 0 : progress));
   // Hermite segments meet at a level summit. Keeping both endpoint
   // tangents preserves initial clearance and the calibrated rebound speed.
   const peak = geometry.apexFraction;
@@ -371,6 +410,9 @@ function terrainAt(args: ObstacleCollisionInput, point: Point): { elevationYards
 export function sampleAuthoritativeFlightPath(args: ObstacleCollisionInput): readonly FlightPathSample[] {
   const distance = Math.hypot(args.to.x - args.from.x, args.to.y - args.from.y);
   const geometry = createAuthoritativeFlightGeometry(args);
+  const dx = geometry.to.x - geometry.from.x;
+  const dy = geometry.to.y - geometry.from.y;
+  const chordDistance = Math.hypot(dx, dy);
   if ((args.flight.curve || args.retainGeometry) && !isValidAuthoritativeFlightGeometryV1(geometry)) {
     throw new RangeError("Authoritative flight exceeds retained geometry bounds");
   }
@@ -380,7 +422,7 @@ export function sampleAuthoritativeFlightPath(args: ObstacleCollisionInput): rea
   const count = Math.max(1, Math.ceil(travelBound / FLIGHT_SAMPLE_STEP_TILES));
   const samples: FlightPathSample[] = [];
   for (let index = 0; index <= count; index += 1) {
-    const sample = sampleAuthoritativeFlightGeometry(geometry, index / count);
+    const sample = sampleFlightGeometry(geometry, index / count, dx, dy, chordDistance);
     const terrain = args.terrainHeightAtYards?.(sample.point) ?? terrainAt(args, sample.point).elevationYards;
     samples.push({
       ...sample,
@@ -403,7 +445,7 @@ function obstacleEvidence(args: {
   samples: readonly FlightPathSample[];
   input: ObstacleCollisionInput;
   distanceAt?: (index: number) => number;
-  bounds?: readonly number[][];
+  bounds?: FlightBounds;
 }): { evidence: ShotClearanceEvidence; collision: CandidateCollision | null } {
   const volumes = VOLUMES[args.obstacle.type];
   const baseHeight = args.input.terrainHeightAtYards?.(args.obstacle) ?? terrainAt(args.input, args.obstacle).elevationYards;
@@ -439,7 +481,7 @@ function obstacleEvidence(args: {
     scan: for (let index = 0; index < args.samples.length; index++) {
       if (args.bounds && index % FLIGHT_BLOCK === 0) {
         // Every point in this block is outside all volumes when its box is.
-        const box = args.bounds[index / FLIGHT_BLOCK]!;
+        const box = args.bounds.blocks[index / FLIGHT_BLOCK]!;
         if (box[0]! - args.obstacle.x > maxRadius || args.obstacle.x - box[2]! > maxRadius
           || box[1]! - args.obstacle.y > maxRadius || args.obstacle.y - box[3]! > maxRadius) {
           if (departing.size) departing.clear();
