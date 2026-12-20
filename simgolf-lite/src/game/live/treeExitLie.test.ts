@@ -209,9 +209,10 @@ it("turns out after a clean drive only when the next club can hold the green mor
   expect(followUpIntent(setup(wide)).facts.at(-1)?.detail).not.toContain("tree-exit-lie");
 });
 
-function wetNinth(edge?: "rough" | "fairway") {
+function wetNinth(edge?: "rough" | "fairway", mownLanding?: { x: number; y: number }) {
   const { course, hole, snapshot: conditions } = fixture();
   hole.id = "hole-9";
+  if (mownLanding) course.tiles[mownLanding.y * course.width + mownLanding.x] = "fairway";
   if (edge) course.tiles[45 * course.width + 86] = edge;
   const personality = { skill: .5199092927388846, consistency: .5625099346973002, patience: .7429882862605155,
     spendPropensity: .5454916061600671, prefs: { difficulty: -.185332519793883, scenery: .5772439605323597,
@@ -222,23 +223,64 @@ function wetNinth(edge?: "rough" | "fairway") {
   return { course, hole, personality, capabilities, snapshot };
 }
 
-// Both alternatives clear the trees here. The first holds nine greens,
-// the runner-up ten. The direct line reaches its sixth hold on shot 18
-// and seventh on shot 21, ruling out each alternative in turn.
-it("resumes the direct comparison for a better second exit without replaying the prefix", () => {
-  const { course, hole, personality, capabilities, snapshot } = wetNinth();
-  const from = { x: 92.525006, y: 41.418001 };
+function afterCleanDrive(from: { x: number; y: number }, mownLanding?: { x: number; y: number }) {
+  const { course, hole, personality, capabilities, snapshot } = wetNinth(undefined, mownLanding);
   const previous = { from: hole.tee, rest: from, lieBefore: "tee", lieAfter: "rough", club: "5 Iron", penaltyStrokes: 0,
     sharedOutcome: { collision: { kind: "none" }, ruling: { penaltyKind: "none" } } } as LiveShotOutcome;
   const input = { course, hole: { ...hole, tee: from }, from, lie: "rough", personality, capabilities,
     shotNumber: 1, snapshot, obstacleRecoveryContext: false };
+  return { input, previous };
+}
+
+it.each([
+  { x: 92.664006, y: 42.047001 },
+  { x: 92.525006, y: 41.418001 },
+])("values a reachable wedge after a clear escape from $x, $y using one return per sample", from => {
+  const { input, previous } = afterCleanDrive(from);
+  const direct = followUpIntent(input);
+  const probe = vi.spyOn(physics, "resolveLivePlanningShot");
+  try {
+    const chosen = followUpIntent({ ...input, recentOutcomes: [previous] });
+    expect(chosen.facts.at(-1)?.detail).toContain("tree-exit-lie");
+    expect(chosen.target).not.toEqual(direct.target);
+    const returns = probe.mock.calls.filter(([shot, mode]) => mode === "individual" && shot.shotNumber === 2);
+    expect(returns).toHaveLength(64);
+    const exit = returns.slice(0, 32).map(([shot]) => shot);
+    const estimates = exit.filter(shot => shot.intent.club === "Sand Wedge");
+    expect(estimates.length).toBeGreaterThan(16);
+    expect(estimates.every(shot => shot.intent.power <= 1)).toBe(true);
+    expect(new Set(returns.map(([shot]) => shot.seed)).size).toBe(32);
+  } finally {
+    probe.mockRestore();
+  }
+});
+
+it("replans from the actual escape lie instead of committing a forecast wedge", () => {
+  const { input, previous } = afterCleanDrive({ x: 92.664006, y: 42.047001 });
+  const intent = followUpIntent({ ...input, recentOutcomes: [previous] });
+  const play = (seed: number) => {
+    const exit = resolveLiveShot({ ...input, intent, holeId: input.hole.id!, shotNumber: 2, seed });
+    expect(exit.sharedOutcome?.collision.kind).toBe("none");
+    expect(exit.lieAfter).toBe("rough");
+    return followUpIntent({ ...input, from: exit.rest, lie: exit.lieAfter, shotNumber: 2,
+      hole: { ...input.hole, tee: exit.rest }, recentOutcomes: [previous, exit] });
+  };
+  expect(play(2057885228)).toMatchObject({ club: "Sand Wedge", flightProfile: "standard" });
+  expect(play(804630658).club).toBe("Pitching Wedge");
+  expect(play(3001947932).club).toBe("Chip");
+});
+
+// A mown landing changes the first line. Its nine holds lose when the
+// direct line gets six on 18. Ten holds lose to the seventh on 23.
+it("resumes the direct comparison for a better second exit without replaying the prefix", () => {
+  const { input, previous } = afterCleanDrive({ x: 92.450006, y: 41.458001 }, { x: 90, y: 45 });
   const direct = followUpIntent(input);
   const probe = vi.spyOn(physics, "resolveLivePlanningShot");
   try {
     const chosen = followUpIntent({ ...input, recentOutcomes: [previous] });
     expect(chosen).toEqual(direct);
     const returns = probe.mock.calls.filter(([shot, mode]) => mode === "individual" && shot.shotNumber === 2);
-    expect(returns).toHaveLength(32 + 32 + 21);
+    expect(returns).toHaveLength(32 + 32 + 23);
     expect(new Set(returns.map(([shot]) => shot.seed)).size).toBe(32);
     expect(new Set(returns.map(([shot]) => shot.from)).size).toBe(returns.length);
   } finally {

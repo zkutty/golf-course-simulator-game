@@ -93,17 +93,18 @@ type RouteObstacle = {
 };
 
 function routeObstacle(course: Course, from: Point, to: Point): RouteObstacle | null {
+  // The return forecast tests many short lines on the same wooded course.
+  // Give the 1.45-tile corridor room at its boundary, then project exactly.
+  const left = Math.min(from.x, to.x) - 2, right = Math.max(from.x, to.x) + 2;
+  const top = Math.min(from.y, to.y) - 2, bottom = Math.max(from.y, to.y) + 2;
   let best: RouteObstacle | null = null;
   for (const obstacle of course.obstacles) {
-    const projection = segmentDistance(obstacle, from, to);
-    if (projection.progress <= .015 || projection.progress >= .98 || projection.distance > 1.45) continue;
-    const candidate: RouteObstacle = { obstacle, ...projection };
-    if (!best
-      || candidate.progress < best.progress
-      || candidate.progress === best.progress && candidate.distance < best.distance
-      || candidate.progress === best.progress && candidate.distance === best.distance && candidate.obstacle.x < best.obstacle.x
-      || candidate.progress === best.progress && candidate.distance === best.distance && candidate.obstacle.x === best.obstacle.x && candidate.obstacle.y < best.obstacle.y) {
-      best = candidate;
+    if (obstacle.x < left || obstacle.x > right || obstacle.y < top || obstacle.y > bottom) continue;
+    const { distance, progress } = segmentDistance(obstacle, from, to);
+    if (progress <= .015 || progress >= .98 || distance > 1.45) continue;
+    if (!best || (progress - best.progress || distance - best.distance
+      || obstacle.x - best.obstacle.x || obstacle.y - best.obstacle.y) < 0) {
+      best = { obstacle, distance, progress };
     }
   }
   return best;
@@ -1937,7 +1938,11 @@ function refineTreeExitLie(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent
     const next = { ...args, from: shot.rest, hole: { ...args.hole, tee: shot.rest }, lie: shot.lieAfter,
       shotNumber: args.shotNumber + 1, recentOutcomes: [latest, shot],
       obstacleRecoveryContext: shot.sharedOutcome?.collision.kind === "obstacle" };
-    return sampleFollowUp(next, snapshot, ordinaryFollowUp(next), stableHash(`exit-return:${16 + i}`), "individual");
+    // A full running chip can end short even with a clear, reachable wedge.
+    // Estimate one legal flight here. The next turn still plans its own shot.
+    const plan = ordinaryFollowUp(next);
+    const estimate = refineLongGreenChip(next, plan, "forecast") ?? plan;
+    return sampleFollowUp(next, snapshot, estimate, stableHash(`exit-return:${16 + i}`), "individual");
   };
   // Once the ordinary line has enough holds to disqualify an exit, stop.
   // A stronger runner-up resumes the same spread, with the same seeds.
@@ -2821,7 +2826,7 @@ function bankEscape(ordinary: ShotIntent, args: FollowUpArgs): ShotIntent | null
 // The landing-only search cannot see carry loss, wind drift, or airborne
 // terrain contact. Check a bounded correction with actual discarded flights,
 // then require a separate spread to confirm fewer returns and a lower cost.
-function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent, physical = false): ShotIntent | null {
+function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent, mode: "plan" | "individual" | "forecast" = "plan"): ShotIntent | null {
   const { snapshot, from } = args;
   const pin = args.hole.green;
   if (!snapshot || !usesClubShotModel(snapshot.shotModel) || !pin
@@ -2834,6 +2839,21 @@ function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent, physical 
       || args.obstacleRecoveryContext || routeObstacle(args.course, from, pin)))) return null;
   if (yards > 40 && args.lie !== "deep_rough" && !snapshot.obstacles.some(obstacle => obstacle.type === "tree"
     && segmentDistance(obstacle, from, pin).distance <= 3)) return null;
+  const wedge = (club: string, target: Point, flightProfile: ShotFlightProfile): ShotIntent | null => {
+    const technique = flightProfile === "low" ? "punch" : "normal";
+    const selection = legalRecoverySelection({ ...args, snapshot, lie: args.lie as ShotLie, target, club,
+      route: "safe", technique, flightProfile, yardsPerTile: snapshot.yardsPerTile });
+    return selection && { ...ordinary, target, club, technique, flightProfile, power: selection.power,
+      style: technique === "punch" ? "punch" : "straight_run",
+      ...resetPreview };
+  };
+  if (mode === "forecast") {
+    if (args.lie !== "rough" || yards <= 40 || ordinary.flightProfile !== "low" || ordinary.power < 1.08
+      || routeObstacle(args.course, from, pin)) return null;
+    const carry = wedge("Sand Wedge", pinTileCenter(pin), "standard");
+    return carry && carry.power <= 1 ? carry : null;
+  }
+  const physical = mode === "individual";
   // A simplified hole-out near the edge may conceal an unplayable lie.
   let checkCup = false;
   // Fixed discarded samples are independent of golfer identity and future play.
@@ -2879,14 +2899,6 @@ function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent, physical 
       finalists.sort((left, right) => left.cost - right.cost);
       if (finalists.length > (heavyOrLong ? 4 : 1)) finalists.pop();
     }
-  };
-  const wedge = (club: string, target: Point, flightProfile: ShotFlightProfile): ShotIntent | null => {
-    const technique = flightProfile === "low" ? "punch" : "normal";
-    const selection = legalRecoverySelection({ ...args, snapshot, lie: args.lie as ShotLie, target, club,
-      route: "safe", technique, flightProfile, yardsPerTile: snapshot.yardsPerTile });
-    return selection && { ...ordinary, target, club, technique, flightProfile, power: selection.power,
-      style: technique === "punch" ? "punch" : "straight_run",
-      ...resetPreview };
   };
   // A full running chip can stop under the same trees. Check the landing
   // on each side of the pin before accepting another deep-rough recovery.
@@ -2984,7 +2996,7 @@ function refineLongGreenChip(args: FollowUpArgs, ordinary: ShotIntent, physical 
   const last = args.recentOutcomes?.at(-1);
   if (!physical && checkCup && yards > 40 && ordinary.power >= 1.08 && last?.club === "Chip"
     && clearStrike(last) && distance(last.rest, from) < .1 && !routeObstacle(args.course, from, pin)) {
-    return refineLongGreenChip(args, ordinary, true);
+    return refineLongGreenChip(args, ordinary, "individual");
   }
 
   // A low chip can have enough speed to clear the bank but too much
