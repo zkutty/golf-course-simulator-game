@@ -13,7 +13,14 @@ export type OpeningActors = readonly ReturnType<typeof openingGolferPose>[];
 
 // A marked lip-out can be less than a pixel from the pin. Prefer the
 // opposite side of the cup unless the planted putter would cover it.
-function rimCoin(pin: Point, ball?: Point, feet?: Point) {
+function rimCoin(pin: Point, ball: Point | undefined, feet: Point | undefined, first: boolean) {
+  // Both balls can finish right on the lip. Reserve the near rim for a
+  // tap-in so its new coin need not cover the previous side marker.
+  // Pair order is stable across the exchange, even on a replay or seek.
+  if (ball && feet && Math.hypot(ball.x - pin.x, 2 * (ball.y - pin.y)) < 5) {
+    const x = pin.x + (first ? -4 : 4);
+    if (Math.abs(feet.x - x) >= 9) return { x, y: pin.y + 6 };
+  }
   const side = ball && ball.x > pin.x ? -1 : 1;
   const usual = { x: pin.x + side * 9.5, y: pin.y };
   if (!feet || !ball || feet.y <= pin.y - 3 || feet.y >= pin.y + 34 || Math.abs(feet.x - usual.x) >= 9) return usual;
@@ -46,11 +53,12 @@ function drawCoin(g: Graphics, ground: OpeningGround, marker: NonNullable<Render
     // A partner can mark while the same striker takes another turn.
     // Use the stance for the putt this coin protects, even during the walk.
     const alreadyMarked = waiting && pair.start.some(player => player.golferId === marker.partner?.golferId && player.marked);
-    const putter = (alreadyMarked ? pair.start : pair.end).find(player => player.aim);
+    const stations = alreadyMarked ? pair.start : pair.end;
+    const putter = stations.find(player => player.aim);
     const ball = putter && project(putter.lie);
     const route = putter && routes?.get(putter.golferId);
     const feet = route && project(alreadyMarked ? route.from : route.to);
-    ({ x, y } = rimCoin(pin, ball, feet));
+    ({ x, y } = rimCoin(pin, ball, feet, putter === stations[0]));
   }
   g.ellipse(x, y, 2.5, 1.2).fill(0xffd36b).stroke({ color: 0x493c22, width: .9 });
 }

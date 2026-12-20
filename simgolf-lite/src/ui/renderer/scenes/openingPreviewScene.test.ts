@@ -290,7 +290,7 @@ describe("Opening preview endpoint markers", () => {
     host.dispose();
   });
 
-  it("keeps the waiting player's coin clear through a chip, another turn and two simultaneous marks", () => {
+  it.each([0, 90, 180, 270] as const)("keeps both coins distinct through consecutive turns at %i°", rotation => {
     const layer = new PIXI.Container();
     const host = new SceneSystemHost([createOpeningPreviewSceneSystem(layer)]);
     // Fox Run, translated to the flat test green. Jordan chips and then
@@ -308,7 +308,7 @@ describe("Opening preview endpoint markers", () => {
         { golferId: "j", lie: rest, ball: rest, marked: true, finished: false }, { ...casey, marked: false, aim: pin },
       ] } };
     const render = (revision: number, openingMarker: RenderSnapshot["openingMarker"]) =>
-      host.sync(snapshot(revision, { openingMarker, reducedMotion: false }));
+      host.sync(snapshot(revision, { openingMarker, rotation, reducedMotion: false }));
     render(1, turn);
     const graphic = layer.children[0] as PIXI.Graphics;
     const ellipse = vi.spyOn(graphic, "ellipse");
@@ -316,10 +316,10 @@ describe("Opening preview endpoint markers", () => {
     render(2, turn);
     expect(coins()).toHaveLength(1);
     const [mark] = coins();
-    const cup = tileCenterIso(pin.x, pin.y, 0, 0);
-    expect(Math.abs(mark.x - (cup.x - 9.876))).toBeGreaterThan(9);
+    const cup = tileCenterIso(pin.x, pin.y, 0, rotation);
+    if (rotation === 0) expect(Math.abs(mark.x - (cup.x - 9.876))).toBeGreaterThan(9);
     for (let i = 0; i <= 20; i++) {
-      const at = tileCenterIso(lie.x + (rest.x - lie.x) * i / 20, lie.y + (rest.y - lie.y) * i / 20, 0, 0);
+      const at = tileCenterIso(lie.x + (rest.x - lie.x) * i / 20, lie.y + (rest.y - lie.y) * i / 20, 0, rotation);
       expect(Math.hypot(at.x - mark.x, at.y - 4 - mark.y)).toBeGreaterThan(6);
     }
     ellipse.mockClear();
@@ -339,9 +339,23 @@ describe("Opening preview endpoint markers", () => {
     ellipse.mockClear();
     render(6, { ...turn, progress: 1, transferProgress: 1, ball: rest });
     expect(coins()).toHaveLength(1);
-    expect(coins()).not.toContainEqual(mark);
-    const back = tileCenterIso(leave.x, leave.y, 0, 0);
+    const next = one.x === mark.x && one.y === mark.y ? two : one;
+    expect(coins()).toEqual([next]);
+    const back = tileCenterIso(leave.x, leave.y, 0, rotation);
     expect(ellipse.mock.calls).toContainEqual([back.x + .5, back.y, 2.6, 1.35]);
+    // From address through replacement, both sides of a turn use the
+    // same screen positions regardless of which golfer is the striker.
+    ellipse.mockClear();
+    render(7, { ...turn, index: 6, golferId: "c", golferName: "Casey", shotId: "tap",
+      shot: { ...turn.shot, from: leave, landing: leave, rest: pin, lieAfter: "cup" },
+      golfer: leave, ball: leave, landing: leave, rest: pin,
+      partner: { golferId: "j", position: rest, ball: rest },
+      pair: { pin, start: turn.pair.end, end: [
+        { ...jordan, lie: rest, ball: rest, aim: pin }, { golferId: "c", lie: pin, finished: true },
+      ] } });
+    expect(coins()).toEqual([next]);
+    expect(Math.hypot(next.x - back.x, next.y - back.y + 4)).toBeGreaterThan(6);
+    expect(Math.hypot(next.x - cup.x, 2 * (next.y - cup.y))).toBeGreaterThan(8);
     host.dispose();
   });
 
