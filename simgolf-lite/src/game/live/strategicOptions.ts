@@ -19,7 +19,7 @@ import {
 } from "../rules/shotEffects";
 import { DISPERSION_CLUBS } from "../rules/dispersionRegistry";
 import { resolveBivariateDispersionRuntime } from "../rules/dispersionRuntime";
-import { ELEVATION_STEP_YARDS, overlapsGroundObstacle, overlapsTreeTrunk, resolveObstacleCollision, type AuthoritativeFlightGeometryV1, type FlightObstacle } from "../rules/obstacleCollision";
+import { ELEVATION_STEP_YARDS, overlapsGroundObstacle, overlapsTreeTrunk, prepareObstacleInput, resolveObstacleCollision, type AuthoritativeFlightGeometryV1, type FlightObstacle } from "../rules/obstacleCollision";
 import type { GolferCapabilities, LiveShotOutcome, RejectedAlternative, ShotIntent, StrategicHolePlan, StrategicIntentKind, StrategyFact } from "./m47Types";
 import type { Personality } from "./personality";
 import { liveCourseSnapshot, resolveLivePlanningShot, terrainAt } from "./livePhysics";
@@ -434,7 +434,7 @@ function recoveryCandidate(args: {
   snapshot: PlayerRoundCourseSnapshot;
   spec: RecoveryCandidateSpec;
   sampleCount?: number;
-}): ShotIntent | null {
+}, prepared?: readonly FlightObstacle[]): ShotIntent | null {
   const selection = legalRecoverySelection({
     course: args.course,
     lie: args.lie,
@@ -473,7 +473,8 @@ function recoveryCandidate(args: {
     yardsPerTile: args.course.yardsPerTile,
     elevations: args.course.elevations,
     tiles: args.course.tiles,
-    obstacles: args.course.obstacles,
+    obstacles: prepared ?? args.course.obstacles,
+    obstaclesAreStable: !!prepared,
     // Ranking uses around-clearance only within three tiles. Leave one tile
     // of slack for sampling and decimal rounding at that boundary.
     clearanceMarginTiles: 4,
@@ -659,6 +660,9 @@ export function generateRecoveryCandidates(args: {
   const specs = modernShortRecovery
     ? modernShortRecoverySpecs(args.course, args.hole, args.from, snapshot, lie, args.capabilities)
     : recoverySpecs(args.course, args.hole, args.from, usesClubShotModel(snapshot.shotModel));
+  // All lines in this decision share the same course. Prepare the
+  // obstacle order once, without retaining it across course edits.
+  const prepared = prepareObstacleInput(args.course.obstacles);
   const candidates = specs
     .filter(spec => inBounds(args.course, spec.target))
     .map((spec) => recoveryCandidate({
@@ -669,7 +673,7 @@ export function generateRecoveryCandidates(args: {
       snapshot,
       spec,
       sampleCount: args.sampleCount,
-    }))
+    }, prepared))
     .filter((candidate): candidate is ShotIntent => candidate !== null);
   // An open repeated stall consumes only candidates that materially shorten
   // the intended leave. Obstructed routes retain their sideways choices.

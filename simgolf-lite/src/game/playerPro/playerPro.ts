@@ -1098,8 +1098,6 @@ export function resolvePlayableShot(args: {
     flightProfile,
   });
   const course = courseFromSnapshot(args.snapshot);
-  const profile = profileForPlayer(args.snapshot, args.skills, club);
-  const adjustedClub = profile.clubs[0];
   const power = clamp(args.selection.power, 0.25, 1.15);
   const dx = args.selection.aim.x - args.from.x;
   const dy = args.selection.aim.y - args.from.y;
@@ -1135,7 +1133,6 @@ export function resolvePlayableShot(args: {
   });
   const maxTiles = elevationAdjustedCarryYards(nominalPhysicalCarryYards, shotSlope) / args.snapshot.yardsPerTile;
   const intendedTiles = Math.min(aimDistance, maxTiles);
-  const evaluation = evalShotExpectedCost({ course, from: args.from, to: args.selection.aim, golfer: profile, club: adjustedClub, shotSlope });
   const clubSkill = args.skills[skillForClub(club.name, args.lie)];
   const weatherDispersion = args.snapshot.weather?.dispersionMultiplier ?? 1;
   const dispersionAuthority = decodeDispersionRoundSnapshotV1(args.snapshot.dispersionSnapshot);
@@ -1324,27 +1321,35 @@ export function resolvePlayableShot(args: {
   const finalInBounds = finalPosition.x >= 0 && finalPosition.y >= 0
     && finalPosition.x < args.snapshot.width && finalPosition.y < args.snapshot.height;
   const lieAfter = holed ? "cup" : finalInBounds ? lieAt(args.snapshot, rest) : "out_of_bounds";
-  const demonstratedSkill = skillForClub(club.name, args.lie);
-  const successful = rules.ruling.penaltyStrokes === 0
-    && (lieAfter === "green" || lieAfter === "cup" || evaluation.expectedShotCost < 1.55);
-  const evidence: PlayerSkillEvidence[] = [{
-    id: `evidence-${args.holeId}-${args.shotNumber}-${demonstratedSkill}`,
-    skill: demonstratedSkill,
-    amount: successful ? 3 : 1,
-    reason: `${club.name}:${args.lie}->${lieAfter}`,
-    holeId: args.holeId,
-    shotNumber: args.shotNumber,
-    successful,
-  }];
-  if (club.name === "Driver" && successful) evidence.push({
-    id: `evidence-${args.holeId}-${args.shotNumber}-power`,
-    skill: "power",
-    amount: 2,
-    reason: `carry:${Math.round(intendedTiles * args.snapshot.yardsPerTile)}`,
-    holeId: args.holeId,
-    shotNumber: args.shotNumber,
-    successful: true,
-  });
+  // A discarded planning strike never awards skill. The landing-cost
+  // estimate only grades that award and has no role in flight or scoring.
+  const evidence: PlayerSkillEvidence[] = [];
+  if (!args.planningProbe) {
+    const profile = profileForPlayer(args.snapshot, args.skills, club);
+    const adjustedClub = profile.clubs[0];
+    const evaluation = evalShotExpectedCost({ course, from: args.from, to: args.selection.aim, golfer: profile, club: adjustedClub, shotSlope });
+    const demonstratedSkill = skillForClub(club.name, args.lie);
+    const successful = rules.ruling.penaltyStrokes === 0
+      && (lieAfter === "green" || lieAfter === "cup" || evaluation.expectedShotCost < 1.55);
+    evidence.push({
+      id: `evidence-${args.holeId}-${args.shotNumber}-${demonstratedSkill}`,
+      skill: demonstratedSkill,
+      amount: successful ? 3 : 1,
+      reason: `${club.name}:${args.lie}->${lieAfter}`,
+      holeId: args.holeId,
+      shotNumber: args.shotNumber,
+      successful,
+    });
+    if (club.name === "Driver" && successful) evidence.push({
+      id: `evidence-${args.holeId}-${args.shotNumber}-power`,
+      skill: "power",
+      amount: 2,
+      reason: `carry:${Math.round(intendedTiles * args.snapshot.yardsPerTile)}`,
+      holeId: args.holeId,
+      shotNumber: args.shotNumber,
+      successful: true,
+    });
+  }
   const trace: PlayerShotTrace = {
     id: `${args.practicePartnerShot ? "partner-" : ""}shot-${args.holeId}-${args.shotNumber}`,
     holeId: args.holeId,
