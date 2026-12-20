@@ -321,6 +321,7 @@ export function stationFeet(stations: OpeningStation[], pin: Point, ground: Open
   if (reserved) avoid.push(reserved);
   return stations.map((player, i) =>
     player.finished && player.retreat && supported(ground, pin, player.retreat, .23) ? player.retreat
+    : player.marked && player.markWait ? player.markWait
     : player === active ? striker!
     : i === firstOut ? reserved : waitingSpot(player, i, avoid));
 }
@@ -555,6 +556,16 @@ function stepBack(trip: OpeningTransfer, to: Point, course: Course, ground: Open
   return { ...trip, stop, to, end };
 }
 
+function feetAt(trip: OpeningTransfer, t: number) {
+  return transferPoint(trip, clamp((t - trip.start) / (trip.end - trip.start)));
+}
+
+function clearPair(a: Point, b: Point) {
+  const dx = a.x - b.x, dy = a.y - b.y;
+  const u = Math.abs(dx - dy), v = Math.abs(dx + dy);
+  return Math.hypot(dx, dy) >= .78 && Math.max(sharedArea(u, v), sharedArea(v, u)) < .12;
+}
+
 /** Reserve a single supported spot through the last replacement, putt and
  * pickup. Both turns use the same point even on an out-of-order replay. */
 export function pickupRetreat(out: OpeningTransfer, incoming: OpeningTransfer, last: OpeningTransfer,
@@ -578,20 +589,14 @@ export function pickupRetreat(out: OpeningTransfer, incoming: OpeningTransfer, l
   // Recomputing the interval can round up by a millisecond.
   const budget = (t: OpeningTransfer) => Math.ceil(transferMs(t) * .8 / (t.end - t.start));
   if (budget(trial) !== budget(out)) return;
-  const at = (trip: OpeningTransfer, t: number) => transferPoint(trip, clamp((t - trip.start) / (trip.end - trip.start)));
-  const clear = (a: Point, b: Point) => {
-    const dx = a.x - b.x, dy = a.y - b.y;
-    const u = Math.abs(dx - dy), v = Math.abs(dx + dy);
-    return Math.hypot(dx, dy) >= .78 && Math.max(sharedArea(u, v), sharedArea(v, u)) < .12;
-  };
   let collision = false;
   for (let i = 0; i <= 80; i++) {
     const t = .2 + i / 100;
-    const p = at(trial, t), q = at(incoming, t), prior = at(out, t);
+    const p = feetAt(trial, t), q = feetAt(incoming, t), prior = feetAt(out, t);
     if (Math.hypot(prior.x - q.x, prior.y - q.y) < .5) collision = true;
     if (Math.hypot(p.x - pin.x, p.y - pin.y) < .32 ||
       Math.hypot(p.x - incoming.stop.target.x, p.y - incoming.stop.target.y) < .32) return;
-    if (!clear(p, q) || !clear(target, at(last, t))) return;
+    if (!clearPair(p, q) || !clearPair(target, feetAt(last, t))) return;
   }
   return collision ? target : undefined;
 }
@@ -655,6 +660,14 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
     if (clearance(read, striker.lie) >= .44) {
       yieldOnApproach(active, other, course, ground, [pair.pin, striker.lie, other.stop.target], read);
     }
+    // A short putt can put the read directly behind the marking hand.
+    // Allow the same pause one step to the side, still within this walk.
+    if (!active.passing && pair.end.some(player => player.markWait)) {
+      const side = move(active.to, bearing(other.stop.target, other.stop.point), -1);
+      if (clearance(side, striker.lie) >= .44) {
+        yieldOnApproach(active, other, course, ground, [pair.pin, striker.lie, other.stop.target], side);
+      }
+    }
   }
   const retreat = pair.end.find(p => p.golferId === marker.golferId)?.retreat;
   if (active && retreat) {
@@ -662,6 +675,33 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
     if (adjusted) transfers.set(marker.golferId, adjusted);
   }
   return transfers;
+}
+
+/** If the first wait coincides with the previous stance, a distant ball
+ * would turn into a coin without a reach. Try the final wait for the whole
+ * mark so its owner can step in once and stay clear until replacement. */
+export function reserveMark(frames: OpeningPlaybackFrame[], seat: number, course: Course, ground: OpeningGround) {
+  const last = frames.at(-1)!.pair!;
+  const wait = stationFeet(last.start, last.pin, ground, course)[seat];
+  const owner = last.start[seat];
+  if (!supported(ground, owner.lie, wait, .23)) return;
+  // Each end is the next start. Leave the final replacement path intact.
+  const approaches = frames.slice(0, -1);
+  for (const frame of approaches) frame.pair!.end[seat].markWait = wait;
+  const safe = approaches.every((frame, i) => {
+    const trips = openingPairRoutes(frame, course, ground);
+    const putter = trips.get(frame.golferId)!;
+    const partner = trips.get(owner.golferId)!;
+    if (i === 0 && partner.stop?.kind !== "mark") return false;
+    for (let j = 0; j <= 80; j++) {
+      const t = .2 + j / 100;
+      if (!clearPair(feetAt(putter, t), feetAt(partner, t))) return false;
+    }
+    return true;
+  });
+  if (!safe) {
+    for (const frame of approaches) delete frame.pair!.end[seat].markWait;
+  }
 }
 
 /** Reserve enough shared time for both routes, including the head start,

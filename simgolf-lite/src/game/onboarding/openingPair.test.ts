@@ -341,6 +341,54 @@ describe("independent invited pair", () => {
     expect(evidence).toEqual(original);
   });
 
+  function threePutts() {
+    // Osprey Dunes. The first waiting spot is also the pre-mark stance.
+    // Choosing a new side for each putt used to walk A straight through B.
+    const at = (x: number, y: number) => ({ x: pin.x + x, y: pin.y + y });
+    const evidence = { ...visit, group: [
+      golfer("A", [at(.00082, .02532)], [pin]),
+      golfer("B", [at(-.62105, -.18869), at(.11959, .5816)], [at(-.05127, -.00121), at(.03249, -.00424), pin]),
+    ] };
+    evidence.group[1].shots[1].landing = at(-.055, .46);
+    return evidence;
+  }
+
+  it("steps in to mark, then stays clear through three putts under the same coin", () => {
+    const evidence = threePutts(), original = structuredClone(evidence);
+    const turns = routedOpeningShots(evidence, course);
+    const routes = (index: number) => openingPairRoutes(projectOpeningTurn(evidence, turns, index, 1)!, course, ground);
+    const mark = routes(2).get("A")!;
+    expect(mark.stop?.kind).toBe("mark");
+    expect(routes(2).get("B")!.passing?.readingLine).toBe(true);
+    for (const i of [4, 3]) {
+      const trip = routes(i).get("A")!;
+      expect(trip.from).toEqual(mark.to);
+      expect(trip.route).toBeNull();
+    }
+    const replace = routes(5).get("A")!;
+    expect(replace.from).toEqual(mark.to);
+    expect(replace.stop?.kind).toBe("replace");
+    for (const i of [2, 3, 4]) {
+      const trips = routes(i);
+      for (let tick = 0; tick <= 80; tick++) {
+        const frame = { ...projectOpeningTurn(evidence, turns, i, 1)!, transferProgress: .2 + tick / 100 };
+        const a = openingGolferPose(frame, ground, "partner", false, 0, null, trips.get("A"));
+        const b = openingGolferPose(frame, ground, "striker", false, 0, null, trips.get("B"));
+        expect(Math.hypot(a.foot.x - b.foot.x, a.foot.y - b.foot.y)).toBeGreaterThan(.78);
+      }
+    }
+    expect(evidence).toEqual(original);
+  });
+
+  it("keeps the original stations if the longer wait would put a shoe over the bank", () => {
+    const evidence = threePutts();
+    const bank = { ...course, tiles: [...course.tiles] };
+    bank.tiles[(pin.y - 2) * course.width + pin.x] = "water";
+    const turns = routedOpeningShots(evidence, bank);
+    expect(turns.some(turn => turn.pair?.end.some(p => p.markWait))).toBe(false);
+    expect(turns.filter(turn => turn.pair?.start.some(p => p.marked))).toHaveLength(3);
+  });
+
   it("plants both shoes, reaches the cup and lifts the ball only after a physical sink", () => {
     const shots = openingShots(visit);
     for (const [i, turn] of shots.entries()) {

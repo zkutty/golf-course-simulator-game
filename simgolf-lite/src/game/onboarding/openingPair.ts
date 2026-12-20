@@ -13,6 +13,8 @@ export interface OpeningStation {
   marked?: boolean;
   /** Consecutive putts played while this one coin stays on the green. */
   markedFor?: { lie: Point; aim: Point }[];
+  /** One supported wait from the reach through the last protected putt. */
+  markWait?: Point;
   finished: boolean;
   /** First finisher's waiting spot through the last pickup and next departure. */
   retreat?: Point;

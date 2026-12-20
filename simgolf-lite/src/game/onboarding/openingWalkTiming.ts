@@ -1,4 +1,4 @@
-import { openingPairRoutes, pairWalkingMs, pickupRetreat } from "../render/openingGolfers";
+import { openingPairRoutes, pairWalkingMs, pickupRetreat, reserveMark } from "../render/openingGolfers";
 import { walkPathAuthority } from "../live/walkPath";
 import type { Course } from "../models/types";
 import type { InvitedPreviewEvidence } from "./invitedPreview";
@@ -24,7 +24,18 @@ export function routedOpeningShots(evidence: InvitedPreviewEvidence | null, cour
   let previous: ReturnType<typeof openingPairRoutes> | undefined;
   for (const [index, shot] of shots.entries()) {
     if (!shot.pair) continue;
-    const routes = openingPairRoutes(projectOpeningTurn(evidence, shots, index, 0)!, course, ground);
+    const frame = projectOpeningTurn(evidence, shots, index, 0)!;
+    let routes = openingPairRoutes(frame, course, ground);
+    const { start, end } = shot.pair;
+    const seat = end.findIndex((p, i) => p.markedFor && !start[i].marked);
+    const mark = end[seat];
+    const wait = mark && routes.get(mark.golferId);
+    if (mark?.markedFor && wait && !wait.route && wait.from.x === wait.to.x && wait.from.y === wait.to.y) {
+      const frames = Array.from({ length: mark.markedFor.length + 1 }, (_, i) =>
+        projectOpeningTurn(evidence, shots, index + i, 0)!);
+      reserveMark(frames, seat, course, ground);
+      if (mark.markWait) routes = openingPairRoutes(frame, course, ground);
+    }
     shot.pairWalkMs = pairWalkingMs(routes) * rate;
     if (index === shots.length - 2) previous = routes;
     if (index !== shots.length - 1 || !previous) continue;
