@@ -338,7 +338,8 @@ interface GroundStop extends WalkPause {
 }
 
 export interface OpeningTransfer {
-  passing?: WalkPause & { plannedSpan: number };
+  passing?: WalkPause;
+  plannedSpan?: number;
   stop?: GroundStop;
   companion?: Point;
   startFacing?: Point;
@@ -432,21 +433,25 @@ function stagger(a: OpeningTransfer, b: OpeningTransfer, betweenHoles: boolean) 
       closest = Math.min(closest, separation, exchange ? .6 + clearance(p, q) * .42 : Infinity);
     }
     const endA = startA + spanA, endB = startB + spanB;
-    // Match the rounded playback clock, including fractional route spans.
-    const ms = Math.ceil(Math.max(msA * .8 / (endA - startA), msB * .8 / (endB - startB)));
-    return { delay, closest, across, along, startA, startB, endA, endB, ms };
+    return { delay, closest, across, along, startA, startB, endA, endB };
   };
   let plan = measure(delays[0]);
   for (let i = 1; i < delays.length && plan.closest < .78; i++) {
     const next = measure(delays[i]);
     if (next.closest > plan.closest) plan = next;
   }
+  // Freeze the original walking budget before a lead swap or a pause.
+  // Recomputing the same span at a different start can round up by 1 ms.
+  if (compareLeads) {
+    a.plannedSpan = plan.endA - plan.startA;
+    b.plannedSpan = plan.endB - plan.startB;
+  }
   // On a long walk one guest can hide the other even with space underfoot.
   // Keep the physical plan unless swapping the lead at the same pace
   // reduces total overlap without worsening either view or the closest pass.
   if (compareLeads && plan.across + plan.along > .12) {
     const reverse = measure(-plan.delay);
-    if (reverse.ms === plan.ms && reverse.closest >= plan.closest &&
+    if (reverse.closest >= plan.closest &&
       reverse.across <= plan.across && reverse.along <= plan.along &&
       reverse.across + reverse.along < plan.across + plan.along - .12) plan = reverse;
   }
@@ -461,15 +466,11 @@ function stagger(a: OpeningTransfer, b: OpeningTransfer, betweenHoles: boolean) 
  * aside along the last few strides. All alternatives end at the same feet. */
 function yieldOnApproach(wait: OpeningTransfer, passer: OpeningTransfer, course: Course, ground: OpeningGround, avoid: Point[]) {
   if (!wait.route || !passer.route || wait.end >= passer.end) return;
-  const plannedSpan = wait.end - wait.start;
-  const clock = transferMs(wait) / plannedSpan;
+  const clock = transferMs(wait) / (wait.end - wait.start);
   // Give the person stepping aside the existing head start if needed.
   const shift = Math.max(0, wait.start - passer.start);
   const start = wait.start - shift;
   const passStart = passer.start + shift, passEnd = passer.end + shift;
-  // Moving the lead must preserve even the rounded playback clock.
-  const pace = transferMs(passer) * .8;
-  if (Math.ceil(pace / (passEnd - passStart)) !== Math.ceil(pace / (passer.end - passer.start))) return;
   const budget = (1 - start) * clock;
   const route = wait.route;
   let at = route.legs.length - 1;
@@ -503,7 +504,7 @@ function yieldOnApproach(wait: OpeningTransfer, passer: OpeningTransfer, course:
     const arrive = walkingMs(approach.profile?.effort ?? approach.length) / budget;
     const leave = 1 - walkingMs(exit.profile?.effort ?? exit.length) / budget;
     if ((leave - arrive) * budget < 600) continue;
-    const passing = { point, facing, approach, exit, arrive, leave, plannedSpan };
+    const passing = { point, facing, approach, exit, arrive, leave };
     const trial = { ...wait, passing, start, end: 1 };
     let clear = true;
     for (let i = 0; i <= 80; i++) {
@@ -579,7 +580,7 @@ export function openingPairRoutes(marker: OpeningPlaybackFrame, course: Course, 
 export function pairWalkingMs(routes: ReadonlyMap<string, OpeningTransfer>) {
   let ms = 950;
   for (const trip of routes.values()) {
-    ms = Math.max(ms, transferMs(trip) * .8 / (trip.passing?.plannedSpan ?? (trip.end - trip.start)));
+    ms = Math.max(ms, transferMs(trip) * .8 / (trip.plannedSpan ?? (trip.end - trip.start)));
   }
   return Math.ceil(ms);
 }

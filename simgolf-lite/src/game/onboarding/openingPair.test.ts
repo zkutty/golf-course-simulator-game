@@ -85,21 +85,36 @@ describe("independent invited pair", () => {
     }
   });
 
-  it("gives a passing player room before settling at the same waiting spot", () => {
+  function approach(one: Point, ball: Point) {
     // One elevation step down on the approach changes the two stride profiles.
     const site = { ...course, width: 78, height: 48, tiles: Array(78 * 48).fill("rough"),
       elevations: Array.from({ length: 78 * 48 }, (_, i) => i % 78 < (i < 40 * 78 ? 65 : 66) ? 3 : 2) };
-    site.tiles.fill("fairway", 40 * 78 + 59, 40 * 78 + 69);
+    site.tiles.fill("fairway", 40 * 78 + 60, 40 * 78 + 69);
+    site.tiles[40 * 78 + 59] = "tee";
+    site.tiles[40 * 78 + 69] = "green";
+    site.tiles[39 * 78 + 69] = "fairway";
     const view = { ...ground, walkable: walkPathAuthority(site).isWalkable };
     const from = { x: 59, y: 40 };
-    const a = { golferId: "A", lie: from, ball: { x: 67.8, y: 40.14 }, finished: false };
+    const a = { golferId: "A", lie: from, ball: one, finished: false };
     const b = { golferId: "B", lie: from, finished: false };
-    const pin = { x: 69, y: 40 }, ball = { x: 68.5, y: 40.7 };
+    const pin = { x: 69, y: 40 };
     const frame = {
       ...openingPlaybackFrame(visit, 1, 1)!,
       pair: { pin, start: [a, { ...b, aim: { x: 68.139, y: 39.868 } }],
         end: [{ ...a, lie: a.ball }, { ...b, lie: ball, ball, aim: pin }] },
     };
+    return { frame, site, view };
+  }
+
+  it("keeps the exact walk clock when a different lead clears a projected crossing", () => {
+    const { frame, site, view } = approach({ x: 69.5, y: 40.67 }, { x: 68.5, y: 39.4 });
+    const trips = openingPairRoutes(frame, site, view);
+    expect(pairWalkingMs(trips)).toBe(11860);
+    expect(trips.get("A")!.start).toBeLessThan(trips.get("B")!.start);
+  });
+
+  it("gives a passing player room before settling at the same waiting spot", () => {
+    const { frame, site, view } = approach({ x: 67.8, y: 40.14 }, { x: 68.5, y: 40.7 });
     const trips = openingPairRoutes(frame, site, view);
     const first = trips.get("A")!, second = trips.get("B")!;
     expect(first.start).toBeCloseTo(.2);
