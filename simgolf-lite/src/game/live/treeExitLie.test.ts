@@ -126,3 +126,43 @@ it.each(cases.flatMap(entry => [
   expect(greens(afterPair)).toBeGreaterThanOrEqual(greens(beforePair));
   expect(leave(afterPair)).toBeLessThanOrEqual(leave(beforePair) + .05);
 });
+
+it("opens a return line for a partial escape instead of chipping twice under the same trees", () => {
+  const { course, hole, snapshot } = fixture();
+  const personality = { skill: .8031251667812467, consistency: .7822951108776033, patience: .520588299818337,
+    spendPropensity: .5378147784806788, prefs: { difficulty: .34197679605334996, scenery: .3120511176437139,
+      price: .10135813003405929 }, pacePreference: .6769473272562027 };
+  const capabilities = createGolferCapabilities({ personality, seed: 2580811643 });
+  const from = { x: 91.700086, y: 42.478711 };
+  const previous = { from: hole.tee, rest: from, lieAfter: "rough", club: "Driver", penaltyStrokes: 0,
+    sharedOutcome: { collision: { kind: "obstacle", obstacleType: "tree" } } } as LiveShotOutcome;
+  const input = { course, hole: { ...hole, tee: from }, from, lie: "rough", snapshot, personality, capabilities,
+    shotNumber: 1, obstacleRecoveryContext: true, recentOutcomes: [previous] };
+  const selected = followUpIntent(input);
+  expect(selected.facts.at(-1)?.detail).toContain("tree-exit-lie");
+  expect(selected.power).toBeLessThan(1.08);
+  expect(selected.club).toBe("Chip");
+  const changedHistoricalSeed = { ...previous, seed: 123 };
+  expect(followUpIntent({ ...input, recentOutcomes: [changedHistoricalSeed] })).toEqual(selected);
+  const oldLine = { ...selected, target: { x: 89.72584775759307, y: 42.798685002409606 },
+    previewSeed: undefined, previewLanding: undefined, previewRest: undefined };
+  const play = (intent: ShotIntent) => Array.from({ length: 24 }, (_, i) => {
+    const exit = resolveLiveShot({ ...input, intent, holeId: hole.id!, shotNumber: 2,
+      seed: (0x81629743 + Math.imul(i, 0x9e3779b9)) >>> 0 });
+    const next = { ...input, from: exit.rest, hole: { ...hole, tee: exit.rest }, lie: exit.lieAfter, shotNumber: 2,
+      recentOutcomes: [previous, exit], obstacleRecoveryContext: exit.sharedOutcome?.collision.kind === "obstacle" };
+    const approach = resolveLiveShot({ ...next, intent: followUpIntent(next), holeId: hole.id!, shotNumber: 3,
+      seed: (0x96124712 + Math.imul(i, 0x73f2ad23)) >>> 0 });
+    return { exit, approach, leave: Math.hypot(approach.rest.x - hole.green!.x, approach.rest.y - hole.green!.y) };
+  });
+  const before = play(oldLine), after = play(selected);
+  for (const { exit, approach } of after) {
+    expect(exit.lieAfter).not.toBe("deep_rough");
+    for (const shot of [exit, approach]) {
+      expect(shot.penaltyStrokes).toBe(0);
+      expect(shot.sharedOutcome?.collision.kind).toBe("none");
+    }
+  }
+  expect(after.filter(r => r.approach.club === "Chip").length).toBeLessThan(before.filter(r => r.approach.club === "Chip").length);
+  expect(after.reduce((sum, r) => sum + r.leave, 0)).toBeLessThan(before.reduce((sum, r) => sum + r.leave, 0));
+});
