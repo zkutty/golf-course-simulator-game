@@ -32,7 +32,7 @@ import {
   type WeekReportPendingV1,
 } from "../game/live/persistence";
 import { deriveLiveAudioEvents, type LiveAudioEvent } from "../audio/liveEvents";
-import { visitEvent } from "../game/retention/visitEvents";
+import { queueDepartureEvent, visitEvent } from "../game/retention/visitEvents";
 import { publishRetentionEvent } from "../game/retention/eventBus";
 import type { CompletedRound } from "../game/retention/types";
 import type { GolferCapabilities, HoleReaction, ShotIntent, StrategicHolePlan, LiveShotOutcome } from "../game/live/m47Types";
@@ -784,6 +784,11 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
         }
       }
       onCashRef.current?.();
+    }
+    if (ev.queueDepartures) for (const exit of ev.queueDepartures) {
+      if (exit.golferId === selectedIdRef.current || exit.golferId === queueOrigin.current) {
+        publishRetentionEvent(queueDepartureEvent(exit, worldRef.current.week, live.dayIndex));
+      }
     }
     statusDirtyRef.current = true;
     return ev;

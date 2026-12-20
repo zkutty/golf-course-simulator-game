@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
+import { clearRetentionEventsForTests, retentionFeed } from "../game/retention/eventBus";
 import { DEFAULT_WORLD } from "../game/models/defaults";
 import { createPlayerProReferenceCourse } from "../game/testing/referenceCourse";
 import { createLiveState, livePresentationState, spawnGolfer } from "../game/live/simulation";
@@ -214,7 +215,7 @@ it("reads current rental reservations without serializing the day or retaining s
   expect(clock.readReservedFleetUnitIds()).toEqual([]);
 });
 
-it("checks a queue jump against live play and forgets the return link on an unrelated selection or reload", () => {
+function queuedGuests() {
   const day = createLiveState(course, DEFAULT_WORLD, 0);
   const courseId = course.activeCourseId ?? "course-primary";
   day.dayMinute = 70;
@@ -226,6 +227,11 @@ it("checks a queue jump against live play and forgets the return link on an unre
     id: g.groupId!, courseId, bookedAt: 20 + i * 10, startedAt: 20 + i * 10,
     finishedAt: null, blocked: i === 1, golferIds: [g.id], waitMinutes: 0, interventions: 0, pickups: 0,
   }));
+  return day;
+}
+
+it("checks a queue jump against live play and forgets the return link on an unrelated selection or reload", () => {
+  const day = queuedGuests();
   const [front, visitor] = day.golfers;
   const save = snapshotLiveSimulation({ state: day, speed: "paused", pendingCash: 0, selectedGolferId: visitor.id });
   const { clock } = mount(save);
@@ -273,4 +279,34 @@ it("lands a watched drive before a Relaxed queue can swallow time during shot co
   expect(waiting.groups![1].blocked).toBe(true);
   expect(waiting.golfers[0].waitMinutes).toBeGreaterThan(0);
   expect(waiting.golfers[0].segElapsed).toBe(landed.golfers[0].segElapsed);
+});
+
+it.each(["selected", "visiting", "unrelated"] as const)("only reports a queue credit for a guest being watched (%s)", mode => {
+  clearRetentionEventsForTests();
+  const day = queuedGuests();
+  day.arrivals = [];
+  const [front, visitor] = day.golfers;
+  day.perCourse![visitor.courseId!].bookedGreenFee = 65;
+  visitor.waitMinutes = 62;
+  visitor.mood = 0;
+  const { clock } = mount(snapshotLiveSimulation({ state: day, speed: "1x", pendingCash: 0,
+    selectedGolferId: mode === "unrelated" ? front.id : visitor.id }));
+  if (mode === "visiting") {
+    expect(clock.followQueue({ kind: "ahead", id: front.id, name: front.name, hole: 1, groups: 1 })).toBe(true);
+  }
+  clock.advanceTime(500);
+  const after = clock.getSnapshot()!;
+  const amount = after.state.pace!.perCourse[visitor.courseId!].credits;
+  expect(amount).toBeGreaterThan(0);
+  expect(clock.restoreSnapshot(after)).toBe(true);
+  clock.advanceTime(500);
+  const news = retentionFeed().filter(event => event.type === "queue-departure");
+  expect(news).toHaveLength(mode === "unrelated" ? 0 : 1);
+  if (mode !== "unrelated") {
+    expect(news[0].message).toContain(visitor.name);
+    expect(news[0].message).toContain("62 min");
+    expect(news[0].message).toContain("$" + amount);
+    expect(news[0].message).toContain("credit");
+  }
+  clearRetentionEventsForTests();
 });

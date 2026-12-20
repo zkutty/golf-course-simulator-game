@@ -1,5 +1,6 @@
 import { translateCurrent as t } from "../../i18n/core";
 import { formatCurrency } from "../../i18n/format";
+import type { QueueDeparture } from "../live/simulation";
 import type { VisitReceipt } from "../live/visitReceipts";
 import { BUILDING_SPECS } from "../models/buildings";
 import type { RetentionEvent } from "./types";
@@ -36,4 +37,15 @@ export function withVisitHistory(feed: RetentionEvent[], receipts: RetentionEven
     }
   }
   return [...visible, ...saved.values()];
+}
+
+/** Explain the booked adjustment without applying it again or moving the camera. */
+export function queueDepartureEvent(departure: QueueDeparture, week: number, day: number): Omit<RetentionEvent, "id" | "createdAt"> {
+  const { golferId, golferName, courseId, holeId, holeIndex, waitMinutes, policy, amount } = departure;
+  const key = amount <= 0 ? "live.queueLeft" : policy === "refund" ? "live.queueRefund" : policy === "credit" ? "live.queueCredit" : "live.queueVoucher";
+  return {
+    type: "queue-departure", category: "economy", severity: "notable", week, day,
+    golferId, golferName, courseId, holeId, holeIndex,
+    message: t(key, { guest: golferName, minutes: Math.round(waitMinutes), amount: formatCurrency(amount, "en", { maximumFractionDigits: 2 }) }),
+  };
 }

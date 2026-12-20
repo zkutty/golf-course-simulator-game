@@ -2,7 +2,7 @@ import { confirmJointStart, courseRemark, witnessDrive, offerRefreshment } from 
 import { recordFacilityVisit, recordFirstFee } from "./visitReceipts";
 import { activeTeeGroups } from "./queueWatch";
 import { stageGroupTurns } from "./groupTurns";
-import type { Course, Point, World } from "../models/types";
+import type { Course, PaceCompensationPolicy, Point, World } from "../models/types";
 import { bookedPinRotations, frozenCompletedPin, requestedPinForHole } from "./pinSetup";
 import { mulberry32 } from "../../utils/rng";
 import { getGolferProfile } from "../sim/golferProfiles";
@@ -473,7 +473,19 @@ export function createRenderPerfLiveState(course: Course, world: World): LiveSta
   return state;
 }
 
+export interface QueueDeparture {
+  golferId: number;
+  golferName: string;
+  courseId: string;
+  holeIndex: number;
+  holeId?: string;
+  waitMinutes: number;
+  amount: number;
+  policy: PaceCompensationPolicy;
+}
+
 export interface StepEvents {
+  queueDepartures?: QueueDeparture[];
   cashDelta: number; // green fees collected this step
   finishedThisStep: number;
   completedRounds: CompletedRound[];
@@ -509,6 +521,7 @@ export function stepLive(
   let cashDelta = 0;
   let finishedThisStep = 0;
   const completedRounds: CompletedRound[] = [];
+  let queueDepartures: QueueDeparture[] | undefined;
 
   // Spawn arrivals that are now due (no arrivals after close). The first tee
   // only clears every `teeGapMinutes`, so backed-up arrivals queue instead of
@@ -808,6 +821,12 @@ export function stepLive(
         }
         if (compensationRate > 0) {
           const amount = Math.round(greenFee * compensationRate * 100) / 100;
+          if (g.completionStatus === "congestion_abandonment") {
+            (queueDepartures ??= []).push({
+              golferId: g.id, golferName: g.name, courseId, holeIndex: g.currentHole,
+              holeId: g.currentHoleId, waitMinutes: g.waitMinutes ?? 0, amount, policy: operations.compensationPolicy,
+            });
+          }
           coursePace.compensationCost += amount;
           if (operations.compensationPolicy === "refund" || g.completionStatus === "daylight") coursePace.refunds += amount;
           else if (operations.compensationPolicy === "credit") coursePace.credits += amount;
@@ -922,7 +941,7 @@ export function stepLive(
     state.dayOver = true;
   }
 
-  return { cashDelta, finishedThisStep, completedRounds };
+  return { cashDelta, finishedThisStep, completedRounds, queueDepartures };
 }
 
 function shotRecordFromOutcome(outcome: LiveShotOutcome): NonNullable<CompletedRound["shots"]>[number] {
