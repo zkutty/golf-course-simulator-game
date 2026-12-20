@@ -3,6 +3,7 @@ import * as PIXI from "pixi.js";
 import { getPinPosition, getTeeBox, resolveCourseSetup } from "../../../game/models/courseSetup";
 import { PIN_ROTATIONS, TEE_SETS, type Point, type TeeSet } from "../../../game/models/types";
 import { TILE_H, TILE_W, tileCenterIso } from "../../../game/render/iso";
+import { walkingMs } from "../../../game/presentation/walking";
 import { entityDepth } from "../../../game/render/objectPlacement";
 import { drawTeeDeck, drawTeeWalk, teeWalkClearance } from "./teeDecks";
 import type { RenderSnapshot } from "../RenderSnapshot";
@@ -16,10 +17,29 @@ type LivePosition = Point & {
   ballMotion?: { identity: { holeId: string }; events: readonly { kind: string }[] } | null;
 };
 
+// Tend once for the incoming pair, even when the golfers cross the
+// pennant several steps apart. Use the replay clock so seeking and
+// changing the viewing angle cannot restart the fade.
+function approachingPinAlpha(frame: NonNullable<RenderSnapshot["openingMarker"]>, pin: Point, nearby: (p: Point) => boolean) {
+  const { pair, transferDurationMs: duration, transferProgress = 0 } = frame;
+  if (frame.progress !== 1 || !duration || !pair || pair.pin.x !== pin.x || pair.pin.y !== pin.y) return 1;
+  const next = pair.end.find(player => player.aim);
+  if (!next || !nearby(next.lie)) return 1;
+
+  // Allow three tiles of walking with the pin out. On a short approach
+  // the flag stays up for at least half the walk (progress .2 to .6).
+  const remaining = (1 - transferProgress) * duration;
+  const lead = Math.min(walkingMs(3), .32 * duration);
+  const fade = Math.min(walkingMs(.5), .08 * duration);
+  return Math.max(0, Math.min(1, (remaining - lead) / fade));
+}
+
 const MARKER_LABEL = "hole-marker";
 const FLAG_LABEL = "hole-pin-flag";
 
 export interface HoleMarkersSceneDependencies {
+  /** Playback advances between marker rebuilds, including two shots from one tee. */
+  readonly readOpeningMarker?: () => RenderSnapshot["openingMarker"];
   readonly createGraphics?: () => PIXI.Graphics;
 }
 
@@ -115,7 +135,9 @@ export function createHoleMarkersSceneSystem(
     graphic.fill({ color: 0x112e25, alpha: 1 });
     // Tend the flag for a nearby stroke. Keep the cup in place, including
     // during flag ticks, without rebuilding all markers on every ball frame.
-    const from = snapshot.openingMarker?.shot.from;
+    const opening = dependencies.readOpeningMarker ? dependencies.readOpeningMarker() : snapshot.openingMarker;
+    const from = opening?.shot.from;
+    let pinAlpha = 1;
     if (from || golfers?.length) {
       const hole = snapshot.holes[holeIndex];
       const pin = getPinPosition(hole, snapshot.course.activePinRotation ?? "A") ?? getPinPosition(hole, "A");
@@ -124,6 +146,10 @@ export function createHoleMarkersSceneSystem(
         // the walk to the cup. A group on an adjacent hole keeps its flag.
         const nearby = (p: Point) => Math.hypot(pin.x - p.x, pin.y - p.y) <= 1.35;
         if (from && nearby(from)) return;
+        if (opening && !snapshot.reducedMotion) {
+          pinAlpha = approachingPinAlpha(opening, pin, nearby);
+          if (!pinAlpha) return;
+        }
         if (golfers?.some(g => {
           if (g.currentHoleId && hole.id && g.currentHoleId !== hole.id) {
             // Scoring advances the hole before the golfer finishes the
@@ -152,16 +178,16 @@ export function createHoleMarkersSceneSystem(
     if (!width) return;
     graphic.moveTo(0, 1);
     graphic.lineTo(0, -46);
-    graphic.stroke({ width: 4, color: 0x173f31, alpha: 0.92 });
+    graphic.stroke({ width: 4, color: 0x173f31, alpha: 0.92 * pinAlpha });
     graphic.moveTo(0, 0);
     graphic.lineTo(0, -46);
-    graphic.stroke({ width: 2, color: 0xfff9dc, alpha: 1 });
+    graphic.stroke({ width: 2, color: 0xfff9dc, alpha: pinAlpha });
     graphic.poly([0, -46, 18 * width, -40.5 + waveOne, 0, -33]);
-    graphic.fill(flagColor);
-    graphic.stroke({ width: 1.5, color: 0x173f31, alpha: 0.9 });
+    graphic.fill({ color: flagColor, alpha: pinAlpha });
+    graphic.stroke({ width: 1.5, color: 0x173f31, alpha: 0.9 * pinAlpha });
     graphic.poly([12 * width, -42 + waveOne * 0.8, 18 * width, -40.5 + waveOne, 22 * width, -39 + waveTwo, 12 * width, -37.5]);
-    graphic.fill({ color: flagColor, alpha: 0.85 });
-    graphic.stroke({ width: 1.2, color: 0x173f31, alpha: 0.8 });
+    graphic.fill({ color: flagColor, alpha: 0.85 * pinAlpha });
+    graphic.stroke({ width: 1.2, color: 0x173f31, alpha: 0.8 * pinAlpha });
   };
 
   const render = (snapshot: RenderSnapshot) => {

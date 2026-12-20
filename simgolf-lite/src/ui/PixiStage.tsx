@@ -4154,6 +4154,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     const holeMarkers = deferredWorldScenes.createHoleMarkersSceneSystem(
       layers.terrainDecals,
       layers.objects,
+      { readOpeningMarker: () => currentRenderSnapshotRef.current.openingMarker },
     );
     const mobilityEntities = deferredWorldScenes.createMobilityEntitiesSceneSystem(layers.objects);
     const liveEntities = deferredWorldScenes.createLiveEntitiesSceneSystem({
