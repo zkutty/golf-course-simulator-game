@@ -3,6 +3,7 @@ import { applySystemControlCommand } from "../experience/systemControl";
 import { activeCourseLayout, courseForLayout, updateLayout } from "../models/courseLayouts";
 import type { Course, World } from "../models/types";
 import { greenFeePolicy } from "../seasons/seasons";
+import { gameDateAfter } from "../tournaments/tournaments";
 import { LIVE } from "./liveConfig";
 import { courseOperations, groupTimeParMinutes } from "./pace";
 import { createLiveState } from "./simulation";
@@ -71,6 +72,7 @@ export function previewNextSheet(course: Course, world: World, dayIndex: number,
   const layout = activeCourseLayout(course);
   const fee = greenFeePolicy(course, world, layout).next;
   const nextCourse = fee === layout.greenFee ? course : updateLayout(course, layout.id, { greenFee: fee });
-  const nextWorld = dayIndex === 6 ? { ...world, week: world.week + 1 } : world;
-  return previewTeeSheet(nextCourse, nextWorld, (dayIndex + 1) % 7, publicThreeHoleOperation, draft);
+  const opening = gameDateAfter(world.week, dayIndex, 1);
+  const nextWorld = opening.week === world.week ? world : { ...world, week: opening.week };
+  return { opening, ...previewTeeSheet(nextCourse, nextWorld, opening.day, publicThreeHoleOperation, draft) };
 }

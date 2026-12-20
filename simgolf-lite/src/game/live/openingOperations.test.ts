@@ -7,6 +7,7 @@ import { createLiveState, spawnGolfer, stepLive } from "./simulation";
 import { createTournamentStandardsCourse } from "../testing/referenceCourse";
 import { createTournamentEvent, scheduleTournament } from "../tournaments/tournaments";
 import { previewNextSheet, previewTeeSheet } from "./teeSheetPreview";
+import { bookedTeeTimes } from "./publicBookings";
 import { activeCourseLayout, updateLayout } from "../models/courseLayouts";
 import { planDay, spaceStarterSheet } from "./spawn";
 import { consumeClock, FIXED_GAME_STEP_MINUTES } from "./clock";
@@ -183,6 +184,25 @@ describe("automated starter tee sheet", () => {
 });
 
 describe("booking previews", () => {
+  it("keeps the entire opening sheet separate from remaining arrivals and next week's proposed spacing", () => {
+    const { course, world } = opening();
+    const id = activeCourseLayout(course).id;
+    const day = createLiveState(course, world, 6, { tutorialThreeHolePreview: true });
+    const booked = day.groups!.map(group => group.bookedAt);
+    expect(bookedTeeTimes(day, id)).toEqual(booked);
+    const draft = previewNextSheet(course, world, 6, true, 10);
+    expect(draft.opening).toEqual({ week: world.week + 1, day: 0 });
+    expect(draft.starts.slice(0, 2)).toEqual([20, 30]);
+    const saved = reload(day);
+    saved.nextArrivalIdx = saved.arrivals.length;
+    saved.arrivals.push({ ...saved.arrivals[0], courseId: "other", atMinute: 555 },
+      { ...saved.arrivals[0], atMinute: saved.operationsByCourse![id].lastTeeMinute + 1 });
+    expect(bookedTeeTimes(saved, id)).toEqual(booked);
+    expect(bookedTeeTimes(saved, "other")).toEqual([555]);
+    expect(bookedTeeTimes(saved, "unbooked")).toEqual([]);
+    expect(previewNextSheet(course, world, 5, true).opening).toEqual({ week: world.week, day: 6 });
+  });
+
   it("matches the actual 995458 draw without mutating active groups or the original sheet", () => {
     const { course, world } = opening();
     const day = createLiveState(course, world, 6, { tutorialThreeHolePreview: true });
@@ -242,6 +262,7 @@ describe("booking previews", () => {
     expect(preview.last!).toBeLessThanOrEqual(LIVE.day.closeMinute - course.holes.length * 21);
     expect(previewTeeSheet(course, world, 1, true, 10).starts.slice(0, 2)).toEqual([20, 30]);
     const scheduled = scheduleTournament(world, booking.event);
+    expect(bookedTeeTimes(createLiveState(course, scheduled, 1), activeCourseLayout(course).id)).toEqual([]);
     expect(previewNextSheet(course, scheduled, 0, true).soloStarts).toBeUndefined();
     expect(previewNextSheet(course, scheduled, 0, true)).toMatchObject({ tournament: true, starts: [], adaptive: false, eligible: false, backlog: false });
   }, 20_000);

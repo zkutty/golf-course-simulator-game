@@ -1,5 +1,5 @@
 import { queueLink, stoppedShot, type QueueLink } from "../game/live/queueWatch";
-import { publicBookings } from "../game/live/publicBookings";
+import { bookedTeeTimes, publicBookings } from "../game/live/publicBookings";
 import { EditPlanner } from "../game/live/editPlanner";
 import { ArrivalPlanner } from "../game/live/arrivalPlanner";
 import { affectedItineraries } from "../game/live/objectEdits";
@@ -151,6 +151,7 @@ export interface LiveStatus {
   pace: {
     courseId: string;
     bookedGreenFee?: number;
+    bookedTeeTimes?: number[];
     preset: PacePreset;
     teeIntervalMinutes: number;
     maxGroupSize: number;
@@ -187,6 +188,7 @@ function paceStatus(live: LiveState, course: Course, world: World): LiveStatus["
   const active = (live.groups ?? []).filter((group) => group.courseId === layout.id && group.startedAt != null && group.finishedAt == null);
   const coursePace = live.pace?.perCourse[layout.id];
   return {
+    bookedTeeTimes: bookedTeeTimes(live, layout.id),
     bookedGreenFee: !live.tournament && live.perCourse?.[layout.id]?.arrivals ? live.perCourse[layout.id].bookedGreenFee : undefined,
     courseId: layout.id, preset: operations.preset, teeIntervalMinutes: operations.teeIntervalMinutes,
     maxGroupSize: operations.maxGroupSize, groupsOnCourse: active.length,
@@ -761,6 +763,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       onCourse: 0,
       roundsToday: 0,
       ...receiptStatus(next, preparedNext.world.week),
+      pace: paceStatus(next, nextCourse, preparedNext.world),
       mobility: buildMobilityOperationsReports({ course: nextCourse, world: preparedNext.world, live: next.m51, week: preparedNext.world.week, dayIndex: next.dayIndex }),
       greenFeesToday: 0,
       concessionsToday: 0,

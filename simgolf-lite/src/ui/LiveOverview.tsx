@@ -220,6 +220,7 @@ export function LiveOverview(props: { course?: Course; world?: World; publicThre
       {props.course && props.world && <TeeSheetPreview
         key={[props.course.activeCourseId, props.status.dayIndex, props.status.pace.preset, props.status.pace.teeIntervalMinutes].join("/")}
         course={props.course} world={props.world} dayIndex={props.status.dayIndex}
+        bookings={props.status.pace}
         publicThreeHoleOperation={!!props.publicThreeHoleOperation} full={props.paceVisibility === "full"}
         onApply={props.onUpdatePaceOperations} onReturnPace={props.onReturnPace} />}
       {props.paceVisibility === "full" && <>
