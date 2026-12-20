@@ -1,0 +1,589 @@
+{
+  "baseline": "7f763439",
+  "stepGameMinutes": 0.05,
+  "profile": "relaxed",
+  "economicPressure": "friendly",
+  "priceBook": "club-v1",
+  "terrainSeed": 995463,
+  "inputs": {
+    "Std": "standard",
+    "Fresh": "7/8 exchanged",
+    "Reserve": "11/12 exchanged",
+    "Extra": "6/7 exchanged",
+    "Draw": "995460 guest draw"
+  },
+  "units": "Game minutes except distance in yards and cash in dollars. The choice and firstSale fields project minutes at 1x. See RELAXED_LAST_TEE.md for methods.",
+  "matched": {
+    "Std": {
+      "before": {
+        "days": 3,
+        "starts": 140,
+        "completions": 140,
+        "credit": 0,
+        "meanWait": 14.189,
+        "lateWait": 513.2,
+        "lastStart": 461.0,
+        "longest": 15.7,
+        "on18": 11.5,
+        "shots": 11461,
+        "n18": 642,
+        "paused": 0,
+        "near20": 15,
+        "near10": 0,
+        "near18": 2,
+        "worst": {
+          "at": 214.05,
+          "who": "Morgan F.",
+          "number": 9,
+          "hole": 7,
+          "n": 1,
+          "paused": 0,
+          "distance": 10.993,
+          "near": "Chris G."
+        },
+        "cash": 6064.31,
+        "net": [
+          1687.71,
+          1339.85,
+          1339.82
+        ],
+        "forecasts": [
+          4.83,
+          15.21,
+          0.0
+        ]
+      },
+      "after": {
+        "days": 3,
+        "starts": 140,
+        "completions": 140,
+        "credit": 0,
+        "meanWait": 13.047,
+        "lateWait": 353.35,
+        "lastStart": 461.0,
+        "longest": 15.7,
+        "on18": 8.7,
+        "shots": 11461,
+        "n18": 642,
+        "paused": 0,
+        "near20": 13,
+        "near10": 0,
+        "near18": 0,
+        "worst": {
+          "at": 214.05,
+          "who": "Morgan F.",
+          "number": 9,
+          "hole": 7,
+          "n": 1,
+          "paused": 0,
+          "distance": 10.993,
+          "near": "Chris G."
+        },
+        "cash": 6064.31,
+        "net": [
+          1687.71,
+          1339.85,
+          1339.82
+        ],
+        "forecasts": [
+          4.83,
+          15.21,
+          0.0
+        ]
+      },
+      "extraStaging": 21.5,
+      "finishedEarlier": 12,
+      "finishedLater": 2,
+      "worstFinishChange": 0.65,
+      "groups": 41
+    },
+    "Fresh": {
+      "before": {
+        "days": 3,
+        "starts": 140,
+        "completions": 140,
+        "credit": 0,
+        "meanWait": 13.253,
+        "lateWait": 491.65,
+        "lastStart": 461.0,
+        "longest": 15.7,
+        "on18": 12.55,
+        "shots": 11487,
+        "n18": 687,
+        "paused": 0,
+        "near20": 15,
+        "near10": 2,
+        "near18": 6,
+        "worst": {
+          "at": 648.55,
+          "who": "Sam K.",
+          "number": 39,
+          "hole": 18,
+          "n": 1,
+          "paused": 0,
+          "distance": 4.9,
+          "near": "Alex J."
+        },
+        "cash": 6064.31,
+        "net": [
+          1687.71,
+          1339.85,
+          1339.82
+        ],
+        "forecasts": [
+          4.83,
+          15.21,
+          0.0
+        ]
+      },
+      "after": {
+        "days": 3,
+        "starts": 140,
+        "completions": 140,
+        "credit": 0,
+        "meanWait": 12.4,
+        "lateWait": 372.3,
+        "lastStart": 461.0,
+        "longest": 15.7,
+        "on18": 7.85,
+        "shots": 11487,
+        "n18": 687,
+        "paused": 0,
+        "near20": 9,
+        "near10": 1,
+        "near18": 0,
+        "worst": {
+          "at": 572.9,
+          "who": "Alex J.",
+          "number": 34,
+          "hole": 15,
+          "n": 1,
+          "paused": 0,
+          "distance": 5.431,
+          "near": "Chris A."
+        },
+        "cash": 6064.31,
+        "net": [
+          1687.71,
+          1339.85,
+          1339.82
+        ],
+        "forecasts": [
+          4.83,
+          15.21,
+          0.0
+        ]
+      },
+      "extraStaging": 24.1,
+      "finishedEarlier": 13,
+      "finishedLater": 4,
+      "worstFinishChange": 1.05,
+      "groups": 41
+    },
+    "Reserve": {
+      "before": {
+        "days": 3,
+        "starts": 140,
+        "completions": 140,
+        "credit": 0,
+        "meanWait": 14.344,
+        "lateWait": 458.85,
+        "lastStart": 461.0,
+        "longest": 15.7,
+        "on18": 8.45,
+        "shots": 11528,
+        "n18": 676,
+        "paused": 0,
+        "near20": 13,
+        "near10": 2,
+        "near18": 3,
+        "worst": {
+          "at": 719.5,
+          "who": "Riley K.",
+          "number": 38,
+          "hole": 18,
+          "n": 1,
+          "paused": 0,
+          "distance": 5.975,
+          "near": "Jordan T."
+        },
+        "cash": 6064.31,
+        "net": [
+          1687.71,
+          1339.85,
+          1339.82
+        ],
+        "forecasts": [
+          4.83,
+          15.21,
+          0.0
+        ]
+      },
+      "after": {
+        "days": 3,
+        "starts": 140,
+        "completions": 140,
+        "credit": 0,
+        "meanWait": 13.291,
+        "lateWait": 311.35,
+        "lastStart": 461.0,
+        "longest": 15.7,
+        "on18": 8.75,
+        "shots": 11528,
+        "n18": 676,
+        "paused": 0,
+        "near20": 10,
+        "near10": 1,
+        "near18": 0,
+        "worst": {
+          "at": 650.05,
+          "who": "Quinn N.",
+          "number": 38,
+          "hole": 17,
+          "n": 1,
+          "paused": 0,
+          "distance": 9.333,
+          "near": "Pat T."
+        },
+        "cash": 6064.31,
+        "net": [
+          1687.71,
+          1339.85,
+          1339.82
+        ],
+        "forecasts": [
+          4.83,
+          15.21,
+          0.0
+        ]
+      },
+      "extraStaging": 13.85,
+      "finishedEarlier": 16,
+      "finishedLater": 1,
+      "worstFinishChange": 0.55,
+      "groups": 41
+    },
+    "Extra": {
+      "before": {
+        "days": 3,
+        "starts": 140,
+        "completions": 140,
+        "credit": 0,
+        "meanWait": 13.033,
+        "lateWait": 415.25,
+        "lastStart": 461.0,
+        "longest": 16.1,
+        "on18": 16.1,
+        "shots": 11481,
+        "n18": 649,
+        "paused": 0,
+        "near20": 8,
+        "near10": 2,
+        "near18": 4,
+        "worst": {
+          "at": 638.4,
+          "who": "Chris M.",
+          "number": 36,
+          "hole": 18,
+          "n": 1,
+          "paused": 0,
+          "distance": 6.166,
+          "near": "Chris A."
+        },
+        "cash": 6064.31,
+        "net": [
+          1687.71,
+          1339.85,
+          1339.82
+        ],
+        "forecasts": [
+          4.83,
+          15.21,
+          0.0
+        ]
+      },
+      "after": {
+        "days": 3,
+        "starts": 140,
+        "completions": 140,
+        "credit": 0,
+        "meanWait": 11.493,
+        "lateWait": 199.55,
+        "lastStart": 461.0,
+        "longest": 15.7,
+        "on18": 9.1,
+        "shots": 11481,
+        "n18": 649,
+        "paused": 0,
+        "near20": 4,
+        "near10": 1,
+        "near18": 0,
+        "worst": {
+          "at": 625.35,
+          "who": "Morgan W.",
+          "number": 34,
+          "hole": 15,
+          "n": 1,
+          "paused": 0,
+          "distance": 6.378,
+          "near": "Morgan K."
+        },
+        "cash": 6064.31,
+        "net": [
+          1687.71,
+          1339.85,
+          1339.82
+        ],
+        "forecasts": [
+          4.83,
+          15.21,
+          0.0
+        ]
+      },
+      "extraStaging": 7.9,
+      "finishedEarlier": 14,
+      "finishedLater": 2,
+      "worstFinishChange": 0.95,
+      "groups": 41
+    },
+    "Draw": {
+      "before": {
+        "days": 1,
+        "starts": 50,
+        "completions": 50,
+        "credit": 0,
+        "meanWait": 14.429,
+        "lateWait": 202.3,
+        "lastStart": 461.0,
+        "longest": 15.2,
+        "on18": 8.35,
+        "shots": 4010,
+        "n18": 239,
+        "paused": 0,
+        "near20": 1,
+        "near10": 0,
+        "near18": 0,
+        "worst": {
+          "at": 323.45,
+          "who": "Avery N.",
+          "number": 9,
+          "hole": 15,
+          "n": 1,
+          "paused": 0,
+          "distance": 18.246,
+          "near": "Riley N."
+        },
+        "cash": 3384.28,
+        "net": [
+          1687.35
+        ],
+        "forecasts": [
+          5.12
+        ]
+      },
+      "after": {
+        "days": 1,
+        "starts": 50,
+        "completions": 50,
+        "credit": 0,
+        "meanWait": 12.28,
+        "lateWait": 94.85,
+        "lastStart": 461.0,
+        "longest": 15.2,
+        "on18": 1.0,
+        "shots": 4010,
+        "n18": 239,
+        "paused": 0,
+        "near20": 1,
+        "near10": 0,
+        "near18": 0,
+        "worst": {
+          "at": 323.45,
+          "who": "Avery N.",
+          "number": 9,
+          "hole": 15,
+          "n": 1,
+          "paused": 0,
+          "distance": 18.246,
+          "near": "Riley N."
+        },
+        "cash": 3384.28,
+        "net": [
+          1687.35
+        ],
+        "forecasts": [
+          5.12
+        ]
+      },
+      "extraStaging": 0.0,
+      "finishedEarlier": 8,
+      "finishedLater": 0,
+      "worstFinishChange": 0.0,
+      "groups": 15
+    }
+  },
+  "otherRuns": {
+    "readyStd": [
+      {
+        "choice": 20.29,
+        "firstSale": null,
+        "maxBlock": 15.7,
+        "balance": 3384.64,
+        "shop": 0,
+        "dayIndex": 0,
+        "starts": 50,
+        "completed": 50,
+        "wait": 11.65,
+        "refund": 0,
+        "sales": 0,
+        "profit": 1687.71,
+        "last": 461
+      },
+      {
+        "choice": 8.19,
+        "firstSale": null,
+        "maxBlock": 12.7,
+        "balance": 4724.49,
+        "shop": 0,
+        "dayIndex": 1,
+        "starts": 45,
+        "completed": 45,
+        "wait": 17.27,
+        "refund": 0,
+        "sales": 0,
+        "profit": 1339.85,
+        "last": 461
+      },
+      {
+        "choice": 0,
+        "firstSale": null,
+        "maxBlock": 12.45,
+        "balance": 6064.31,
+        "shop": 0,
+        "dayIndex": 2,
+        "starts": 45,
+        "completed": 45,
+        "wait": 10.37,
+        "refund": 0,
+        "sales": 0,
+        "profit": 1339.82,
+        "last": 461
+      }
+    ],
+    "readyShop": [
+      {
+        "choice": 20.29,
+        "firstSale": 8.61,
+        "maxBlock": 18.1,
+        "balance": 3472.14,
+        "shop": 1,
+        "dayIndex": 0,
+        "starts": 50,
+        "completed": 50,
+        "wait": 13.05,
+        "refund": 0,
+        "sales": 189,
+        "profit": 1825.21,
+        "last": 461
+      },
+      {
+        "choice": 8.19,
+        "firstSale": 11.79,
+        "maxBlock": 15.25,
+        "balance": 4903.65,
+        "shop": 1,
+        "dayIndex": 1,
+        "starts": 45,
+        "completed": 45,
+        "wait": 18.82,
+        "refund": 0,
+        "sales": 126,
+        "profit": 1431.51,
+        "last": 461
+      }
+    ],
+    "readyWide": [
+      {
+        "choice": 12.29,
+        "firstSale": null,
+        "maxBlock": 28.3,
+        "balance": 4499.85,
+        "shop": 0,
+        "dayIndex": 0,
+        "starts": 36,
+        "completed": 35,
+        "wait": 8.14,
+        "refund": 26,
+        "sales": 0,
+        "profit": 1097.86,
+        "last": 551
+      },
+      {
+        "choice": 12.29,
+        "firstSale": 5.97,
+        "maxBlock": 32.45,
+        "balance": 4574.06,
+        "shop": 1,
+        "dayIndex": 0,
+        "starts": 36,
+        "completed": 36,
+        "wait": 9.95,
+        "refund": 0,
+        "sales": 135,
+        "profit": 1222.07,
+        "last": 551
+      }
+    ],
+    "baseManual": [
+      {
+        "choice": 10,
+        "firstSale": null,
+        "maxBlock": 255.55,
+        "balance": 2942.64,
+        "shop": 0,
+        "dayIndex": 0,
+        "starts": 50,
+        "completed": 33,
+        "wait": 144.45,
+        "refund": 442,
+        "sales": 0,
+        "profit": 1245.71,
+        "last": 250
+      }
+    ],
+    "readyManual": [
+      {
+        "choice": 10,
+        "firstSale": null,
+        "maxBlock": 255.55,
+        "balance": 2942.64,
+        "shop": 0,
+        "dayIndex": 0,
+        "starts": 50,
+        "completed": 33,
+        "wait": 141.72,
+        "refund": 442,
+        "sales": 0,
+        "profit": 1245.71,
+        "last": 250
+      }
+    ],
+    "readyJamie": [
+      {
+        "choice": 19.24,
+        "firstSale": null,
+        "maxBlock": 20.25,
+        "balance": 3398.74,
+        "shop": 0,
+        "dayIndex": 0,
+        "starts": 51,
+        "completed": 50,
+        "wait": 17.7,
+        "refund": 26,
+        "sales": 0,
+        "profit": 1701.81,
+        "last": 461
+      }
+    ]
+  }
+}
