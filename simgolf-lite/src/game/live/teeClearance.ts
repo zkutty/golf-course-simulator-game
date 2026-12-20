@@ -20,8 +20,7 @@ function nextTurn(g: Golfer, hole: number) {
 }
 
 // A clear lane far in advance can just move the queue to the next tee.
-// On through holes overlap at most the last minute of the prior party's
-// scheduled play. The closing hole has no downstream tee to congest.
+// Normally overlap only the final minute. The last tee has no downstream queue.
 function leavingWithin(g: Golfer, hole: number, minutes: number): boolean {
   let remaining = -g.segElapsed;
   for (let i = g.segIndex; i < g.segments.length; i++) {
@@ -45,10 +44,60 @@ function walkRemaining(g: Golfer, hole: number): number {
   return minutes;
 }
 
+type Turn = NonNullable<ReturnType<typeof nextTurn>>;
+function driveEnd(t: Turn): number {
+  return t.untilContact + t.g.segments[t.addressIndex + 1].dur;
+}
+
+// Only use extra time on 17 when there is room to finish. On 18 the
+// preceding group must be beyond every drive before first contact, then
+// off the green with a minute to clear before the last drive lands.
+// This is a conservative schedule check. Live shot clearance still runs.
+function roomOnEighteen(following: Golfer[], preceding: Golfer[], yardsPerTile: number, dt: number): boolean {
+  const drives: Turn[] = [];
+  for (const g of following) {
+    const t = nextTurn(g, 17);
+    if (t?.motion.identity.shotNumber === 1) drives.push(t);
+    else if (g.currentHole !== 17) return false;
+  }
+  if (!drives.length) return false;
+  // A hold can begin as soon as the last partner joins the tee, even
+  // when the first drive is still several minutes away.
+  const assembled = Math.max(...drives.map(t => t.untilTee));
+  const checkFrom = Math.min(assembled, ...drives.map(t => t.untilContact)) - dt;
+  const clearBy = Math.max(...drives.map(driveEnd)) - 1 - dt;
+  const lanes = drives.map(({ motion: { from, landing, physicalRest } }) => {
+    const tee = from.point;
+    const reach = Math.max(Math.hypot(landing.point.x - tee.x, landing.point.y - tee.y),
+      Math.hypot(physicalRest.point.x - tee.x, physicalRest.point.y - tee.y));
+    return { tee, radius: reach + DRIVE_MARGIN_YARDS / yardsPerTile };
+  });
+  let lastExit = 0;
+  for (const g of preceding) {
+    if (g.scoredHoles >= 18) continue;
+    let time = -g.segElapsed, onLast = false;
+    for (let i = g.segIndex; i < g.segments.length; i++) {
+      const leg = g.segments[i];
+      if (leg.holeIndex < 0) break;
+      time += leg.dur;
+      if (leg.concession || time > clearBy) return false;
+      if (leg.holeIndex !== 17) continue;
+      onLast = true;
+      if (time > checkFrom && lanes.some(({ tee, radius }) =>
+        pointToSegmentDistance(tee, leg.from, leg.to) <= radius)) return false;
+    }
+    if (!onLast) return false;
+    lastExit = Math.max(lastExit, time);
+  }
+  // During the final minute of green clearance a returning golfer
+  // can cross the lane. Avoid moving a tee arrival into that window.
+  return assembled < lastExit || assembled >= lastExit + 1;
+}
+
 /** Reserve split parties' tee slots and decide whether to release the
  * group. Approaches and unknown plans still use the ordinary hole gate. */
 export function resolveTeeClearance(
-  current: Golfer[], ahead: Golfer[], hole: number, yardsPerTile: number, dt: number, group: TeeGroupState,
+  current: Golfer[], ahead: Golfer[], hole: number, yardsPerTile: number, dt: number, group: TeeGroupState, twoAhead?: Golfer[],
 ): boolean {
   const turns = current.map(g => nextTurn(g, hole)).filter(t => t !== undefined);
   if (turns.length !== current.length) return false;
@@ -65,6 +114,16 @@ export function resolveTeeClearance(
       pointToSegmentDistance(pos, landing.point, physicalRest.point),
     ) * yardsPerTile <= DRIVE_MARGIN_YARDS));
   if (!occupied && (hole === 17 || ahead.every(g => leavingWithin(g, hole, 1)))) return true;
+
+  // On 17 the first drive must land within the normal one-minute
+  // overlap. A third group can still delay the players ahead on 18.
+  if (!occupied && hole === 16 && drives.length === current.length && current.every(g => g.currentHole === hole)) {
+    const clearBy = Math.min(...drives.map(driveEnd)) + 1;
+    if (ahead.every(g => g.currentHole === 17 || (g.lastMotionSegmentIndex != null
+      && g.segments[g.lastMotionSegmentIndex]?.holeIndex === hole && leavingWithin(g, hole, clearBy)))
+      && roomOnEighteen(current, ahead, yardsPerTile, dt)
+      && (!twoAhead?.length || roomOnEighteen(ahead, twoAhead, yardsPerTile, dt))) return true;
+  }
 
   // Only relieve a queue that formed before the first drive ahead.
   // Advancing every transfer compresses the field at the closing holes.

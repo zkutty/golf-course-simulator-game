@@ -817,6 +817,65 @@ describe("M29 grouped pace operations", () => {
     expect(last.segElapsed).toBe(0);
   });
 
+  function closingPair() {
+    const f = teeParty(16);
+    const { first, last, ahead } = f;
+    const [address, drive] = first.segments;
+    const green = { x: 46, y: 12 };
+    const finalDrive = { ...drive, holeIndex: 17 };
+    const finalAddress = { ...address, holeIndex: 17, dur: 1 };
+    for (const g of [first, last]) {
+      g.currentHole = g.scoredHoles = 16;
+      g.segments = [{ ...address, dur: .6 }, drive, { ...address, dur: g === first ? 4 : 7 },
+        finalAddress, finalDrive];
+    }
+    ahead.pos = green;
+    ahead.segIndex = 1;
+    ahead.lastMotionSegmentIndex = 0;
+    ahead.segments = [drive, { ...address, from: green, to: green, dur: 1.8 },
+      { ...finalAddress, dur: .4 }, finalDrive,
+      { ...finalAddress, kind: "walk", from: drive.to, to: green },
+      { ...finalAddress, from: green, to: green, dur: .5 }];
+    const tick = () => stepLive(f.live, f.course, .05, f.world);
+    return { ...f, tick };
+  }
+
+  it("lets a clear 17th tee move continuously when both closing slots fit", () => {
+    const { first, live, tick } = closingPair();
+    for (let i = 0; i < 16; i++) {
+      tick();
+      expect(live.groups![1].blocked).toBe(false);
+    }
+    expect(first.segIndex).toBe(1);
+  });
+
+  it("keeps the usual hold when 18 would delay a drive or the approach behind it", () => {
+    for (const reason of ["drive lane", "green", "return walk", "missing plan", "occupied 17"] as const) {
+      const { first, last, ahead, live, tick } = closingPair();
+      if (reason === "drive lane") ahead.segments[4].dur = 4;
+      if (reason === "green") ahead.segments[5].dur = 5;
+      if (reason === "return walk") ahead.segments[5].dur = 3.8;
+      if (reason === "missing plan") last.segments.pop();
+      if (reason === "occupied 17") ahead.pos = first.segments[1].to;
+      tick();
+      expect(live.groups![1].blocked, reason).toBe(true);
+      expect(first.segElapsed).toBe(0);
+    }
+  });
+
+  it("accounts for the group two places ahead before opening 17", () => {
+    const { ahead, first, live, tick } = closingPair();
+    const front = { ...ahead, id: 4, groupId: "front", currentHole: 17, scoredHoles: 17,
+      segIndex: 0, segments: [{ ...ahead.segments[5], dur: 4 }] };
+    live.groups!.unshift({ ...live.groups![0], id: "front", golferIds: [4], bookedAt: 10, startedAt: 10 });
+    live.golfers.unshift(front);
+    tick();
+    expect(first.segElapsed).toBe(0);
+    front.segments[0].dur = .6;
+    tick();
+    expect(first.segElapsed).toBeCloseTo(.05);
+  });
+
   it("holds a drive on 15 before contact while the last player finishes 14", () => {
     const { course, live, world, ahead, first, last } = teeParty(14);
     const tick = () => stepLive(live, course, .05, world);

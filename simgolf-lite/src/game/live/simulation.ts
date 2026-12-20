@@ -627,7 +627,8 @@ export function stepLive(
       if (relaxed && aheadHole > 0 && current.some(g => g.currentHole === aheadHole)
         && current.every(g => g.holePar.length === 18) && ahead.every(g => g.holePar.length === 18)) {
         if (aheadHole === 17 && ahead.every(clearOfEighteenth)) continue;
-        if (resolveTeeClearance(current, ahead, aheadHole, course.yardsPerTile, dtMin, ordered[index])) continue;
+        const twoAhead = aheadHole === 16 && index > 1 ? activeByGroup.get(ordered[index - 2].id) : undefined;
+        if (resolveTeeClearance(current, ahead, aheadHole, course.yardsPerTile, dtMin, ordered[index], twoAhead)) continue;
       }
       if (aheadHole > currentHole) continue;
       if (relaxed) {
