@@ -175,6 +175,48 @@ describe("Opening preview endpoint markers", () => {
     host.dispose();
   });
 
+  it.each([0, 90, 180, 270] as const)("lets the pair walk in front of settled balls without hiding a moving shot at %i°", rotation => {
+    const layer = new PIXI.Container();
+    const host = new SceneSystemHost([createOpeningPreviewSceneSystem(layer)]);
+    const pin = { x: 8, y: 4 }, from = { x: 7.5, y: 3.81 };
+    const rest = { x: 8.07, y: 4.27 }, waiting = { x: 8.05, y: 3.68 };
+    const one = { golferId: "one", lie: from, ball: from, finished: false };
+    const two = { golferId: "two", lie: waiting, ball: waiting, finished: false };
+    const turn = { previewId: "p", golferId: "one", golferName: "Casey", shotId: "chip", index: 2, total: 7,
+      shot: { shotNumber: 2, intent: "approach" as const, club: "Chip", from, landing: rest, rest,
+        lieAfter: "green", penaltyStrokes: 0 }, progress: 1, golfer: from, ball: rest, landing: rest, rest,
+      complete: false, partner: { golferId: "two", position: waiting, ball: waiting },
+      pair: { pin, start: [{ ...one, aim: pin }, two],
+        end: [{ ...one, lie: rest, ball: rest }, { ...two, aim: pin }] } };
+    const view = { openingMarker: turn, rotation, reducedMotion: false };
+    host.sync(snapshot(1, view));
+    const graphic = layer.children[0] as PIXI.Graphics;
+    const circle = vi.spyOn(graphic, "circle");
+    const figure = vi.spyOn(graphic, "texture");
+    const read = (revision: number, progress: number, transferProgress: number,
+      depth: "front" | "ground", reducedMotion = false) => {
+      circle.mockClear();
+      figure.mockClear();
+      host.sync(snapshot(revision, { ...view, reducedMotion, openingMarker: { ...turn, progress, transferProgress } }));
+      const balls = circle.mock.calls.flatMap(([x, y, r], i) => r === 2.05 || r === 2.45
+        ? [{ x, y, r, order: circle.mock.invocationCallOrder[i] }] : []);
+      expect(figure).toHaveBeenCalledTimes(2);
+      expect(balls.map(b => b.r)).toEqual([2.05, 2.45]);
+      for (const ball of balls) {
+        if (depth === "ground") expect(ball.order).toBeLessThan(figure.mock.invocationCallOrder[0]);
+        else expect(ball.order).toBeGreaterThan(figure.mock.invocationCallOrder[1]);
+      }
+      return balls.map(({ x, y }) => [x, y]);
+    };
+    read(2, .7, 0, "front");
+    const settled = read(3, 1, .1, "front");
+    expect(read(4, 1, .54, "ground")).toEqual(settled);
+    expect(read(5, 1, .9, "ground")).toEqual(settled);
+    read(6, 1, .54, "front", true);
+    read(7, 0, 0, "front");
+    host.dispose();
+  });
+
   it.each([0, 90, 180, 270] as const)("keeps a lip-out marker clear of the next putt at %i°", rotation => {
     const layer = new PIXI.Container();
     const host = new SceneSystemHost([createOpeningPreviewSceneSystem(layer)]);
@@ -217,6 +259,9 @@ describe("Opening preview endpoint markers", () => {
     ellipse.mockClear();
     host.sync(snapshot(3, { ...view, openingMarker: { ...turn, progress: 1, transferProgress: 1 } }));
     expect(coin()).toBeUndefined();
+    // The striker has holed out. Only the newly replaced waiting ball remains.
+    expect(ellipse.mock.calls.filter(([, , w, h]) => w === 2.6 && h === 1.35)).toHaveLength(1);
+    expect(ellipse.mock.calls.some(([, , w, h]) => w === 3 && h === 1.55)).toBe(false);
     const away = { x: 9, y: 4 };
     const projected = tileCenterIso(away.x, away.y, 0, rotation);
     ellipse.mockClear();
@@ -235,6 +280,7 @@ describe("Opening preview endpoint markers", () => {
     } }));
     expect(coin()).toEqual(mark);
 
+    expect(ellipse.mock.calls.some(([, , w, h]) => w === 3 && h === 1.55)).toBe(false);
     // The putter and the player move between these frames. The coin cannot.
     for (const [revision, progress] of [[6, .6], [7, 1]] as const) {
       ellipse.mockClear();

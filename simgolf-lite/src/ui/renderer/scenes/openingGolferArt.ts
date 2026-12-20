@@ -9,6 +9,8 @@ import type { Point } from "../../../game/models/types";
 import type { RenderSnapshot } from "../../../game/render/renderSnapshot";
 import { openingGolferKit } from "../../openingGolferKit";
 
+export type OpeningActors = readonly ReturnType<typeof openingGolferPose>[];
+
 // A marked lip-out can be less than a pixel from the pin. Move only the
 // coin to the open side of the rim. The end of the marking turn and the
 // start of the next share the same putter, even as that ball rolls.
@@ -61,8 +63,14 @@ export function createOpeningGolfers(alternate = false) {
       figures.clear();
     },
     draw(g: Graphics, snapshot: Pick<RenderSnapshot,
-      "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion">, ballOffset: number, kitIds?: readonly string[],
-      detours?: readonly PracticeDetour[], contacts?: ReadonlyMap<string, Contact>, selected?: string) {
+      "course" | "effectiveTiles" | "openingMarker" | "rotation" | "surfaceHeightAt" | "reducedMotion">, ballOffset: number,
+      { kitIds, detours, contacts, selected, drawGround }: {
+        kitIds?: readonly string[];
+        detours?: readonly PracticeDetour[];
+        contacts?: ReadonlyMap<string, Contact>;
+        selected?: string;
+        drawGround?: (actors: OpeningActors) => void;
+      } = {}) {
       const { openingMarker: marker, course, rotation, surfaceHeightAt, reducedMotion } = snapshot;
       if (!marker) return;
       if (cache?.course !== course || cache.tiles !== snapshot.effectiveTiles) {
@@ -105,7 +113,7 @@ export function createOpeningGolfers(alternate = false) {
       }
       group.sort((a, b) => a.center.y - b.center.y);
       for (const actor of group) {
-        // A coin lies under passing feet. Live balls still draw above the figures.
+        // Resolve marks before the ground pass so a ball and its coin never coexist.
         const waiting = actor.role === "partner";
         if (waiting && actor.marked == null) {
           actor.marked = marker.pair?.start.find(p => p.golferId === actor.golferId)?.marked;
@@ -118,6 +126,7 @@ export function createOpeningGolfers(alternate = false) {
         }
         for (const { ankle } of actor.feet) g.ellipse(ankle.x, ankle.y, 2.4, .88).fill({ color: 0x10291f, alpha: .39 * actor.opacity });
       }
+      drawGround?.(group);
       for (const actor of group) {
         const seat = kitIds?.indexOf(actor.golferId);
         const stop = detours?.find(d => d.id === actor.golferId);

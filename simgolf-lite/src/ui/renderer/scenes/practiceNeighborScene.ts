@@ -147,7 +147,7 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
         const actors = display.players.draw(ink, {
           course: group.course, effectiveTiles: group.course.tiles, openingMarker: moving,
           surfaceHeightAt: deck, rotation: snapshot.rotation, reducedMotion: snapshot.reducedMotion,
-        }, 4, group.cursor.golferIds, detours[i], contacts, gallery?.selected ?? undefined);
+        }, 4, { kitIds: group.cursor.golferIds, detours: detours[i], contacts, selected: gallery?.selected ?? undefined });
         const host = staff.find(v => v.id === (group.excursion?.vendorId ?? group.cursor.invitation?.vendorId));
         const speech = display.life?.speech;
         const vendor = speech?.vendor && staff.find(v => v.id === speech.id);

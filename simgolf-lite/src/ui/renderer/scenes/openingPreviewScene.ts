@@ -1,4 +1,4 @@
-import { createOpeningGolfers } from "./openingGolferArt";
+import { createOpeningGolfers, type OpeningActors } from "./openingGolferArt";
 import * as PIXI from "pixi.js";
 import { tileDiamondCorners, tileCenterIso } from "../../../game/render/iso";
 import { contactSurface } from "../../../game/onboarding/invitedPreviewScore";
@@ -123,7 +123,35 @@ export function createOpeningPreviewSceneSystem(
       const landing = project(marker.shot.landing);
       const rest = project(marker.shot.rest);
       const lift = snapshot.reducedMotion ? 0 : pose?.heightPx ?? 0;
-      const actors = golfers.draw(graphics, snapshot, 4);
+      const atRest = marker.progress >= 1 || snapshot.reducedMotion;
+      // A score with automatic putts still has a real on-green leave.
+      // Only the physical swing that went in can remove its own ball.
+      const holed = atRest && !marker.shot.penaltyStrokes && (motion
+        ? motion.events.at(-1)?.kind === "hole_out" : marker.shot.lieAfter === "cup");
+      const sunk = rolledIn || (pose?.landed && (marker.shot.contact === "water" || impact?.type === "water"));
+      // Use the actual silhouettes for occlusion only after play has stopped.
+      // Keep the ball above the club through contact, roll and result hold.
+      const walking = marker.pair && marker.progress === 1 && !snapshot.reducedMotion && (marker.transferProgress ?? 0) > .2;
+      const ink = graphics;
+      const drawWaitingBall = (actors: OpeningActors) => {
+        if (marker.partner?.ball && !actors.find(a => a.role === "partner")?.marked) {
+          const waiting = project(marker.partner.ball);
+          ink.ellipse(waiting.x + .5, waiting.y, 2.6, 1.35).fill({ color: 0x10241a, alpha: .58 });
+          ink.circle(waiting.x, waiting.y - 3, 2.05).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
+        }
+      };
+      const drawShotBall = (actors: OpeningActors) => {
+        if (!sunk && !holed && !actors.find(a => a.role === "striker")?.marked) {
+          ink.ellipse(ball.x + .6, ball.y, 3, 1.55).fill({ color: 0x10241a, alpha: .68 - lift * .005 });
+          ink.circle(ball.x, ball.y - 4 - lift, 2.45).fill(0xffffff).stroke({ color: 0x142721, width: 1.05 });
+        }
+      };
+      const actors = golfers.draw(graphics, snapshot, 4, {
+        drawGround: walking ? group => {
+          drawWaitingBall(group);
+          drawShotBall(group);
+        } : undefined,
+      });
       // The invited pair lives in the preview layer, outside the public
       // population. Follow the feet already drawn, including the walk between
       // shots, rather than opening a hole in the trees over a distant ball.
@@ -145,11 +173,7 @@ export function createOpeningPreviewSceneSystem(
         }
         reveal(subjects);
       }
-      if (marker.partner?.ball && !actors?.find(a => a.role === "partner")?.marked) {
-        const waiting = project(marker.partner.ball);
-        graphics.ellipse(waiting.x + .5, waiting.y, 2.6, 1.35).fill({ color: 0x10241a, alpha: .58 });
-        graphics.circle(waiting.x, waiting.y - 3, 2.05).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
-      }
+      if (!walking && actors) drawWaitingBall(actors);
       const animated = !snapshot.reducedMotion && snapshot.graphicsQuality !== "low";
       if (animated && lift > 1 && !pose?.landed) {
         // A short, tapered streak follows the same curve as the ball.
@@ -165,12 +189,6 @@ export function createOpeningPreviewSceneSystem(
         }
       }
       const showContact = snapshot.reducedMotion || (pose?.landed && marker.shot.club !== "Putter");
-      const atRest = marker.progress >= 1 || snapshot.reducedMotion;
-      // A score with automatic putts still has a real on-green leave.
-      // Only the physical swing that went in can remove its own ball.
-      const holed = atRest && !marker.shot.penaltyStrokes && (motion
-        ? motion.events.at(-1)?.kind === "hole_out" : marker.shot.lieAfter === "cup");
-      const sunk = rolledIn || (pose?.landed && (marker.shot.contact === "water" || impact?.type === "water"));
       // A second cup-sized oval and a box over the walkers can obscure
       // the real lip. Keep both through the roll and result hold, then
       // clear the guides on the replay clock. Relief needs both endpoints.
@@ -189,10 +207,7 @@ export function createOpeningPreviewSceneSystem(
         graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0x172e30, width: 2.6, alpha: guideAlpha });
         graphics.rect(rest.x - 5, rest.y - 5, 10, 10).stroke({ color: 0xffe6a3, width: 1.3, alpha: guideAlpha });
       }
-      if (!sunk && !holed && !actors?.find(a => a.role === "striker")?.marked) {
-        graphics.ellipse(ball.x + .6, ball.y, 3, 1.55).fill({ color: 0x10241a, alpha: .68 - lift * .005 });
-        graphics.circle(ball.x, ball.y - 4 - lift, 2.45).fill(0xffffff).stroke({ color: 0x142721, width: 1.05 });
-      }
+      if (!walking && actors) drawShotBall(actors);
       if (impact) {
         const cue = project(impact);
         const obstacle = impact.type === "obstacle" && collision;
