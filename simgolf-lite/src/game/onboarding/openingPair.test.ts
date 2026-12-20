@@ -85,7 +85,7 @@ describe("independent invited pair", () => {
     }
   });
 
-  it("limits time spent walking in lockstep when the waiting spot is on the approach", () => {
+  it("gives a passing player room before settling at the same waiting spot", () => {
     // One elevation step down on the approach changes the two stride profiles.
     const site = { ...course, width: 78, height: 48, tiles: Array(78 * 48).fill("rough"),
       elevations: Array.from({ length: 78 * 48 }, (_, i) => i % 78 < (i < 40 * 78 ? 65 : 66) ? 3 : 2) };
@@ -105,13 +105,40 @@ describe("independent invited pair", () => {
     expect(first.start).toBeCloseTo(.2);
     expect(second.start).toBeCloseTo(.28);
     expect(pairWalkingMs(trips)).toBe(11264);
-    // The longer walk still passes the parked player. Until then the
-    // walkers should be distinct, even on the straight shared section.
-    for (let i = 30; i <= 70; i++) {
-      const step = { ...frame, transferProgress: i / 100 };
-      const p = openingGolferPose(step, view, "striker", false, 4, null, second).foot;
-      const q = openingGolferPose(step, view, "partner", false, 4, null, first).foot;
-      expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(.78);
+    const pause = first.passing!;
+    const hold = first.start + (first.end - first.start) * (pause.arrive + pause.leave) / 2;
+    const held = { ...frame, transferProgress: hold };
+    expect(openingGolferPose(held, view, "partner", false, 4, null, first)).toMatchObject({
+      foot: pause.point, gait: 0, club: null, recoveredBall: false,
+    });
+    expect(openingGolferPose(held, view, "partner", true, 4, null, first).foot).toEqual(first.from);
+
+    // A bridge with no shoulder must retain the supported route.
+    const narrow = openingPairRoutes(frame, site, { ...view,
+      walkable: (x, y) => view.walkable(x, y) && (x < 64 || x > 66 || y === 40),
+    });
+    expect(narrow.get("A")!.passing).toBeUndefined();
+    expect(narrow.get("A")!.route).toEqual(first.route);
+    expect(pairWalkingMs(narrow)).toBe(pairWalkingMs(trips));
+    for (const rotation of ISO_ROTATIONS) {
+      const rotated = { ...view, rotation };
+      expect(openingPairRoutes(frame, site, rotated)).toEqual(trips);
+      for (let i = 20; i <= 100; i++) {
+        const step = { ...frame, transferProgress: i / 100 };
+        const p = openingGolferPose(step, rotated, "striker", false, 4, null, second);
+        const q = openingGolferPose(step, rotated, "partner", false, 4, null, first);
+        expect(Math.hypot(p.foot.x - q.foot.x, p.foot.y - q.foot.y)).toBeGreaterThan(.78);
+        const width = Math.max(0, 26 - Math.abs(p.center.x - q.center.x));
+        const height = Math.max(0, 39 - Math.abs(p.center.y - q.center.y));
+        expect(width * height).toBeLessThan(26 * 39 * .12);
+        expect(q.marked).toBeUndefined();
+        expect(q.recoveredBall).toBe(false);
+        if (i === 100) {
+          expect(q.foot.x).toBeCloseTo(66.48);
+          expect(q.foot.y).toBeCloseTo(40.14);
+          expect(q.gait).toBe(0);
+        }
+      }
     }
   });
 
