@@ -112,6 +112,13 @@ function legacyZones(course: Course): Point[] {
   return all;
 }
 
+function centroid(points: Point[]): Point {
+  let x = 0, y = 0;
+  for (const point of points) { x += point.x; y += point.y; }
+  const n = Math.max(1, points.length);
+  return { x: x / n, y: y / n };
+}
+
 function boundedZones(course: Course, hole: Hole, pin: Point, local: boolean): readonly Point[] {
   let courseCache = cache.get(course);
   if (!courseCache) {
@@ -126,28 +133,25 @@ function boundedZones(course: Course, hole: Hole, pin: Point, local: boolean): r
   const all = local ? pinNeighborhood(course, pin) : legacyZones(course);
   if (!all.length) return [{ ...pin }];
   const green = all.filter((point) => terrainAt(course.tiles, course.width, course.height, point) === "green");
-  const centroid = (green.length ? green : all).reduce((sum, point) => ({ x: sum.x + point.x, y: sum.y + point.y }), { x: 0, y: 0 });
-  centroid.x /= Math.max(1, green.length || all.length);
-  centroid.y /= Math.max(1, green.length || all.length);
-  const ordered = all.slice().sort((left, right) => left.y - right.y || left.x - right.x);
+  // Both sources emit each cell exactly once. Pick references from the
+  // same row-major list, keeping its first entry on equal distances.
+  const ordered = all.sort((a, b) => a.y - b.y || a.x - b.x);
   const selected: Point[] = [];
   const add = (point: Point | undefined) => {
-    if (point && !selected.some((item) => item.x === point.x && item.y === point.y)) selected.push(point);
+    if (point && !selected.includes(point)) selected.push(point);
   };
-  const nearest = (target: Point, predicate: (point: Point) => boolean = () => true) => ordered
-    .filter(predicate)
-    .sort((left, right) => distance(left, target) - distance(right, target) || left.y - right.y || left.x - right.x)[0];
-  add(nearest(pin, (point) => terrainAt(course.tiles, course.width, course.height, point) === "green"));
-  add(nearest(centroid, (point) => terrainAt(course.tiles, course.width, course.height, point) === "green"));
+  const nearest = (target: Point) => green.slice().sort((a, b) =>
+    distance(a, target) - distance(b, target) || a.y - b.y || a.x - b.x)[0];
+  add(nearest(pin));
+  add(nearest(centroid(green)));
   add(ordered[0]);
   add(ordered.at(-1));
-  add(ordered.slice().sort((left, right) => left.x - right.x || left.y - right.y)[0]);
-  add(ordered.slice().sort((left, right) => right.x - left.x || left.y - right.y)[0]);
-  add(ordered.slice().sort((left, right) => left.y - right.y || left.x - right.x)[0]);
-  add(ordered.slice().sort((left, right) => right.y - left.y || left.x - right.x)[0]);
+  add(ordered.reduce((a, b) => b.x < a.x ? b : a));
+  add(ordered.reduce((a, b) => b.x > a.x ? b : a));
+  add(ordered.reduce((a, b) => b.y > a.y ? b : a));
   while (selected.length < Math.min(GREEN_LANDING_ZONE_LIMIT, ordered.length)) {
     const next = ordered
-      .filter((point) => !selected.some((item) => item.x === point.x && item.y === point.y))
+      .filter((point) => !selected.includes(point))
       .map((point) => ({
         point,
         separation: Math.min(...selected.map((item) => distance(item, point))),
@@ -225,9 +229,7 @@ export function planGreenLandingZones(args: {
   const zones = boundedZones(args.course, args.hole, pin, usesClubShotModel(args.snapshot.shotModel))
     .filter(point => isOwnedTile(args.course, Math.floor(point.x), Math.floor(point.y)));
   const greenZones = zones.filter((point) => terrainAt(args.snapshot.tiles, args.snapshot.width, args.snapshot.height, point) === "green");
-  const center = (greenZones.length ? greenZones : zones).reduce((sum, point) => ({ x: sum.x + point.x, y: sum.y + point.y }), { x: 0, y: 0 });
-  center.x /= Math.max(1, greenZones.length || zones.length);
-  center.y /= Math.max(1, greenZones.length || zones.length);
+  const center = centroid(greenZones.length ? greenZones : zones);
   const rolloutContext = landingRollout(args.snapshot);
   const pinSample = rolloutContext.sampleSurface(pin);
   const approachLength = Math.max(.001, distance(args.from, pin));

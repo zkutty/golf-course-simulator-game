@@ -213,7 +213,7 @@ function preparedSurfaceSampler(
   course: FrozenGreenRolloutCourse,
   surfaceValue: GreenSurfaceV1 | undefined,
 ): (point: Point) => SurfaceSample {
-  return normalizedSurfaceSampler(course, normalizeGreenSurfaceV1(surfaceValue, course));
+  return normalizedSurfaceSampler(course, normalizeGreenSurfaceV1(surfaceValue, course)).sample;
 }
 
 function normalizedHeightSampler(course: FrozenGreenRolloutCourse, surface: GreenSurfaceV1): (point: Point) => number {
@@ -224,20 +224,20 @@ function normalizedHeightSampler(course: FrozenGreenRolloutCourse, surface: Gree
 function normalizedSurfaceSampler(
   course: FrozenGreenRolloutCourse,
   surface: GreenSurfaceV1,
-): (point: Point) => SurfaceSample {
+) {
   const height = normalizedHeightSampler(course, surface);
-  return (point: Point): SurfaceSample => {
+  // Roll integration already knows the terrain under the current point.
+  // Keep its four slope probes independent of the public height/lie query.
+  const gradient = (point: Point): Point => {
     const epsilon = 1 / 24;
     if (!surface.tiles.length && inBounds(course, point)) {
       const x = Math.floor(point.x), y = Math.floor(point.y);
       const index = y * course.width + x;
-      // All five probes sample the same unsculpted cell. Terrain still
-      // comes from the rounded play boundary, independently of grid height.
+      // All four probes hit the same unsculpted green cell.
       if (course.tiles[index] === "green"
         && point.x - epsilon >= x && point.x + epsilon < x + 1
         && point.y - epsilon >= y && point.y + epsilon < y + 1) {
-        return { height: round(finite(course.elevations?.[index]), 6),
-          gradient: { x: 0, y: 0 }, terrain: terrainAt(course, point) };
+        return { x: 0, y: 0 };
       }
     }
     const left = height({ x: point.x - epsilon, y: point.y });
@@ -245,13 +245,17 @@ function normalizedSurfaceSampler(
     const top = height({ x: point.x, y: point.y - epsilon });
     const bottom = height({ x: point.x, y: point.y + epsilon });
     return {
-      height: round(height(point), 6),
-      gradient: {
-        x: round(clamp((right - left) / (2 * epsilon), -4, 4), 6),
-        y: round(clamp((bottom - top) / (2 * epsilon), -4, 4), 6),
-      },
-      terrain: terrainAt(course, point),
+      x: round(clamp((right - left) / (2 * epsilon), -4, 4), 6),
+      y: round(clamp((bottom - top) / (2 * epsilon), -4, 4), 6),
     };
+  };
+  return {
+    gradient,
+    sample: (point: Point): SurfaceSample => ({
+      height: round(height(point), 6),
+      gradient: gradient(point),
+      terrain: terrainAt(course, point),
+    }),
   };
 }
 
@@ -437,20 +441,17 @@ interface PreparedGreenRollout {
   program: GreenProgram;
   local: GreenLocalStateV1;
   geometryHash: string;
-  sampleSurface: (point: Point) => SurfaceSample;
+  sampler: () => ReturnType<typeof normalizedSurfaceSampler>;
 }
 
 function prepareGreenRollout(course: FrozenGreenRolloutCourse): PreparedGreenRollout {
   const surface = normalizeGreenSurfaceV1(course.greenSurface, course);
-  let sampler: ((point: Point) => SurfaceSample) | undefined;
+  let sampler: ReturnType<typeof normalizedSurfaceSampler> | undefined;
   return {
     program: normalizeGreenProgram(course.greenProgram),
     local: normalizeGreenLocalState(course.greenLocalState, course),
     geometryHash: greenSurfaceHash(surface),
-    sampleSurface: (point) => {
-      sampler ??= normalizedSurfaceSampler(course, surface);
-      return sampler(point);
-    },
+    sampler: () => sampler ??= normalizedSurfaceSampler(course, surface),
   };
 }
 
@@ -477,7 +478,7 @@ export function createGreenRolloutContext(course: FrozenGreenRolloutCourse): {
     greenLocalState: course.greenLocalState,
   });
   return Object.freeze({
-    sampleSurface: prepared.sampleSurface,
+    sampleSurface: (point: Point) => prepared.sampler().sample(point),
     resolve: (input: Omit<ResolveGreenRolloutInput, "course">) => resolvePreparedGreenRollout({ ...input, course: captured }, prepared),
   });
 }
@@ -537,7 +538,7 @@ function resolvePreparedGreenRollout(input: ResolveGreenRolloutInput, prepared: 
     if (steps === 0) timing = { version: 1, steps: [0] };
   } else {
     const pathSteps = [0];
-    const sampleSurface = prepared.sampleSurface;
+    const slopeAt = prepared.sampler().gradient;
     // Club/strike energy is independent of maintenance condition. Surface
     // speed, moisture, and firmness act through deceleration after impact.
     const landingFriction = initialTerrain === "green" ? BASE_GREEN_FRICTION : frictionFor(initialTerrain, condition);
@@ -560,13 +561,14 @@ function resolvePreparedGreenRollout(input: ResolveGreenRolloutInput, prepared: 
     let position = { ...landing };
     let terrain = initialTerrain;
     let stoppedInWater = false;
+    // Retain the speed of the actual vector. Capping can change it by a rounding bit.
+    speed = Math.hypot(velocity.x, velocity.y);
     while (steps < GREEN_ROLLOUT_MAX_STEPS && requestedTiles > 0.0001) {
-      speed = Math.hypot(velocity.x, velocity.y);
-      const sample = sampleSurface(position);
-      const friction = frictionFor(sample.terrain, condition);
+      const gradient = slopeAt(position);
+      const friction = frictionFor(terrain, condition);
       const gravity = {
-        x: clamp(-sample.gradient.x * 0.34, -0.58, 0.58),
-        y: clamp(-sample.gradient.y * 0.34, -0.58, 0.58),
+        x: clamp(-gradient.x * 0.34, -0.58, 0.58),
+        y: clamp(-gradient.y * 0.34, -0.58, 0.58),
       };
       const alongGravity = speed > 1e-9 ? (gravity.x * velocity.x + gravity.y * velocity.y) / speed : 0;
       if (speed <= STOP_SPEED && alongGravity <= friction * 0.78) break;
@@ -576,23 +578,25 @@ function resolvePreparedGreenRollout(input: ResolveGreenRolloutInput, prepared: 
         y: velocity.y + (gravity.y - drag.y) * TIME_STEP,
       };
       if (speed > 0 && nextVelocity.x * velocity.x + nextVelocity.y * velocity.y < 0 && Math.hypot(gravity.x, gravity.y) < friction) nextVelocity = { x: 0, y: 0 };
-      const nextSpeed = Math.hypot(nextVelocity.x, nextVelocity.y);
+      let nextSpeed = Math.hypot(nextVelocity.x, nextVelocity.y);
       if (nextSpeed > 4) {
         nextVelocity.x *= 4 / nextSpeed;
         nextVelocity.y *= 4 / nextSpeed;
+        nextSpeed = Math.hypot(nextVelocity.x, nextVelocity.y);
       }
       const next = {
         x: position.x + (velocity.x + nextVelocity.x) * 0.5 * TIME_STEP,
         y: position.y + (velocity.y + nextVelocity.y) * 0.5 * TIME_STEP,
       };
       const drop = input.club === "Putter" && input.puttCup && capturesPutt(position, next, input.puttCup, input.yardsPerTile,
-        speed * input.yardsPerTile, Math.hypot(nextVelocity.x, nextVelocity.y) * input.yardsPerTile);
+        speed * input.yardsPerTile, nextSpeed * input.yardsPerTile);
       if (drop) Object.assign(next, input.puttCup);
       const nextTerrain = terrainAt(input.course, next);
       steps++;
       if (nextTerrain !== terrain && transitions.length < GREEN_ROLLOUT_MAX_TRANSITIONS) transitions.push({ step: steps, from: terrain, to: nextTerrain, at: roundedPoint(next) });
       position = next;
       velocity = nextVelocity;
+      speed = nextSpeed;
       terrain = nextTerrain;
       if (steps % PATH_STRIDE === 0 && path.length < GREEN_ROLLOUT_MAX_PATH_POINTS - 1) {
         path.push(roundedPoint(position));

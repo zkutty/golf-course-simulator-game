@@ -168,14 +168,13 @@ it("opens a return line for a partial escape instead of chipping twice under the
   expect(after.reduce((sum, r) => sum + r.leave, 0)).toBeLessThan(before.reduce((sum, r) => sum + r.leave, 0));
 });
 
-it("turns out after a clean drive only when the next club can hold the green more often", () => {
+function driveBehindTrees(from: { x: number; y: number }) {
   const { course, hole, snapshot: weatherSource } = fixture();
   hole.id = "hole-9";
   const personality = { skill: .4439960242947564, consistency: .5124118132749572, patience: .7195661497302354,
     spendPropensity: .5677574951201678, prefs: { difficulty: -.2093871546909213, scenery: .6896255945321172,
       price: -.012860868987627321 }, pacePreference: .5840207861270756 };
   const capabilities = createGolferCapabilities({ personality, seed: 3031573886 });
-  const from = { x: 92.225071, y: 41.826247 };
   const previous = { from: hole.tee, rest: from, lieBefore: "tee", lieAfter: "rough", club: "5 Iron", penaltyStrokes: 0,
     sharedOutcome: { collision: { kind: "none" }, ruling: { penaltyKind: "none" } } } as LiveShotOutcome;
   const setup = (layout: Course) => ({
@@ -184,7 +183,13 @@ it("turns out after a clean drive only when the next club can hold the green mor
     snapshot: liveCourseSnapshot({ course: layout, capabilities, teeSet: "member", pinRotation: "A",
       modernShotModel: true, weather: { ...weatherSource.weather!, carryMultiplier: .9602999999999999 } }),
   });
-  const input = setup(course);
+  const wide = { ...course, tiles: [...course.tiles] };
+  for (const y of [45, 47]) for (let x = 88; x <= 106; x++) wide.tiles[y * course.width + x] = "fairway";
+  return { narrow: setup(course), wide: setup(wide), hole, previous };
+}
+
+it("turns out after a clean drive only when the next club can hold the green more often", () => {
+  const { narrow: input, wide, hole, previous } = driveBehindTrees({ x: 92.225071, y: 41.826247 });
   const selected = followUpIntent(input);
   expect(selected.facts.at(-1)?.detail).toContain("tree-exit-lie");
   const direct = followUpIntent({ ...input, recentOutcomes: [] });
@@ -204,9 +209,29 @@ it("turns out after a clean drive only when the next club can hold the green mor
     !shot.penaltyStrokes && shot.sharedOutcome?.collision.kind === "none"))).toBe(true);
   const holds = (rows: typeof after) => rows.filter(r => r.approach.holed || r.approach.lieAfter === "green").length;
   expect(holds(after)).toBeGreaterThan(holds(before));
-  const wide = { ...course, tiles: [...course.tiles] };
-  for (const y of [45, 47]) for (let x = 88; x <= 106; x++) wide.tiles[y * course.width + x] = "fairway";
-  expect(followUpIntent(setup(wide)).facts.at(-1)?.detail).not.toContain("tree-exit-lie");
+  expect(followUpIntent(wide).facts.at(-1)?.detail).not.toContain("tree-exit-lie");
+});
+
+it("takes an open fairway exit and plays the actual wedge from the mown strip", () => {
+  const { wide, hole, previous } = driveBehindTrees({ x: 92.700071, y: 41.810247 });
+  const direct = followUpIntent({ ...wide, recentOutcomes: [] });
+  const exit = followUpIntent(wide);
+  expect(exit.facts.at(-1)?.detail).toContain("tree-exit-lie");
+  const play = (intent: ShotIntent, seed: number) => resolveLiveShot({ ...wide, holeId: hole.id!, shotNumber: 2,
+    intent, seed, individualPlayback: true });
+  const escape = play(exit, 1157211238);
+  expect(play(direct, 1157211238).sharedOutcome?.collision.kind).toBe("obstacle");
+  expect(escape).toMatchObject({ lieAfter: "fairway", penaltyStrokes: 0, sharedOutcome: { collision: { kind: "none" } } });
+  const next = { ...wide, from: escape.rest, hole: { ...hole, tee: escape.rest }, lie: escape.lieAfter,
+    shotNumber: 2, recentOutcomes: [previous, escape] };
+  const wedge = followUpIntent(next);
+  expect(wedge).toMatchObject({ target: { x: 86.5, y: 46.5 }, club: "Sand Wedge", flightProfile: "standard" });
+  expect(wedge.facts.some(f => f.detail.includes("target:85.00,45.00"))).toBe(false);
+  const trials = Array.from({ length: 32 }, (_, i) => resolveLiveShot({ ...next, holeId: hole.id!, shotNumber: 3,
+    intent: wedge, seed: (2185961123 + Math.imul(i, 0x9e3779bb)) >>> 0, individualPlayback: true }));
+  expect(trials.every(s => !s.penaltyStrokes && s.sharedOutcome?.collision.kind === "none")).toBe(true);
+  expect(trials.filter(s => s.holed || s.lieAfter === "green").length).toBeGreaterThan(16);
+  expect(trials.some(s => s.lieAfter !== "green" && !s.holed)).toBe(true);
 });
 
 function wetNinth(edge?: "rough" | "fairway", mownLanding?: { x: number; y: number }) {
