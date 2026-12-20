@@ -52,6 +52,7 @@ import {
   getTerrainDetailFrame,
   getTerrainFrame,
   loadAtlases,
+  prefetchCourseBaseAtlas,
   supersedePendingAtlasLoad,
   type AtlasRenderContext,
 } from "../render/atlas";
@@ -123,6 +124,7 @@ import {
   buildHazardVisualRings,
   classifyBunkerVisualType,
 } from "../game/render/bunkerShapes";
+import { prepareLandform } from "../game/render/prepareLandform";
 import { createLandformLightingCache, macroLandformTiles } from "../game/render/macroLandform";
 import { buildMacroLandformMeshData } from "../game/render/macroLandformMesh";
 import { buildLandformLevels } from "../game/render/landformGeometry";
@@ -2290,6 +2292,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     applyCamera();
   }, [appReady, applyCamera, props.resolutionScale]);
 
+  const buildMacroLandformRaster = useMemo(createLandformLightingCache, []);
+
   useEffect(() => {
     if (!appReady) return;
     const requestedTheme = getBiomeDefinition(requestedProps.course.theme).key;
@@ -2336,23 +2340,34 @@ export function PixiStage(requestedProps: PixiStageProps) {
       ));
       return;
     }
-    let cancelled = false;
-    void Promise.all([
-      loadAtlases(requestedTheme, requestedQuality, requestedSeason),
-      standardPath ? prepareParklandPath(requestedQuality) : undefined,
-    ]).then(([activation]) => {
-      if (!cancelled && activation.context) {
+    const request = new AbortController();
+    const activate = async () => {
+      if (atlasContext.biome === requestedTheme && atlasContext.quality !== requestedQuality
+        && requestedQuality !== "low") {
+        // Fetch the next bundle while lighting runs. Only loadAtlases can
+        // activate it, and it retains the normal retry and fallback policy.
+        void prefetchCourseBaseAtlas(requestedTheme, requestedQuality).catch(() => undefined);
+        await buildMacroLandformRaster.prepare(
+          requestedQuality === "high" ? 6 : 4, request.signal, prepareLandform,
+        );
+        if (request.signal.aborted) return;
+      }
+      const [activation] = await Promise.all([
+        loadAtlases(requestedTheme, requestedQuality, requestedSeason),
+        standardPath ? prepareParklandPath(requestedQuality) : undefined,
+      ]);
+      if (!request.signal.aborted && activation.context) {
         setRenderContext({
           atlas: activation.context,
           seasonalVisualState: requestedProps.seasonalVisualState,
           resolutionScale: requestedProps.resolutionScale,
         });
       }
-    });
-    return () => {
-      cancelled = true;
     };
+    void activate();
+    return () => request.abort();
   }, [
+    buildMacroLandformRaster,
     appReady,
     atlasContext.biome,
     atlasContext.bundleKey,
@@ -3162,7 +3177,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
     presentationRuntime,
   ]);
 
-  const buildMacroLandformRaster = useMemo(createLandformLightingCache, []);
   const buildWasteAreaField = useMemo(createWasteAreaFieldCache, []);
 
   // Connected landscape presentation. Gameplay remains whole-tile. The

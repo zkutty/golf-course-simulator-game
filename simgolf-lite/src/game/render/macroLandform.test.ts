@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Course, Terrain } from "../models/types";
 import { buildVisualHeightfield } from "./landscapeGeometry";
-import { buildMacroLandformRaster, createLandformLightingCache } from "./macroLandform";
+import { buildMacroLandformRaster, createLandformLightingCache, prepareLightingPass, type LightingRequest } from "./macroLandform";
 import { createParklandVisualReferenceCourse } from "../testing/referenceCourse";
 
 function fixture(width = 14, height = 10): Course {
@@ -160,6 +160,45 @@ describe("continuous macro-landform shading", () => {
 });
 
 describe("editor lighting reuse", () => {
+  it("prepares the exact next tier and rechecks edits made before the next read", async () => {
+    const course = fixture(26, 19);
+    const field = buildVisualHeightfield(course, "parkland");
+    const cache = createLandformLightingCache();
+    const read = (density: number) => cache(field, course.tiles, "parkland", density, "parkland-daylight");
+    const reference = (density: number) =>
+      buildMacroLandformRaster(field, course.tiles, "parkland", density, "parkland-daylight");
+    const high = read(6);
+    const request = new AbortController();
+    const compute = async (data: LightingRequest) => prepareLightingPass(structuredClone(data));
+    let pass: ReturnType<typeof prepareLightingPass> | undefined;
+    await cache.prepare(4, request.signal, async data => pass = await compute(data));
+    const medium = read(4);
+    expect(medium).toBe(pass?.raster);
+    expect(medium).toEqual(reference(4));
+    expect(high).toEqual(reference(6));
+    await cache.prepare(6, request.signal, compute);
+    course.tiles[2 * course.width + 3] = "water";
+    field.vertices[15] += 1;
+    expect(read(6)).toEqual(reference(6));
+  });
+
+  it("keeps the active lighting on a superseded tier request", async () => {
+    const course = fixture(16, 12);
+    const field = buildVisualHeightfield(course, "parkland");
+    const cache = createLandformLightingCache();
+    const read = () => cache(field, course.tiles, "parkland", 6, "default");
+    const original = read();
+    const request = new AbortController();
+    const pending = cache.prepare(4, request.signal, async input => prepareLightingPass(input));
+    request.abort();
+    await pending;
+    expect(read()).toBe(original);
+    await cache.prepare(4, new AbortController().signal, async () => undefined);
+    expect(cache(field, course.tiles, "parkland", 4, "default")).toEqual(
+      buildMacroLandformRaster(field, course.tiles, "parkland", 4, "default"),
+    );
+  });
+
   it("keeps every RGBA byte and grade after local strokes, undo, new masks and quality changes", () => {
     const course = fixture(22, 37);
     const field = buildVisualHeightfield(course, "parkland");
