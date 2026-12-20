@@ -74,6 +74,7 @@ export function createLivePopulationPublisher() {
 export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> & { beverage?: Partial<CourseOperations["beverage"]> };
 
 export interface SelectedGolferDetail {
+  waitingForGroup?: boolean;
   arrival?: GolferRenderData["arrival"];
   refreshment?: import("../game/live/courseEncounters").Refreshment;
   sharedShot?: import("../game/live/courseEncounters").SharedShot;
@@ -132,7 +133,7 @@ export interface LiveStatus {
   nextArrivalMinute: number | null;
   lastDay: DayResult | null;
   selected: SelectedGolferDetail | null;
-  golfers: Array<Pick<SelectedGolferDetail, "id" | "personId" | "name" | "archetype" | "currentHole" | "scoreToPar" | "mood" | "courseId" | "currentHoleId">>;
+  golfers: Array<Pick<SelectedGolferDetail, "id" | "personId" | "name" | "archetype" | "currentHole" | "scoreToPar" | "mood" | "courseId" | "currentHoleId" | "waitingForGroup">>;
   tournament: null | {
     eventId: string;
     name: string;
@@ -205,6 +206,16 @@ function paceStatus(live: LiveState, course: Course, world: World): LiveStatus["
   };
 }
 
+function overviewGolfers(live: LiveState): LiveStatus["golfers"] {
+  const held = new Set(live.groups?.filter(group => group.blocked).map(group => group.id));
+  return live.golfers.map(g => ({
+    id: g.id, personId: g.personId, name: g.name, archetype: g.archetype,
+    currentHole: g.currentHole, scoreToPar: g.scoreToPar, mood: g.mood,
+    courseId: g.courseId, currentHoleId: g.currentHoleId,
+    waitingForGroup: !!g.groupId && held.has(g.groupId),
+  }));
+}
+
 function buildSelected(
   live: LiveState | null,
   id: number | null,
@@ -219,6 +230,7 @@ function buildSelected(
     name: g.name,
     archetype: g.archetype,
     color: g.color,
+    waitingForGroup: live.groups?.some(group => group.id === g.groupId && group.blocked),
     currentHole: g.currentHole,
     strokes: g.strokes,
     scoreToPar: g.scoreToPar,
@@ -587,17 +599,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       nextArrivalMinute: live.arrivals[live.nextArrivalIdx]?.atMinute ?? null,
       lastDay: status.lastDay,
       selected,
-      golfers: live.golfers.map((g) => ({
-        id: g.id,
-        personId: g.personId,
-        name: g.name,
-        archetype: g.archetype,
-        currentHole: g.currentHole,
-        scoreToPar: g.scoreToPar,
-        mood: g.mood,
-        courseId: g.courseId,
-        currentHoleId: g.currentHoleId,
-      })),
+      golfers: overviewGolfers(live),
       tournament: live.tournament ? {
         eventId: live.tournament.eventId,
         name: live.tournament.name,
@@ -1053,16 +1055,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       nextArrivalMinute: restored.state.arrivals[restored.state.nextArrivalIdx]?.atMinute ?? null,
       lastDay: null,
       selected,
-      golfers: restored.state.golfers.map((g) => ({
-        id: g.id,
-        name: g.name,
-        archetype: g.archetype,
-        currentHole: g.currentHole,
-        scoreToPar: g.scoreToPar,
-        mood: g.mood,
-        courseId: g.courseId,
-        currentHoleId: g.currentHoleId,
-      })),
+      golfers: overviewGolfers(restored.state),
       tournament: restored.state.tournament ? {
         eventId: restored.state.tournament.eventId,
         name: restored.state.tournament.name,

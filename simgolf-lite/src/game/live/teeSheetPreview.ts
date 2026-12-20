@@ -40,6 +40,8 @@ export function previewTeeSheet(course: Course, world: World, dayIndex: number,
   const estimatedClearance = eligible ? clearance : measured;
   return {
     adaptive: adaptive && !day.tournament, eligible: eligible && !day.tournament, automated, starts, last, finish,
+    golfers: day.arrivals.filter(a => a.courseId === layout.id && a.atMinute <= operations.lastTeeMinute).length,
+    sharedStarts: built === 18 && adaptive && !day.tournament,
     tournament: !!day.tournament, interval: operations.teeIntervalMinutes,
     clearance: estimatedClearance == null ? undefined : Math.round(estimatedClearance),
     backlog: averageGap != null && estimatedClearance != null && averageGap < estimatedClearance * .9,

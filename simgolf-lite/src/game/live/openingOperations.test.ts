@@ -7,7 +7,7 @@ import { createLiveState, stepLive } from "./simulation";
 import { createTournamentStandardsCourse } from "../testing/referenceCourse";
 import { createTournamentEvent, scheduleTournament } from "../tournaments/tournaments";
 import { previewNextSheet, previewTeeSheet } from "./teeSheetPreview";
-import { updateLayout } from "../models/courseLayouts";
+import { activeCourseLayout, updateLayout } from "../models/courseLayouts";
 import { planDay, spaceStarterSheet } from "./spawn";
 import { consumeClock, FIXED_GAME_STEP_MINUTES } from "./clock";
 import type { LiveState } from "./types";
@@ -88,6 +88,47 @@ describe("automated starter tee sheet", () => {
     expect(spaceStarterSheet(initial, full, { ...world, systemControl: controls })).toBe(initial);
   });
 
+  it("shares crowded public starts on 18 without splitting a party or losing guests", () => {
+    const course = createTournamentStandardsCourse();
+    const { world } = opening();
+    const parties = [1, 2, 3, 2, 1, 4, 2, 2, 3, 1, 1, 1, 3, 4, 2, 1, 1];
+    const draw = parties.flatMap((size, i) => Array.from({ length: size }, (_, j) => ({
+      archetype: "casual" as const, groupId: "party-" + i, name: i + "." + j,
+      atMinute: 20 + 10 * (i + Math.floor(i / 10)),
+    })));
+    const original = structuredClone(draw);
+    const sheet = spaceStarterSheet(draw, course, world);
+    expect(draw).toEqual(original);
+    expect(sheet.map(g => g.name)).toEqual(draw.map(g => g.name));
+    const times = [...new Set(sheet.map(g => g.atMinute))];
+    expect(times.length).toBeLessThan(parties.length);
+    expect(times[0]).toBe(20);
+    expect(times.at(-1)!).toBeLessThanOrEqual(461);
+    times.forEach((at, i) => {
+      const party = sheet.filter(g => g.atMinute === at);
+      expect(party.length).toBeLessThanOrEqual(4);
+      expect(new Set(party.map(g => g.groupId)).size).toBe(1);
+      if (i) expect(at - times[i - 1]).toBeGreaterThanOrEqual(i % 10 === 0 ? 20 : 10);
+    });
+    draw.forEach((g, i) => {
+      if (i && g.groupId === draw[i - 1].groupId) expect(sheet[i].atMinute).toBe(sheet[i - 1].atMinute);
+    });
+    const ids = (arrivals: typeof sheet) => arrivals.map(g => g.groupId);
+    expect(ids(spaceStarterSheet(draw.slice(0, 6), course, world))).toEqual(ids(draw.slice(0, 6)));
+    expect(ids(spaceStarterSheet(draw.map(g => ({ ...g, personId: g.name })), course, world))).toEqual(ids(draw));
+    const manual = updateLayout(course, activeCourseLayout(course).id, {
+      operations: { ...PACE_PRESETS.balanced, starterSpacing: "manual" },
+    });
+    expect(spaceStarterSheet(draw, manual, world)).toBe(draw);
+    expect(spaceStarterSheet(draw, course, { ...world, experienceProfile: "classic" })).toBe(draw);
+    const limited = updateLayout(course, activeCourseLayout(course).id, {
+      operations: { ...PACE_PRESETS.balanced, maxGroupSize: 2, starterSpacing: "adaptive" },
+    });
+    const singles = draw.filter(g => g.name.endsWith(".0"));
+    const pairs = spaceStarterSheet(singles, limited, world);
+    expect(new Set(ids(pairs)).size).toBe(Math.ceil(singles.length / 2));
+  });
+
   it("reaches the same paid starts and retained bookings at 1× and 2× with a mid-session reload", () => {
     const { course, world } = opening();
     const run = (speed: "1x" | "2x", restore: boolean) => {
@@ -150,6 +191,10 @@ describe("booking previews", () => {
     const day = createLiveState(course, world, 1);
     expect(preview).toMatchObject({ eligible: true, adaptive: true });
     expect(preview.starts).toEqual(day.groups!.map(g => g.bookedAt));
+    expect(preview.golfers).toBe(day.arrivals.length);
+    expect(preview.sharedStarts).toBe(true);
+    expect(reload(day).arrivals).toEqual(day.arrivals);
+    expect(previewTeeSheet(course, world, 1, true, 10).sharedStarts).toBe(false);
     expect(preview.starts.length).toBeGreaterThan(1);
     expect(preview.last!).toBeLessThanOrEqual(LIVE.day.closeMinute - course.holes.length * 21);
     expect(previewTeeSheet(course, world, 1, true, 10).starts.slice(0, 2)).toEqual([20, 30]);

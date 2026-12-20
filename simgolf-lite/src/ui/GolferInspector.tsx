@@ -91,6 +91,10 @@ export function GolferInspector(props: {
         </button>
       </header>
 
+      {selected.waitingForGroup && <div className="cc-golfer-section" data-testid="golfer-waiting">
+        {translateCurrent("live.waitingForGroup")}
+      </div>}
+
       {props.onToggleFollow && <button type="button" className="cc-golfer-follow cc-golfer-section"
         aria-pressed={props.following} aria-label={translateCurrent(props.following ? "live.stopFollowing" : "live.followGolfer")}
         onClick={props.onToggleFollow}>

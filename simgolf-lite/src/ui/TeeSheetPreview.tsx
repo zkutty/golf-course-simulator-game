@@ -45,6 +45,8 @@ export function TeeSheetPreview({ course, world, dayIndex, publicThreeHoleOperat
         : sheet.last == null || sheet.finish == null ? <span>{t("sheet.empty")}</span>
         : <>
           {proposal != null && <b>{t(sheet.adaptive ? "sheet.proposedAdaptive" : "sheet.proposedFixed", { minutes: sheet.interval })}</b>}
+          <span>{t("sheet.counts", { golfers: sheet.golfers, starts: sheet.starts.length })}</span>
+          {sheet.sharedStarts && <span>{t("sheet.sharing")}</span>}
           <b>{sheet.starts.slice(0, 3).map(formatStaffShiftMinute).join(" · ")}</b>
           <span>{t("sheet.end", { last: formatStaffShiftMinute(sheet.last), finish: formatStaffShiftMinute(sheet.finish) })}</span>
           {sheet.clearance != null && sheet.starts.length > 1 && <span>{t(sheet.adaptive ? "sheet.clearance" : sheet.clearance >= sheet.interval ? "sheet.difference" : "sheet.buffer",

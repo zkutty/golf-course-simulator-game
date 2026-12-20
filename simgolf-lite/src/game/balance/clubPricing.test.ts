@@ -151,6 +151,9 @@ describe("Friendly club prices", () => {
       const cleared = applyAction(loaded, { type: "REMOVE_BUILDING", ...p });
       expect(cleared.world.cash).toBe(world.cash - price);
       expect(permitPrice(cleared.course, type, world.priceBook)).toBe(price);
+      const repurchased = applyAction(cleared, action);
+      expect(repurchased.world.cash).toBe(world.cash - 2 * price);
+      expect(applyAction(repurchased, { type: "REMOVE_BUILDING", ...p }).world.cash).toBe(repurchased.world.cash);
     });
 
   function playOneDay(s: GameState): GameState {

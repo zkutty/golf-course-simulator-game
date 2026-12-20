@@ -90,14 +90,14 @@ export function starterSheetPolicy(course: Course, world: World) {
 }
 
 /**
- * Respace only the admitted guests. Group draws, order, fees and the first
- * opening start stay intact. A three-hole starter route clears one group
+ * Respace only the admitted guests. Keep parties intact, in order, at the
+ * same fees and with the same first start. A three-hole starter route clears one group
  * roughly every half hour, much slower than the ten-minute booking minimum.
  * Keep all actual blocking and walk/shot timing in the live simulation.
  */
 export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: World): Arrival[] {
   if (world.experienceProfile !== "relaxed" || arrivals.length < 2) return arrivals;
-  const { adaptive, clearance, operations: ops, finishReserve } = starterSheetPolicy(course, world);
+  const { adaptive, clearance, operations: ops, finishReserve, built } = starterSheetPolicy(course, world);
   if (!adaptive) return arrivals;
   const groups = new Map<string, Arrival[]>();
   for (const guest of arrivals) {
@@ -107,11 +107,27 @@ export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: Wo
     groups.set(guest.groupId, group);
   }
   if (groups.size < 2) return arrivals;
-  const bookings = [...groups.values()];
+  const slots = [...groups.values()];
   // Reserve one minute for the fixed-step clock crossing the inclusive cutoff.
   const last = Math.min(ops.lastTeeMinute, LIVE.day.lastArrivalMinute, LIVE.day.closeMinute - finishReserve) - 1;
+  // When a full 18 cannot clear one party per slot before the last start,
+  // let adjacent parties share a tee time. Only the unassigned public draw
+  // reaches this path. Reuse the original slots, including starter breaks.
+  let bookings = slots;
+  if (built === 18 && slots[0][0].atMinute + (slots.length - 1) * clearance > last
+      && !arrivals.some(guest => guest.personId || guest.invitedPartner)) {
+    bookings = [];
+    for (const party of slots) {
+      const previous = bookings.at(-1);
+      if (!previous || previous.length + party.length > ops.maxGroupSize) bookings.push([]);
+      const slot = slots[bookings.length - 1][0];
+      for (const guest of party) {
+        bookings[bookings.length - 1].push({ ...guest, atMinute: slot.atMinute, groupId: slot.groupId });
+      }
+    }
+  }
   const slack = last - bookings[bookings.length - 1][0].atMinute;
-  if (slack <= 0) return arrivals;
+  if (slack <= 0 || bookings.length === 1) return bookings === slots ? arrivals : bookings.flat();
   // Staged larger parties need more time, but all groups share walking and
   // setup overhead. Compress only the extra spacing when daylight runs out.
   const extras = bookings.slice(0, -1).map(group =>

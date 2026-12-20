@@ -3,6 +3,8 @@ import { registerMessages } from "./core";
 // Pace preview copy travels with the picker used by deferred inspector/overview.
 // A type-only catalog import retains MessageKey coverage without an eager edge.
 export const pacePreviewEn = {
+  "sheet.counts": "Golfers: {golfers} · Tee times: {starts}",
+  "sheet.sharing": "On busy days, small parties can share a tee time.",
   "sheet.title": "Next opening · Tee sheet estimate",
   "sheet.automatic": "Automatic Pace",
   "sheet.manual": "Manual Pace",
