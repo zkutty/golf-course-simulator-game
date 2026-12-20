@@ -1853,50 +1853,64 @@ function previewRecovery(args: FollowUpArgs, intent: ShotIntent, detail: string)
     facts: [...intent.facts.slice(0, 11), { code: "context", detail }] } });
 }
 
-// Under a crown, full low carry can repeatedly stop in heavy grass even
-// after clearing the wood. A small change of bearing can reach the nearby
-// fairway without asking for a longer swing through the same canopy.
+// A tree strike can leave another low shot buried in heavy grass. Even
+// a clean drive may stop behind a tree. In that case only turn away if
+// the next club can hold the green more often from the new line.
 function refineTreeExitLie(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent | null {
-  const { snapshot, capabilities, from } = args;
+  const { snapshot, from } = args;
   const pin = args.hole.green, latest = args.recentOutcomes?.at(-1);
+  const collision = latest?.sharedOutcome?.collision;
+  const cleanDrive = latest?.lieBefore === "tee" && collision?.kind === "none" && !latest.penaltyStrokes;
   if (!snapshot || !pin || !usesClubShotModel(snapshot.shotModel)
-    || !latest || latest.sharedOutcome?.collision.kind !== "obstacle"
-    || latest.sharedOutcome.collision.obstacleType !== "tree" || distance(latest.rest, from) >= .1
+    || !latest || distance(latest.rest, from) >= .1
+    || !(cleanDrive || collision?.kind === "obstacle" && collision.obstacleType === "tree")
     || !["rough", "deep_rough"].includes(args.lie) || ordinary.club !== "Chip"
-    || ordinary.flightProfile !== "low"
-    || !ordinary.previewRest || terrainAt(args.course, ordinary.previewRest) !== "deep_rough") return null;
+    || ordinary.flightProfile !== "low" || !ordinary.previewRest) return null;
   const yards = distance(from, pin) * snapshot.yardsPerTile;
   if (yards <= 40 || yards > 80) return null;
+  if (cleanDrive ? args.lie !== "rough" || ordinary.power < 1.08 || routeObstacle(args.course, from, pin)?.obstacle.type !== "tree"
+    : terrainAt(args.course, ordinary.previewRest) !== "deep_rough") return null;
   // A partial exit may stop on the wrong side of the same tree. Allow
   // a longer leave only if the next line opens up consistently.
-  const partial = ordinary.power < 1.08;
+  const wider = cleanDrive || ordinary.power < 1.08;
   const assess = (intent: ShotIntent, start: number, count: number) => {
-    let blocked = 0, heavy = 0, leave = 0, cost = 0, contacts = 0;
+    let holds = 0, blocked = 0, heavy = 0, leave = 0, cost = 0, contacts = 0;
     for (let index = start; index < start + count; index++) {
-      const shot = resolveLivePlanningShot({ snapshot, capabilities,
-        holeId: planningHoleId(args.hole, snapshot), shotNumber: args.shotNumber,
-        from, lie: args.lie, intent,
-        seed: (stableHash("tree-exit-lie") + Math.imul(index, 0x9e3779b9)) >>> 0 }, "individual");
+      const shot = sampleFollowUp(args, snapshot, intent, (stableHash("tree-exit-lie") + Math.imul(index, 0x9e3779b9)) >>> 0, "individual");
       if (shot.penaltyStrokes || !shot.holed && !["green", "fairway", "rough", "deep_rough", "tee"].includes(shot.lieAfter)) return null;
+      if (cleanDrive && holdsGreen(shot)) return null;
       contacts += Number(shot.sharedOutcome?.collision.kind !== "none");
-      if (partial && routeObstacle(args.course, shot.rest, pin)) blocked++;
+      if (wider && routeObstacle(args.course, shot.rest, pin)) blocked++;
       heavy += Number(shot.lieAfter === "deep_rough");
+      if (intent !== ordinary && (contacts || wider && (heavy || blocked))) return null;
+      // For a clean drive, screen the return club from actual sampled rests
+      // on the confirmation pass. Only plan one stroke ahead. A generous
+      // fairway can still leave an awkward half wedge beyond the green.
+      if (cleanDrive && start && index < start + 32) {
+        const next = { ...args, from: shot.rest, hole: { ...args.hole, tee: shot.rest }, lie: shot.lieAfter,
+          shotNumber: args.shotNumber + 1, recentOutcomes: [latest, shot],
+          obstacleRecoveryContext: shot.sharedOutcome?.collision.kind === "obstacle" };
+        const approach = sampleFollowUp(next, snapshot, ordinaryFollowUp(next), stableHash(`exit-return:${index}`), "individual");
+        if (intent !== ordinary && !clearStrike(approach)) return null;
+        if (holdsGreen(approach)) holds++;
+      }
       const remaining = distance(shot.rest, pin);
       leave += remaining / count;
       cost += (remaining + (shot.lieAfter === "deep_rough" ? .7 : shot.lieAfter === "rough" ? .2 : 0)) / count;
     }
-    return { blocked, heavy, leave, cost, contacts };
+    return { holds, blocked, heavy, leave, cost, contacts };
   };
   const baseline = assess(ordinary, 0, 16);
-  if (!baseline || baseline.heavy < 12 || partial && baseline.blocked < 12) return null;
+  if (!baseline || (cleanDrive ? baseline.contacts < 8 : baseline.heavy < 12 || wider && baseline.blocked < 12)) return null;
   const improves = (before: NonNullable<ReturnType<typeof assess>>, after: NonNullable<ReturnType<typeof assess>>, count: number) =>
-    !after.contacts && after.heavy <= before.heavy - count / 4
-    && (partial
-      ? !after.blocked && !after.heavy && after.leave < distance(from, pin) - 1
+    (cleanDrive ? before.contacts >= count / 2 : after.heavy <= before.heavy - count / 4)
+    && (wider
+      ? after.leave < distance(from, pin) - 1
       : after.leave < before.leave + .3 && after.cost < before.cost - .15);
   const dx = ordinary.target.x - from.x, dy = ordinary.target.y - from.y;
   const ranked: { intent: ShotIntent; cost: number }[] = [];
-  for (const degrees of partial ? [-60, 60, -67.5, 67.5, -75, 75] : [-7.5, 7.5, -15, 15, -22.5, 22.5]) {
+  const angles = cleanDrive ? [30, 37.5, 45] : wider ? [60, 67.5, 75] : [7.5, 15, 22.5];
+  for (const degrees of angles.flatMap(value => [-value, value])) {
     const angle = degrees * Math.PI / 180;
     const target = { x: from.x + dx * Math.cos(angle) - dy * Math.sin(angle),
       y: from.y + dy * Math.cos(angle) + dx * Math.sin(angle) };
@@ -1910,7 +1924,7 @@ function refineTreeExitLie(args: FollowUpArgs, ordinary: ShotIntent): ShotIntent
   if (!before) return null;
   const best = ranked.slice(0, 2).find(candidate => {
     const after = assess(candidate.intent, 16, 64);
-    return after && improves(before, after, 64);
+    return after && improves(before, after, 64) && (!cleanDrive || after.holds >= before.holds + 4);
   });
   return best ? previewRecovery(args, best.intent, "escape:tree-exit-lie; independent-strikes:80") : null;
 }

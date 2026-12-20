@@ -166,3 +166,44 @@ it("opens a return line for a partial escape instead of chipping twice under the
   expect(after.filter(r => r.approach.club === "Chip").length).toBeLessThan(before.filter(r => r.approach.club === "Chip").length);
   expect(after.reduce((sum, r) => sum + r.leave, 0)).toBeLessThan(before.reduce((sum, r) => sum + r.leave, 0));
 });
+
+it("turns out after a clean drive only when the next club can hold the green more often", () => {
+  const { course, hole, snapshot: weatherSource } = fixture();
+  hole.id = "hole-9";
+  const personality = { skill: .4439960242947564, consistency: .5124118132749572, patience: .7195661497302354,
+    spendPropensity: .5677574951201678, prefs: { difficulty: -.2093871546909213, scenery: .6896255945321172,
+      price: -.012860868987627321 }, pacePreference: .5840207861270756 };
+  const capabilities = createGolferCapabilities({ personality, seed: 3031573886 });
+  const from = { x: 92.225071, y: 41.826247 };
+  const previous = { from: hole.tee, rest: from, lieBefore: "tee", lieAfter: "rough", club: "5 Iron", penaltyStrokes: 0,
+    sharedOutcome: { collision: { kind: "none" }, ruling: { penaltyKind: "none" } } } as LiveShotOutcome;
+  const setup = (layout: Course) => ({
+    course: layout, hole: { ...hole, tee: from }, from, lie: "rough", personality, capabilities, shotNumber: 1,
+    recentOutcomes: [previous], obstacleRecoveryContext: false,
+    snapshot: liveCourseSnapshot({ course: layout, capabilities, teeSet: "member", pinRotation: "A",
+      modernShotModel: true, weather: { ...weatherSource.weather!, carryMultiplier: .9602999999999999 } }),
+  });
+  const input = setup(course);
+  const selected = followUpIntent(input);
+  expect(selected.facts.at(-1)?.detail).toContain("tree-exit-lie");
+  const direct = followUpIntent({ ...input, recentOutcomes: [] });
+  expect(direct.club).toBe("Chip");
+  const play = (intent: ShotIntent) => Array.from({ length: 32 }, (_, i) => {
+    const exit = resolveLiveShot({ ...input, intent, holeId: hole.id!, shotNumber: 2,
+      seed: (0x376fec57 + Math.imul(i, 0x9e3779b9)) >>> 0 });
+    const next = { ...input, from: exit.rest, hole: { ...hole, tee: exit.rest }, lie: exit.lieAfter, shotNumber: 2,
+      recentOutcomes: [previous, exit], obstacleRecoveryContext: exit.sharedOutcome?.collision.kind === "obstacle" };
+    const approach = resolveLiveShot({ ...next, intent: followUpIntent(next), holeId: hole.id!, shotNumber: 3,
+      seed: (0xd2349ecf + Math.imul(i, 0x9e3779bb)) >>> 0 });
+    return { exit, approach };
+  });
+  const before = play(direct), after = play(selected);
+  expect(before.some(r => r.exit.sharedOutcome?.collision.kind === "obstacle")).toBe(true);
+  expect(after.every(r => [r.exit, r.approach].every(shot =>
+    !shot.penaltyStrokes && shot.sharedOutcome?.collision.kind === "none"))).toBe(true);
+  const holds = (rows: typeof after) => rows.filter(r => r.approach.holed || r.approach.lieAfter === "green").length;
+  expect(holds(after)).toBeGreaterThan(holds(before));
+  const wide = { ...course, tiles: [...course.tiles] };
+  for (const y of [45, 47]) for (let x = 88; x <= 106; x++) wide.tiles[y * course.width + x] = "fairway";
+  expect(followUpIntent(setup(wide)).facts.at(-1)?.detail).not.toContain("tree-exit-lie");
+});
