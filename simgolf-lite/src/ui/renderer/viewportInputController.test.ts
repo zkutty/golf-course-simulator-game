@@ -1399,6 +1399,52 @@ describe("first fairway camera ownership", () => {
     controller.destroy();
   });
 
+  it("frames a diagonal greenside leave through the chip, putt and change of player", () => {
+    const { config, controller, resize, advance } = harness({ cameraSmoothing: true });
+    controller.initializeDefault();
+    resize(390, 844);
+    const pin = { x: 23, y: 15 };
+    const watch = { ...config, openingWatch: { id: "diagonal", points: [{ x: 9, y: 15 }, pin] } };
+    controller.update(watch);
+    const fit = controller.cameraSnapshot().tzoom;
+    const pair = greenPair(pin);
+    const at = (x: number, y: number) => [pair.start[0], { ...pair.start[1], lie: { x: pin.x + x, y: pin.y + y } }];
+    const chip = at(-.828, -.135), putt = at(.704, .784), lip = at(.008, .005);
+    const follow = (start: typeof chip, end: typeof chip) => {
+      controller.update({ ...watch, openingFollow: true, openingFocus: start[1].lie, openingPair: { pin, start, end } });
+      advance(80);
+      return controller.cameraSnapshot().tzoom;
+    };
+    expect(fit).toBeLessThan(1.35);
+    expect(follow(at(-3, 0), chip)).toBe(fit);
+    expect(follow(chip, putt)).toBe(1.35);
+    expect(follow(putt, lip)).toBe(1.35);
+    expect(follow(lip, pair.end)).toBe(1.35);
+    expect(follow(lip, at(0, 1.1))).toBe(fit);
+    expect(follow(at(-1.1, 0), lip)).toBe(fit);
+    controller.destroy();
+  });
+
+  it.each([0, 90, 180, 270] as const)("holds the cup steady as the ball crosses a narrow phone at %i°", rotation => {
+    const { config, controller, resize, advance } = harness({ cameraSmoothing: true, rotation });
+    controller.initializeDefault();
+    resize(280, 640);
+    const pin = { x: 23, y: 15 };
+    const watch = { ...config, openingWatch: { id: "portrait", points: [{ x: 9, y: 15 }, pin] } };
+    controller.update(watch);
+    const pair = greenPair(pin);
+    const focus = pair.start[0].lie;
+    controller.update({ ...watch, openingFollow: true, openingFocus: focus, openingPair: pair });
+    for (let i = 0; i < 20; i++) advance(100);
+    const cup = () => controller.worldPointToScreen(pin.x + .5, pin.y + .5);
+    expect(cup().x).toBeCloseTo(140, 1);
+    const before = cup();
+    controller.update({ ...watch, openingFollow: true, openingFocus: { x: pin.x + .7, y: pin.y + .78 }, openingPair: pair });
+    advance(100);
+    expect(cup()).toEqual(before);
+    controller.destroy();
+  });
+
   it("keeps a tighter phone view and yields to manual zoom during a putt", () => {
     const onOpeningFollowCanceled = vi.fn();
     const { config, controller, element, resize, advance } = harness({ cameraSmoothing: true, onOpeningFollowCanceled });
