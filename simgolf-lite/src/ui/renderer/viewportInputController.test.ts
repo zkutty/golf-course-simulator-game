@@ -1445,6 +1445,54 @@ describe("first fairway camera ownership", () => {
     controller.destroy();
   });
 
+  it.each([0, 90, 180, 270] as const)("holds Follow through the final receipt, then restores the editor at %i°", rotation => {
+    const { config, controller, resize, advance } = harness({ cameraSmoothing: true, rotation });
+    controller.initializeDefault();
+    resize(348, 802);
+    const original = controller.cameraSnapshot();
+    const pin = { x: 23, y: 15 };
+    const watch = { ...config, openingWatch: { id: "last", points: [{ x: 9, y: 15 }, pin] } };
+    controller.update(watch);
+    const pair = greenPair(pin);
+    const final = { ...config, openingFollow: true, openingFocus: pin,
+      openingPair: { ...pair, end: pair.end.map(p => ({ ...p, finished: true })) } };
+    controller.update({ ...final, openingWatch: watch.openingWatch });
+    for (let i = 0; i < 20; i++) advance(100);
+    const before = controller.cameraSnapshot();
+    expect(before.zoom).toBeCloseTo(1.35);
+    // The controls change to Review reactions while Follow is still on.
+    controller.update(final);
+    expect(controller.cameraSnapshot()).toEqual(before);
+    for (let i = 0; i < 20; i++) advance(100);
+    expect(controller.cameraSnapshot()).toEqual(before);
+    controller.update(config);
+    expect(controller.cameraSnapshot()).toMatchObject({ cx: original.tcx, cy: original.tcy, zoom: original.tzoom });
+    controller.destroy();
+  });
+
+  it("keeps the final cup centered after a player rotates before following", () => {
+    const { config, controller, resize, advance } = harness({ cameraSmoothing: true, animationsEnabled: false });
+    controller.initializeDefault();
+    resize(348, 802);
+    const pin = { x: 23, y: 15 };
+    const openingWatch = { id: "turn", points: [{ x: 9, y: 15 }, pin] };
+    controller.update({ ...config, openingWatch });
+    window.dispatchEvent(keyEvent("q", "KeyQ"));
+    expect(controller.snapshot().rotation.committed).toBe(270);
+    const pair = greenPair(pin);
+    const final = { ...config, rotation: 270 as const, openingFollow: true, openingFocus: pin,
+      openingPair: { ...pair, end: pair.end.map(p => ({ ...p, finished: true })) } };
+    controller.update({ ...final, openingWatch });
+    for (let i = 0; i < 20; i++) advance(100);
+    const cup = () => controller.worldPointToScreen(pin.x + .5, pin.y + .5);
+    const before = cup();
+    expect(before.x).toBeCloseTo(174);
+    controller.update(final);
+    for (let i = 0; i < 20; i++) advance(100);
+    expect(cup()).toEqual(before);
+    controller.destroy();
+  });
+
   it("keeps a tighter phone view and yields to manual zoom during a putt", () => {
     const onOpeningFollowCanceled = vi.fn();
     const { config, controller, element, resize, advance } = harness({ cameraSmoothing: true, onOpeningFollowCanceled });

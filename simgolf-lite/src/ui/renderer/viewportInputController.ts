@@ -529,7 +529,10 @@ export class ViewportInputController {
     const watch = config.openingWatch;
     if (!this.watchReturn) this.applyExternalCamera(config.cameraState);
     else this.lastCameraState = config.cameraState;
-    if (watch?.id !== this.watchId && this.camera.initialized) {
+    // The controls retire Watch at the result, but Follow still owns the
+    // green. Keep the visit until release, even if a turn cleared watchReturn.
+    const holdResult = !watch && following && config.openingPair?.end.every(p => p.finished);
+    if (!holdResult && watch?.id !== this.watchId && this.camera.initialized) {
       this.watchId = watch?.id;
       if (watch) {
         this.handlePointerLeave();
@@ -994,7 +997,7 @@ export class ViewportInputController {
       if (!this.openingSaved) this.openingSaved = { cx: camera.tcx, cy: camera.tcy, zoom: camera.tzoom };
       // The whole-hole fit can shrink a ball to two pixels on a phone.
       let focus = this.config.openingFocus;
-      if (this.config.openingWatch) {
+      if (this.config.openingWatch || this.watchId != null) {
         const pair = this.config.openingPair;
         const fit = Math.max(this.openingSaved.zoom, this.minimumZoom());
         camera.tzoom = fit;
