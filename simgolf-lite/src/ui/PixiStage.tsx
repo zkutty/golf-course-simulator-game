@@ -2744,6 +2744,25 @@ export function PixiStage(requestedProps: PixiStageProps) {
         return { ax, ay, dx, dy, len2 };
       });
 
+    const setChunkBounds = (chunk: TerrainWaterChunk, cx: number, cy: number) => {
+      const x0 = cx * CHUNK_TILES;
+      const y0 = cy * CHUNK_TILES;
+      const x1 = Math.min(w, x0 + CHUNK_TILES);
+      const y1 = Math.min(h, y0 + CHUNK_TILES);
+
+      // Culling bounds: projected rect corners + elevation headroom.
+      const corners = [
+        worldToIso(x0, y0, 0, rotation),
+        worldToIso(x1, y0, 0, rotation),
+        worldToIso(x1, y1, 0, rotation),
+        worldToIso(x0, y1, 0, rotation),
+      ];
+      chunk.minX = Math.min(...corners.map((c) => c.x)) - TILE_W / 2;
+      chunk.maxX = Math.max(...corners.map((c) => c.x)) + TILE_W / 2;
+      chunk.minY = Math.min(...corners.map((c) => c.y)) - ELEVATION_MAX * ELEVATION_STEP_PX - TILE_H;
+      chunk.maxY = Math.max(...corners.map((c) => c.y)) + TILE_H;
+    };
+
     /** Rebuild one chunk's contents in place (cliffs first, tops in depth order). */
     const buildChunk = (chunk: TerrainWaterChunk, cx: number, cy: number) => {
       const rebuildStartedAt = performance.now();
@@ -3029,18 +3048,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
       }
       chunk.container.addChild(hillCaps);
 
-      // Culling bounds: projected rect corners + elevation headroom.
-      const corners = [
-        worldToIso(x0, y0, 0, rotation),
-        worldToIso(x1, y0, 0, rotation),
-        worldToIso(x1, y1, 0, rotation),
-        worldToIso(x0, y1, 0, rotation),
-      ];
-      chunk.minX = Math.min(...corners.map((c) => c.x)) - TILE_W / 2;
-      chunk.maxX = Math.max(...corners.map((c) => c.x)) + TILE_W / 2;
-      chunk.minY = Math.min(...corners.map((c) => c.y)) - ELEVATION_MAX * ELEVATION_STEP_PX - TILE_H;
-      chunk.maxY = Math.max(...corners.map((c) => c.y)) + TILE_H;
-
       if (CHUNK_DEBUG) {
         const border = new PIXI.Graphics();
         border.rect(chunk.minX, chunk.minY, chunk.maxX - chunk.minX, chunk.maxY - chunk.minY);
@@ -3065,7 +3072,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
       !prevCareVisualSignatures ||
       prevCareVisualSignatures.length !== careVisualSignatures.length;
 
+    terrainScene.setChunkBuilder((chunk, index) => buildChunk(chunk, index % cols, Math.floor(index / cols)));
     if (fullRebuild) {
+      const deferOffscreen = terrainScene.builtAtlasGeneration !== null
+        && terrainScene.builtAtlasGeneration !== atlasRevision
+        && Boolean(viewportInputControllerRef.current);
       layers.terrain.removeChildren();
       terrainScene.chunks.forEach((c) => destroySceneSubtree(c.container));
       terrainScene.chunks = [];
@@ -3091,10 +3102,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
           groundCoverSprites: [],
         };
         layers.terrain.addChild(chunk.container);
-        buildChunk(chunk, cx, cy);
+        setChunkBounds(chunk, cx, cy);
+        if (deferOffscreen) chunk.container.visible = false;
+        else buildChunk(chunk, cx, cy);
         chunks[chunkIndex(cx, cy)] = chunk;
       }
       terrainScene.chunks = chunks;
+      terrainScene.resetPendingChunks(deferOffscreen ? chunks : []);
       devLog(`full terrain rebuild: ${cols}x${rows} chunks (rot ${rotation})`);
     } else {
       // Incremental: diff tiles+elevations, mark touched chunks (expanded by
@@ -3117,7 +3131,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
         for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) dirty.add(chunkIndex(cx, cy));
       }
       dirty.forEach((ci) => {
-        buildChunk(terrainScene.chunks[ci], ci % cols, Math.floor(ci / cols));
+        // Hidden, unbuilt chunks pick up the current edit on exposure.
+        if (!terrainScene.isChunkPending(terrainScene.chunks[ci])) {
+          buildChunk(terrainScene.chunks[ci], ci % cols, Math.floor(ci / cols));
+        }
       });
       if (dirty.size > 0) devLog(`rebuilt ${dirty.size} dirty chunk(s), total rebuilds ${terrainScene.diagnostics().chunkRebuilds}`);
     }
