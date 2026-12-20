@@ -3018,6 +3018,20 @@ function refineShortChipReturn(args: FollowUpArgs, ordinary: ShotIntent): ShotIn
     y: ordinary.target.y + (center.y - ordinary.target.y) * inward,
   }));
   targets.push(corrected);
+  // At minimum power a chip can carry past a corner pin. Compensate
+  // on each axis separately when the sampled finish lacks two yards of
+  // margin. Moving diagonally toward the center can still miss one edge.
+  if (remaining <= 10 && ordinary.power === .25) {
+    const margin = Math.min(.4, 2 / snapshot.yardsPerTile);
+    const adjust = (axis: "x" | "y") => {
+      const edge = Math.floor(pin[axis]);
+      const mean = baseline.mean[axis];
+      const offset = clamp(mean, edge + margin, edge + 1 - margin) - mean;
+      return ordinary.target[axis] + clamp(offset, -.5, .5);
+    };
+    const adjusted = { x: adjust("x"), y: adjust("y") };
+    if (distance(adjusted, ordinary.target) > 1e-8) targets.push(adjusted);
+  }
   // Include a cup-side landing so a safer return need not aim at the
   // far half of the green and leave an unnecessarily long first putt.
   targets.push({ x: Math.floor(pin.x) + clamp(pin.x % 1, .2, .8),
@@ -3036,14 +3050,22 @@ function refineShortChipReturn(args: FollowUpArgs, ordinary: ShotIntent): ShotIn
   }
   if (!finalists.length) return null;
   const before = assess(ordinary, 8, 16);
-  const best = finalists.sort((a, b) => a.cost - b.cost).slice(0, 3).find(({ intent }) => {
+  // Keep the first reliable line. When both trajectories qualified for
+  // that same aim and power, use all 24 samples to choose the flight.
+  let best: { intent: ShotIntent; cost: number } | undefined;
+  for (const { intent, cost } of finalists.sort((a, b) => a.cost - b.cost).slice(0, 3)) {
+    if (best && (intent.power !== best.intent.power || distance(intent.target, best.intent.target) > 1e-8)) continue;
     const after = assess(intent, 8, 16);
     // Accept a shorter leave with comparable reliability only when the
     // held spread still reaches green on all sixteen confirmation strikes.
-    return after.greens >= before.greens && after.adverse <= before.adverse
+    const reliable = after.greens >= before.greens && after.adverse <= before.adverse
       && after.cost < before.cost - .25
       && (after.greens >= before.greens + 3 || after.greens === 16 && after.cost < before.cost - 1);
-  });
+    if (!reliable) continue;
+    const combined = (cost + 2 * after.cost) / 3;
+    if (!best || combined < best.cost) best = { intent, cost: combined };
+    if (remaining > 10) break;
+  }
   return best ? withSelectedPreview({ ...args, intent: { ...best.intent, facts: [...best.intent.facts.slice(0, 11),
     { code: "context", detail: "short-game:physical-chip-return; independent-strikes:24" }] } }) : null;
 }
