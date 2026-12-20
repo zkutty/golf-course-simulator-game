@@ -33,5 +33,8 @@ export function closingEstimate(world: World, upkeep: ReturnType<typeof estimate
     propertyCosts: upkeep.propertyCosts + parkingOverflowCost(rounds, upkeep.capacity),
     paceCosts: bookings.paceCosts, mobilityOperatingCosts,
   });
-  return { receipts, bookedFees: bookings.bookedFees, costs, net: revenue - costs };
+  // The live balance already includes collected fees, sales and purchases.
+  // Only uncollected bookings and the closing bill remain to be applied.
+  const closingCash = world.cash + bookings.bookedFees - costs;
+  return { receipts, bookedFees: bookings.bookedFees, costs, net: revenue - costs, closingCash };
 }

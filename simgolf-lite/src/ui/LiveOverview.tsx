@@ -63,6 +63,7 @@ function ClosingEstimate({ course, world, status }: { course: Course; world: Wor
       <div><dt>{t("close.booked")}</dt><dd>{formatCurrency(estimate.bookedFees, locale)}</dd></div>
       <div><dt>{t("close.due")}</dt><dd>{formatCurrency(estimate.costs, locale)}</dd></div>
       <div><dt>{t("close.net")}</dt><dd style={{color: estimate.net < 0 ? "#ffb497" : "#bcf5c6"}}>{formatCurrency(estimate.net, locale)}</dd></div>
+      <div className="cc-closing-cash"><dt>{t("close.cash")}</dt><dd style={{ color: estimate.closingCash < 0 ? "#ffb497" : undefined }}>{formatCurrency(estimate.closingCash, locale)}</dd></div>
     </dl>
     <details><summary>{t("close.method")}</summary>{t("close.help")}</details>
   </section>;

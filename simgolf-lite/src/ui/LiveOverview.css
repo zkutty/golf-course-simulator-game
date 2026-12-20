@@ -49,6 +49,7 @@
 .cc-closing-estimate dl { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: 0; }
 .cc-closing-estimate dt, .cc-closing-estimate details { font-size: .75rem; color: #d5e2d5; }
 .cc-closing-estimate dd { margin: 0; font-size: .9375rem; font-weight: 750; }
+.cc-closing-cash { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
 .cc-closing-estimate details { margin-top: .5rem; border-top: 1px solid #ffffff30; padding-top: .375rem; }
 .cc-closing-estimate summary { cursor: pointer; }
 

@@ -56,6 +56,22 @@ describe("public tee sheets and the live closing estimate", () => {
     expect(publicBookings(live)?.bookedStarts).toBe(0);
   });
 
+  it("keeps money already collected out of future cash and reflects purchases without changing profit", () => {
+    const course = releaseBalanceProperty("parkland", 9);
+    const world = relaxed(995463);
+    const upkeep = estimateDailyUpkeep(course, world, 0);
+    const quote = (cash: number, receipts: number, starts: number) =>
+      closingEstimate({ ...world, cash }, upkeep, { bookedFees: 650 - receipts, bookedStarts: 10 - starts, paceCosts: 0 },
+        receipts, starts, 0);
+    const morning = quote(1000, 0, 0);
+    const afterFee = quote(1065, 65, 1);
+    const afterPurchase = quote(165, 65, 1);
+    expect(afterFee.closingCash).toBeCloseTo(morning.closingCash);
+    expect(afterPurchase.closingCash).toBeCloseTo(afterFee.closingCash - 900);
+    expect(afterPurchase.net).toBe(morning.net);
+    expect(quote(0, 650, 10).closingCash).toBeLessThan(0);
+  });
+
   it("moves a booked fee into receipts once, survives reload and never settles a forecast", () => {
     const course = releaseBalanceProperty("parkland", 9), world = relaxed(995463);
     const live = createLiveState(course, world, 0);
