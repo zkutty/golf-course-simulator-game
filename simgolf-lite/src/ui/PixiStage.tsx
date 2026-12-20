@@ -186,7 +186,7 @@ import {
 } from "../game/render/renderSnapshot";
 import { SceneSystemHost } from "./renderer/SceneSystemHost";
 import { createSceneCompositionForSync, type SourceSceneComposition } from "./renderer/scenes/projectedSceneComposition";
-import { createOpeningPreviewSceneSystem } from "./renderer/scenes/openingPreviewScene";
+import { createOpeningPreviewSceneSystem, type OpeningSubject } from "./renderer/scenes/openingPreviewScene";
 import type { AtmosphereSceneSystem } from "./renderer/scenes/atmosphereScene";
 import {
   createSurfaceCareSceneSystem,
@@ -877,6 +877,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const atmosphereSceneRef = useRef<AtmosphereSceneSystem | null>(null);
   const structuresRef = useRef<StructuresPropsSceneSystem | null>(null);
   const naturalPropsSceneRef = useRef<NaturalPropsSceneSystem | null>(null);
+  const openingSubjectsRef = useRef<readonly OpeningSubject[]>([]);
   const habitatFieldSceneRef = useRef<HabitatFieldSceneSystem | null>(null);
   const playerProCollectionSceneRef = useRef<PlayerProCollectionSceneSystem | null>(null);
   const holeMarkersSceneRef = useRef<HoleMarkersSceneSystem | null>(null);
@@ -4191,7 +4192,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       liveEntities,
       deferredWorldScenes.createArchitectureOverlaySceneSystem(layers.terrainDecals, () => app.render(), () => app.canvas),
       overlaysDiagnostics,
-      createOpeningPreviewSceneSystem(layers.fx),
+      createOpeningPreviewSceneSystem(layers.fx, subjects => { openingSubjectsRef.current = subjects; }),
       createEstateSurveySceneSystem(layers.sceneDecals.estateSurvey),
       // Keep host lifecycle order; fixed decal sublayers separately preserve
       // the legacy estate -> natural -> authored-decoration compositing order.
@@ -4421,7 +4422,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
         animationsEnabled: tickerAnimationsEnabled,
         treeSway: tickerTreeSway,
         focus: selectedIso,
-        golfers: visibleGolfers,
+        golfers: openingSubjectsRef.current.length
+          ? visibleGolfers.length ? [...visibleGolfers, ...openingSubjectsRef.current] : openingSubjectsRef.current
+          : visibleGolfers,
         coversEdit: strokeMask ?? hoverMask,
       });
 

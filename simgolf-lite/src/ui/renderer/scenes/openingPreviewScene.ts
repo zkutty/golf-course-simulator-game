@@ -27,11 +27,20 @@ function impactAt(snapshot: RenderSnapshot, point: { x: number; y: number }): Ex
   return surface === "other" ? null : surface;
 }
 
+export interface OpeningSubject {
+  readonly x: number;
+  readonly y: number;
+  readonly shot: "swing" | "putt" | null;
+}
+
 /** Selected-preview adapter. No solver or ticker.
  * It draws only the upstream retained frame. A relief next lie remains a
  * separate static marker and is never connected to the touchdown point.
  */
-export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSceneSystem {
+export function createOpeningPreviewSceneSystem(
+  layer: PIXI.Container,
+  reveal?: (subjects: readonly OpeningSubject[]) => void,
+): RenderSceneSystem {
   let graphics: OpeningPreviewGraphics | null = null;
   const golfers = createOpeningGolfers();
   let lastShotId: string | null = null;
@@ -43,6 +52,7 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
     graphics?.destroy();
     graphics = null;
     golfers.clear();
+    reveal?.([]);
     lastShotId = null;
     lastProgress = 0;
     impact = null;
@@ -108,12 +118,33 @@ export function createOpeningPreviewSceneSystem(layer: PIXI.Container): RenderSc
         impact,
         impactCount,
       };
-      if (!marker) return;
+      if (!marker) { reveal?.([]); return; }
       const ball = project(pose?.ball ?? marker.shot.landing);
       const landing = project(marker.shot.landing);
       const rest = project(marker.shot.rest);
       const lift = snapshot.reducedMotion ? 0 : pose?.heightPx ?? 0;
       const actors = golfers.draw(graphics, snapshot, 4);
+      // The invited pair lives in the preview layer, outside the public
+      // population. Follow the feet already drawn, including the walk between
+      // shots, rather than opening a hole in the trees over a distant ball.
+      if (reveal) {
+        const subjects: OpeningSubject[] = [];
+        for (const actor of actors ?? []) {
+          if (actor.opacity <= .1) continue;
+          subjects.push({
+            x: actor.foot.x, y: actor.foot.y,
+            shot: actor.role !== "striker" || marker.progress === 1 ? null : actor.stroke === "putt" ? "putt" : "swing",
+          });
+        }
+        // Between tee shots both people briefly leave the hitting area.
+        // Keep its foreground open until the incoming player is planted.
+        const from = marker.shot.from;
+        if (subjects.length && marker.shot.shotNumber === 1 && marker.pair?.end.some(next =>
+          next.golferId !== marker.golferId && next.aim && next.lie.x === from.x && next.lie.y === from.y)) {
+          subjects.push({ ...from, shot: "swing" });
+        }
+        reveal(subjects);
+      }
       if (marker.partner?.ball) {
         const waiting = project(marker.partner.ball);
         graphics.ellipse(waiting.x + .5, waiting.y, 2.6, 1.35).fill({ color: 0x10241a, alpha: .58 });

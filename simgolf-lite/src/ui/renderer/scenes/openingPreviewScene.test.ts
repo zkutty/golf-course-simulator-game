@@ -55,6 +55,38 @@ describe("Opening preview endpoint markers", () => {
     expect(sibling.destroyed).toBe(false);
   });
 
+  it("opens the foreground over the real pair and keeps the shared tee clear between turns", () => {
+    const layer = new PIXI.Container();
+    const reveal = vi.fn();
+    const host = new SceneSystemHost([createOpeningPreviewSceneSystem(layer, reveal)]);
+    const from = { x: 3, y: 3 }, landing = { x: 10, y: 3 };
+    const shot = { id: "s1", shotNumber: 1, intent: "safe" as const, club: "7 Iron", from,
+      landing, rest: landing, lieAfter: "rough", penaltyStrokes: 0 };
+    const a = { golferId: "one", lie: from, finished: false };
+    const b = { golferId: "two", lie: from, finished: false };
+    const frame = { previewId: "round", golferId: "one", golferName: "First", shotId: shot.id,
+      shot, index: 0, total: 2, progress: 1, transferProgress: .5, golfer: from, ball: landing,
+      landing, rest: landing, complete: false, partner: { golferId: "two", position: from },
+      pair: { pin: landing, start: [{ ...a, aim: landing }, b], end: [a, { ...b, aim: landing }] } };
+    const read = () => reveal.mock.lastCall![0];
+    host.sync(snapshot(1, { openingMarker: frame, reducedMotion: false }));
+    const subjects = read();
+    expect(subjects).toHaveLength(3);
+    expect(subjects[2]).toEqual({ ...from, shot: "swing" });
+    expect(subjects.slice(0, 2)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ shot: null, x: expect.any(Number), y: expect.any(Number) }),
+    ]));
+    expect(subjects.some((p: typeof from) => p.x === landing.x && p.y === landing.y)).toBe(false);
+    host.sync(snapshot(2, { openingMarker: { ...frame, progress: 0, pair: { ...frame.pair, end: [a, b] } } }));
+    expect(read()).toHaveLength(2);
+    expect(read()).toContainEqual(expect.objectContaining({ shot: "swing" }));
+    host.sync(snapshot(3, { openingTargets: [{ id: 1, x: 1, y: 0 }] }));
+    expect(read()).toEqual([]);
+    host.sync(snapshot(4, { openingMarker: frame }));
+    host.dispose();
+    expect(read()).toEqual([]);
+  });
+
   it("fires one bounded impact at the retained touchdown and clears it on replay", () => {
     const layer = new PIXI.Container();
     const host = new SceneSystemHost([createOpeningPreviewSceneSystem(layer)]);
