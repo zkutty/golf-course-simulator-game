@@ -729,6 +729,70 @@ describe("M29 grouped pace operations", () => {
     return { course, live, world, ahead, first, last };
   }
 
+  it("reserves the seventh tee on a nine until a split party can drive safely", () => {
+    const { course, live, world, ahead, first, last } = teeParty(6);
+    for (const g of live.golfers) {
+      g.holePar = Array(9).fill(4);
+      g.holeStrokes = Array(9).fill(4);
+    }
+    for (let i = 0; i < 14; i++) stepLive(live, course, .05, world);
+    expect(last.scoredHoles).toBe(6);
+    expect(first.segIndex).toBe(0);
+    expect(first.segments[0].dur).toBeCloseTo(.65);
+    expect(live.groups![1].blocked).toBe(true);
+    ahead.pos = ahead.segments[0].from = { x: 46, y: 12 };
+    ahead.segElapsed = 9.5;
+    stepLive(live, course, .05, world);
+    expect(live.groups![1].blocked).toBe(false);
+    expect(first.segIndex).toBe(1);
+  });
+
+  it("accounts for a player walking into the lane across two legs before the drive lands", () => {
+    for (const walking of [true, false]) {
+      const { course, live, world, ahead, first } = teeParty(6);
+      for (const g of live.golfers) {
+        g.holePar = Array(9).fill(4);
+        g.holeStrokes = Array(9).fill(4);
+      }
+      const start = { x: 21, y: 16.5 };
+      const corner = { x: 21, y: 16 };
+      ahead.pos = start;
+      ahead.segments = [
+        { kind: "walk", from: start, to: corner, dur: .1, holeIndex: 6 },
+        { kind: walking ? "walk" : "pause", from: corner, to: walking ? { x: 21, y: 12 } : corner, dur: .6, holeIndex: 6 },
+      ];
+      // Both current positions and the corner are outside the 35-yard margin.
+      stepLive(live, course, .25, world);
+      expect(first.segIndex).toBe(walking ? 0 : 1);
+      expect(first.segments[0].dur).toBeCloseTo(walking ? .85 : .2);
+    }
+  });
+
+  it("does not briefly restart a held ninth tee as a walker crosses the lane", () => {
+    const { course, live, world, ahead, first, last } = teeParty(8);
+    for (const g of live.golfers) {
+      g.holePar = Array(9).fill(4);
+      g.holeStrokes = Array(9).fill(4);
+    }
+    last.segIndex = 1;
+    last.currentHole = last.scoredHoles = 8;
+    first.segments[0].dur = 2;
+    live.groups![1].blocked = true;
+    ahead.pos = { x: 21, y: 17 };
+    ahead.segments = [
+      { kind: "walk", from: ahead.pos, to: { x: 21, y: 12 }, dur: 1, holeIndex: 8 },
+    ];
+    stepLive(live, course, .05, world);
+    expect(live.groups![1].blocked).toBe(true);
+    expect(first.segElapsed).toBe(0);
+    ahead.segments = [
+      { kind: "pause", from: ahead.pos, to: ahead.pos, dur: 4, holeIndex: 8 },
+    ];
+    stepLive(live, course, .05, world);
+    expect(live.groups![1].blocked).toBe(false);
+    expect(first.segElapsed).toBeCloseTo(.05);
+  });
+
   it("reserves the last tee once while a partner finishes 17 and keeps the tee slots apart", () => {
     const { course, live, world, ahead, first, last } = teeParty();
     const tick = () => stepLive(live, course, .05, world);
@@ -914,13 +978,16 @@ describe("M29 grouped pace operations", () => {
     expect(first.segElapsed).toBeCloseTo(.1);
   });
 
-  it("keeps the existing split-party rule for shorter rounds and Classic", () => {
-    for (const classic of [true, false]) {
-      const { course, live, world, first } = teeParty(6);
-      if (!classic) for (const g of live.golfers) g.holePar = Array(9).fill(4);
-      stepLive(live, course, .25, classic ? { ...world, experienceProfile: "classic" } : world);
-      expect(first.segIndex).toBe(1);
+  it.each([
+    ["classic", 18, 1], ["classic", 9, 1], ["relaxed", 3, 1], ["relaxed", 6, 1], ["relaxed", 9, 0],
+  ] as const)("keeps split-party drive protection specific to full Relaxed nines and eighteens (%s, %i)", (profile, holes, segment) => {
+    const { course, live, world, first } = teeParty(Math.min(6, holes - 1));
+    for (const g of live.golfers) {
+      g.holePar = Array(holes).fill(4);
+      g.holeStrokes = Array(holes).fill(4);
     }
+    stepLive(live, course, .25, { ...world, experienceProfile: profile });
+    expect(first.segIndex).toBe(segment);
   });
 
   it("does not book a delay for someone crossing the lane during the walk to the tee", () => {
@@ -958,7 +1025,7 @@ describe("M29 grouped pace operations", () => {
     }
   });
 
-  it("releases the Relaxed eighteenth only after the last player has cleared the green", () => {
+  it.each([9, 18])("releases a Relaxed %i only after the last player has cleared the final green", holes => {
     const course = makeTestCourse();
     const world = { ...DEFAULT_WORLD, experienceProfile: "relaxed" as const };
     const live = createLiveState(course, world, 0);
@@ -972,15 +1039,15 @@ describe("M29 grouped pace operations", () => {
       const g = freshGolfer(course);
       const ahead = id < 3;
       return { ...g, id, groupId: ahead ? "a" : "b", courseId: "course-primary",
-        holePar: Array(18).fill(4), holeStrokes: Array(18).fill(4), currentHole: 17,
-        scoredHoles: id === 1 ? 18 : 17, segIndex: 0, segElapsed: id === 1 ? 2 : 0,
-        segments: [{ kind: "walk" as const, from: g.pos, to: g.pos, holeIndex: ahead ? -1 : 17, dur: 6 }],
+        holePar: Array(holes).fill(4), holeStrokes: Array(holes).fill(4), currentHole: holes - 1,
+        scoredHoles: id === 1 ? holes : holes - 1, segIndex: 0, segElapsed: id === 1 ? 2 : 0,
+        segments: [{ kind: "walk" as const, from: g.pos, to: g.pos, holeIndex: ahead ? -1 : holes - 1, dur: 6 }],
       };
     });
     const [, last, next] = live.golfers;
     stepLive(live, course, .05, world);
     expect(live.groups[1].blocked).toBe(true);
-    last.scoredHoles = 18;
+    last.scoredHoles = holes;
     last.segElapsed = .95;
     stepLive(live, course, .05, world);
     expect(live.groups[1].blocked).toBe(true);

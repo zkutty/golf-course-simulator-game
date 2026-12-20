@@ -44,6 +44,19 @@ function walkRemaining(g: Golfer, hole: number): number {
   return minutes;
 }
 
+function walkReach(g: Golfer, minutes: number): number {
+  let distance = 0;
+  for (let i = g.segIndex; i < g.segments.length && minutes > 0; i++) {
+    const leg = g.segments[i];
+    const available = leg.dur - (i === g.segIndex ? g.segElapsed : 0);
+    if (leg.kind === "walk" && leg.dur > 0) {
+      distance += Math.hypot(leg.to.x - leg.from.x, leg.to.y - leg.from.y) * Math.min(available, minutes) / leg.dur;
+    }
+    minutes -= available;
+  }
+  return distance;
+}
+
 type Turn = NonNullable<ReturnType<typeof nextTurn>>;
 function driveEnd(t: Turn): number {
   return t.untilContact + t.g.segments[t.addressIndex + 1].dur;
@@ -108,12 +121,25 @@ export function resolveTeeClearance(
   if (!drives.length) return turns.every(({ g, motion }) =>
     motion.identity.shotNumber === 2 && g.segments[g.segIndex].kind === "walk");
 
-  const occupied = drives.some(({ motion: { from, landing, physicalRest } }) =>
-    ahead.some(({ pos }) => Math.min(
-      pointToSegmentDistance(pos, from.point, landing.point),
-      pointToSegmentDistance(pos, landing.point, physicalRest.point),
-    ) * yardsPerTile <= DRIVE_MARGIN_YARDS));
-  if (!occupied && (hole === 17 || ahead.every(g => leavingWithin(g, hole, 1)))) return true;
+  const occupied = drives.some(turn => {
+    const { from, landing, physicalRest } = turn.motion;
+    return ahead.some(g => {
+      const distance = Math.min(
+        pointToSegmentDistance(g.pos, from.point, landing.point),
+        pointToSegmentDistance(g.pos, landing.point, physicalRest.point),
+      ) * yardsPerTile;
+      if (distance <= DRIVE_MARGIN_YARDS) return true;
+      // Recheck at contact on nines. The party ahead can walk into the
+      // lane during carry or rollout, even across several short path legs.
+      if (turn.g.holePar.length !== 9) return false;
+      // A walker crossing the final lane can immediately stop a party
+      // that just resumed. Check a minute ahead before restarting it.
+      const horizon = turn.untilContact <= dt ? driveEnd(turn)
+        : hole === 8 && group.blocked ? Math.min(1, driveEnd(turn)) : 0;
+      return horizon > 0 && distance <= DRIVE_MARGIN_YARDS + walkReach(g, horizon) * yardsPerTile;
+    });
+  });
+  if (!occupied && (hole === current[0].holePar.length - 1 || ahead.every(g => leavingWithin(g, hole, 1)))) return true;
 
   // On 17 the first drive must land within the normal one-minute
   // overlap. A third group can still delay the players ahead on 18.

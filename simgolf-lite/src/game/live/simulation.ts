@@ -495,9 +495,9 @@ export interface StepEvents {
 // currentHole remains on the last scorecard entry during the walk home.
 // Allow the full green-exit staging window (0.3 clearing + 0.7 regrouping)
 // before releasing the following party, without shortening the return walk.
-function clearOfEighteenth(g: Golfer): boolean {
+function clearOfLastGreen(g: Golfer): boolean {
   const segment = g.segments[g.segIndex];
-  return g.holePar.length === 18 && g.scoredHoles >= g.holePar.length
+  return g.scoredHoles >= g.holePar.length
     && segment?.kind === "walk" && segment.holeIndex < 0 && g.segElapsed >= 1;
 }
 
@@ -624,9 +624,12 @@ export function stepLive(
       const aheadHole = Math.min(...ahead.map((golfer) => golfer.currentHole).filter((hole) => hole >= 0));
       if (!Number.isFinite(currentHole) || !Number.isFinite(aheadHole)) continue;
       const relaxed = world?.experienceProfile === "relaxed" && !state.tournament;
-      if (relaxed && aheadHole > 0 && current.some(g => g.currentHole === aheadHole)
-        && current.every(g => g.holePar.length === 18) && ahead.every(g => g.holePar.length === 18)) {
-        if (aheadHole === 17 && ahead.every(clearOfEighteenth)) continue;
+      // A split party can reach the next tee before its last partner
+      // putts out. Its minimum hole alone cannot protect the drive lane.
+      const length = current[0]?.holePar.length;
+      if (relaxed && (length === 9 || length === 18) && aheadHole > 0 && current.some(g => g.currentHole === aheadHole)
+        && current.every(g => g.holePar.length === length) && ahead.every(g => g.holePar.length === length)) {
+        if (aheadHole === length - 1 && ahead.every(clearOfLastGreen)) continue;
         const twoAhead = aheadHole === 16 && index > 1 ? activeByGroup.get(ordered[index - 2].id) : undefined;
         if (resolveTeeClearance(current, ahead, aheadHole, course.yardsPerTile, dtMin, ordered[index], twoAhead)) continue;
       }
