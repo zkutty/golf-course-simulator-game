@@ -154,6 +154,9 @@ it("moves relaxed walkers and cars on the same fractional clock, including pause
   for (let i = 0; i < 50 && !clock.golfersRef.current.length; i++) clock.advanceTime(16);
   expect(clock.golfersRef.current[0].segKind).toBe("walk");
   const before = clock.getSnapshot()!;
+  const golfer = before.state.golfers[0];
+  const walk = golfer.segments[golfer.segIndex];
+  const tilesPerMinute = Math.hypot(walk.to.x - walk.from.x, walk.to.y - walk.from.y) / walk.dur;
   const origin = clock.readParkingClock()!.minute;
   const position = () => {
     const { x, y } = clock.golfersRef.current[0];
@@ -164,7 +167,7 @@ it("moves relaxed walkers and cars on the same fractional clock, including pause
     clock.advanceTime(16);
     expect(clock.readParkingClock()!.minute).toBeCloseTo(origin + .016 * i * LIVE.relaxedMinuteRate, 8);
     expect(Math.hypot(position().x - start.x, position().y - start.y))
-      .toBeCloseTo(.016 * i * LIVE.relaxedMinuteRate / LIVE.pace.walkPerTile, 6);
+      .toBeCloseTo(.016 * i * LIVE.relaxedMinuteRate * tilesPerMinute, 6);
   }
   const frame = position();
   clock.setSpeed("paused");

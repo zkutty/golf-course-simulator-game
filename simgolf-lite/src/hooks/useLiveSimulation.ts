@@ -999,7 +999,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     if (speedRef.current === "paused" || realMs <= 0) return;
     const relaxed = worldRef.current.experienceProfile === "relaxed";
     const minuteRate = relaxed ? LIVE.relaxedMinuteRate : LIVE.speed["1x"];
-    const id = settings.followSelected && followWalking && speedRef.current === "1x" ? selectedIdRef.current : null;
+    const id = settings.followSelected !== false && followWalking && speedRef.current === "1x" ? selectedIdRef.current : null;
     // Only 1× follow stretches wall time. The same fixed ticks still own the
     // whole course. End a partial view before returning to the overview.
     let remaining = realMs;
@@ -1190,12 +1190,12 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     if (restored.followSelected !== undefined) settingsRef.current.followSelected = restored.followSelected;
     setWatchingShot(Boolean(focusRef.current));
     statusDirtyRef.current = true;
+    const followingAtWalkingPace = restored.speed === "1x" && settingsRef.current.followSelected !== false
+      && (followWalking || restored.followSelected && !settingsRef.current.reducedMotion);
+    const smooth = worldRef.current.experienceProfile === "relaxed" && !focusRef.current && !followingAtWalkingPace;
     clockRemainderRef.current = restored.clockRemainderMinutes;
     liveRef.current = restored.state;
-    const followingAtWalkingPace = restored.speed === "1x" && settingsRef.current.followSelected
-      && (followWalking || restored.followSelected && !settingsRef.current.reducedMotion);
-    publishRenderPopulation(restored.state, buildRenderData(restored.state,
-      worldRef.current.experienceProfile === "relaxed" && !focusRef.current && !followingAtWalkingPace));
+    publishRenderPopulation(restored.state, buildRenderData(restored.state, smooth));
     if (focusRef.current) projectFocusedShot(focusRef.current, golfersRef.current);
     setPractice(localPracticeView(restored.state.localPractice, courseRef.current));
     pendingCashRef.current = restored.pendingCash;
