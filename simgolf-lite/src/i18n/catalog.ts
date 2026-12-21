@@ -1170,7 +1170,7 @@ export const en = {
   "close.net": "Est. daily profit",
   "close.cash": "Est. cash after upkeep",
   "close.method": "How this estimate works",
-  "close.help": "Estimated closing cash starts with your current balance, adds fees still booked and subtracts estimated costs. Upfront purchases reduce cash separately from operating profit. Costs include upkeep, staff, tax and pace charges so far. New sales, missed starts, property activity and course care can change the final result.",
+  "close.help": "You collect booked fees when golfers start. Estimated closing cash adds the remaining fees to your current balance and subtracts estimated costs. Upfront purchases reduce cash separately from operating profit. Costs include upkeep, staff, tax and pace charges so far. New sales, missed starts, property activity and course care can change the final result.",
   "live.onCourse": "On course", "live.roundsToday": "Rounds today", "live.feesToday": "Fees today", "live.shopsToday": "Shops today", "live.yesterdayProfitLoss": "Yesterday P&L",
   "live.overview": "Live overview", "live.openOverview": "Open live overview", "live.closeOverview": "Close live overview", "live.overviewTabs": "Live overview sections",
   "live.tab.golfers": "Golfers", "live.tab.leaderboard": "Leaderboard", "live.tab.staff": "Staff", "live.tab.pace": "Pace", "live.tab.mobility": "Mobility",
