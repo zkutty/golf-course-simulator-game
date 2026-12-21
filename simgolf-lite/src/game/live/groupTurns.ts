@@ -6,7 +6,7 @@ import { LIVE } from "./liveConfig";
 // A normal tap-in walk can be shorter than a single display tick. Schedule
 // the pickup once, before reserving shared turns, only on fresh itineraries.
 // A loaded round continues using its existing segments and cursor.
-function stageStrokes(g: Golfer, relaxed: boolean) {
+function stageStrokes(g: Golfer, relaxed: boolean, pace: number) {
   const segments = g.segments;
   const staged: Segment[] = [];
   for (let i = 0; i < segments.length; i++) {
@@ -18,10 +18,13 @@ function stageStrokes(g: Golfer, relaxed: boolean) {
     if (relaxed && i > g.segIndex && flight.kind === "flight" && flight.shot === "swing"
         && flight.motion && flight.motion.identity.club !== "Chip") {
       const address = segments[i - 1];
+      // Admission has already applied the weather multiplier to pauses,
+      // but never to the flight. Compare both in fair-weather minutes.
+      const windup = address.dur / pace;
       if (address.kind === "pause" && !address.concession && !address.greenTask
-          && address.holeIndex === flight.holeIndex && address.dur > LIVE.pace.swingPause
-          && Math.abs(address.dur - (address.dur + flight.dur) * LIVE.pace.fullSwingWindupFraction) < 1e-8) {
-        address.dur = LIVE.pace.swingPause;
+          && address.holeIndex === flight.holeIndex && windup > LIVE.pace.swingPause
+          && Math.abs(windup - (windup + flight.dur) * LIVE.pace.fullSwingWindupFraction) < 1e-8) {
+        address.dur = LIVE.pace.swingPause * pace;
       }
     }
     if (i < g.segIndex || flight.kind !== "flight" || !flight.motion || flight.motion.reliefPosition ||
@@ -60,9 +63,9 @@ function finishOuts(golfer: Golfer) {
 
 /** Reserve the shared tee, then play ready golf. Only add waits to a fresh
  * itinerary. Each member keeps their walks, flights and scored history. */
-export function stageGroupTurns(group: Golfer[], profile?: World["experienceProfile"]) {
+export function stageGroupTurns(group: Golfer[], profile?: World["experienceProfile"], pace = 1) {
   for (const golfer of group) {
-    stageStrokes(golfer, profile === "relaxed" && !golfer.tournamentId && !golfer.tournamentEntrantId);
+    stageStrokes(golfer, profile === "relaxed" && !golfer.tournamentId && !golfer.tournamentEntrantId, pace);
   }
   if (group.length < 2) return;
   const together = profile === "relaxed" && group.every(g => g.holePar.length === 18 && !g.tournamentId && !g.tournamentEntrantId);

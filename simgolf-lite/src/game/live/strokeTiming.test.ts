@@ -58,6 +58,16 @@ describe("full strokes on the live world clock", () => {
     expect(golfer.segments[0].dur).toBe(LIVE.pace.swingPause);
   });
 
+  it("preserves the weather delay on the normal Relaxed setup without slowing the flight", () => {
+    const { golfer } = fixture();
+    const pace = 1.12;
+    golfer.segments[0].dur *= pace;
+    const flight = structuredClone(golfer.segments[1]);
+    stageGroupTurns([golfer], "relaxed", pace);
+    expect(golfer.segments[0].dur).toBeCloseTo(LIVE.pace.swingPause * pace);
+    expect(golfer.segments[1]).toEqual(flight);
+  });
+
   it("preserves Classic, competition, past, custom, chip and putt timing", () => {
     const players = [fixture(), fixture(), fixture(), fixture(), fixture("Chip"), fixture("Putter")].map(f => f.golfer);
     players[1].tournamentId = "event";

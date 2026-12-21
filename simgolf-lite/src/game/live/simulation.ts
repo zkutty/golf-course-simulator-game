@@ -565,7 +565,7 @@ export function stepLive(
     const golfers = prepared?.take(state, course, firstIndex, batch)
       ?? batch.map((arrival) => spawnGolfer(state, course, { ...arrival, groupId }));
     const mobility = reserveGroupMobility(state, course, golfers);
-    stageGroupTurns(golfers, state.tournament ? undefined : world?.experienceProfile);
+    stageGroupTurns(golfers, state.tournament ? undefined : world?.experienceProfile, state.weather?.modifiers.paceMultiplier);
     confirmJointStart(batch, golfers);
     state.golfers.push(...golfers);
     if (mobility.concessionTransactions.length) {
