@@ -73,6 +73,13 @@ test("screen flow, hard pause, dirty guard, and save acknowledgement", async ({ 
     await tutorialOffer.getByRole("button", { name: "Skip tutorial" }).click();
   }
   await page.evaluate(() => window.__coursecraftTest!.runGoldenWeek());
+  // Quick Start uses the Relaxed clock. Confirm the live clock is running,
+  // then play through the first 6:20 booking with normal simulation steps.
+  const dawn = await page.evaluate(() => window.__coursecraftTest!.state().dayMinute);
+  await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.state().dayMinute)).toBeGreaterThan(dawn);
+  await page.evaluate(() => {
+    for (let i = 0; i < 8; i++) window.advanceTime!(2_000);
+  });
   await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.state().golferPositions.length), { timeout: 10_000 }).toBeGreaterThan(0);
   await expect.poll(() => page.evaluate(() => window.__coursecraftTest!.state().dirty)).toBe(true);
 
