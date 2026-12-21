@@ -274,7 +274,10 @@ export function applyTeeCompany(state: LiveState, out: GolferRenderData[], cours
       // The staged flight ends exactly when this address begins. Let the
       // previous hitter clear first, then walk in; contact stays on its real
       // clock and the remaining sprite windup starts only once planted.
-      const handoff = Math.min(.4, segment.dur * .4);
+      // A short setup still needs time to walk from the on-deck spot.
+      // Budget the clearance and actual step, leaving at least 30% planted.
+      const stepIn = .11 + separation(onDeck, window.origin) * LIVE.pace.walkPerTile;
+      const handoff = Math.min(.4, segment.dur * .7, Math.max(segment.dur * .4, stepIn));
       const hold = Math.min(.11, handoff * .4);
       from = onDeck; to = window.origin;
       progress = smooth((golfer.segElapsed - hold) / (handoff - hold));
