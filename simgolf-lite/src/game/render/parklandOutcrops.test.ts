@@ -145,3 +145,15 @@ describe("Parkland meadow outcrops", () => {
     }
   });
 });
+
+it("can dress a planted grove while leaving the planted trees and shot routes untouched", () => {
+  const course = threeHoles();
+  course.obstacles = [{ x: 125, y: 56 }, { x: 125, y: 57 }, { x: 125, y: 58 }]
+    .map(point => ({ ...point, type: "tree" as const, origin: "player" as const }));
+  const before = structuredClone(course);
+  const { groups, plan, accents } = study(course);
+  expect(groups.some(a => a.stone && Math.hypot(a.source.x - 125, a.source.y - 57) < 6)).toBe(true);
+  const blocked = excludedCells(course.width, plan, accents);
+  for (const { tile } of groups) expect(blocked.has(tile.y * course.width + tile.x)).toBe(false);
+  expect(course).toEqual(before);
+});

@@ -1,6 +1,7 @@
 import type * as PIXI from "pixi.js";
 import type { Keybindings, BindingAction } from "../../accessibility/keybindings";
 import { bindingFromEvent } from "../../accessibility/keybindings";
+import type { OpeningPair, OpeningStation } from "../../game/onboarding/openingPair";
 import type { BoundingBox, CameraState, IsoCameraSnapshot } from "../../game/render/camera";
 import { FLYOVER_DURATION_MS, sampleFlyover, type FlyoverKey } from "../../game/render/flyover";
 import {
@@ -132,6 +133,16 @@ export interface ViewportEditorConfig {
   pickGolfer?(globalX: number, globalY: number, controller: ViewportInputController): boolean;
 }
 
+// A short chip can interrupt a run of putts. Frame the two lies at both
+// ends of the turn so a change of club alone never changes the scale.
+function pairAtGreen(pair?: OpeningPair): boolean {
+  if (!pair?.start.length || !pair.end.length) return false;
+  // Include the diagonal corners of the same one-tile neighborhood.
+  // A chip into a corner and the following putt should share one scale.
+  const near = ({ lie }: OpeningStation) => Math.abs(lie.x - pair.pin.x) <= 1 && Math.abs(lie.y - pair.pin.y) <= 1;
+  return pair.start.every(near) && pair.end.every(near);
+}
+
 export interface ViewportInputConfig {
   course: Course;
   rotation: IsoRotation;
@@ -146,6 +157,7 @@ export interface ViewportInputConfig {
   cameraState?: CameraState | null;
   openingWatch?: { id: string; points: readonly Point[] } | null;
   openingFollow?: boolean;
+  openingPair?: OpeningPair;
   openingFocus?: Point | null;
   onOpeningFollowCanceled?: () => void;
   /** Set only after an explicit public-golfer Follow action. */
@@ -525,7 +537,10 @@ export class ViewportInputController {
     const watch = config.openingWatch;
     if (!this.watchReturn) this.applyExternalCamera(config.cameraState);
     else this.lastCameraState = config.cameraState;
-    if (watch?.id !== this.watchId && this.camera.initialized) {
+    // The controls retire Watch at the result, but Follow still owns the
+    // green. Keep the visit until release, even if a turn cleared watchReturn.
+    const holdResult = !watch && following && config.openingPair?.end.every(p => p.finished);
+    if (!holdResult && watch?.id !== this.watchId && this.camera.initialized) {
       this.watchId = watch?.id;
       if (watch) {
         this.handlePointerLeave();
@@ -1004,7 +1019,22 @@ export class ViewportInputController {
     }
     if (!this.flyover && this.config.openingFollow && this.config.openingFocus && !this.rotationTween) {
       if (!this.openingSaved) this.openingSaved = { cx: camera.tcx, cy: camera.tcy, zoom: camera.tzoom };
-      const center = this.clampCenter(this.config.openingFocus.x, this.config.openingFocus.y);
+      // The whole-hole fit can shrink a ball to two pixels on a phone.
+      let focus = this.config.openingFocus;
+      if (this.config.openingWatch || this.watchId != null) {
+        const pair = this.config.openingPair;
+        const fit = Math.max(this.openingSaved.zoom, this.minimumZoom());
+        camera.tzoom = fit;
+        if (pair && fit < 1.35 && this.config.cameraSmoothing && this.viewport().width <= 560 && pairAtGreen(pair)) {
+          // The whole exchange fits around the cup. Chasing a short roll
+          // can push the waiting player off the opposite edge of a phone.
+          camera.tzoom = 1.35;
+          // Center the tile horizontally without changing its vertical framing.
+          const offset = this.rotation === 90 || this.rotation === 270 ? .5 : 0;
+          focus = { x: pair.pin.x + offset, y: pair.pin.y + offset };
+        }
+      }
+      const center = this.clampCenter(focus.x, focus.y);
       camera.tcx = center.x;
       camera.tcy = center.y;
       moved = true;

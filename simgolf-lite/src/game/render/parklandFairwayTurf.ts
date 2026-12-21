@@ -66,16 +66,37 @@ export function parklandMowingUv(frame: FairwayMowingFrame, x: number, y: number
 
 // Pinch the ribbon near a third material, including the diagonal cell at a
 // junction. A transparent endpoint alone still paints a triangular sliver.
-function shoulderClearance(point: Point, tiles: readonly Terrain[], width: number, height: number) {
+function shoulderClearance(point: Point, tiles: readonly Terrain[], width: number, height: number, apron?: ReadonlySet<number>) {
   let limit = 0.48;
   for (let y = Math.max(0, Math.floor(point.y - 0.48)); y <= Math.min(height - 1, point.y + 0.48); y++) {
     for (let x = Math.max(0, Math.floor(point.x - 0.48)); x <= Math.min(width - 1, point.x + 0.48); x++) {
       const terrain = tiles[y * width + x];
-      if (terrain === "fairway" || terrain === "rough" || terrain === "deep_rough") continue;
+      if (terrain === "fairway" || terrain === "rough" || terrain === "deep_rough"
+        || terrain === "green" && apron?.has(y * width + x)) continue;
       limit = Math.min(limit, Math.max(0, x - point.x, point.x - x - 1, y - point.y, point.y - y - 1));
     }
   }
   return limit;
+}
+
+// A fairway contour normally stops where the playable green begins.
+// Extend its feathered shoulder over the exposed rough corners of a
+// compact cut. The putting surface itself is painted above this ribbon.
+export function approachShoulders(rough: readonly number[], tiles: readonly Terrain[], width: number) {
+  const runs: Point[][] = [];
+  for (const cell of rough) {
+    const x = cell % width, y = Math.floor(cell / width);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (x + dx < 0 || x + dx >= width || tiles[cell + dx + dy * width] !== "fairway") continue;
+      const points: Point[] = [];
+      for (let i = 0; i <= 12; i++) {
+        const t = i / 12, inset = .5 - .055 * Math.sin(Math.PI * t);
+        points.push({ x: x + .5 + dx * inset + dy * (t - .5), y: y + .5 + dy * inset - dx * (t - .5) });
+      }
+      runs.push(points);
+    }
+  }
+  return runs;
 }
 
 export function parklandFairwayCollar(
@@ -85,6 +106,7 @@ export function parklandFairwayCollar(
   height: number,
   project: (point: Point) => Point,
   runs = buildFairwayCurve(components, tiles, width, height).runs,
+  roughApron: readonly number[] = [],
 ) {
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -100,7 +122,9 @@ export function parklandFairwayCollar(
       .map(([u, v]) => tiles[v * width + u]);
     if (!neighbors.includes("green") && neighbors.includes("fairway")) finishingGreens.push({ x: x + 0.5, y: y + 0.5 });
   }
-  for (const points of runs) {
+  const apron = roughApron.length ? new Set(roughApron) : undefined;
+  const shoulders = apron ? [...runs, ...approachShoulders(roughApron, tiles, width)] : runs;
+  for (const points of shoulders) {
     const last = points.length - 1;
     const closed = points[0].x === points[last].x && points[0].y === points[last].y;
     const firstVertex = positions.length / 2;
@@ -116,7 +140,7 @@ export function parklandFairwayCollar(
       const drift = 0.68 * Math.sin(point.x * 0.67 + point.y * 0.91)
         + 0.32 * Math.sin(point.y * 1.49 - point.x * 1.28);
       const grain = Math.sin(point.x * 17.3 + point.y * 9.7) * Math.cos(point.y * 21.3 - point.x * 5.6);
-      const clearance = shoulderClearance(point, tiles, width, height);
+      const clearance = shoulderClearance(point, tiles, width, height, apron);
       let approach = 0;
       for (const green of finishingGreens) {
         approach = Math.max(approach, 1 - smoothstep(0.75, 3.5, Math.hypot(point.x - green.x, point.y - green.y)));

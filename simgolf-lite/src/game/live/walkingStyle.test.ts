@@ -103,3 +103,20 @@ describe("individual walkers", () => {
     expect(golferPose({ ...walking, talking: true, shortWalk: true }).anim).toBe("step");
   });
 });
+
+it("keeps walking replies paired while varying the exchange on later holes", () => {
+  const a = walker(), b = walker(2);
+  const talk = (hole: number, elapsed: number) => {
+    for (const g of [a, b]) {
+      g.segments[0].holeIndex = hole;
+      g.segElapsed = elapsed;
+    }
+    const rows = [row(1, 5, { greenExit: { phase: "leaving", partnerId: 2 } }),
+      row(2, 6, { greenExit: { phase: "leaving", partnerId: 1 } })];
+    walkingCompany([a, b], rows);
+    return rows.find(r => r.walkTalk)?.courseRemark;
+  };
+  expect([talk(2, 2), talk(2, 4)]).toEqual(["lead", "allYours"]);
+  expect([talk(3, 2), talk(3, 4)]).toEqual(["nextClub", "deciding"]);
+  expect(talk(2, 4)).toBe("allYours");
+});

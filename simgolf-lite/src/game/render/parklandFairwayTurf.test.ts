@@ -5,7 +5,7 @@ import { buildLandscapeComponents, buildVisualHeightfield, pointInLandscapeRing 
 import { buildMacroLandformRaster } from "./macroLandform";
 import { buildFairwayCurve } from "./parklandFairwayCurve";
 import {
-  parklandCollarPixel, parklandFairwayCollar, parklandMowingBandsPixel, parklandMowingFrame, parklandMowingUv,
+  approachShoulders, parklandCollarPixel, parklandFairwayCollar, parklandMowingBandsPixel, parklandMowingFrame, parklandMowingUv,
 } from "./parklandFairwayTurf";
 
 function rectangularFairway() {
@@ -330,4 +330,23 @@ describe("Parkland fairway finish", () => {
     expect(buildMacroLandformRaster(field, tiles, "links", 4, "parkland-daylight"))
       .toEqual(buildMacroLandformRaster(field, tiles, "links", 4));
   });
+});
+
+it("feathers the approach into a mixed corner, staying clear of adjacent sand and paths", () => {
+  const tiles = Array<Terrain>(25).fill("rough");
+  tiles[12] = "green";
+  tiles[11] = "fairway";
+  tiles[7] = "sand";
+  tiles[17] = "path";
+  const before = [...tiles];
+  const runs = approachShoulders([12], tiles, 5);
+  expect(runs).toHaveLength(1);
+  expect(runs[0][6].x).toBeGreaterThan(2);
+  const ribbon = parklandFairwayCollar([], tiles, 5, 5, p => p, [], [12]);
+  expect(ribbon.indices.length).toBeGreaterThan(0);
+  expect(ribbon.positions.some((x, i) => i % 2 === 0 && x < 2)).toBe(true);
+  expect(ribbon.positions.some((x, i) => i % 2 === 0 && x > 2.15)).toBe(true);
+  expect(ribbon.positions.every((y, i) => i % 2 === 0 || y >= 2 && y <= 3)).toBe(true);
+  expect(tiles).toEqual(before);
+  expect(approachShoulders([10], tiles.map((t, i) => i === 9 ? "fairway" : i === 11 ? "rough" : t), 5)).toEqual([]);
 });

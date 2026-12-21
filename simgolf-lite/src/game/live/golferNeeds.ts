@@ -124,5 +124,12 @@ export function noticeNeeds(g: Golfer, minute: number) {
   const shortage = Math.max(hunger, thirst) - 65;
   if (shortage <= 0) return;
   g.mood = Math.max(0, g.mood - shortage * .001);
-  g.needRemark = { kind: hunger > thirst ? "hungry" : "thirsty", minute };
+  // The mood cost still accrues on every hole. Reminders are much rarer,
+  // and only start over after service or a different need takes priority.
+  const kind = hunger > thirst ? "hungry" : "thirsty";
+  const prior = g.needRemark;
+  if (prior?.kind === kind) {
+    if (minute - prior.minute < 105) return;
+    g.needRemark = { kind, minute, repeat: (prior.repeat ?? 0) % 4 + 1 };
+  } else g.needRemark = { kind, minute };
 }

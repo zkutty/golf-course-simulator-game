@@ -101,6 +101,8 @@ export class TerrainWaterSceneSystem {
   private connectedRebuilds = 0;
   private renderers = new Map<TerrainWaterPhase, TerrainWaterRenderer>();
   private phaseCleanups = new Map<TerrainWaterPhase, () => void>();
+  private pendingChunks = new Set<TerrainWaterChunk>();
+  private buildChunk: ((chunk: TerrainWaterChunk, index: number) => void) | null = null;
   private waterAnimation = { last: 0, wasAnimating: false };
   private generatedTextures = new Set<DestroyableTexture>();
   private borrowedTextures = new Set<DestroyableTexture>();
@@ -173,9 +175,32 @@ export class TerrainWaterSceneSystem {
 
   markChunkRebuild(): void { this.chunkRebuilds++; }
 
+  // A quality switch invalidates even distant terrain. Keep its projected
+  // bounds and layer order, but materialize it only on first exposure.
+  // Replace the builder on edits so pending chunks use the latest course.
+  setChunkBuilder(build: (chunk: TerrainWaterChunk, index: number) => void): void {
+    this.buildChunk = build;
+  }
+
+  resetPendingChunks(chunks: readonly TerrainWaterChunk[] = []): void {
+    this.pendingChunks = new Set(chunks);
+  }
+
+  isChunkPending(chunk: TerrainWaterChunk): boolean { return this.pendingChunks.has(chunk); }
+
+  private prepareChunk(chunk: TerrainWaterChunk, index: number): void {
+    if (!this.pendingChunks.has(chunk)) return;
+    if (!this.buildChunk) throw new Error("Pending terrain has no builder.");
+    this.buildChunk(chunk, index);
+    this.pendingChunks.delete(chunk);
+  }
+
   cull(viewport: TerrainCullViewport): number {
     if (viewport.rotation !== 0) {
-      for (const chunk of this.chunks) chunk.container.visible = true;
+      this.chunks.forEach((chunk, index) => {
+        this.prepareChunk(chunk, index);
+        chunk.container.visible = true;
+      });
       return this.chunks.length;
     }
     const halfW = viewport.screenWidth / 2 / viewport.scale;
@@ -191,9 +216,11 @@ export class TerrainWaterSceneSystem {
         ? Math.min(1, requestedTier) as 0 | 1
         : 0;
     let visible = 0;
-    for (const chunk of this.chunks) {
+    for (let index = 0; index < this.chunks.length; index++) {
+      const chunk = this.chunks[index];
       const inView = chunk.maxX >= left && chunk.minX <= right
         && chunk.maxY >= top && chunk.minY <= bottom;
+      if (inView) this.prepareChunk(chunk, index);
       chunk.container.visible = inView;
       const tier = inView ? coverTier : 0;
       const covers = chunk.groundCoverSprites;
@@ -262,6 +289,8 @@ export class TerrainWaterSceneSystem {
     for (const cleanup of this.phaseCleanups.values()) cleanup();
     this.phaseCleanups.clear();
     this.renderers.clear();
+    this.buildChunk = null;
+    this.pendingChunks.clear();
     for (const layer of Object.values(this.layers)) {
       layer.removeChildren().forEach(destroySceneSubtree);
     }

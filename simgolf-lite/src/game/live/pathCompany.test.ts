@@ -138,3 +138,37 @@ describe("continuous walking company", () => {
     expect(f.sample(8)[0]).toMatchObject(f.golfers[0].pos);
   });
 });
+
+it("keeps an overtaking three-ball apart in both diagonal projections without changing their booked pace", () => {
+  const f = fixture("open");
+  const party = f.golfers.slice(0, 3);
+  for (const [i, golfer] of party.entries()) golfer.segments[0].dur *= 1 + i * .035;
+  for (const t of [7, 8, 9, 10, 11]) {
+    const rows = f.sample(t, party);
+    const reversed = f.sample(t, [...party].reverse()).reverse();
+    expect(reversed).toEqual(rows);
+    for (const rotation of ISO_ROTATIONS) {
+      const points = rows.map(r => worldToIso(r.x, r.y, 0, rotation));
+      for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
+        const dx = Math.abs(points[i].x - points[j].x), dy = Math.abs(points[i].y - points[j].y);
+        expect(Math.max(0, 26 - dx) * Math.max(0, 39 - dy)).toBeLessThan(122);
+      }
+    }
+  }
+});
+
+it.each([["bridge", 3], ["winding", 3], ["diagonal", 8], ["open", 18]] as const)(
+  "keeps all four walkers legible on the %s approach in every view", (kind, at) => {
+    const f = fixture(kind);
+    const rows = f.sample(at);
+    if (kind === "winding") expect(rows.every(r => r.y === 8)).toBe(true);
+    for (const rotation of ISO_ROTATIONS) {
+      const points = rows.map(r => worldToIso(r.x, r.y, 0, rotation));
+      for (const [i, a] of points.entries()) for (const b of points.slice(i + 1)) {
+        const width = Math.max(0, 26 - Math.abs(a.x - b.x));
+        const height = Math.max(0, 39 - Math.abs(a.y - b.y));
+        expect(width * height / (26 * 39)).toBeLessThan(.12);
+      }
+    }
+  },
+);

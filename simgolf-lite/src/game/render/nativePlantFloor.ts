@@ -43,10 +43,15 @@ export function nativePlantFloor(course: Course, tiles: readonly Terrain[], plan
   const res = quality === "high" ? 21 : 12;
   const stride = res + 1, columns = Math.ceil(Math.sqrt(cells.length));
   const w = columns * stride, h = Math.ceil(cells.length / columns) * stride;
+  const regions = cells.map((_, index) => ({
+    x: index % columns * stride,
+    y: Math.floor(index / columns) * stride,
+    resolution: res,
+  }));
   const pixels = new Uint8Array(w * h * 4);
   for (const [slot, id] of cells.entries()) {
     const x = id % width, y = Math.floor(id / width);
-    const ox = slot % columns * stride, oy = Math.floor(slot / columns) * stride;
+    const { x: ox, y: oy } = regions[slot];
     const sources = near.get(id)!;
     const westRough = x > 0 && rough(id - 1);
     const eastRough = x + 1 < width && rough(id + 1);
@@ -81,5 +86,5 @@ export function nativePlantFloor(course: Course, tiles: readonly Terrain[], plan
       pixels[i+3] = 255 * alpha;
     }
   }
-  return { cells, stride, width: w, height: h, pixels };
+  return { cells, stride, regions, width: w, height: h, pixels };
 }

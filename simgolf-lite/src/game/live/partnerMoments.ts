@@ -220,8 +220,13 @@ export function greenGallery(players: readonly Golfer[], rows: GolferRenderData[
     // Reserve words for a long make or a ball which very nearly dropped.
     // Pick once from the shot and witness, independent of the render rate.
     const measured = peer.personality.patience + (motion.identity.seed % 3 - 1) * .12 >= .6;
-    const remark = kind === "salute" ? measured ? "longRead" : "wayOut"
-      : kind === "wince" && leave <= .25 ? measured ? "oneTurn" : "almostIn" : undefined;
+    const past = (motion.physicalRest.point.x - cup.x) * (cup.x - motion.from.point.x)
+      + (motion.physicalRest.point.y - cup.y) * (cup.y - motion.from.point.y) > 0;
+    const long = measured ? ["longRead", "fineTouch", "longWalk"] as const : ["wayOut", "rollIn", "nailedIt"] as const;
+    const close = measured ? ["oneTurn", "closeCall", "heldBreath"] as const : ["almostIn", "heldBreath", "closeCall"] as const;
+    const line = stroke.holeIndex % 3;
+    const remark = kind === "salute" ? long[line]
+      : kind === "wince" && leave <= .25 ? past ? "pastCup" : close[line] : undefined;
     row.greenResponse = { kind, remark, progress: elapsed / duration,
       target: end === "hole_out" ? stroke.from : cup, partnerId: player.id, shotId: motion.identity.shotId };
   }

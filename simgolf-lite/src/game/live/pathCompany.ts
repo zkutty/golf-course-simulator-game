@@ -56,7 +56,8 @@ export function companyRouteDirection(run: WalkRun, at: number, reach = .65): Po
 // Clearance belongs to the route, rather than the current frame. Look ahead
 // before a narrow deck or hazard so companions close their lanes gradually.
 type Clearance = { course: Course; tiles: Course["tiles"]; obstacles: Course["obstacles"]; buildings: Course["buildings"];
-  decorations: Course["decorations"]; elevations: Course["elevations"]; extent: number; step: number; widths: number[]; joining: number[] };
+  decorations: Course["decorations"]; elevations: Course["elevations"]; extent: number; step: number;
+  widths: number[]; joining: number[]; crossing: boolean };
 const clearances = new WeakMap<WalkRun, Clearance>();
 // A foursome has four independent itineraries but often the same opening
 // walk. Reuse just the last exact polyline without retaining a route history.
@@ -88,6 +89,18 @@ function authorityFor(course: Course) {
   }
   return cached.value;
 }
+// Leave the bridge queue in sole control of the approach and exit.
+// Measure from the walker's booked feet so a lane never changes its own weight.
+export function bridgeLaneRoom(course: Course, point: Point) {
+  let nearest = 8;
+  for (const cell of authorityFor(course).bridges) {
+    const dx = point.x - cell % course.width, dy = point.y - Math.floor(cell / course.width);
+    if (Math.abs(dx) >= nearest || Math.abs(dy) >= nearest) continue;
+    nearest = Math.min(nearest, Math.hypot(dx, dy));
+  }
+  return smooth((nearest - 5) / 3);
+}
+
 function clearance(course: Course, run: WalkRun, extent: number): Clearance {
   const prior = lastWalk.get(course);
   const cached = clearances.get(run) ?? (prior?.key === run.key ? prior.profile : undefined);
@@ -100,12 +113,15 @@ function clearance(course: Course, run: WalkRun, extent: number): Clearance {
   const count = Math.max(1, Math.ceil(run.length / .2)), step = run.length / count;
   const raw: number[] = [], open: number[] = [];
   const authority = authorityFor(course);
+  let crossing = false;
   for (let i = 0; i <= count; i++) {
     const p = companyRoutePoint(run, i * step), dir = companyRouteDirection(run, i * step);
-    let width = 0;
     const x = Math.round(p.x), y = Math.round(p.y);
+    const tile = y * course.width + x, bridge = authority.bridges.has(tile);
+    if (bridge) crossing = true;
+    let width = 0;
     const ground = companyGround(course, p, true);
-    open.push(ground || authority.isWalkable(x, y) && authority.bridges.has(y * course.width + x) ? 1 : 0);
+    open.push(ground || bridge && authority.isWalkable(x, y) ? 1 : 0);
     if (ground) {
       // Require the whole lateral step to be clear, not only its endpoint.
       let low = 0, high = 1;
@@ -117,7 +133,9 @@ function clearance(course: Course, run: WalkRun, extent: number): Clearance {
       }
       width = low;
     }
-    raw.push(width);
+    // A half-width lane only puts shoulders over the water. Reserve
+    // single file before smoothing the entry and exit of a tight path.
+    raw.push(width < .5 && course.tiles[tile] === "path" ? 0 : width);
   }
   // Close side lanes before a narrow crossing. Fade longitudinal spacing
   // separately where a tree forces the queue onto the booked route.
@@ -134,7 +152,7 @@ function clearance(course: Course, run: WalkRun, extent: number): Clearance {
   };
   const widths = taper(raw, 3.5), joining = taper(open, 2);
   const value = { course, tiles: course.tiles, obstacles: course.obstacles, buildings: course.buildings,
-    decorations: course.decorations, elevations: course.elevations, extent, step, widths, joining };
+    decorations: course.decorations, elevations: course.elevations, extent, step, widths, joining, crossing };
   clearances.set(run, value);
   if (!run.key.startsWith("cart:")) lastWalk.set(course, { key: run.key, profile: value });
   return value;
@@ -163,7 +181,6 @@ export function sampleCompanyWalker(course: Course, g: Golfer, rank: number, siz
   if (!authority.isWalkable(gx, gy) || !authority.bridges.has(gy * course.width + gx) && !companyGround(course, g.pos, true)) return;
   const s = g.segments[g.segIndex];
   const base = distanceOverride ?? run.distances[g.segIndex - run.start] + distance(s.from, g.pos);
-  const ends = smooth(Math.min(run.start === 0 ? Infinity : base, run.length - base) / 2.5);
   const slot = rank - (size - 1) / 2;
   const profile = clearance(course, run, (size - 1) / 2 * .77);
   const sample = (values: number[], at: number) => {
@@ -174,7 +191,13 @@ export function sampleCompanyWalker(course: Course, g: Golfer, rank: number, siz
   const widthAt = (at: number) => sample(profile.widths, at) * (1 - queueOverride);
   const join = sample(profile.joining, base);
   const narrow = 1 - widthAt(base);
-  const broadStagger = (rank % 2 === 0 ? -.18 : .18) + slot * .04;
+  // Stay in the assigned lane a little longer on the open bank. Give a
+  // single-file queue the full braking distance to reach the booked lie.
+  const leaving = run.start === 0 ? 1 : smooth(base / 2.5);
+  const ends = Math.min(leaving, smooth((run.length - base) / (1.9 + .6 * narrow)));
+  // Keep shoulders clear in both projections on the approach. Alternating
+  // large forward offsets stack the middle pair before the deck narrows.
+  const broadStagger = profile.crossing ? slot * .035 : (rank % 2 === 0 ? -.18 : .18) + slot * .04;
   const along = broadStagger * (1 - narrow) - slot * 1.2 * narrow;
   const at = Math.max(0, Math.min(run.length, base + along * ends * join));
   const p = companyRoutePoint(run, at), dir = companyRouteDirection(run, at), width = widthAt(at);

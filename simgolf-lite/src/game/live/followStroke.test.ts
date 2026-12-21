@@ -29,3 +29,19 @@ it("samples the original putting path between ticks without advancing the cursor
   g.segments[1] = { ...flight, motion: undefined };
   expect(followStroke(g, { ...row, segKind: "pause" })).toBeUndefined();
 });
+
+it("samples the entire windup after a partner clears without moving contact", () => {
+  const motion = { identity: { club: "Driver" } } as Segment["motion"];
+  const from = { x: 1, y: 1 };
+  const segments: Segment[] = [
+    { kind: "pause", from, to: from, dur: 1, holeIndex: 0 },
+    { kind: "flight", from, to: { x: 5, y: 5 }, dur: .5, holeIndex: 0, motion },
+  ];
+  const g = { id: 2, segElapsed: .4, segIndex: 0, segments } as Golfer;
+  const row = { id: 2, shot: "swing", segKind: "pause", segT: .4, fairwayAddressT: 0 } as GolferRenderData;
+  const view = followStroke(g, row)!;
+  expect(view.sample(.3).fairwayAddressT).toBeCloseTo(.5);
+  expect(view.sample(.6).fairwayAddressT).toBeCloseTo(1);
+  expect(view.sample(.6).segT).toBeCloseTo(1);
+  expect(view.scale).toBeLessThan(followStroke(g, { ...row, fairwayAddressT: undefined })!.scale);
+});

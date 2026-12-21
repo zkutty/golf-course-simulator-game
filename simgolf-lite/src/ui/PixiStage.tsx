@@ -59,6 +59,7 @@ import {
   getTerrainFrame,
   golfersAtlasReady,
   loadAtlases,
+  prefetchCourseBaseAtlas,
   supersedePendingAtlasLoad,
   type AtlasRenderContext,
 } from "../render/atlas";
@@ -110,6 +111,7 @@ import {
 import {
   buildVisualHeightfield,
   createLandscapeComponentCache,
+  sameTerrainTiles,
   joinPondMargins,
   maintainedChunkUnderlay,
   sampleLandscapeSurfaceHeight,
@@ -118,9 +120,9 @@ import {
   type LandscapeComponent,
 } from "../game/render/landscapeGeometry";
 import { createWasteAreaFieldCache } from "../game/render/wasteAreaField";
-import { puttingDirection, puttingPixel, puttingUv } from "../game/render/puttingCut";
-import { bankAllowances, bankPatches } from "../game/render/pondFringe";
-import { addPondReflections, bankWeathering, createBankRamp, paintBankPatch, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
+import { puttingDirection, puttingPixel, puttingPlot, puttingUv } from "../game/render/puttingCut";
+import { bankAllowances, bankPatches, shoreCanopy, shoreCover } from "../game/render/pondFringe";
+import { addPondReflections, bankWeathering, createBankRamp, paintBankPatch, paintShoreCover, pondSurface, withMarshPatches } from "./renderer/scenes/pondShore";
 import { bunkerContactRings, bunkerDepthAtWorld } from "../game/render/bunkerContact";
 import { BANK_RAMP_SIZE, bankExposure, parklandBunkerRamp, pondFloor, sunlitBunkerFloor } from "../game/render/parklandBankFinish";
 import { buildHazardBankFacePlan, hazardChunkUnderlay, hazardDepthProfile, isInteriorBankFacingViewer } from "../game/render/hazardDepth";
@@ -130,6 +132,7 @@ import {
   buildHazardVisualRings,
   classifyBunkerVisualType,
 } from "../game/render/bunkerShapes";
+import { prepareLandform } from "../game/render/prepareLandform";
 import { createLandformLightingCache, macroLandformTiles } from "../game/render/macroLandform";
 import { createMacroLandformMeshCache } from "../game/render/macroLandformMesh";
 import { buildLandformLevels } from "../game/render/landformGeometry";
@@ -193,7 +196,7 @@ import {
 } from "../game/render/renderSnapshot";
 import { SceneSystemHost } from "./renderer/SceneSystemHost";
 import { createSceneCompositionForSync, type SourceSceneComposition } from "./renderer/scenes/projectedSceneComposition";
-import { createOpeningPreviewSceneSystem } from "./renderer/scenes/openingPreviewScene";
+import { createOpeningPreviewSceneSystem, type OpeningSubject } from "./renderer/scenes/openingPreviewScene";
 import type { AtmosphereSceneSystem } from "./renderer/scenes/atmosphereScene";
 import {
   createSurfaceCareSceneSystem,
@@ -888,6 +891,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const atmosphereSceneRef = useRef<AtmosphereSceneSystem | null>(null);
   const naturalPropsSceneRef = useRef<NaturalPropsSceneSystem | null>(null);
   const structuresPropsSceneRef = useRef<StructuresPropsSceneSystem | null>(null);
+  const openingSubjectsRef = useRef<readonly OpeningSubject[]>([]);
   const habitatFieldSceneRef = useRef<HabitatFieldSceneSystem | null>(null);
   const playerProCollectionSceneRef = useRef<PlayerProCollectionSceneSystem | null>(null);
   const holeMarkersSceneRef = useRef<HoleMarkersSceneSystem | null>(null);
@@ -1056,6 +1060,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     course.tiles,
     course.width,
   ]);
+  const bankTrees = useMemo(() => shoreCanopy(effectiveTiles, course.width, obstacles),
+    [effectiveTiles, course.width, obstacles]);
   // Geometry construction is edit-bound, independent of camera, quality,
   // weather, live ticks and material activation. G is the only path authority.
   const continuousPathPlan = useMemo(() => buildContinuousPathPlan({
@@ -1107,10 +1113,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
     course.tiles,
     course.width,
   ]);
-  const landscapeComponentCacheRef = useRef(createLandscapeComponentCache({ immutableTiles: true }));
+  const playableComponentCacheRef = useRef(createLandscapeComponentCache({ immutableTiles: true, reuseLayoutAcrossTiers: true }));
   const landscapeComponents = useMemo(() => {
     const options = landscapeOptionsForQuality(props.graphicsQuality);
-    const snapshot = landscapeComponentCacheRef.current.update(
+    const snapshot = playableComponentCacheRef.current.update(
       effectiveTiles,
       course.width,
       course.height,
@@ -1234,6 +1240,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
   const propGroundUsesStructures = props.firstFairway || course.theme === "links" || course.theme === "desert";
   const renderRevisions = renderRevisionTrackerRef.current.update({
     terrainWater: terrainWaterRevisionDependencies({
+      shoreSignature: bankTrees.signature,
       atlasRevision,
       course,
       effectiveTiles,
@@ -1709,6 +1716,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     cameraState,
     openingWatch: props.openingWatch,
     openingFollow: props.openingFollow,
+    openingPair: props.openingMarker?.pair,
     openingFocus: props.openingMarker
       ? props.openingMarker.ball ?? props.openingMarker.golfer
       : null,
@@ -2465,6 +2473,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
     applyCamera();
   }, [appReady, applyCamera, props.resolutionScale]);
 
+  const buildMacroLandformRaster = useMemo(createLandformLightingCache, []);
+
   useEffect(() => {
     if (!appReady) return;
     const requestedTheme = getBiomeDefinition(requestedProps.course.theme).key;
@@ -2511,23 +2521,34 @@ export function PixiStage(requestedProps: PixiStageProps) {
       ));
       return;
     }
-    let cancelled = false;
-    void Promise.all([
-      loadAtlases(requestedTheme, requestedQuality, requestedSeason),
-      standardPath ? prepareParklandPath(requestedQuality) : undefined,
-    ]).then(([activation]) => {
-      if (!cancelled && activation.context) {
+    const request = new AbortController();
+    const activate = async () => {
+      if (atlasContext.biome === requestedTheme && atlasContext.quality !== requestedQuality
+        && requestedQuality !== "low") {
+        // Fetch the next bundle while lighting runs. Only loadAtlases can
+        // activate it, and it retains the normal retry and fallback policy.
+        void prefetchCourseBaseAtlas(requestedTheme, requestedQuality).catch(() => undefined);
+        await buildMacroLandformRaster.prepare(
+          requestedQuality === "high" ? 6 : 4, request.signal, prepareLandform,
+        );
+        if (request.signal.aborted) return;
+      }
+      const [activation] = await Promise.all([
+        loadAtlases(requestedTheme, requestedQuality, requestedSeason),
+        standardPath ? prepareParklandPath(requestedQuality) : undefined,
+      ]);
+      if (!request.signal.aborted && activation.context) {
         setRenderContext({
           atlas: activation.context,
           seasonalVisualState: requestedProps.seasonalVisualState,
           resolutionScale: requestedProps.resolutionScale,
         });
       }
-    });
-    return () => {
-      cancelled = true;
     };
+    void activate();
+    return () => request.abort();
   }, [
+    buildMacroLandformRaster,
     appReady,
     atlasContext.biome,
     atlasContext.bundleKey,
@@ -2943,6 +2964,25 @@ export function PixiStage(requestedProps: PixiStageProps) {
         return { ax, ay, dx, dy, len2 };
       });
 
+    const setChunkBounds = (chunk: TerrainWaterChunk, cx: number, cy: number) => {
+      const x0 = cx * CHUNK_TILES;
+      const y0 = cy * CHUNK_TILES;
+      const x1 = Math.min(w, x0 + CHUNK_TILES);
+      const y1 = Math.min(h, y0 + CHUNK_TILES);
+
+      // Culling bounds: projected rect corners + elevation headroom.
+      const corners = [
+        worldToIso(x0, y0, 0, rotation),
+        worldToIso(x1, y0, 0, rotation),
+        worldToIso(x1, y1, 0, rotation),
+        worldToIso(x0, y1, 0, rotation),
+      ];
+      chunk.minX = Math.min(...corners.map((c) => c.x)) - TILE_W / 2;
+      chunk.maxX = Math.max(...corners.map((c) => c.x)) + TILE_W / 2;
+      chunk.minY = Math.min(...corners.map((c) => c.y)) - ELEVATION_MAX * ELEVATION_STEP_PX - TILE_H;
+      chunk.maxY = Math.max(...corners.map((c) => c.y)) + TILE_H;
+    };
+
     /** Rebuild one chunk's contents in place (cliffs first, tops in depth order). */
     const buildChunk = (chunk: TerrainWaterChunk, cx: number, cy: number) => {
       const rebuildStartedAt = performance.now();
@@ -3228,18 +3268,6 @@ export function PixiStage(requestedProps: PixiStageProps) {
       }
       chunk.container.addChild(hillCaps);
 
-      // Culling bounds: projected rect corners + elevation headroom.
-      const corners = [
-        worldToIso(x0, y0, 0, rotation),
-        worldToIso(x1, y0, 0, rotation),
-        worldToIso(x1, y1, 0, rotation),
-        worldToIso(x0, y1, 0, rotation),
-      ];
-      chunk.minX = Math.min(...corners.map((c) => c.x)) - TILE_W / 2;
-      chunk.maxX = Math.max(...corners.map((c) => c.x)) + TILE_W / 2;
-      chunk.minY = Math.min(...corners.map((c) => c.y)) - ELEVATION_MAX * ELEVATION_STEP_PX - TILE_H;
-      chunk.maxY = Math.max(...corners.map((c) => c.y)) + TILE_H;
-
       if (CHUNK_DEBUG) {
         const border = new PIXI.Graphics();
         border.rect(chunk.minX, chunk.minY, chunk.maxX - chunk.minX, chunk.maxY - chunk.minY);
@@ -3264,7 +3292,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
       !prevCareVisualSignatures ||
       prevCareVisualSignatures.length !== careVisualSignatures.length;
 
+    terrainScene.setChunkBuilder((chunk, index) => buildChunk(chunk, index % cols, Math.floor(index / cols)));
     if (fullRebuild) {
+      const deferOffscreen = terrainScene.builtAtlasGeneration !== null
+        && terrainScene.builtAtlasGeneration !== atlasRevision
+        && Boolean(viewportInputControllerRef.current);
       layers.terrain.removeChildren();
       terrainScene.chunks.forEach((c) => destroySceneSubtree(c.container));
       terrainScene.chunks = [];
@@ -3290,10 +3322,13 @@ export function PixiStage(requestedProps: PixiStageProps) {
           groundCoverSprites: [],
         };
         layers.terrain.addChild(chunk.container);
-        buildChunk(chunk, cx, cy);
+        setChunkBounds(chunk, cx, cy);
+        if (deferOffscreen) chunk.container.visible = false;
+        else buildChunk(chunk, cx, cy);
         chunks[chunkIndex(cx, cy)] = chunk;
       }
       terrainScene.chunks = chunks;
+      terrainScene.resetPendingChunks(deferOffscreen ? chunks : []);
       devLog(`full terrain rebuild: ${cols}x${rows} chunks (rot ${rotation})`);
     } else {
       // Incremental: diff tiles+elevations, mark touched chunks (expanded by
@@ -3316,7 +3351,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
         for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) dirty.add(chunkIndex(cx, cy));
       }
       dirty.forEach((ci) => {
-        buildChunk(terrainScene.chunks[ci], ci % cols, Math.floor(ci / cols));
+        // Hidden, unbuilt chunks pick up the current edit on exposure.
+        if (!terrainScene.isChunkPending(terrainScene.chunks[ci])) {
+          buildChunk(terrainScene.chunks[ci], ci % cols, Math.floor(ci / cols));
+        }
       });
       if (dirty.size > 0) devLog(`rebuilt ${dirty.size} dirty chunk(s), total rebuilds ${terrainScene.diagnostics().chunkRebuilds}`);
     }
@@ -3344,9 +3382,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
     presentationRuntime,
   ]);
 
-  const buildMacroLandformRaster = useMemo(createLandformLightingCache, []);
   const projectMacroLandform = useMemo(createMacroLandformMeshCache, []);
   const buildWasteAreaField = useMemo(createWasteAreaFieldCache, []);
+  // A path's turf backing can differ from the actual lie. Don't evict the
+  // playable surface's immutable layout when drawing its presentation.
+  const backingComponentCacheRef = useRef(createLandscapeComponentCache({ immutableTiles: true, reuseLayoutAcrossTiers: true }));
 
   // Connected landscape presentation. Gameplay remains whole-tile. The
   // original chunk renderer remains the failure fallback, while Low receives
@@ -3381,6 +3421,8 @@ export function PixiStage(requestedProps: PixiStageProps) {
       parklandComposableDiagnosticsRef.current = composableRuntime.inactiveParklandComposableDiagnostics(quality);
     }
     const subdivisions = quality === "high" ? 4 : quality === "medium" ? 2 : 1;
+    const landscapeComponentCacheRef = sameTerrainTiles(effectiveTiles, presentationTiles)
+      ? playableComponentCacheRef : backingComponentCacheRef;
     const components = landscapeComponentCacheRef.current.update(
       presentationTiles,
       course.width,
@@ -3518,13 +3560,14 @@ export function PixiStage(requestedProps: PixiStageProps) {
       if (props.terrainPatterns || props.colorVision !== "standard") return;
       const entries = components.flatMap(component => {
         if (component.terrain !== "green") return [];
-        const axis = puttingDirection(component.topologyKey);
-        return component.cells.filter(cell => effectiveTiles[cell] === "green").map(cell => ({ cell, axis, component }));
+        const { cells, bounds } = puttingPlot(component, effectiveTiles, course.width);
+        const axis = puttingDirection(component.topologyKey, bounds, cells.length);
+        return cells.map(cell => ({ cell, axis, component }));
       });
       if (!entries.length) return;
       let texture = terrainScene.landscapeMaterialTextures.get("putting-cut");
       if (!texture || texture.destroyed) {
-        const width = 64, height = 16, pixels = new Uint8Array(width * height * 4);
+        const width = 64, height = 32, pixels = new Uint8Array(width * height * 4);
         for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
           const [r, g, b, a] = puttingPixel((x + .5) / width, y / (height - 1));
           pixels.set([r * a / 255, g * a / 255, b * a / 255, a], (y * width + x) * 4);
@@ -3606,13 +3649,16 @@ export function PixiStage(requestedProps: PixiStageProps) {
     const fringe = new PIXI.Graphics();
     fringe.eventMode = "none";
     fringe.label = "pond-waterline";
+    const dormant = props.seasonalVisualState?.climate.vegetation.dormancy ?? 0;
     const plantBank = (ring: readonly Point[], key: string, wetland: boolean, projectPoint: (p: Point) => Point) => {
       const bankBudget = bankBudgets.get(key);
       if (!bankBudget || props.terrainPatterns) return;
       const patches = bankPatches(ring, key, course.theme ?? "parkland", wetland, bankBudget);
-      for (const patch of patches) {
-        paintBankPatch(fringe, projectPoint(ring[patch.index]), patch, props.seasonalVisualState?.climate.vegetation.dormancy ?? 0);
+      if (props.colorVision === "standard") {
+        const cover = shoreCover(ring, key, effectiveTiles, course.width, bankTrees.cells, Math.min(180, bankBudget * 4));
+        for (const patch of cover) paintShoreCover(fringe, project(patch), patch, course.theme === "desert" || dormant > .55);
       }
+      for (const patch of patches) paintBankPatch(fringe, projectPoint(ring[patch.index]), patch, dormant);
     };
     const sharedContourDiagnostics = composableRuntime!.buildTerrainPresentationDiagnostics(
       terrainPresentation!,
@@ -4298,6 +4344,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     atlasContext,
     buildMacroLandformRaster,
     projectMacroLandform,
+    bankTrees,
     buildWasteAreaField,
     appReady,
     atlasRevision,
@@ -4365,6 +4412,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
     const holeMarkers = deferredWorldScenes.createHoleMarkersSceneSystem(
       layers.terrainDecals,
       layers.objects,
+      { readOpeningMarker: () => currentRenderSnapshotRef.current.openingMarker },
     );
     const propertyAssets = deferredWorldScenes.createPropertyAssetsSceneSystem(layers.objects);
     const mobilityEntities = deferredWorldScenes.createMobilityEntitiesSceneSystem(layers.objects);
@@ -4405,7 +4453,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       liveEntities,
       deferredWorldScenes.createArchitectureOverlaySceneSystem(layers.terrainDecals, () => app.render(), () => app.canvas),
       overlaysDiagnostics,
-      createOpeningPreviewSceneSystem(layers.fx),
+      createOpeningPreviewSceneSystem(layers.fx, subjects => { openingSubjectsRef.current = subjects; }),
       createEstateSurveySceneSystem(layers.sceneDecals.estateSurvey),
       // Keep host lifecycle order; fixed decal sublayers separately preserve
       // the legacy estate -> natural -> authored-decoration compositing order.
@@ -4635,7 +4683,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
         animationsEnabled: tickerAnimationsEnabled,
         treeSway: tickerTreeSway,
         focus: selectedIso,
-        golfers: visibleGolfers,
+        golfers: openingSubjectsRef.current.length
+          ? visibleGolfers.length ? [...visibleGolfers, ...openingSubjectsRef.current] : openingSubjectsRef.current
+          : visibleGolfers,
         coversEdit: strokeMask ?? hoverMask,
       });
       structuresPropsSceneRef.current?.tick(coversGolfer ?? null,

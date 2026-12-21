@@ -38,22 +38,21 @@ export function reprojectWoodlandFloor(mesh: PIXI.Mesh, floor: WoodlandFloor, sn
 export function woodlandFloorMesh(
   floor: WoodlandFloor, snapshot: RenderSnapshot, label = "parkland-woodland-floor", divisions = 1,
 ) {
-  const { cells, stride, width, height } = floor;
+  const { cells, regions, width, height } = floor;
   const side = divisions + 1;
   const positions = new Float32Array(cells.length * side * side * 2);
   projectPositions(positions, floor, snapshot, divisions);
   const uvs = new Float32Array(positions.length);
   const indices = new Uint32Array(cells.length * divisions * divisions * 6);
-  const columns = width / stride;
   let index = 0;
   for (let i = 0; i < cells.length; i++) {
-    const ox = (i % columns) * stride, oy = Math.floor(i / columns) * stride;
+    const { x: ox, y: oy, resolution } = regions[i];
     // A denser grid puts a vertex at the trunk's actual contact height.
     for (let row = 0; row < side; row++) for (let col = 0; col < side; col++) {
       const dx = col / divisions, dy = row / divisions;
       const v = i * side * side + row * side + col;
-      uvs[2 * v] = (ox + 0.5 + dx * (stride - 1)) / width;
-      uvs[2 * v + 1] = (oy + 0.5 + dy * (stride - 1)) / height;
+      uvs[2 * v] = (ox + 0.5 + dx * resolution) / width;
+      uvs[2 * v + 1] = (oy + 0.5 + dy * resolution) / height;
       if (row < divisions && col < divisions) {
         indices[index++] = v;
         indices[index++] = v + 1;

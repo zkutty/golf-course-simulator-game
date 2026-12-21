@@ -1443,6 +1443,182 @@ describe("first fairway camera ownership", () => {
     expect(controller.cameraSnapshot().zoom).toEqual(original.zoom);
     controller.destroy();
   });
+  function greenPair(pin: { x: number; y: number }) {
+    const stations = [
+      { golferId: "A", lie: { ...pin, x: pin.x - .5 }, finished: false },
+      { golferId: "B", lie: pin, finished: false },
+    ];
+    return { pin, start: stations, end: stations };
+  }
+
+  it("holds a close phone view across greenside turns and restores the saved view", () => {
+    const { config, controller, resize, advance } = harness({ cameraSmoothing: true });
+    controller.initializeDefault();
+    resize(390, 844);
+    const points = [{ x: 8, y: 11 }, { x: 23, y: 15 }];
+    const watch = { ...config, openingWatch: { id: "a", points } };
+    controller.update(watch);
+    const original = controller.cameraSnapshot();
+    expect(original.zoom).toBeLessThan(1);
+    const follow = { ...watch, openingFollow: true, openingFocus: points[1] };
+    const pair = greenPair(points[1]);
+    const putt = { ...follow, openingPair: pair };
+    controller.update(follow);
+    advance(50);
+    expect(controller.cameraSnapshot().tzoom).toBe(original.zoom);
+    controller.update(putt);
+    advance(50);
+    const first = controller.cameraSnapshot();
+    expect(first.tzoom).toBe(1.35);
+    expect(first.zoom).toBeGreaterThan(original.zoom);
+    expect(first.zoom).toBeLessThan(first.tzoom);
+    controller.update({ ...putt, openingFocus: { x: 22.8, y: 15 } });
+    advance(50);
+    expect(controller.cameraSnapshot().tzoom).toBe(first.tzoom);
+    // A short chip between putts stays close. An incoming approach, a distant
+    // partner or a shot leaving the green still needs the full frame.
+    controller.update({ ...putt, openingPair: greenPair({ x: 22.9, y: 15 }) });
+    advance(50);
+    expect(controller.cameraSnapshot().tzoom).toBe(first.tzoom);
+    const separated = [pair.start[0], { ...pair.start[1], lie: points[0] }];
+    for (const other of [follow, { ...putt, cameraSmoothing: false },
+      { ...putt, openingPair: { ...pair, start: separated } },
+      { ...putt, openingPair: { ...pair, end: separated } }]) {
+      controller.update(other);
+      advance(50);
+      expect(controller.cameraSnapshot().tzoom).toBe(original.zoom);
+      controller.update(putt);
+      advance(50);
+    }
+    resize(900, 844);
+    advance(50);
+    expect(controller.cameraSnapshot().tzoom).toBe(original.zoom);
+    resize(390, 844);
+    advance(50);
+    expect(controller.cameraSnapshot().tzoom).toBe(first.tzoom);
+    controller.update(watch);
+    advance(50);
+    expect(controller.cameraSnapshot()).toMatchObject({ tcx: original.tcx, tcy: original.tcy, tzoom: original.tzoom });
+    controller.destroy();
+  });
+
+  it("frames a diagonal greenside leave through the chip, putt and change of player", () => {
+    const { config, controller, resize, advance } = harness({ cameraSmoothing: true });
+    controller.initializeDefault();
+    resize(390, 844);
+    const pin = { x: 23, y: 15 };
+    const watch = { ...config, openingWatch: { id: "diagonal", points: [{ x: 9, y: 15 }, pin] } };
+    controller.update(watch);
+    const fit = controller.cameraSnapshot().tzoom;
+    const pair = greenPair(pin);
+    const at = (x: number, y: number) => [pair.start[0], { ...pair.start[1], lie: { x: pin.x + x, y: pin.y + y } }];
+    const chip = at(-.828, -.135), putt = at(.704, .784), lip = at(.008, .005);
+    const follow = (start: typeof chip, end: typeof chip) => {
+      controller.update({ ...watch, openingFollow: true, openingFocus: start[1].lie, openingPair: { pin, start, end } });
+      advance(80);
+      return controller.cameraSnapshot().tzoom;
+    };
+    expect(fit).toBeLessThan(1.35);
+    expect(follow(at(-3, 0), chip)).toBe(fit);
+    expect(follow(chip, putt)).toBe(1.35);
+    expect(follow(putt, lip)).toBe(1.35);
+    expect(follow(lip, pair.end)).toBe(1.35);
+    expect(follow(lip, at(0, 1.1))).toBe(fit);
+    expect(follow(at(-1.1, 0), lip)).toBe(fit);
+    controller.destroy();
+  });
+
+  it.each([0, 90, 180, 270] as const)("holds the cup steady as the ball crosses a narrow phone at %i°", rotation => {
+    const { config, controller, resize, advance } = harness({ cameraSmoothing: true, rotation });
+    controller.initializeDefault();
+    resize(280, 640);
+    const pin = { x: 23, y: 15 };
+    const watch = { ...config, openingWatch: { id: "portrait", points: [{ x: 9, y: 15 }, pin] } };
+    controller.update(watch);
+    const pair = greenPair(pin);
+    const focus = pair.start[0].lie;
+    controller.update({ ...watch, openingFollow: true, openingFocus: focus, openingPair: pair });
+    for (let i = 0; i < 20; i++) advance(100);
+    const cup = () => controller.worldPointToScreen(pin.x + .5, pin.y + .5);
+    expect(cup().x).toBeCloseTo(140, 1);
+    const before = cup();
+    controller.update({ ...watch, openingFollow: true, openingFocus: { x: pin.x + .7, y: pin.y + .78 }, openingPair: pair });
+    advance(100);
+    expect(cup()).toEqual(before);
+    controller.destroy();
+  });
+
+  it.each([0, 90, 180, 270] as const)("holds Follow through the final receipt, then restores the editor at %i°", rotation => {
+    const { config, controller, resize, advance } = harness({ cameraSmoothing: true, rotation });
+    controller.initializeDefault();
+    resize(348, 802);
+    const original = controller.cameraSnapshot();
+    const pin = { x: 23, y: 15 };
+    const watch = { ...config, openingWatch: { id: "last", points: [{ x: 9, y: 15 }, pin] } };
+    controller.update(watch);
+    const pair = greenPair(pin);
+    const final = { ...config, openingFollow: true, openingFocus: pin,
+      openingPair: { ...pair, end: pair.end.map(p => ({ ...p, finished: true })) } };
+    controller.update({ ...final, openingWatch: watch.openingWatch });
+    for (let i = 0; i < 20; i++) advance(100);
+    const before = controller.cameraSnapshot();
+    expect(before.zoom).toBeCloseTo(1.35);
+    // The controls change to Review reactions while Follow is still on.
+    controller.update(final);
+    expect(controller.cameraSnapshot()).toEqual(before);
+    for (let i = 0; i < 20; i++) advance(100);
+    expect(controller.cameraSnapshot()).toEqual(before);
+    controller.update(config);
+    expect(controller.cameraSnapshot()).toMatchObject({ cx: original.tcx, cy: original.tcy, zoom: original.tzoom });
+    controller.destroy();
+  });
+
+  it("keeps the final cup centered after a player rotates before following", () => {
+    const { config, controller, resize, advance } = harness({ cameraSmoothing: true, animationsEnabled: false });
+    controller.initializeDefault();
+    resize(348, 802);
+    const pin = { x: 23, y: 15 };
+    const openingWatch = { id: "turn", points: [{ x: 9, y: 15 }, pin] };
+    controller.update({ ...config, openingWatch });
+    window.dispatchEvent(keyEvent("q", "KeyQ"));
+    expect(controller.snapshot().rotation.committed).toBe(270);
+    const pair = greenPair(pin);
+    const final = { ...config, rotation: 270 as const, openingFollow: true, openingFocus: pin,
+      openingPair: { ...pair, end: pair.end.map(p => ({ ...p, finished: true })) } };
+    controller.update({ ...final, openingWatch });
+    for (let i = 0; i < 20; i++) advance(100);
+    const cup = () => controller.worldPointToScreen(pin.x + .5, pin.y + .5);
+    const before = cup();
+    expect(before.x).toBeCloseTo(174);
+    controller.update(final);
+    for (let i = 0; i < 20; i++) advance(100);
+    expect(cup()).toEqual(before);
+    controller.destroy();
+  });
+
+  it("keeps a tighter phone view and yields to manual zoom during a putt", () => {
+    const onOpeningFollowCanceled = vi.fn();
+    const { config, controller, element, resize, advance } = harness({ cameraSmoothing: true, onOpeningFollowCanceled });
+    controller.initializeDefault();
+    resize(390, 844);
+    const openingFocus = { x: 18, y: 12 };
+    const watch = { ...config, openingWatch: { id: "short", points: [openingFocus] } };
+    controller.update(watch);
+    const original = controller.cameraSnapshot().tzoom;
+    expect(original).toBeGreaterThan(1.35);
+    controller.update({ ...watch, openingPair: greenPair(openingFocus), openingFollow: true, openingFocus });
+    advance(100);
+    expect(controller.cameraSnapshot().tzoom).toBe(original);
+    element.dispatchEvent(pointerEvent("wheel", { deltaY: 120, deltaMode: 0 }));
+    expect(onOpeningFollowCanceled).toHaveBeenCalledOnce();
+    const manual = controller.cameraSnapshot().tzoom;
+    expect(manual).toBeLessThan(original);
+    controller.update(watch);
+    advance(100);
+    expect(controller.cameraSnapshot().tzoom).toBe(manual);
+    controller.destroy();
+  });
+
   it("hands the camera to the player immediately after a wheel gesture", () => {
     const { config, controller, element, advance } = harness();
     controller.autoFit("builder");

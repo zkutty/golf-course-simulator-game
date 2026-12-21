@@ -180,6 +180,35 @@ describe("connected landscape geometry", () => {
     expect(indexedReads).toBeGreaterThan(0);
   });
 
+  it("reuses only the immutable cells and seam halo when switching tier", () => {
+    const cache = createLandscapeComponentCache({ immutableTiles: true, reuseLayoutAcrossTiers: true });
+    const tiles: Terrain[] = [
+      "rough", "path", "rough", "sand",
+      "rough", "green", "green", "rough",
+      "water", "green", "rough", "rough",
+    ];
+    const high = { cornerRadius: 0.4, cornerSegments: 4 };
+    const medium = { cornerRadius: 0.32, cornerSegments: 2 };
+    const first = cache.update(tiles, 4, 3, high).components;
+    const second = cache.update([...tiles], 4, 3, medium);
+    expect(second.components).toEqual(buildLandscapeComponents(tiles, 4, 3, medium));
+    expect(second.changed).toHaveLength(first.length);
+    second.components.forEach((component, index) => {
+      expect(component.cells).toBe(first[index].cells);
+      expect(component.presentationCells).toBe(first[index].presentationCells);
+      expect(component.rings).not.toBe(first[index].rings);
+    });
+    expect(cache.update(tiles, 4, 3, high).components).toEqual(first);
+    const resized = cache.update(tiles, 3, 4, medium);
+    expect(resized.components).toEqual(buildLandscapeComponents(tiles, 3, 4, medium));
+    const edit = tiles.slice();
+    edit[2] = "water";
+    const edited = cache.update(edit, 3, 4, high);
+    expect(edited.components).toEqual(buildLandscapeComponents(edit, 3, 4, high));
+    cache.clear();
+    expect(cache.update(edit, 3, 4, medium).components[0].cells).not.toBe(edited.components[0].cells);
+  });
+
   it("does not reuse geometry across quality presentation options", () => {
     const cache = createLandscapeComponentCache();
     const high = cache.update(["fairway"], 1, 1, { cornerRadius: 0.4, cornerSegments: 4 });

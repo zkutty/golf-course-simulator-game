@@ -2,7 +2,7 @@ import { smooth, distance as separation } from "./companyGeometry";
 import type { Course } from "../models/types";
 import type { Golfer, GolferRenderData } from "./types";
 import { companyGround, companyPath } from "./companyGround";
-import { companyWalkRun, sampleCompanyWalker, sharesCompanyWalk, companyWalkDeparture, needsCompanyQueue } from "./pathCompany";
+import { bridgeLaneRoom, companyWalkRun, sampleCompanyWalker, sharesCompanyWalk, companyWalkDeparture, needsCompanyQueue } from "./pathCompany";
 import { cupTurnBlend, cupReturnTime, cupReturnBlend, cupApproach, cupApproachBlend, cupWaitingSlot, stagedCupPutt } from "./cupSpacing";
 
 /** Keep a party's booked order across the whole walk, including real turns.
@@ -24,6 +24,7 @@ export function separateSharedWalkers(
     if (members.length < 2) continue;
     members.sort((a, b) => golfers[a].id - golfers[b].id);
     const parties = new Map<string, number[]>();
+    const nearbyWalkers: number[] = [];
     for (const i of members) {
       const g = golfers[i], r = display[i], run = companyWalkRun(g);
       if (!run) continue;
@@ -38,6 +39,7 @@ export function separateSharedWalkers(
       }
       if (companions.length < 2 || !needsCompanyQueue(course, g, companions.length)) {
         separateNearbyWalker(golfers, display, course, members, i);
+        nearbyWalkers.push(i);
         continue;
       }
       // Different ball endpoints can split one walking party into exact-route
@@ -51,6 +53,99 @@ export function separateSharedWalkers(
       r.x = sample.point.x; r.y = sample.point.y;
       r.dirX = sample.direction.x; r.dirY = sample.direction.y;
     }
+    spreadFairwayLanes(course, golfers, display, nearbyWalkers);
+  }
+}
+
+// Separate open fairway lanes in both isometric projections. The routed
+// queues already reserve their own spacing through corners and hazards.
+// Decide from the walking side, never the current camera or render order.
+function spreadFairwayLanes(course: Course, players: readonly Golfer[], rows: GolferRenderData[], members: number[]) {
+  if (members.length < 2) return;
+  const turf = (p: { x: number; y: number }) => {
+    const tile = course.tiles[Math.round(p.y) * course.width + Math.round(p.x)];
+    return tile === "fairway" || tile === "rough";
+  };
+  const walkers = members.flatMap(i => {
+    const g = players[i], r = rows[i], leg = g.segments[g.segIndex];
+    if (leg?.kind !== "walk" || leg.holeIndex < 0 || r.shot || g.detour || g.vendorOffer
+      || r.heldForGroup || r.shortWalk || !turf(g.pos) || !turf(r)) return [];
+    const span = Math.hypot(leg.to.x - leg.from.x, leg.to.y - leg.from.y);
+    const departure = smooth((span * r.segT - .15) / 2.6);
+    const remaining = span * (1 - r.segT);
+    const arrival = smooth((remaining - .15) / (g.segIndex > 0 && span > 4 ? 1.75 : 2.6));
+    const weight = Math.min(departure, arrival) * bridgeLaneRoom(course, g.pos);
+    return weight ? [{ row: r, hole: leg.holeIndex, weight, origin: g.pos, x: r.x, y: r.y }] : [];
+  }).sort((a, b) => a.row.id - b.row.id);
+  if (walkers.length < 2) return;
+  // Let the middle walker of a three-ball make space on both sides.
+  for (let pass = 0; pass < 3; pass++) for (let i = 0; i < walkers.length; i++) {
+    const a = walkers[i], left = a.row;
+    for (let j = i + 1; j < walkers.length; j++) {
+      const b = walkers[j], right = b.row;
+      if (a.hole !== b.hole) continue;
+      const alignment = left.dirX * right.dirX + left.dirY * right.dirY;
+      const dx = right.x - left.x, dy = right.y - left.y;
+      const across = dy * left.dirX - dx * left.dirY;
+      const along = dx * left.dirX + dy * left.dirY;
+      const strength = Math.min(a.weight, b.weight) * smooth((alignment - .83) / .15)
+        * smooth((Math.abs(across) - .08) / .32) * smooth((1.65 - Math.abs(along)) / .8);
+      if (!strength) continue;
+      for (const sign of [-1, 1]) {
+        const side = (sign * left.dirX - left.dirY) * Math.sign(across);
+        // On a diagonal, side-by-side lanes project onto one line.
+        // Preserve the existing lead instead of swapping walkers as
+        // they overtake. Fade through a tie to avoid snapping forward.
+        const diagonal = Math.abs(side) < .001;
+        const order = diagonal ? Math.sign(dx + sign * dy) : Math.sign(side);
+        const gap = order * (b.x - a.x + sign * (b.y - a.y));
+        if (gap >= .735) continue;
+        const room = diagonal ? smooth(Math.abs(along) / .24) : smooth(Math.abs(side) / .65);
+        const shift = order * (.735 - gap) * .25 * strength * room;
+        a.x -= shift; a.y -= sign * shift;
+        b.x += shift; b.y += sign * shift;
+      }
+    }
+  }
+  for (const { row, origin, x, y } of walkers) {
+    const dx = x - row.x, dy = y - row.y, distance = Math.hypot(dx, dy);
+    if (distance < .001) continue;
+    const scale = Math.min(1, .52 / distance);
+    let room = scale;
+    // Ease back into the lane as the booked feet leave a bank or deep rough.
+    // The displayed feet can be on clear turf before the walk clears it.
+    const stride = 1.2;
+    for (const sign of [-1, 1]) {
+      const clear = (reach: number) => companyPath(course, origin, {
+        x: origin.x + sign * reach * row.dirX, y: origin.y + sign * reach * row.dirY,
+      });
+      if (clear(stride)) continue;
+      let low = 0, high = stride;
+      for (let step = 0; step < 5; step++) {
+        const mid = (low + high) / 2;
+        if (clear(mid)) low = mid;
+        else high = mid;
+      }
+      room = Math.min(room, scale * smooth(low / stride));
+    }
+    // The adjusted lane needs clearance ahead and behind as well.
+    for (const along of [0, -.4, .4, -.8, .8, -1.2, 1.2]) {
+      const base = { x: row.x + along * row.dirX, y: row.y + along * row.dirY };
+      const fits = (t: number) => {
+        const target = { x: base.x + dx * t, y: base.y + dy * t };
+        return turf(base) && turf(target) && companyPath(course, base, target);
+      };
+      if (fits(scale)) continue;
+      let low = 0, high = scale;
+      for (let step = 0; step < 5; step++) {
+        const mid = (low + high) / 2;
+        if (fits(mid)) low = mid;
+        else high = mid;
+      }
+      room = Math.min(room, low + (scale - low) * Math.abs(along) / 1.6);
+    }
+    const point = { x: row.x + dx * room, y: row.y + dy * room };
+    if (turf(point) && companyPath(course, row, point)) { row.x = point.x; row.y = point.y; }
   }
 }
 
@@ -84,7 +179,9 @@ function separateNearbyWalker(golfers: readonly Golfer[], display: GolferRenderD
     proximity = Math.max(proximity, follow * ease(2.2 - separation(peer.pos, g.pos)));
   }
   const edge = g.segIndex === 0 ? 1 - r.segT : Math.min(r.segT, 1 - r.segT);
-  const scale = proximity * ease(length * edge);
+  const approach = r.segT >= .5 && g.segments[g.segIndex + 1]?.kind === "pause"
+    && g.segments[g.segIndex + 2]?.motion?.identity.shotNumber !== 1;
+  const scale = proximity * ease(length * edge, approach && length >= 3 ? 1.19 : 1.35);
   if (!scale) return;
   const rank = members.indexOf(i);
   const lateral = (rank - (members.length - 1) / 2) * .92, stagger = rank % 2 === 0 ? -.12 : .12;

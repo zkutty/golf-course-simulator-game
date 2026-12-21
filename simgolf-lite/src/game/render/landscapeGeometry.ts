@@ -264,6 +264,7 @@ function materializeLandscapeComponent(
   height: number,
   options: LandscapeOptions,
   sharedRings?: readonly (readonly SurfacePoint[])[],
+  presentationCells?: readonly number[],
 ): LandscapeComponent {
   // The path compositor consumes the accepted ring verbatim. Other materials
   // use the grid-wide shared boundary contract so the two sides of a seam can
@@ -279,7 +280,7 @@ function materializeLandscapeComponent(
   return {
     terrain: skeleton.terrain,
     cells: skeleton.cells,
-    presentationCells: buildLandscapeMeshCellSet(
+    presentationCells: presentationCells ?? buildLandscapeMeshCellSet(
       skeleton.cells,
       skeleton.terrain,
       width,
@@ -390,7 +391,7 @@ export function joinPondMargins(
   });
 }
 
-function sameTerrainTiles(a: readonly Terrain[], b: readonly Terrain[]): boolean {
+export function sameTerrainTiles(a: readonly Terrain[], b: readonly Terrain[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index++) {
@@ -405,18 +406,32 @@ function sameTerrainTiles(a: readonly Terrain[], b: readonly Terrain[]): boolean
  * Presentation options are part of the cache namespace because quality
  * tiers intentionally use different corner sampling.
  */
-export function createLandscapeComponentCache({ immutableTiles = false } = {}): LandscapeComponentCache {
+export function createLandscapeComponentCache({
+  immutableTiles = false, reuseLayoutAcrossTiers = false,
+} = {}): LandscapeComponentCache {
   let previous = new Map<string, LandscapeComponent>();
-  let lastInput: { tiles: readonly Terrain[]; styleKey: string; components: LandscapeComponent[] } | undefined;
+  let lastInput: {
+    tiles: readonly Terrain[];
+    width: number;
+    height: number;
+    styleKey: string;
+    skeletons: LandscapeComponentSkeleton[];
+    components: LandscapeComponent[];
+  } | undefined;
   return {
     update(tiles, width, height, options = {}) {
       const styleKey = `${width}x${height}:${options.cornerRadius ?? 0.36}:${options.cornerSegments ?? 3}`;
-      if (lastInput?.styleKey === styleKey && sameTerrainTiles(lastInput.tiles, tiles)) {
-        lastInput.tiles = tiles;
-        const components = lastInput.components.slice();
+      // Tier changes alter ring rounding, never connectivity or the one-cell
+      // seam halo. Share those only for the same immutable, same-shaped grid.
+      const layout = lastInput && (lastInput.styleKey === styleKey || reuseLayoutAcrossTiers)
+        && lastInput.width === width && lastInput.height === height
+        && sameTerrainTiles(lastInput.tiles, tiles) ? lastInput : undefined;
+      if (layout?.styleKey === styleKey) {
+        layout.tiles = tiles;
+        const components = layout.components.slice();
         return { components, changed: [], stats: { hits: components.length, misses: 0, components: components.length } };
       }
-      const skeletons = buildLandscapeComponentSkeletons(tiles, width, height);
+      const skeletons = layout?.skeletons ?? buildLandscapeComponentSkeletons(tiles, width, height);
       let sharedRings: ReadonlyMap<number, SurfacePoint[][]> | undefined;
       const components: LandscapeComponent[] = [];
       const changed: LandscapeComponent[] = [];
@@ -438,6 +453,7 @@ export function createLandscapeComponentCache({ immutableTiles = false } = {}): 
             height,
             options,
             sharedRings.get(index),
+            layout?.components[index].presentationCells,
           );
           changed.push(component);
           components.push(component);
@@ -445,7 +461,7 @@ export function createLandscapeComponentCache({ immutableTiles = false } = {}): 
         }
       }
       previous = next;
-      if (immutableTiles) lastInput = { tiles, styleKey, components: components.slice() };
+      if (immutableTiles) lastInput = { tiles, width, height, styleKey, skeletons, components: components.slice() };
       return {
         components,
         changed,

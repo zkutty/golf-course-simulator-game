@@ -33,9 +33,13 @@ export function bankExposure(dx: number, dy: number): number {
 export function fairwayUnderBank(cells: readonly number[], tiles: readonly string[], width: number) {
   const surface = tiles[cells[0]];
   if (surface !== "sand" && surface !== "water" && surface !== "wetland") return;
+  return surroundingFairway(cells, tiles, width, surface);
+}
+
+export function surroundingFairway(cells: readonly number[], tiles: readonly string[], width: number, surface: string) {
   let anchor: number | undefined;
   for (const i of cells) {
-    if (i % width === 0 || i % width === width - 1) return undefined;
+    if (tiles[i] !== surface || i % width === 0 || i % width === width - 1) return undefined;
     for (const n of [i - 1, i + 1, i - width, i + width]) {
       if (tiles[n] === surface) continue;
       if (tiles[n] !== "fairway") return undefined;
@@ -43,6 +47,30 @@ export function fairwayUnderBank(cells: readonly number[], tiles: readonly strin
     }
   }
   return anchor;
+}
+
+/** Continue the approach at each exposed edge of a compact green.
+ * At a mixed corner, the diagonal decides if the mower wraps around it.
+ * A hazard or path can border grass but never becomes part of this layer. */
+export function greenApron(cells: readonly number[], tiles: readonly string[], width: number) {
+  if (cells.some(i => tiles[i] !== "green")) return [];
+  const at = (i: number, dx: number, dy: number) => {
+    const x = i % width + dx;
+    if (x >= 0 && x < width) return tiles[i + dx + dy * width];
+  };
+  return cells.map(cell => {
+    let anchor: number | undefined, dx = 0, dy = 0;
+    for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const surface = at(cell, x, y);
+      if (surface === "green") continue;
+      if (surface === "fairway") anchor ??= cell + x + y * width;
+      dx += x;
+      dy += y;
+    }
+    if (dx && dy && at(cell, dx, dy) !== "fairway"
+      && (at(cell, dx, 0) !== "fairway" || at(cell, 0, dy) !== "fairway")) anchor = undefined;
+    return { cell, anchor };
+  });
 }
 
 /** Lift the existing seamless mineral grain into sunlit sand, once per cache. */

@@ -5,7 +5,7 @@ import { buildParklandMeadowPixels, parklandMeadowField, parklandMeadowUv, PARKL
 describe("Parkland meadow finish", () => {
   it("preserves all premultiplied pixels in the production-size meadow source", () => {
     const hash = createHash("sha256").update(buildParklandMeadowPixels()).digest("hex");
-    expect(hash).toBe("b5b25b525e0a8eace74485c17a0e503621f459769cfb0cec21674f7477093a8f");
+    expect(hash).toBe("17122e8b4f7bf3aea248272478259ab3216a9111e091a3c94fcdf3d3b10581ff");
   });
 
   it("keeps one continuous field across tile boundaries and the large texture wrap", () => {

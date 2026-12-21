@@ -767,25 +767,6 @@ export function createNaturalPropsSceneSystem(
     }
     if (!snapshot.showObstacles) return;
     const season = course.theme === "parkland" ? woodlandSeason(seasonalClimate) : undefined;
-    let meadow: MeadowAccent[] = [];
-    let grove: ReturnType<typeof deriveGrovePresentation> | null = null;
-    if (course.theme === "parkland" && snapshot.graphicsQuality !== "low") {
-      const plan = readComposition(snapshot);
-      const display = {
-        ...course, obstacles: [...snapshot.obstacles],
-        tiles: firstFairway && course.tiles !== snapshot.effectiveTiles ? [...snapshot.effectiveTiles] : course.tiles,
-      };
-      grove = deriveGrovePresentation(display, plan);
-      if (firstFairway) {
-        grove = composeArrivalGarden(display, plan, grove, WET_SHORE_CAPS[snapshot.graphicsQuality]);
-        meadow = parklandOutcrops(display, plan, grove.accents, snapshot.graphicsQuality, [snapshot.draftTee, snapshot.draftGreen]);
-        const floor = buildWoodlandFloor(display, plan, snapshot.graphicsQuality, season, meadow);
-        if (floor) {
-          woodland = woodlandFloorMesh(floor, snapshot);
-          terrainDecals.addChild(woodland);
-        }
-      }
-    }
     if (nativeQuality) {
       // The UVs and raster are in world space. Reproject only positions when
       // the same floor is rebuilt for a new view or grade.
@@ -814,7 +795,6 @@ export function createNaturalPropsSceneSystem(
     const floor = fairwayTreeFloor(ground, floorBeds, snapshot.graphicsQuality);
     if (floor) {
       treeFloor = woodlandFloorMesh(floor, snapshot, "fairway-tree-floor", 2);
-      terrainDecals.addChild(treeFloor);
     }
     const prepared = snapshot.obstacles.map((obstacle) => {
       const index = obstacle.y * course.width + obstacle.x;
@@ -857,11 +837,38 @@ export function createNaturalPropsSceneSystem(
           ? { variant: illustration, scale: naturalPropScale(illustration, snapshot.worldSeed, obstacle) }
           : selected,
         seasonal,
+        evergreen: (semanticPlant?.seasonalProfile ?? illustration?.seasonalProfile ?? selected.variant.seasonalProfile) === "evergreen",
         // First Fairway uses canopy scale for shadows and its own woodland floor.
         bed,
         habitat: firstFairway || bed ? null : treeHabitatSource(selected.variant.frame, obstacle, snapshot.worldSeed),
       };
     });
+    let meadow: MeadowAccent[] = [];
+    let grove: ReturnType<typeof deriveGrovePresentation> | null = null;
+    if (course.theme === "parkland" && snapshot.graphicsQuality !== "low") {
+      const plan = readComposition(snapshot);
+      const display = {
+        ...course, obstacles: [...snapshot.obstacles],
+        tiles: course.tiles !== snapshot.effectiveTiles ? [...snapshot.effectiveTiles] : course.tiles,
+      };
+      grove = deriveGrovePresentation(display, plan);
+      if (firstFairway) {
+        grove = composeArrivalGarden(display, plan, grove, WET_SHORE_CAPS[snapshot.graphicsQuality]);
+      }
+      meadow = parklandOutcrops(display, plan, grove.accents, snapshot.graphicsQuality, [snapshot.draftTee, snapshot.draftGreen]);
+      // Use the trees actually selected for this scene. An unlabelled
+      // starter tree can be a conifer even without an authored plant id.
+      const crowns = new Map<number, boolean>();
+      for (const { obstacle, evergreen } of prepared) if (obstacle.type === "tree") {
+        crowns.set(obstacle.y * course.width + obstacle.x, evergreen);
+      }
+      const floor = buildWoodlandFloor(display, plan, snapshot.graphicsQuality, season, meadow, crowns);
+      if (floor) {
+        woodland = woodlandFloorMesh(floor, snapshot);
+        terrainDecals.addChild(woodland);
+      }
+    }
+    if (treeFloor) terrainDecals.addChild(treeFloor);
     const habitatBudget = snapshot.graphicsQuality === "high"
       ? 110
       : snapshot.graphicsQuality === "medium" ? 70 : 30;

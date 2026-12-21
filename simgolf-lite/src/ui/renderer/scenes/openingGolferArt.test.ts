@@ -69,7 +69,7 @@ describe("articulated practice figures", () => {
       ink.clear();
       drawTexture.mockClear();
       const actors = pair.draw(ink, { course: DEFAULT_COURSE, effectiveTiles: DEFAULT_COURSE.tiles,
-        rotation: 0, surfaceHeightAt: ground.surfaceHeightAt, reducedMotion: false, openingMarker: m }, 4, ["guest0", "guest1"])!;
+        rotation: 0, surfaceHeightAt: ground.surfaceHeightAt, reducedMotion: false, openingMarker: m }, 4, { kitIds: ["guest0", "guest1"] })!;
       return new Map(actors.map((a, i) => [a.golferId, drawTexture.mock.calls[i][0] as Texture]));
     };
     const original = draw(marker);

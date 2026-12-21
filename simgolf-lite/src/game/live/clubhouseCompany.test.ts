@@ -42,6 +42,38 @@ describe("carry bags", () => {
       }
     }
   });
+  it("reserves different reachable bags for players sharing a tee in either roster order", () => {
+    const c = course();
+    const group = [4, 1, 3, 2].map(id => {
+      const drive = leg("flight", from, to, "Driver");
+      drive.motion = { identity: { club: "Driver", shotNumber: 1 } } as Segment["motion"];
+      return player(id, [drive, leg("pause")]);
+    });
+    const positions = group.map(g => standingBag(c, group, g, row(g.id))!);
+    for (const [i, p] of positions.entries()) {
+      expect(companyGround(c, p)).toBe(true);
+      for (const q of positions.slice(0, i)) {
+        for (const side of [1, -1]) {
+          const u = p.x - q.x, v = side * (p.y - q.y);
+          expect(Math.abs(u - v) * 32 > 12 || Math.abs(u + v) * 16 > 31).toBe(true);
+        }
+      }
+      group[i].segIndex = 1;
+      expect(standingBag(c, group, group[i], row(group[i].id))).toEqual(p);
+    }
+    const reversed = structuredClone(group).reverse();
+    expect(reversed.map(g => standingBag(c, reversed, g, row(g.id))).reverse()).toEqual(positions);
+  });
+
+  it("does not park a bag across water even if the far bank has room", () => {
+    const c = course();
+    c.tiles.fill("water");
+    c.tiles[10 * c.width + 10] = "fairway";
+    c.tiles[10 * c.width + 8] = "rough";
+    const g = player(1, [leg("flight", from, to, "Driver")]);
+    expect(standingBag(c, [g], g, row(1))).toBeUndefined();
+  });
+
   it("holds at a real lie, suppresses duplicates and clears at departure or an unsafe edit", () => {
     const c = course(), g = player(1, [leg("pause"), leg("flight", from, to, "Driver"), leg("walk")]);
     const spot = standingBag(c, [g], g, row(1));

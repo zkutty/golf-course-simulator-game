@@ -98,6 +98,11 @@ export function fairwayTreeFloor(
     Math.floor(2048 / columns) - 1);
   const stride = resolution + 1;
   const width = columns * stride, height = Math.ceil(cells.length / columns) * stride;
+  const regions = cells.map((_, index) => ({
+    x: index % columns * stride,
+    y: Math.floor(index / columns) * stride,
+    resolution,
+  }));
   const pixels = new Uint8Array(width * height * 4);
   const margin = Math.ceil(.36 * resolution) + 1;
   const size = stride + 2 * margin;
@@ -105,7 +110,7 @@ export function fairwayTreeFloor(
   const rows = Array.from({ length: size }, (): number[] => []);
   for (const [index, cell] of cells.entries()) {
     const x = cell % ground.width, y = Math.floor(cell / ground.width);
-    const ox = index % columns * stride, oy = Math.floor(index / columns) * stride;
+    const { x: ox, y: oy } = regions[index];
     if (!rasterize(nearby.get(cell)!, x, y, resolution, field, rows, margin)) continue;
     for (let row = 0; row < stride; row++) for (let col = 0; col < stride; col++) {
       const depth = field[(row + margin) * size + col + margin];
@@ -125,7 +130,7 @@ export function fairwayTreeFloor(
       pixels[at + 3] = Math.round(255 * alpha);
     }
   }
-  variants[quality] = { cells, stride, width, height, pixels };
+  variants[quality] = { cells, stride, regions, width, height, pixels };
   cache.set(beds, variants);
   return variants[quality];
 }

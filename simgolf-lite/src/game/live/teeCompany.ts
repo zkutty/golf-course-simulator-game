@@ -99,6 +99,13 @@ function companyWindows(segments: Segment[]): TeeCompanyWindow[] {
   return windows;
 }
 
+/** Booked places to keep clear when setting down a bag at this tee. */
+export function teePlaces(course: Course, segments: Segment[], flight: number): Point[] {
+  const cache = teeCompanySlots.get(segments);
+  const slots = cache?.course === course && cache.slots.get(flight);
+  return slots && slots.enabled ? [slots.waiting, slots.clearing, slots.onDeck] : [];
+}
+
 /** Stage bodies beside the actual booked tee; the ball and itinerary retain
  * sole authority over contact, scoring, travel time and pace. */
 export function applyTeeCompany(state: LiveState, out: GolferRenderData[], course?: Course): void {

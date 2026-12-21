@@ -227,6 +227,16 @@ describe("green-side witnesses", () => {
     expect(rows[1].greenResponse?.remark).toBe(remark ? leave ? "oneTurn" : "longRead" : undefined);
   });
 
+  it("distinguishes a putt that ran past the cup from one that ran out of roll", () => {
+    const end = { ...cup, x: cup.x + .015 };
+    const hit = player(1, [flight(1, 2, from, end), pause(end, 1)], 1, .15);
+    hit.lastMotionSegmentIndex = 0;
+    const peer = player(2, [pause({ x: 12, y: 12 }, 4)], 0, 1);
+    const rows = [row(hit), row(peer)];
+    greenGallery([hit, peer], rows, ground());
+    expect(rows[1].greenResponse).toMatchObject({ kind: "wince", remark: "pastCup" });
+  });
+
   it.each([true, false])("responds to the finished putt with one waiting partner, holed=%s", holed => {
     const end = holed ? cup : { x: 11.91, y: 10 };
     const hit = player(1, [flight(1, 2, from, end, holed), pause(end, 1)], 1, .15);

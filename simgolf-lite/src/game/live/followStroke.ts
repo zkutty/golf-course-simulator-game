@@ -18,12 +18,17 @@ export function followStroke(g: Golfer, row: GolferRenderData) {
   const distance = Math.hypot(stroke.to.x - stroke.from.x, stroke.to.y - stroke.from.y);
   const seconds = address ? (putt ? .88 : row.compactSwing ? .68 : 1.05)
     : putt ? .72 + Math.min(.55, distance * .26) : .74 + Math.min(1.12, distance * .05);
-  const scale = Math.min(1, seg.dur / (seconds * LIVE.speed["1x"]));
+  const duration = row.fairwayAddressT == null || row.fairwayAddressT >= 1 ? seg.dur
+    : (seg.dur - g.segElapsed) / (1 - row.fairwayAddressT);
+  const scale = Math.min(1, duration / (seconds * LIVE.speed["1x"]));
   return {
     scale,
     sample(minutes: number): GolferRenderData {
       const segT = Math.min(1, (g.segElapsed + minutes) / seg.dur);
       const next = { ...row, segT };
+      if (row.fairwayAddressT != null && row.segT < 1) {
+        next.fairwayAddressT = 1 - (1 - row.fairwayAddressT) * (1 - segT) / (1 - row.segT);
+      }
       const company = row.teeCompany;
       if (company?.addressT != null && row.segT < 1) {
         next.teeCompany = { ...company, addressT: 1 - (1 - company.addressT) * (1 - segT) / (1 - row.segT) };

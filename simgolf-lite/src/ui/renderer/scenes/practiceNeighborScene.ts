@@ -147,7 +147,7 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
         const actors = display.players.draw(ink, {
           course: group.course, effectiveTiles: group.course.tiles, openingMarker: moving,
           surfaceHeightAt: deck, rotation: snapshot.rotation, reducedMotion: snapshot.reducedMotion,
-        }, 4, group.cursor.golferIds, detours[i], contacts, gallery?.selected ?? undefined);
+        }, 4, { kitIds: group.cursor.golferIds, detours: detours[i], contacts, selected: gallery?.selected ?? undefined });
         const host = staff.find(v => v.id === (group.excursion?.vendorId ?? group.cursor.invitation?.vendorId));
         const speech = display.life?.speech;
         const vendor = speech?.vendor && staff.find(v => v.id === speech.id);
@@ -194,11 +194,9 @@ export function createPracticeNeighborScene(layer: PIXI.Container, screen: PIXI.
           // decide tending would make the pole blink out on every sink.
           (waiting ? bounds : balls).push({ x: xy.x - 4, y: xy.y - 8 - height, width: 8, height: 8 });
           if (staff.length) protectedPoints.push(screen.toLocal({ x: xy.x, y: xy.y - 4 - height }, layer));
+          if (actors?.find(a => a.role === (waiting ? "partner" : "striker"))?.marked) continue;
           ink.ellipse(xy.x, xy.y, 2.6, 1.3).fill({ color: 0x10241a, alpha: .5 });
-          const owner = actors?.find(a => a.role === (waiting ? "partner" : "striker"));
-          if (owner?.marked ?? (waiting && marker.pair?.start.some(p => p.marked))) {
-            ink.ellipse(xy.x, xy.y - 1, 2.5, 1.2).fill(0xffd36b).stroke({ color: 0x493c22, width: .9 });
-          } else ink.circle(xy.x, xy.y - 4 - height, 2.3).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
+          ink.circle(xy.x, xy.y - 4 - height, 2.3).fill(0xfff9df).stroke({ color: 0x19332a, width: 1 });
         }
         if (scores && viewport && !group.cursor.detour) {
           const label = display.label ??= screen.addChild(createText({ style: {

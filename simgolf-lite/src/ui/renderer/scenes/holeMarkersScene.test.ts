@@ -218,6 +218,58 @@ describe("hole marker scene ownership", () => {
     scene.destroy?.();
   });
 
+  it.each([0, 90, 180, 270] as const)("lifts the pin once as the pair walks into a close stroke at %i°", rotation => {
+    const decals = container(), objects = container();
+    const pin = { x: 9, y: 9 }, from = { x: 1, y: 9 }, rest = { x: 8.5, y: 9 };
+    const next = { golferId: "second", lie: rest, aim: pin, finished: false };
+    const frame = {
+      previewId: "visit", golferId: "first", golferName: "Lee", shotId: "drive",
+      shot: { shotNumber: 1, club: "7 Iron", intent: "approach" as const, from, landing: rest, rest,
+        lieAfter: "rough" as const, penaltyStrokes: 0 },
+      index: 1, total: 4, progress: 1, golfer: from, ball: rest, landing: rest, rest, complete: false,
+      pair: { pin, start: [], end: [next] }, transferDurationMs: 14000, transferProgress: .2,
+    };
+    const scene = createHoleMarkersSceneSystem(decals as unknown as PIXI.Container, objects as unknown as PIXI.Container,
+      { createGraphics: () => graphics() as unknown as PIXI.Graphics, readOpeningMarker: () => frame });
+    const view = snapshot({ rotation, showMarkers: false, openingMarker: { ...frame },
+      holes: [HOLE, { ...HOLE, id: "other", pinPositions: { B: { x: 12, y: 9 } } }] });
+    scene.create?.(view);
+    const [flag, other] = objects.children as ReturnType<typeof graphics>[];
+    const cup = decals.children[0] as ReturnType<typeof graphics>;
+    const center = tileCenterIso(pin.x, pin.y, 0, rotation);
+    expect(cup.ellipse).toHaveBeenCalledWith(center.x, center.y, 3.2, 1.6);
+    const sample = (progress: number) => {
+      frame.transferProgress = progress;
+      vi.clearAllMocks();
+      scene.tick(10);
+      expect(other.poly).toHaveBeenCalled();
+      expect(decals.children[0]).toBe(cup);
+      expect(cup.visible).toBe(true);
+      expect(cup.clear).not.toHaveBeenCalled();
+      expect(flag.ellipse).not.toHaveBeenCalled();
+      const cloth = flag.fill.mock.calls.find(([ink]) => ink.color === "#d9534f");
+      return cloth?.[0].alpha ?? 0;
+    };
+    expect(sample(.2)).toBe(1);
+    expect(sample(.75)).toBeGreaterThan(0);
+    expect(sample(.75)).toBeLessThan(1);
+    for (const t of [.8, .9, 1]) expect(sample(t)).toBe(0);
+    expect(sample(.4)).toBe(1);
+    frame.progress = .95;
+    expect(sample(.95)).toBe(1);
+    frame.progress = 1;
+    next.lie = from;
+    expect(sample(.95)).toBe(1);
+    next.lie = rest;
+    frame.transferDurationMs = 1800;
+    expect(sample(.59)).toBe(1);
+    expect(sample(.75)).toBe(0);
+    expect(scene.rebuildCount()).toBe(1);
+    scene.update?.({ ...view, reducedMotion: true });
+    expect(sample(.95)).toBe(1);
+    scene.destroy?.();
+  });
+
   it("leaves a bare cup only on the Pro putting hole and restores the flag on the next tick", () => {
     const objects = container();
     const scene = createHoleMarkersSceneSystem(container() as unknown as PIXI.Container, objects as unknown as PIXI.Container,

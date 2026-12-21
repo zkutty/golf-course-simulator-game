@@ -1,3 +1,4 @@
+import { stableGolferSeed } from "../game/live/capabilities";
 import { vendorStyle } from "../game/live/vendorRapport";
 import type { Translator } from "../i18n/context";
 import { translateCurrent as t } from "../i18n/core";
@@ -12,6 +13,22 @@ import type { Refreshment, SharedShot } from "../game/live/courseEncounters";
 export function arrivalNote(visit: PaidArrival): string {
   const party = visit.partySize > 1 ? visit.lead + " +" + (visit.partySize - 1) : visit.lead;
   return t(`live.arrival.${visit.stage}`, { party, total: formatCurrency(visit.total, "en", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) });
+}
+
+type ExchangeReceipt = Pick<Refreshment, "reaction" | "result" | "tip"> & Partial<Pick<Refreshment, "id" | "vendorId">>;
+
+// The simulation reserves these two gestures for adults with chemistry.
+// Reuse the receipt so the bubble, inspector and saved memory agree.
+function reactionLine(id: string | undefined, receipt: ExchangeReceipt, translate: Translator) {
+  const { reaction } = receipt;
+  if (!reaction) return translate(receipt.tip ? "golfer.vendor.cool" : "practice.life.refreshment");
+  if (receipt.id && id && receipt.vendorId === id && vendorStyle(id) === "charmer"
+    && receipt.result === "served" && (reaction === "salute" || reaction === "flourish")) {
+    const lines = reaction === "salute" ? ["thirstSmile", "thirstAgain"] as const : ["thirstNumber", "thirstIce"] as const;
+    const choice = stableGolferSeed(receipt.id + "/banter", 0) % 4;
+    if (choice < lines.length) return translate(`golfer.vendor.${lines[choice]}`);
+  }
+  return translate(`golfer.vendor.${reaction}`);
 }
 
 export function refreshmentNote(stop: Refreshment): string {
@@ -30,7 +47,7 @@ export function refreshmentNote(stop: Refreshment): string {
   const name = stop.vendorName || t("golfer.vendor.role");
   const lines = [stop.vendorName ? t("golfer.vendor.memory", { note: detail, name }) : detail];
   if (stop.tip) lines.push(t("golfer.vendor.tip", { amount: formatCurrency(stop.tip), name }));
-  if (stop.reaction) lines.push("“" + t(`golfer.vendor.${stop.reaction}`) + "”");
+  if (stop.reaction) lines.push("“" + reactionLine(stop.vendorId, stop, t) + "”");
   return lines.join(" · ");
 }
 
@@ -45,7 +62,7 @@ export function vendorSpeech(name: string | undefined, guest: string, phase: "ou
 
 export function vendorExchange(id: string, name: string | undefined, guest: string, sequence: number,
   phase: "offer" | "reply" | "service" | "reaction", translate: Translator,
-  receipt?: Pick<Refreshment, "reaction" | "result" | "tip">) {
+  receipt?: ExchangeReceipt) {
   const veteran = vendorStyle(id) === "oldTimer";
   if (phase === "reply") {
     const reason = receipt?.result;
@@ -55,8 +72,7 @@ export function vendorExchange(id: string, name: string | undefined, guest: stri
     return { name: guest, text: translate(`golfer.vendor.${key}`) };
   }
   if (phase === "reaction") {
-    return { name: guest, text: receipt?.reaction ? translate(`golfer.vendor.${receipt.reaction}`)
-      : translate(receipt?.tip ? "golfer.vendor.cool" : "practice.life.refreshment") };
+    return { name: guest, text: receipt ? reactionLine(id, receipt, translate) : translate("practice.life.refreshment") };
   }
   const line = vendorSpeech(name, guest, phase === "service" ? "service" : "outbound", sequence, translate);
   if (!veteran) return line;

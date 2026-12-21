@@ -201,7 +201,17 @@ export function recordVendorRefusal(state: LiveState, g: Golfer, offer: VendorOf
   applyVendorRapport(state, g, record);
 }
 
-export type CourseRemark = "oneTurn" | "almostIn" | "longRead" | "wayOut" | "spareBall" | "spareSleeve" | "enjoyRound" | "meetOnFirst" | "getTees" | "warmUp" | "firstSwing" | "againSoon" | "rematch" | "bench" | "sit" | "nextTee" | "honors" | "roll" | "findOut" | "race" | "keepUp" | "welcome" | "again" | "fairway" | "sand" | "drive" | "striped" | "rough" | "green" | "recover" | "distance" | "thanks" | "drink" | "request" | "served" | "snack" | "hungry" | "thirsty";
+export type CourseRemark =
+  | "oneTurn" | "almostIn" | "longRead" | "wayOut" | "spareBall" | "spareSleeve" | "enjoyRound"
+  | "meetOnFirst" | "getTees" | "warmUp" | "firstSwing" | "againSoon" | "rematch" | "bench"
+  | "sit" | "nextTee" | "honors" | "roll" | "findOut" | "race" | "keepUp"
+  | "welcome" | "again" | "fairway" | "sand" | "drive" | "striped" | "rough" | "green"
+  | "recover" | "distance" | "thanks" | "drink"
+  | "request" | "served" | "snack" | "hungry" | "thirsty" | "coldWater" | "waterStop"
+  | "parched" | "ice" | "sandwich" | "stomach" | "lunch" | "crumbs" | "hill"
+  | "downhill" | "slowDown" | "noRush" | "shoes" | "clubhouse" | "lead" | "allYours"
+  | "nextClub" | "deciding" | "spot" | "both" | "pace" | "promise" | "pastCup"
+  | "closeCall" | "heldBreath" | "rollIn" | "nailedIt" | "fineTouch" | "longWalk";
 
 /** The captions run off the live clock and expire across a seek. Skipping a
  * caption never loses a receipt or refires the transaction on reload. */
@@ -217,7 +227,12 @@ export function courseRemark(g: Golfer, minute: number): CourseRemark | undefine
   }
   if (drink?.result === "unavailable" && minute >= drink.minute && minute < drink.minute + 3) return "request";
   const need = g.needRemark;
-  if (need && minute >= need.minute && minute < need.minute + 3) return need.kind;
+  if (need && minute >= need.minute && minute < need.minute + 1.5) {
+    if (!need.repeat) return need.kind;
+    const lines = need.kind === "thirsty" ? ["coldWater", "waterStop", "parched", "ice"] as const
+      : ["sandwich", "stomach", "lunch", "crumbs"] as const;
+    return lines[(g.id + need.repeat - 1) % lines.length];
+  }
   const shot = g.sharedShot;
   if (!shot || minute < shot.minute || minute >= shot.minute + 5) return;
   const reply = minute >= shot.minute + 2.5;

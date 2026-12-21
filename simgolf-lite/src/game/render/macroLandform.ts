@@ -130,7 +130,7 @@ function filteredGradient(samples: HeightSamples, column: number, yOffset: numbe
  * published, even when an edit arrives before the next frame. */
 export interface LightingPass {
   theme: LandTheme | undefined;
-  style: string;
+  style: "default" | "parkland-daylight";
   density: number;
   vertices: Float32Array;
   shaded: Uint8Array;
@@ -141,10 +141,44 @@ export interface LightingPass {
   raster: MacroLandformRaster;
 }
 
+export interface LightingRequest {
+  field: VisualHeightfield;
+  shaded: Uint8Array;
+  theme: LandTheme | undefined;
+  density: number;
+  style: LightingPass["style"];
+}
+
+export function prepareLightingPass(input: LightingRequest): LightingPass {
+  const cache: { previous?: LightingPass } = {};
+  rasterizeLighting(input, cache);
+  return cache.previous!;
+}
+
 export function createLandformLightingCache(cache: { previous?: LightingPass } = {}) {
-  return (field: VisualHeightfield, tiles: readonly Terrain[], theme: LandTheme | undefined,
-    samplesPerTile: number, style: "default" | "parkland-daylight") =>
-    buildMacroLandformRaster(field, tiles, theme, samplesPerTile, style, cache);
+  let prepared: LightingPass | undefined;
+  const read = (field: VisualHeightfield, tiles: readonly Terrain[], theme: LandTheme | undefined,
+    samplesPerTile: number, style: LightingPass["style"]) => {
+    // The regular incremental pass rechecks the field and mask against any
+    // edits made while the replacement lighting was in flight.
+    if (prepared?.density === samplesPerTile) cache.previous = prepared;
+    prepared = undefined;
+    return buildMacroLandformRaster(field, tiles, theme, samplesPerTile, style, cache);
+  };
+
+  async function prepare(density: number, signal: AbortSignal,
+    compute: (input: LightingRequest, signal: AbortSignal) => Promise<LightingPass | undefined>) {
+    const source = cache.previous;
+    if (!source || source.density === density || signal.aborted) return;
+    const field = {
+      width: source.raster.width / source.density,
+      height: source.raster.height / source.density,
+      vertices: source.vertices,
+    };
+    const pass = await compute({ field, shaded: source.shaded, theme: source.theme, density, style: source.style }, signal);
+    if (!signal.aborted && cache.previous === source) prepared = pass;
+  }
+  return Object.assign(read, { prepare });
 }
 
 export function macroLandformTiles(tiles: readonly Terrain[], grassBacksWaste: boolean): Terrain[] {
@@ -167,17 +201,23 @@ export function buildMacroLandformRaster(
   cache?: { previous?: LightingPass },
 ): MacroLandformRaster {
   const density = Math.max(2, Math.min(8, Math.round(samplesPerTile)));
+  const shaded = Uint8Array.from(tiles, t => Number(isShadedLand(t)));
+  return rasterizeLighting({ field, shaded, theme, density, style }, cache);
+}
+
+function rasterizeLighting(
+  { field, shaded, theme, density, style }: LightingRequest,
+  cache?: { previous?: LightingPass },
+): MacroLandformRaster {
   const width = field.width * density;
   const height = field.height * density;
   const prior = cache?.previous;
   const previous = prior && prior.raster.width === width && prior.raster.height === height
     && prior.density === density && prior.theme === theme && prior.style === style ? prior : undefined;
-  const shaded = cache ? new Uint8Array(tiles.length) : undefined;
-  if (shaded) for (let i = 0; i < tiles.length; i++) shaded[i] = Number(isShadedLand(tiles[i]));
   const blockWidth = SUMMARY_TILES * density;
   const blocksPerRow = Math.ceil(width / blockWidth);
   let firstRow = 0, endRow = height, firstBlock = 0, endBlock = blocksPerRow;
-  if (previous && shaded) {
+  if (previous) {
     firstRow = height;
     endRow = 0;
     firstBlock = blocksPerRow;
@@ -244,9 +284,9 @@ export function buildMacroLandformRaster(
       const lastColumn = Math.min(width, (block + 1) * blockWidth);
       for (let px = block * blockWidth; px < lastColumn; px++) {
         const x = (px + 0.5) / density;
-        const terrain = tiles[tileRow + Math.floor(px / density)];
+        const isLand = shaded[tileRow + Math.floor(px / density)];
         const offset = (py * width + px) * 4;
-        if (!isShadedLand(terrain)) {
+        if (!isLand) {
           if (previous) {
             shadow[offset + 3] = 0;
             highlight.fill(0, offset, offset + 4);
@@ -316,7 +356,7 @@ export function buildMacroLandformRaster(
     shadedSamples += counts[summary];
   }
   const raster = { width, height, shadow, highlight, maximumGrade, shadedSamples, maximumShadowAlpha, maximumHighlightAlpha };
-  if (cache && shaded) {
+  if (cache) {
     cache.previous = { theme, style, density, vertices: field.vertices.slice(), shaded, grades, counts, shadowPeaks, highlightPeaks, raster };
   }
   return raster;

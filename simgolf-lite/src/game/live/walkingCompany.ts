@@ -1,5 +1,15 @@
 import { isCartTravel } from "./mixedCompany";
+import type { CourseRemark } from "./courseEncounters";
 import type { Golfer, GolferRenderData } from "./types";
+
+// Each reply belongs to its opener. Both speakers derive the same pair
+// from the route, even after a save or a seek in the middle of a walk.
+const conversations = {
+  tired: [["bench", "sit"], ["hill", "downhill"], ["slowDown", "noRush"], ["shoes", "clubhouse"]],
+  transfer: [["nextTee", "honors"], ["lead", "allYours"], ["nextClub", "deciding"]],
+  drive: [["roll", "findOut"], ["race", "keepUp"], ["spot", "both"], ["pace", "promise"]],
+  finish: [["againSoon", "rematch"]],
+} as const satisfies Record<string, readonly (readonly [CourseRemark, CourseRemark])[]>;
 
 // Use distance along the whole trip, including routed corners. Never infer
 // progress from screen position or start a new exchange at each waypoint.
@@ -78,10 +88,11 @@ export function walkingCompany(players: readonly Golfer[], rows: GolferRenderDat
       const reply = t >= 2.5;
       const speaker = (a.id + leg.holeIndex) % 2 === Number(reply) ? left : right;
       const tired = Math.max(left.gait?.fatigue ?? 0, right.gait?.fatigue ?? 0) > .55;
-      speaker.courseRemark = transfer && leg.holeIndex < 0 ? (reply ? "rematch" : "againSoon") :
-        tired ? (reply ? "sit" : "bench") :
-        transfer ? (reply ? "honors" : "nextTee") :
-        leg.holeIndex % 2 ? (reply ? "keepUp" : "race") : (reply ? "findOut" : "roll");
+      const lines = transfer && leg.holeIndex < 0 ? conversations.finish :
+        tired ? conversations.tired : transfer ? conversations.transfer : conversations.drive;
+      const trip = transfer ? Math.max(0, leg.holeIndex - 1) : Math.floor(leg.holeIndex / 3);
+      const pair = lines[(trip + Math.floor(a.id / 2)) % lines.length];
+      speaker.courseRemark = pair[Number(reply)];
       speaker.walkTalk = true;
     }
   }

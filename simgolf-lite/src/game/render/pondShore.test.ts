@@ -1,4 +1,4 @@
-import { bankAllowances, bankPatches } from "./pondFringe";
+import { bankAllowances, bankPatches, shoreCanopy, shoreCover } from "./pondFringe";
 import { describe, expect, it } from "vitest";
 import { landingBehavior } from "./ballFlight";
 import { buildHazardVisualRings } from "./bunkerShapes";
@@ -136,4 +136,32 @@ it("shares a fixed shoreline budget independently of depth order", () => {
   expect(bankAllowances([...keys].reverse(), 8)).toEqual(plan);
   expect([...plan.values()]).toEqual([3, 3, 2]);
   expect([...bankAllowances(keys, 1).values()]).toEqual([1, 0, 0]);
+});
+
+it("places ground cover only on the rough side of a waterline and stops at a path", () => {
+  const tiles = Array(16 * 14).fill("rough");
+  for (let y = 3; y < 11; y++) for (let x = 3; x < 13; x++) tiles[y * 16 + x] = "water";
+  for (let x = 0; x < 16; x++) tiles[2 * 16 + x] = "path";
+  const ring = buildHazardVisualRings("water", [[{x:3,y:3},{x:13,y:3},{x:13,y:11},{x:3,y:11}]], "cove", 80)[0];
+  const canopy = shoreCanopy(tiles, 16, [{ x: 2, y: 7, type: "tree" }]);
+  const plan = shoreCover(ring, "cove", tiles, 16, canopy.cells, 180);
+  expect(plan.some(p => p.wooded)).toBe(true);
+  expect(plan.some(p => !p.wooded)).toBe(true);
+  expect(shoreCover(ring, "cove", tiles, 16, canopy.cells, 3).length).toBeLessThanOrEqual(3);
+  for (const p of plan) {
+    expect(p.y).toBeGreaterThanOrEqual(3);
+    expect(tiles[Math.floor(p.y) * 16 + Math.floor(p.x)]).toBe("rough");
+    expect(p.wooded).toBe(canopy.cells.has(Math.floor(p.y) * 16 + Math.floor(p.x)));
+  }
+  expect(shoreCover(ring, "cove", tiles.map(t => t === "rough" ? "green" : t), 16, canopy.cells, 180)).toEqual([]);
+});
+
+it("invalidates cover for nearby trees and bushes independently of scenery order", () => {
+  const tiles = Array(144).fill("deep_rough");
+  tiles[0] = "wetland";
+  const a = { x: 1, y: 1, type: "tree" as const }, b = { x: 3, y: 2, type: "bush" as const };
+  const fringe = shoreCanopy(tiles, 12, [a, b]);
+  expect(fringe.signature).not.toBe("");
+  expect(shoreCanopy(tiles, 12, [b, a]).signature).toEqual(fringe.signature);
+  expect(shoreCanopy(tiles, 12, [{ ...a, type: "rock" }, { ...b, x: 11 }]).signature).toBe("");
 });

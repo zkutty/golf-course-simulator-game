@@ -74,6 +74,42 @@ describe("TerrainWaterSceneSystem", () => {
     scene.destroy();
   });
 
+  it("builds replacement chunks once before exposure and uses edits made while hidden", () => {
+    const scene = createTerrainWaterSceneSystem(layers());
+    scene.chunks = [0, 500, 900].map((x) => ({
+      container: new PIXI.Container(), minX: x, maxX: x + 10, minY: 0, maxY: 10,
+      waterSprites: [], foamSprites: [], groundCoverSprites: [],
+    }));
+    const viewport = {
+      rotation: 0, pivotX: 0, pivotY: 0, scale: 1, screenWidth: 100, screenHeight: 100,
+      graphicsQuality: "low" as const, resolutionScale: 1,
+    };
+    const first = vi.fn();
+    scene.setChunkBuilder(first);
+    scene.resetPendingChunks(scene.chunks);
+    expect(scene.cull(viewport)).toBe(1);
+    scene.cull(viewport);
+    expect(first).toHaveBeenCalledExactlyOnceWith(scene.chunks[0], 0);
+    const cover = new PIXI.Container();
+    const afterEdit = vi.fn((chunk: typeof scene.chunks[number], index: number) => {
+      expect(chunk.container.visible).toBe(false);
+      if (index === 1) chunk.groundCoverSprites.push({ display: cover, tier: 1 });
+    });
+    scene.setChunkBuilder(afterEdit);
+    scene.cull({ ...viewport, pivotX: 500 });
+    expect(afterEdit).toHaveBeenCalledExactlyOnceWith(scene.chunks[1], 1);
+    expect(cover.visible).toBe(false);
+    expect(scene.isChunkPending(scene.chunks[2])).toBe(true);
+    expect(scene.cull({ ...viewport, rotation: 1 })).toBe(3);
+    expect(afterEdit).toHaveBeenCalledTimes(2);
+    expect(scene.isChunkPending(scene.chunks[2])).toBe(false);
+    scene.resetPendingChunks(scene.chunks);
+    scene.resetPendingChunks();
+    scene.cull(viewport);
+    expect(afterEdit).toHaveBeenCalledTimes(2);
+    scene.destroy();
+  });
+
   it("culls chunks and ground cover without rebuilding scene resources", () => {
     const scene = createTerrainWaterSceneSystem(layers());
     const visible = new PIXI.Container();

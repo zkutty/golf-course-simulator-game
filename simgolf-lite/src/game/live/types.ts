@@ -82,7 +82,7 @@ export interface Golfer {
   serviceWait?: { hole: number; remaining: number };
   needs?: import("./golferNeeds").GolferNeeds;
   needsUpdatedAt?: number;
-  needRemark?: { kind: "hungry" | "thirsty"; minute: number };
+  needRemark?: { kind: "hungry" | "thirsty"; minute: number; repeat?: number };
   snack?: import("./golferNeeds").SnackStop;
   lastDrink?: import("./courseEncounters").Refreshment;
   lastRefreshmentAt?: number;
@@ -345,6 +345,7 @@ export interface GolferRenderData {
   readyClub?: string;
   clubProgress?: number;
   standingBag?: Point;
+  fairwayAddressT?: number;
   bagPickup?: { base: Point; progress: number };
   patience?: number;
   courseRemark?: import("./courseEncounters").CourseRemark;
