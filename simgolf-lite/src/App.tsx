@@ -102,7 +102,7 @@ const holeEditorNavButtonStyle: CSSProperties = {
   fontWeight: 600, fontSize: 13, cursor: "pointer",
 };
 import { evaluateHole } from "./game/eval/evaluateHole";
-import type { CameraState, IsoCameraSnapshot } from "./game/render/camera";
+import type { CameraState, IsoCameraSnapshot, SavedCourseCamera } from "./game/render/camera";
 import { computeHoleCamera, computeZoomPreset } from "./game/render/camera";
 import { createNewGame } from "./game/gen/newGame";
 import type { GameSetup } from "./game/models/setup";
@@ -859,7 +859,12 @@ export default function App() {
   const [minimapViewport] = useState(createMinimapViewport);
   const [flagPosition] = useState(createFlagPosition);
   const [dismissedFlag, setDismissedFlag] = useState<string | null>(null);
+  const savedCameraRef = useRef<SavedCourseCamera | undefined>(undefined);
+  const cameraSnapshotRef = useRef<(() => SavedCourseCamera | undefined) | null>(null);
+  const readSaveCamera = useCallback(() => cameraSnapshotRef.current?.() ?? savedCameraRef.current, []);
+  const [restoredCamera, setRestoredCamera] = useState<SavedCourseCamera | null>(null);
   const handleViewportChange = useCallback((view: IsoCameraSnapshot) => {
+    if (view.viewport) savedCameraRef.current = { center: { ...view.center }, zoom: view.zoom, rotation: view.rotation, viewport: { ...view.viewport } };
     minimapViewport.publish(view);
     updateBugDiagnosticCamera(diagnosticCamera(view));
   }, [minimapViewport]);
@@ -1519,7 +1524,7 @@ export default function App() {
         return;
       }
       const sequence = changeSequenceRef.current;
-      void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: liveSnapshot, tutorial: tutorialProgress })
+      void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: liveSnapshot, camera: readSaveCamera(), tutorial: tutorialProgress })
         .then(() => markClean(sequence));
     },
     onRoundCompleted: (round, dayIndex) => {
@@ -1581,7 +1586,7 @@ export default function App() {
       attachments: () => ({
         history: historyRef.current,
         records: recordsRef.current,
-        live: live.getSnapshot(),
+        live: live.getSnapshot(), camera: readSaveCamera(),
         tutorial: tutorialProgress,
       }),
       persist: autosave,
@@ -1590,7 +1595,7 @@ export default function App() {
         setA11yMessage("CourseCraft could not reach a safe save boundary; the game remains open.");
       },
     });
-  }, [dirty, flow.base, gameSession, live, markClean, tutorialProgress]);
+  }, [dirty, flow.base, gameSession, live, markClean, readSaveCamera, tutorialProgress]);
   const getLiveSnapshot = live.getSnapshot;
 
   useEffect(() => {
@@ -1790,7 +1795,7 @@ export default function App() {
       setWorld((worldNow) => ({ ...worldNow, cash: worldNow.cash - trained.cost, playerPro: trained.career }));
       if (command.autosaveDue) {
         const sequence = changeSequenceRef.current;
-        void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress })
+        void gameSession.save(autosave, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), camera: readSaveCamera(), tutorial: tutorialProgress })
           .then(() => markClean(sequence));
       }
       if (soundEnabled) void audio.playSfx("cash");
@@ -1798,16 +1803,16 @@ export default function App() {
     } finally {
       if (trainingCommandRef.current === command) trainingCommandRef.current = null;
     }
-  }, [audio, gameSession, live, markClean, setWorld, soundEnabled, tutorialProgress]);
+  }, [audio, gameSession, live, markClean, readSaveCamera, setWorld, soundEnabled, tutorialProgress]);
 
   const autosaveState = useCallback((state: GameState) => autosave({
     course: state.course,
     world: state.world,
     history: historyRef.current,
     records: recordsRef.current,
-    live: live.getSnapshot(),
+    live: live.getSnapshot(), camera: readSaveCamera(),
     tutorial: tutorialProgress,
-  }), [live, tutorialProgress]);
+  }), [live, readSaveCamera, tutorialProgress]);
 
   const commitChallengeWorld = useCallback(async (current: GameState, nextWorld: World): Promise<boolean> => {
     const next = { ...current, world: nextWorld, economyVersion: current.economyVersion + 1 };
@@ -1937,9 +1942,10 @@ export default function App() {
       && current.activeRound.pendingShot?.id === shotId ? { ...current, activeRound: finished } : current);
   }, [gameSession, updatePlayerPro]);
 
+  const [restoringPlayerFlight, setRestoringPlayerFlight] = useState(false);
   const playerPlayback = usePlayerShotPlayback({
     round: activePlayerRound,
-    paused: flow.paused || Boolean(flow.modal) || showPlayerPro || screen !== "game",
+    paused: restoringPlayerFlight || flow.paused || Boolean(flow.modal) || showPlayerPro || screen !== "game",
     immediate: !effectiveAnimations,
     onCheckpoint: (roundId, cursor) => updatePlayerPro((career) => {
       const round = career.activeRound;
@@ -2578,11 +2584,11 @@ export default function App() {
     const sequence = changeSequenceRef.current;
     await gameSession.save(
       (payload) => saveToSlot("quick-save", "manual", t("save.quick"), snapshotPlayback(payload)),
-      { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress },
+      { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), camera: readSaveCamera(), tutorial: tutorialProgress },
     );
     markClean(sequence);
     announceQuickSaveComplete();
-  }, [announceQuickSaveComplete, flow.base, gameSession, live, markClean, snapshotPlayback, t, tutorialProgress]);
+  }, [announceQuickSaveComplete, flow.base, gameSession, live, markClean, readSaveCamera, snapshotPlayback, t, tutorialProgress]);
 
 
   const quitToTitle = useCallback(() => {
@@ -2694,11 +2700,11 @@ export default function App() {
     if (flow.base !== "in-game" || (cadence !== "5m" && cadence !== "15m")) return;
     const interval = window.setInterval(() => {
       const sequence = changeSequenceRef.current;
-      void gameSession.save(savePlayback, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress })
+      void gameSession.save(savePlayback, { history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), camera: readSaveCamera(), tutorial: tutorialProgress })
         .then(() => markClean(sequence));
     }, cadence === "5m" ? 300_000 : 900_000);
     return () => window.clearInterval(interval);
-  }, [appProfile.gameplay.autosaveCadence, flow.base, gameSession, live, markClean, savePlayback, tutorialProgress]);
+  }, [appProfile.gameplay.autosaveCadence, flow.base, gameSession, live, markClean, readSaveCamera, savePlayback, tutorialProgress]);
 
   const canvasPaneRef = useRef<HTMLDivElement | null>(null);
   const [paneSize, setPaneSize] = useState({ width: 0, height: 0 });
@@ -3154,11 +3160,13 @@ export default function App() {
     const completed = progress.completion === "creative" || progress.completion === "full";
     updateAppProfile({ tutorialOffered: true, tutorialCompleted: completed || loadAppProfile().tutorialCompleted });
     setShowTutorialOffer(false);
-    void autosave({ course, world: gameSession.getState().world, history, records, live: live.getSnapshot(), tutorial: progress });
+    void autosave({ course, world: gameSession.getState().world, history, records, live: live.getSnapshot(), camera: readSaveCamera(), tutorial: progress });
     checkAchievements(records);
   }
 
   function startRun(newCourse: typeof course, newWorld: typeof world) {
+    savedCameraRef.current = undefined;
+    setRestoredCamera(null);
     beforeWatchSpeed.current = null;
     setFirstWatch("offer");
     setFollowSelected(false);
@@ -3227,14 +3235,14 @@ export default function App() {
         world: current.world,
         history: historyRef.current,
         records: recordsRef.current,
-        live: getLiveSnapshot(),
+        live: getLiveSnapshot(), camera: readSaveCamera(),
         tutorial: tutorialProgress,
       }).then(() => {
         if (tutorialSaveSequenceRef.current === sequence) setTutorialSaveStatus("saved");
       });
     }, 80);
     return () => window.clearTimeout(timer);
-  }, [screen, course, gameSession, tutorialProgress, getLiveSnapshot]);
+  }, [screen, course, gameSession, tutorialProgress, getLiveSnapshot, readSaveCamera]);
 
   // Milestones and resumed saves reconcile from authoritative course state,
   // rather than relying on one-shot hole-completion events that may already
@@ -3278,6 +3286,7 @@ export default function App() {
   // `goals` overrides the mode's default goal set (defeat-retry keeps a
   // run's exact goals).
   function restartRun(setup: GameSetup, goals?: GoalDefinition[] | null) {
+    setRestoringPlayerFlight(false);
     debugLog('[Performance] Starting new game...');
     const start = performance.now();
     const { course: newCourse, world: newWorld } = createNewGame(setup, goals);
@@ -3367,6 +3376,10 @@ export default function App() {
     setSelectedSurfaceFeatureId(null);
     setTerrainTool("curve");
     editorHistoryRef.current = emptyEditorEditHistory();
+    setHoleEditCamera(null);
+    setMinimapJump(null);
+    savedCameraRef.current = loaded.camera;
+    setRestoredCamera(loaded.camera ? { ...loaded.camera } : null);
     const restored = gameSession.restore(loaded);
     live.restoreSnapshot(loaded.live, restored.world.week);
     beforeWatchSpeed.current = null;
@@ -3394,6 +3407,9 @@ export default function App() {
     setTutorialProgress(loaded.tutorial ?? null);
     saveTutorialProgress(loaded.tutorial ?? null);
     const loadedRound = loaded.world.playerPro?.activeRound;
+    // Resume the saved cursor only after its first populated course frame.
+    // Asset, worker and GPU setup must not consume the remaining flight.
+    setRestoringPlayerFlight(loadedRound?.phase === "flight");
     setShowPlayerPro(false);
     setPlayerShotAim(loadedRound
       ? caddieRecommendation(loadedRound, loaded.world.playerPro!.skills).aim
@@ -4909,7 +4925,7 @@ export default function App() {
           world: run.world,
           history: historyRef.current,
           records: recordsRef.current,
-          live: liveSnapshot,
+          live: liveSnapshot, camera: readSaveCamera(),
           tutorial: tutorialProgress,
         };
         const beforeHash = hashGameState(payload);
@@ -5151,7 +5167,7 @@ export default function App() {
     return () => {
       delete window.__coursecraftTest;
     };
-  }, [dispatch, dirty, flow.base, flow.modal, flow.paused, followSelected, gameSession, live, pendingLoadingContext, pendingWeekReport, redoTerrainEdit, resolvedGraphicsQuality, runSeasonCommand, screen, selectWorkspace, setWorld, t, tutorialProgress, undoTerrainEdit]);
+  }, [dispatch, dirty, flow.base, flow.modal, flow.paused, followSelected, gameSession, live, pendingLoadingContext, pendingWeekReport, redoTerrainEdit, readSaveCamera, resolvedGraphicsQuality, runSeasonCommand, screen, selectWorkspace, setWorld, t, tutorialProgress, undoTerrainEdit]);
 
   function newGameFromMenu() {
     void audio.unlock();
@@ -6466,7 +6482,7 @@ export default function App() {
       canSave={saveModalCanSave}
       getPayload={() => {
         payloadSequenceRef.current = changeSequenceRef.current;
-        return snapshotPlayback({ course, world, history, records, live: live.getSnapshot(), tutorial: tutorialProgress });
+        return snapshotPlayback({ course, world, history, records, live: live.getSnapshot(), camera: readSaveCamera(), tutorial: tutorialProgress });
       }}
       onSaved={() => markClean(payloadSequenceRef.current)}
       onLoaded={(payload) => {
@@ -6749,7 +6765,7 @@ export default function App() {
   const updateToast = pwa.updateAvailable && (
     <PwaUpdateToast onReload={() => {
       void gameSession.save(savePlayback, {
-        history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), tutorial: tutorialProgress,
+        history: historyRef.current, records: recordsRef.current, live: live.getSnapshot(), camera: readSaveCamera(), tutorial: tutorialProgress,
       }).finally(pwa.applyUpdate);
     }} />
   );
@@ -7023,6 +7039,7 @@ export default function App() {
           <div ref={canvasPaneRef} className="cc-course-pane" data-tutorial-target="course">
             <Suspense fallback={<div style={{ width: "100%", height: "100%" }}><DeferredSurfaceLoading label={course.name} /></div>}>
             <PixiStage
+                onFirstCoursePresented={() => setRestoringPlayerFlight(false)}
                 fullPaintQuote={fullPaintQuote}
                 firstFairway={course.theme === "parkland" && world.mode === "sandbox" && !fixtureGraphicsQuality && !m52ReferenceCamera}
                 placement={watchLandscape ? undefined : placement}
@@ -7117,6 +7134,8 @@ export default function App() {
                 practicePeople={practicePeople}
                 practiceStaff={practiceStaff}
                 practicePaused={flow.paused || Boolean(flow.modal) || showPlayerPro || screen !== "game"}
+                restoredCamera={restoredCamera}
+                cameraSnapshotRef={cameraSnapshotRef}
                 playerShotPlaybackRef={playerPlayback.frameRef}
                 playerShotFirstPaintRef={playerPlayback.firstPaintRef}
                 puttCloseUp={effectiveAnimations && appProfile.gameplay.puttCloseUp}

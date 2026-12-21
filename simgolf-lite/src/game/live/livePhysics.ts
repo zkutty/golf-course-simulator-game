@@ -1,6 +1,7 @@
 import { ballTerrainAt } from "../geometry/bunkerContact";
 import { calculateShotStyleEffects, defaultShotStyle, isShotStyleId, shotStyleForTechnique, SHOT_STYLES } from "../rules/shotStyles";
 import { dispersionClub, dispersionClubIdForLabel } from "../rules/dispersionRegistry";
+import type { AuthoritativeFlightGeometryV1 } from "../rules/obstacleCollision";
 import type { ShotLie } from "../rules/contracts";
 import { createShotModelSnapshotV1, usesClubShotModel } from "../rules/shotModelSnapshot";
 import { freezeProfileCalibration } from "../rules/profileCalibration";
@@ -39,13 +40,19 @@ function deriveRulesSnapshot(course: Course, holes: PlayerRoundCourseSnapshot["h
   if (!base.ok) return undefined;
   const decoded = decodeControlledRoundSnapshotV2(base.value);
   if (!decoded.ok) return undefined;
-  const snapshot = {
+  // Each hole uses the same decoded map. Freezing these private arrays
+  // lets the rules validator reuse its checked geometry for every route.
+  for (const component of decoded.value.components) Object.freeze(component);
+  Object.freeze(decoded.value.components);
+  Object.freeze(decoded.value.inBounds);
+  Object.freeze(decoded.value.penaltyComponents);
+  const snapshot = Object.freeze({
     width: decoded.value.snapshot.width,
     height: decoded.value.snapshot.height,
     inBounds: decoded.value.inBounds,
     penaltyComponents: decoded.value.penaltyComponents,
     components: decoded.value.components,
-  };
+  });
   const classifications = holes.map((hole) => classifyPenaltyAreaComponents({
     snapshot,
     holeId: hole.id,
@@ -135,11 +142,17 @@ export function resolveLiveShot(args: ResolveLiveShotInput): LiveShotOutcome {
 }
 
 /** Resolve the same shot for a discarded strategy sample using its own seed. */
-export function resolveLivePlanningShot(args: Omit<ResolveLiveShotInput, "individualPlayback">) {
-  return resolveLiveShotInternal({ ...args, individualPlayback: false }, true);
+export function resolveLivePlanningShot(
+  args: Omit<ResolveLiveShotInput, "individualPlayback">,
+  cup: "simplified" | "individual" = "simplified",
+  flight?: { geometry?: AuthoritativeFlightGeometryV1 },
+) {
+  // A short return can stop well outside the cup but inside the simplified
+  // scoring radius. Use individual play for those discarded strikes only.
+  return resolveLiveShotInternal({ ...args, individualPlayback: cup === "individual" }, flight ?? true);
 }
 
-function resolveLiveShotInternal(args: ResolveLiveShotInput, planningProbe?: true): LiveShotOutcome {
+function resolveLiveShotInternal(args: ResolveLiveShotInput, planningProbe?: true | { geometry?: AuthoritativeFlightGeometryV1 }): LiveShotOutcome {
   let selection: PlayerShotSelection = {
     club: args.intent.club,
     aim: args.intent.target,

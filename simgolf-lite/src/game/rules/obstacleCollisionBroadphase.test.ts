@@ -488,6 +488,30 @@ describe("curved collision broadphase matches the frozen exhaustive authority", 
       compare(input);
     }
   });
+  it("keeps the exact contacts and nearby clearance on discarded planning shots", () => {
+    for (const lateralOffsetTiles of [0, 2, -2]) {
+      const input = inputFor({
+        from: { x: 0, y: 0 }, to: { x: 8, y: 0 },
+        flight: { profile: "low", apexHeightYards: 3,
+          curve: { kind: "lateral_quadratic_v1", lateralOffsetTiles } },
+        obstacles: [
+          { type: "tree", x: -40, y: 0 }, { type: "rock", x: 4, y: 30 },
+          { type: "tree", x: 4, y: lateralOffsetTiles },
+          { type: "tree", x: 4, y: .9 + Math.abs(lateralOffsetTiles) },
+          { type: "tree", x: 4, y: 4.9 + Math.abs(lateralOffsetTiles) },
+        ],
+      });
+      const full = resolveObstacleCollision(input);
+      for (const clearanceMarginTiles of [0, 4]) {
+        const planned = optimized({ ...input, clearanceMarginTiles });
+        expect(planned.collision).toEqual(full.collision);
+        const nearby = input.obstacles.filter(o => o.x === 4
+          && Math.abs(o.y) <= .9 + Math.abs(lateralOffsetTiles) + clearanceMarginTiles);
+        expect(planned.clearance).toEqual(resolveObstacleCollision({ ...input, obstacles: nearby }).clearance);
+      }
+    }
+  });
+
   it("preserves block-border points, radius boundaries and sub-ulp nearest ties", () => {
     for (const offset of [0, 8, -8]) {
       const input = inputFor({ from: { x: -3.2, y: -1 }, to: { x: 3.2, y: -1 },

@@ -89,6 +89,11 @@ export function manualStrategicRoundHoleSummary(
   return { holes };
 }
 
+// courseForRoundSetup returns one immutable view per course revision,
+// tee and pin. Only the privately derived, frozen map is shared. Saved rules
+// remain specific to the caller and never populate this cache.
+const setupRules = new WeakMap<Course, ControlledRoundSnapshotV2>();
+
 export function buildStrategicGolferRound(args: {
   course: Course;
   entry: Point;
@@ -118,8 +123,9 @@ export function buildStrategicGolferRound(args: {
   const teeSet = args.teeSet ?? "member";
   const pinRotation = args.pinRotation ?? args.course.activePinRotation ?? "A";
   const course = courseForRoundSetup(args.course, teeSet, pinRotation);
-  const cachedRules = args.rulesSnapshot ? undefined : args.editRules?.get(course);
-  const snapshot = liveCourseSnapshot({
+  const ruleCache = args.editRules ?? setupRules;
+  const cachedRules = args.rulesSnapshot ? undefined : ruleCache.get(course);
+  let snapshot = liveCourseSnapshot({
     course,
     teeSet,
     pinRotation,
@@ -131,8 +137,14 @@ export function buildStrategicGolferRound(args: {
   });
   // A single planning call can evaluate hundreds of recovery candidates.
   if (snapshot.rulesSnapshot && !cachedRules) {
-    snapshot.rulesSnapshot = prepareRoundRules(snapshot.rulesSnapshot);
-    if (!args.rulesSnapshot) args.editRules?.set(course, snapshot.rulesSnapshot);
+    const preparedRules = prepareRoundRules(snapshot.rulesSnapshot);
+    if (args.rulesSnapshot) {
+      // Prepare saved rules in a private planning copy for this build.
+      snapshot = { ...snapshot, rulesSnapshot: preparedRules };
+    } else {
+      snapshot.rulesSnapshot = preparedRules;
+      ruleCache.set(course, preparedRules);
+    }
   }
   // This builder owns its snapshot. External previews keep a fresh surface
   // per request so editing a caller-supplied snapshot cannot leave stale data.

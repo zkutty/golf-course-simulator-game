@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Course, Terrain } from "../models/types";
 import { getGolferProfile } from "../sim/golferProfiles";
 import { mulberry32 } from "../../utils/rng";
@@ -9,6 +9,7 @@ import {
 } from "./capabilities";
 import { followUpIntent, generateStrategicHolePlan } from "./strategicOptions";
 import { buildGolferRound, entryPoint } from "./golfer";
+import * as livePhysics from "./livePhysics";
 import { liveCourseSnapshot, resolveLiveShot } from "./livePhysics";
 import { resolvePlayableShot } from "../playerPro/playerPro";
 import { createControlledRoundSnapshotV2 } from "../rules/roundSnapshot";
@@ -75,6 +76,41 @@ function greensideRecoveryFixture() {
 }
 
 describe("M47 live golfer contracts", () => {
+  it("shares frozen penalty geometry only within the same course revision, tee and pin", () => {
+    const c = course();
+    const personality = testPersonality();
+    const supplied = structuredClone(liveCourseSnapshot({ course: c, teeSet: "member", pinRotation: "A" }).rulesSnapshot!);
+    const spy = vi.spyOn(livePhysics, "liveCourseSnapshot");
+    try {
+      const plan = (source: Course, options: Partial<Pick<Parameters<typeof buildStrategicGolferRound>[0],
+        "rulesSnapshot" | "teeSet" | "pinRotation">> = {}) => {
+        const seed = 412 + spy.mock.calls.length;
+        buildStrategicGolferRound({
+          course: source, entry: c.holes[0].tee!, exit: c.holes[0].tee!, personality,
+          capabilities: createGolferCapabilities({ personality, seed }), rng: mulberry32(seed),
+          skipPreRoundPurchases: true, ...options,
+        });
+        return spy.mock.results.at(-1)!.value.rulesSnapshot;
+      };
+      expect(plan(c, { rulesSnapshot: supplied })).toBe(supplied);
+      const first = plan(c);
+      expect(first).toBeDefined();
+      expect(first).not.toBe(supplied);
+      expect(Object.isFrozen(first)).toBe(true);
+      expect(Object.isFrozen(first.holeClassifications[0].red)).toBe(true);
+      expect(plan(c, { rulesSnapshot: supplied })).toBe(supplied);
+      expect(Object.isFrozen(supplied)).toBe(false);
+      expect(plan(c)).toBe(first);
+      expect(plan(c, { pinRotation: "B" })).not.toBe(first);
+      expect(plan(c, { teeSet: "forward" })).not.toBe(first);
+      const dry = { ...c, tiles: c.tiles.map(t => t === "water" ? "fairway" as const : t) };
+      expect(plan(dry)).not.toEqual(first);
+      expect(plan(c)).toBe(first);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("ZK-1156 targets the cup and converges instead of alternating greenside recoveries", () => {
     const { c, tee, green, personality, golfer } = greensideRecoveryFixture();
     const build = () => buildStrategicGolferRound({ course: c, entry: tee, exit: tee, rng: mulberry32(491648), personality, capabilities: golfer, skipPreRoundPurchases: true, modernShotModel: false });

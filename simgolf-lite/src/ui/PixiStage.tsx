@@ -34,7 +34,7 @@ import type { PlayerShotPlaybackFrame } from "../game/playerPro/shotPlayback";
 import type { PlayerProWorldDisplayPresentation } from "../game/playerPro/socialPresentation";
 import type { SeasonName } from "../game/seasons/types";
 import type { SeasonalVisualState } from "../game/presentation/seasonalVisualState";
-import type { CameraState, IsoCameraSnapshot } from "../game/render/camera";
+import type { CameraState, IsoCameraSnapshot, SavedCourseCamera } from "../game/render/camera";
 import {
   ELEVATION_STEP_PX,
   TILE_H,
@@ -621,6 +621,10 @@ export interface PixiStageProps {
   practiceClock?: { current: import("./renderer/scenes/practiceNeighborScene").NeighborClock | null };
   playerShotPlaybackRef?: React.RefObject<PlayerShotPlaybackFrame | null>;
   playerShotFirstPaintRef?: { current: PlayerShotPlaybackFrame | null };
+  restoredCamera?: SavedCourseCamera | null;
+  cameraSnapshotRef?: React.RefObject<(() => SavedCourseCamera | undefined) | null>;
+  /** First normal populated root, after scene, asset and GPU initialization. */
+  onFirstCoursePresented?: () => void;
   puttCloseUp?: boolean;
   onPuttCloseUpCanceled?: () => void;
   playerShotPreview?: PlayerShotPreview | null;
@@ -832,6 +836,8 @@ function fitZoomForTileBounds(
 
 export function PixiStage(requestedProps: PixiStageProps) {
   const { t } = useI18n();
+  const onFirstCoursePresentedRef = useRef(requestedProps.onFirstCoursePresented);
+  useEffect(() => { onFirstCoursePresentedRef.current = requestedProps.onFirstCoursePresented; }, [requestedProps.onFirstCoursePresented]);
   const standardPath = useMemo(() => requestedProps.course.theme === "parkland"
     && requestedProps.colorVision === "standard" && !requestedProps.terrainPatterns
     && requestedProps.course.tiles.includes("path"), [
@@ -1306,7 +1312,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
       rotation,
       surfaceHeightAt,
     }),
-    liveEntities: [course, effectiveTiles, rotation, surfaceHeightAt, props.reducedMotion],
+    liveEntities: [course, effectiveTiles, rotation, surfaceHeightAt, props.reducedMotion, props.graphicsQuality],
     naturalProps: [
       atlasRevision,
       props.firstFairway,
@@ -1902,12 +1908,14 @@ export function PixiStage(requestedProps: PixiStageProps) {
       },
     });
     viewportInputControllerRef.current = controller;
+    if (props.cameraSnapshotRef) props.cameraSnapshotRef.current = () => controller.savedCameraSnapshot();
     return () => {
       if (viewportInputControllerRef.current !== controller) return;
       controller.destroy();
+      if (props.cameraSnapshotRef) props.cameraSnapshotRef.current = null;
       viewportInputControllerRef.current = null;
     };
-  }, [appReady]);
+  }, [appReady, props.cameraSnapshotRef]);
 
   useEffect(() => {
     viewportInputControllerRef.current?.update(viewportInputConfig);
@@ -2377,6 +2385,7 @@ export function PixiStage(requestedProps: PixiStageProps) {
             // every frame so an immediate pause displays the exact saved flight.
             if (currentRenderSnapshotRef.current.playerRound?.phase !== "flight") app.stop();
             setRendererPresented(true);
+            onFirstCoursePresentedRef.current?.();
             m27Phases?.stamp("firstRootPresented");
           }
         });
@@ -2431,6 +2440,9 @@ export function PixiStage(requestedProps: PixiStageProps) {
       mobilityEntitiesSceneRef.current = null;
       liveEntitiesSceneRef.current = null;
       overlaysDiagnosticsSceneRef.current = null;
+      // Retired renderer diagnostics cannot stand in for the first frame of a
+      // restored shot, even when loading the same retained shot identity.
+      (window as unknown as { __ccPlayerShotPlayback?: ReturnType<OverlaysDiagnosticsSceneSystem["playerShotPlayback"]> }).__ccPlayerShotPlayback = null;
       parklandOrderedSelectionRef.current?.dispose();
       parklandOrderedSelectionRef.current = null;
       terrainWaterSceneRef.current?.destroy();
@@ -2582,10 +2594,11 @@ export function PixiStage(requestedProps: PixiStageProps) {
       controller.autoFit(signature, props.firstFairway);
     }
     controller.applyReferenceCamera(props.referenceCamera ?? null);
+    controller.restoreCamera(props.restoredCamera ?? null);
   }, [
     activeHoleIndex, appReady, cameraState, course.activePinRotation,
     course.height, course.name, course.width, courseSceneComposition,
-    props.firstFairway, props.referenceCamera, selectedTeeSet,
+    props.firstFairway, props.referenceCamera, props.restoredCamera, selectedTeeSet,
   ]);
 
   useEffect(() => {

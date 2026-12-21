@@ -10,6 +10,44 @@ function calculate(overrides: Partial<ShotStyleSelection> = {}): CalculatedShotS
 }
 
 describe("versioned club-dependent shot styles", () => {
+  it("distinguishes long-club lift, a checking wedge and a soft flop", () => {
+    const peak = (clubId: ShotClubId) => calculate({ clubId }).effects.flight.apexFraction!;
+    expect(peak("driver")).toBeGreaterThan(peak("seven_iron"));
+    expect(peak("seven_iron")).toBeGreaterThan(peak("pitching_wedge"));
+    expect(peak("pitching_wedge")).toBeGreaterThan(.5);
+    expect(calculate({ strikeQuality: .65 }).effects.flight.apexFraction!).toBeLessThan(peak("seven_iron"));
+    const wedge = { clubId: "pitching_wedge" as const, style: "high_spin" };
+    const check = calculate(wedge), flop = calculate({ ...wedge, style: "flop" });
+    const flyer = calculate({ ...wedge, lie: "rough" });
+    expect(check.effects.flight.apexFraction!).toBeGreaterThan(flop.effects.flight.apexFraction!);
+    expect(check.effects.carryYards).toBeGreaterThan(flop.effects.carryYards);
+    expect(check.effects.rolloutYards).toBeLessThan(flop.effects.rolloutYards);
+    expect(flyer.effects.rolloutYards).toBeGreaterThan(check.effects.rolloutYards);
+    expect(calculate({ power: .5 }).effects.flight.apexFraction).toBeUndefined();
+  });
+
+  it("puts a full clean wedge just over the stock irons and keeps shorter shots below them", () => {
+    for (const lie of ["fairway", "tee"] as const) {
+      const wedge = calculate({ clubId: "pitching_wedge", lie });
+      for (const clubId of ["five_iron", "seven_iron"] as const) {
+        const iron = calculate({ clubId, lie });
+        expect(wedge.effects.carryYards).toBeLessThan(iron.effects.carryYards);
+        expect(wedge.impact.launchAngleDegrees).toBeGreaterThan(iron.impact.launchAngleDegrees);
+        expect(wedge.impact.landingAngleDegrees).toBeGreaterThan(iron.impact.landingAngleDegrees);
+        expect(wedge.effects.flight.apexHeightYards).toBeGreaterThan(iron.effects.flight.apexHeightYards);
+        expect(wedge.effects.flight.apexHeightYards - iron.effects.flight.apexHeightYards).toBeLessThanOrEqual(3);
+      }
+    }
+    for (const clubId of ["pitching_wedge", "sand_wedge"] as const) {
+      const height = (power: number) => calculate({ clubId, power }).effects.flight.apexHeightYards;
+      const heights = [.25, .5, .65, .8, 1, 1.15].map(height);
+      expect(heights).toEqual([...heights].sort((a, b) => a - b));
+      expect(height(1)).toBeGreaterThan(calculate({ clubId, lie: "deep_rough" }).effects.flight.apexHeightYards);
+      expect(calculate({ clubId, style: "pitch" }).effects.flight.apexHeightYards).toBeCloseTo(height(1) * .55);
+      expect(calculate({ clubId, style: "flop" }).effects.flight.apexHeightYards).toBeGreaterThan(height(1));
+    }
+  });
+
   it("trades stinger height and spin for a driven carry and longer run from clean lies", () => {
     for (const clubId of ["three_wood", "five_iron", "seven_iron"] as const) {
       for (const lie of ["tee", "fairway"] as const) {

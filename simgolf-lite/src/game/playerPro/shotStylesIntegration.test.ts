@@ -16,6 +16,34 @@ const hit = (course: PlayerRoundCourseSnapshot, style: "straight_run" | "draw" |
 });
 
 describe("versioned shot styles through shared authority", () => {
+  it.each([true, false])("only grades skill for a retained stroke (modern %s)", modern => {
+    const course = snapshot(modern);
+    const shot = { snapshot: course, holeId: "h1", shotNumber: 1, from: { x: 3, y: 12 },
+      lie: "fairway", skills, seed: 42, selection: { club: "7 Iron", technique: "normal" as const,
+        power: 1, aim: { x: 50, y: 12 } } };
+    const played = resolvePlayableShot(shot);
+    expect(played.evidence).toEqual([expect.objectContaining({ skill: "irons" })]);
+    for (const planningProbe of [true, {}] as const) {
+      const planned = resolvePlayableShot({ ...shot, planningProbe });
+      expect(planned.evidence).toEqual([]);
+      expect(planned).toMatchObject({ landing: played.landing, rest: played.rest, lieAfter: played.lieAfter,
+        penaltyStrokes: played.penaltyStrokes, holed: played.holed, ruling: played.ruling, relief: played.relief });
+      expect(planned.sharedOutcome?.collision).toEqual(played.sharedOutcome?.collision);
+    }
+    expect(resolvePlayableShot(shot)).toEqual(played);
+  });
+
+  it("plays the retained apex at the reported point on a full iron after reload", () => {
+    const outcome = JSON.parse(JSON.stringify(hit(snapshot()).sharedOutcome));
+    expect(isValidSharedShotOutcome(outcome)).toBe(true);
+    const { geometry, endTime } = outcome.motion.flight;
+    expect(geometry.apexFraction).toBeGreaterThan(.5);
+    expect(geometry.apexFraction).toBeLessThanOrEqual(.55);
+    const peak = sampleRetainedShotMotion(outcome.motion, endTime * geometry.apexFraction)!;
+    expect(peak.point).toEqual(outcome.flight.apexPosition);
+    expect(peak.heightYards).toBeCloseTo(geometry.apexHeightYards);
+  });
+
   it("retains coherent deterministic motion and independent style impacts", () => {
     for (const style of ["straight_run", "draw", "fade", "high_spin", "pitch"] as const) {
       const shot = hit(snapshot(), style);

@@ -1,6 +1,6 @@
 import type { Course, Point, Terrain } from "../models/types";
 import { getElevation } from "../models/elevation";
-import { findWalkPath, findWalkPathCells, walkPathAuthority, type WalkPathAuthority } from "../live/walkPath";
+import { simplifyWalkCells, findWalkPathCells, walkPathAuthority, type WalkPathAuthority } from "../live/walkPath";
 import type { MobilityMode } from "./types";
 import { mobilityRouteCacheKey } from "./mobility";
 import { adaptPathMovementRoute, pathMovementPlanKey, type PathMovementResult } from "../paths/pathMovementAdapter";
@@ -120,25 +120,12 @@ export class TimedMobilityLegCache {
   get size(): number { return this.entries.size; }
 }
 
-function simplify(cells: Point[]): Point[] {
-  if (cells.length <= 1) return cells.map((point) => ({ ...point }));
-  const result: Point[] = [];
-  let dx = 0; let dy = 0;
-  for (let i = 1; i < cells.length; i++) {
-    const nextDx = Math.sign(cells[i].x - cells[i - 1].x); const nextDy = Math.sign(cells[i].y - cells[i - 1].y);
-    if (i > 1 && (nextDx !== dx || nextDy !== dy)) result.push({ ...cells[i - 1] });
-    dx = nextDx; dy = nextDy;
-  }
-  result.push({ ...cells[cells.length - 1] });
-  return result;
-}
-
 function timedWalkLeg(request: MobilityRouteRequest, cacheKey: string): TimedMobilityLeg | null {
   const cells = findWalkPathCells(request.course, request.from, request.to, request.maxExpansions ?? MAX_EXPANSIONS);
   if (!cells) return null;
   let cost = 0;
   for (let i = 1; i < cells.length; i++) cost += Math.hypot(cells[i].x - cells[i - 1].x, cells[i].y - cells[i - 1].y);
-  return { requestedMode: request.mode, resolvedMode: "walk", cacheKey, cells, waypoints: findWalkPath(request.course, request.from, request.to, request.maxExpansions ?? MAX_EXPANSIONS) ?? simplify(cells), cost, minutes: cost * MOBILITY_MODE_PROFILES.walk.minutesPerTile, expansions: cells.length, fallback: request.mode === "walk" ? null : "walk" };
+  return { requestedMode: request.mode, resolvedMode: "walk", cacheKey, cells, waypoints: simplifyWalkCells(cells), cost, minutes: cost * MOBILITY_MODE_PROFILES.walk.minutesPerTile, expansions: cells.length, fallback: request.mode === "walk" ? null : "walk" };
 }
 
 function cartPassable(request: Pick<MobilityRouteRequest, "course" | "conditions">, profile: MobilityModeProfile, authority: WalkPathAuthority, x: number, y: number, fromIndex: number | null): boolean {
@@ -202,7 +189,7 @@ function weightedCartLeg(request: MobilityRouteRequest, cacheKey: string): Timed
       total + Math.hypot(p.x - cells[i].x, p.y - cells[i].y), 0);
     minutes = Math.max(minutes, distance * .06);
   }
-  return { requestedMode: request.mode, resolvedMode: request.mode, cacheKey, cells, waypoints: simplify(cells), cost: costs[goal], minutes, expansions, fallback: null };
+  return { requestedMode: request.mode, resolvedMode: request.mode, cacheKey, cells, waypoints: simplifyWalkCells(cells), cost: costs[goal], minutes, expansions, fallback: null };
 }
 
 /** Fresh call-owned presentation authority, identical to the routing adapter's

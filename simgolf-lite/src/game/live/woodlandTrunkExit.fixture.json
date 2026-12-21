@@ -1,0 +1,161 @@
+{
+  "terrain": [
+    "rrrrrrrrrrrlwwww",
+    "fffffrtrrrrwwwww",
+    "rrrrrrrrrrrlrrww",
+    "rrrrrrrrrrrrrrww",
+    "rrrrrrrrrrrrrlww",
+    "rrrrrrrrrrrrrwww",
+    "rrrrrrrrrrrrwwww",
+    "rrrrrrrrrrrrrrlw",
+    "rrrrrrgrrrrrrrrw",
+    "fffffgggrrrrrrrr",
+    "rrrrrrgrrrrrrrrr",
+    "rrrrrrrrrrrrrrrr",
+    "rrrrrrrrrrrrrrrr",
+    "rrrrrrrrrrrrrrrr"
+  ],
+  "elevations": [
+    "2222222222220000",
+    "2222222222300000",
+    "2222222222333200",
+    "2222222222222200",
+    "2222222222222200",
+    "2222222222222000",
+    "2111111112220000",
+    "1111111111111120",
+    "1111111111111110",
+    "1111111111111111",
+    "1111111111111111",
+    "1111111111111111",
+    "1111111111111111",
+    "2211111111111111"
+  ],
+  "obstacles": [
+    {
+      "x": 110,
+      "y": 50,
+      "type": "tree"
+    },
+    {
+      "x": 110,
+      "y": 49,
+      "type": "tree"
+    },
+    {
+      "x": 110,
+      "y": 51,
+      "type": "tree"
+    },
+    {
+      "x": 111,
+      "y": 49,
+      "type": "tree"
+    },
+    {
+      "x": 110,
+      "y": 48,
+      "type": "tree"
+    },
+    {
+      "x": 109,
+      "y": 51,
+      "type": "tree"
+    },
+    {
+      "x": 111,
+      "y": 51,
+      "type": "tree"
+    },
+    {
+      "x": 110,
+      "y": 52,
+      "type": "tree"
+    },
+    {
+      "x": 112,
+      "y": 49,
+      "type": "tree"
+    },
+    {
+      "x": 111,
+      "y": 48,
+      "type": "tree"
+    },
+    {
+      "x": 109,
+      "y": 48,
+      "type": "tree"
+    },
+    {
+      "x": 109,
+      "y": 50,
+      "type": "tree"
+    },
+    {
+      "x": 109,
+      "y": 52,
+      "type": "tree"
+    },
+    {
+      "x": 112,
+      "y": 51,
+      "type": "tree"
+    },
+    {
+      "x": 111,
+      "y": 52,
+      "type": "tree"
+    },
+    {
+      "x": 110,
+      "y": 53,
+      "type": "tree"
+    },
+    {
+      "x": 113,
+      "y": 51,
+      "type": "tree"
+    }
+  ],
+  "capabilities": {
+    "version": 1,
+    "seed": 2885313454,
+    "power": 40.28375146594041,
+    "accuracy": 40.39017226599687,
+    "irons": 39.129816526914716,
+    "shortGame": 37.37584263314501,
+    "recovery": 41.37831136115078,
+    "consistency": 33.70535445472302,
+    "riskTolerance": 0.38800361004892603,
+    "challengeSeeking": 0.3968050291623972,
+    "sceneryAffinity": 0.7592974603781477,
+    "valueSensitivity": 0.6063236120156944,
+    "riskStyle": "balanced",
+    "strengths": [
+      "recovery",
+      "accuracy"
+    ],
+    "weaknesses": [
+      "consistency",
+      "shortGame"
+    ]
+  },
+  "personality": {
+    "skill": 0.4778974333778024,
+    "consistency": 0.4158204924222082,
+    "patience": 0.33828347345814114,
+    "spendPropensity": 0.6016067770682275,
+    "prefs": {
+      "difficulty": -0.16803419111296533,
+      "scenery": 0.5185949207562953,
+      "price": -0.21264722403138878
+    },
+    "pacePreference": 0.4355018728785217
+  },
+  "from": {
+    "x": 109.1695,
+    "y": 51.050168
+  },
+  "seed": 1970656016
+}

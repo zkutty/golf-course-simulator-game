@@ -50,6 +50,7 @@ export class RetainedShotCaptureClock {
   private runs = 0;
   private logicalMs = 0;
   private freezeDeadline = 0;
+  restoredReadiness: { shotId: string; savedProgress: number; firstFrameProgress: number; logicalMs: number; elapsedMs: number; frame: number } | null = null;
   readonly evidence: { reason: string; milliseconds: number; logicalMs: number }[] = [];
   constructor(page: Page, info: TestInfo, plan: CapturePlan) {
     this.page = page;
@@ -131,8 +132,9 @@ export class RetainedShotCaptureClock {
     throw new Error("Original phase not acquired within eight declared forward steps");
   }
 
-  async acquireRestoredIdentity(shotId: string) {
-    const wallDeadline = performance.now() + 5000;
+  async acquireRestoredIdentity(shotId: string, started: number, savedProgress: number) {
+    const wallDeadline = started + 5000;
+    const logicalStart = this.logicalMs;
     const remainingWallTime = () => {
       const remaining = wallDeadline - performance.now();
       if (remaining <= 0) throw new Error("Saved shot renderer did not publish within 5000 wall milliseconds");
@@ -141,7 +143,6 @@ export class RetainedShotCaptureClock {
     // IndexedDB, module downloads and image decoding run on real time.
     // Let those prerequisites finish without spending any logical frames.
     await expect(this.page.getByTestId("save-load-screen")).toHaveCount(0, { timeout: remainingWallTime() });
-    const canvas = this.page.locator(".cc-pixi-stage canvas");
     for (let step = 0; step <= 8; step++) {
       remainingWallTime();
       const state = await publicState(this.page);
@@ -149,19 +150,37 @@ export class RetainedShotCaptureClock {
       if (round?.pendingShot && round.pendingShot.id !== shotId) throw new Error("Restored pending carrier has a different identity");
       if (round?.presentation && round.presentation.shotId !== shotId) throw new Error("Restored driver has a different identity");
       const restoredScreen = state.screenBase === "in-game" && state.modal === null && !state.paused;
-      if ((restoredScreen || state.screenBase === "loading") && await canvas.count() === 0) {
+      // Suspense can need a normal RAF to mount the stage, while network
+      // and GPU startup need real time. Share the wall deadline among the
+      // remaining frames until the stage mounts. Never advance the cursor
+      // (or restart the clock) while waiting for its canvas.
+      if (state.screenBase === "in-game" && state.modal === null && !state.paused
+        && state.playerPro.activeRound?.pendingShot?.id === shotId) {
+        const before = state.playerPro.activeRound;
+        const stage = this.page.locator(".cc-pixi-stage");
+        const slice = Math.max(1, remainingWallTime() / Math.max(1, 8 - step));
         try {
-          await canvas.waitFor({ state: "attached", timeout: Math.min(64, remainingWallTime()) });
+          await stage.waitFor({ state: "attached", timeout: slice });
         } catch (error) {
-          // Canvas initialization can itself need another scheduled callback.
           if (!(error instanceof errors.TimeoutError)) throw error;
         }
+        if (await stage.count()) {
+          await stage.locator("canvas").waitFor({ state: "attached", timeout: remainingWallTime() });
+        }
+        same((await publicState(this.page)).playerPro.activeRound, before, "Canvas initialization preserves the restored carrier and saved cursor");
       }
       const actual = await frame(this.page);
       remainingWallTime();
       if (restoredScreen && round?.phase === "flight" && round.pendingShot?.id === shotId
         && round.presentation?.shotId === shotId && actual?.shotId === shotId) {
-        return { frame: actual, logicalMs: step * 16 };
+        expect(actual.progress, "First populated restored frame preserves the saved remaining flight duration").toBe(savedProgress);
+        const logicalMs = this.logicalMs - logicalStart;
+        expect(logicalMs).toBe(step * 16);
+        expect(logicalMs).toBeLessThanOrEqual(128);
+        this.restoredReadiness = { shotId, savedProgress, firstFrameProgress: actual.progress,
+          logicalMs, elapsedMs: performance.now() - started, frame: step };
+        await this.info.attach("restored-identity-readiness", { body: JSON.stringify(this.restoredReadiness), contentType: "application/json" });
+        return { frame: actual, logicalMs };
       }
       if (actual && actual.shotId !== shotId && step >= 2) throw new Error("Restored renderer has a different shot identity");
       if (step === 8) break;

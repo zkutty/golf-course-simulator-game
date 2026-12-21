@@ -1,3 +1,4 @@
+import { MAX_APEX_FRACTION } from "./obstacleCollision";
 import type { ShotFlightProfile, ShotLie } from "./contracts";
 import { dispersionClub, type ShotClubId, type ShotTechnique } from "./dispersionRegistry";
 import {
@@ -205,7 +206,10 @@ export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotSt
       + (power - 1) * 8, 0, 8, 75,
   ));
   const flightRoll = flightProfile === "low" ? 1.4 : flightProfile === "high" ? .6 : 1;
-  const styleRoll = stinger ? 1.23 : style.id === "flop" ? .65 : style.id === "draw" ? 1.06 : style.id === "fade" ? .95 : 1;
+  // Clean wedge contact can shed extra speed on the first hop. A flyer
+  // loses that extra bite as friction drops. Never add artificial rollback.
+  const styleRoll = style.id === "high_spin" && club.family === "wedge" ? 1 - .38 * spinControl ** 2
+    : stinger ? 1.23 : style.id === "flop" ? .65 : style.id === "draw" ? 1.06 : style.id === "fade" ? .95 : 1;
   // Give a lofted chip a softer landing and tighter spread than a low
   // bump from the collar. Both return to full dispersion at half power.
   // The planner and the actual strike share this adjustment.
@@ -220,6 +224,28 @@ export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotSt
   const modifiers = stinger ? { ...calculated.value.modifiers,
     carryMultiplier: .94, dispersionMultiplier: rounded(calculated.value.modifiers.dispersionMultiplier * 1.2),
   } : calculated.value.modifiers;
+  // Full wedges fly in the same height window as irons, over a much
+  // shorter carry. These are balance targets, not Tour measurements.
+  // https://www.trackman.com/blog/apex-height
+  let apex = calculated.value.flight.apexHeightYards * Math.sqrt(power);
+  if (club.family === "wedge" && (selection.lie === "fairway" || selection.lie === "tee")) {
+    const fullHeight = club.id === "pitching_wedge" ? 30 : 27;
+    // Pitch has its own partial swing. Preserve the lower recovery window
+    // on abbreviated swings, then build lift as the club reaches full speed.
+    if (style.id === "pitch") apex = fullHeight * power;
+    else if (flightProfile === "standard") {
+      const lift = bounded((power - .65) / .35, 0, 0, 1);
+      apex += (fullHeight - club.nativeApexHeightYards) * lift;
+    }
+  }
+  // Longer clubs climb for more of their carry. Fade the effect out on
+  // abbreviated swings. Poor contact loses sustained lift along with spin.
+  const liftWindow = bounded((power - .55) / .45, 0, 0, 1);
+  const delay = club.family === "wood" ? MAX_APEX_FRACTION - .5 : club.family === "iron" ? .05 : club.family === "wedge" ? .035 : 0;
+  const apexFraction = (selection.lie === "tee" || selection.lie === "fairway")
+    && delay && liftWindow && style.id !== "punch"
+    ? rounded(Math.min(MAX_APEX_FRACTION, .5 + liftWindow * spinControl * (delay + (style.id === "high_spin" ? .0125 : 0))))
+    : undefined;
   const impact: ClubImpactV1 = {
     version: CLUB_IMPACT_VERSION, clubId: club.id, style: style.id, power,
     launchAngleDegrees, landingAngleDegrees, spinControl, stoppingPotential,
@@ -238,7 +264,8 @@ export function calculateShotStyleEffects(selection: ShotStyleSelection): ShotSt
           ...calculated.value.flight,
           effectiveLoftDegrees: calculated.value.flight.effectiveLoftDegrees - (stinger ? 5 : 0),
           launchAngleDegrees,
-          apexHeightYards: rounded(calculated.value.flight.apexHeightYards * Math.sqrt(power) * (stinger ? .62 : 1)),
+          ...(apexFraction === undefined ? {} : { apexFraction }),
+          apexHeightYards: rounded(apex * (stinger ? .62 : 1)),
         },
         // This is the complete pre-surface budget; do not multiply it by legacy
         // effects.modifiers.rollMultiplier or equipment spin a second time.

@@ -25,7 +25,15 @@ export interface BoundingBox {
 }
 
 /** Throttled camera telemetry consumed by lightweight overlays such as the minimap. */
+export interface SavedCourseCamera {
+  center: Point;
+  zoom: number;
+  rotation: 0 | 90 | 180 | 270;
+  viewport: { width: number; height: number };
+}
+
 export interface IsoCameraSnapshot {
+  viewport?: { width: number; height: number };
   center: Point;
   zoom: number;
   rotation: 0 | 90 | 180 | 270;

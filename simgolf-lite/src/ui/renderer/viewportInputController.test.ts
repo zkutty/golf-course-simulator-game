@@ -1192,6 +1192,31 @@ describe("ViewportInputController", () => {
 });
 
 
+describe("saved camera continuity", () => {
+  const saved = { center: { x: 20, y: 12 }, zoom: .8, rotation: 90 as const, viewport: { width: 800, height: 600 } };
+  it("restores the actual view once, including bearing, and permits later navigation", () => {
+    const { controller, config, advance } = harness();
+    controller.initializeDefault();
+    controller.restoreCamera(saved);
+    expect(controller.savedCameraSnapshot()).toEqual(saved);
+    expect(controller.snapshot().camera).toMatchObject({ center: saved.center, targetCenter: saved.center, zoom: .8, targetZoom: .8 });
+    expect(config.onRotationCommit).toHaveBeenLastCalledWith(90);
+    controller.jump({ x: 18, y: 10 });
+    advance(1000);
+    const moved = controller.snapshot().camera;
+    controller.restoreCamera(saved);
+    expect(controller.snapshot().camera).toEqual(moved);
+    controller.destroy();
+  });
+  it("fits a saved view from a larger viewport without cropping its original extent", () => {
+    const { controller } = harness();
+    controller.initializeDefault();
+    controller.restoreCamera({ ...saved, viewport: { width: 1600, height: 1200 } });
+    expect(controller.snapshot().camera).toMatchObject({ center: saved.center, zoom: .4, targetZoom: .4 });
+    controller.destroy();
+  });
+});
+
 describe("external camera lifecycle", () => {
   const reference = { id: "overview-r0", center: { x: 20, y: 12 }, zoom: 0.5, rotation: 0 as const };
 

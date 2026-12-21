@@ -15,6 +15,7 @@ export interface OpeningGround {
   rotation: IsoRotation;
   surfaceHeightAt(x: number, y: number): number;
   walkable(x: number, y: number): boolean;
+  renderPoint?(point: Point): Point;
 }
 
 type Stroke = "full" | "pitch" | "putt";
@@ -833,7 +834,10 @@ export function openingGolferPose(
     const glance = ease(ms / 520) * (1 - ease((ms - 2300) / 1000));
     facing = faceBetween(facing, bearing(foot, buddy), .36 * gait * near * glance);
   }
-  const project = (p: Point) => tileCenterIso(p.x, p.y, ground.surfaceHeightAt(p.x + .5, p.y + .5), ground.rotation);
+  const project = (p: Point) => {
+    const adjusted = ground.renderPoint?.(p) ?? p;
+    return tileCenterIso(adjusted.x, adjusted.y, ground.surfaceHeightAt(adjusted.x + .5, adjusted.y + .5), ground.rotation);
+  };
   const center = project(base);
   // Vertical dimensions in logical pixels. Only the soles and ball sample the
   // terrain independently. A slope must not stretch the torso, arms or club.

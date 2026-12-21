@@ -8,8 +8,11 @@ import { createVendorLabels } from "./vendorLabels";
 import { arrivalNote, vendorExchange } from "../../courseEncounterNotes";
 import { drawGolferRefreshment, golferRefreshmentPose, handoffStep, serviceFrames } from "./golferRefreshment";
 import { createVendorScene } from "./refreshmentHandoff";
-import { ballTerrainAt } from "../../../game/render/bunkerContact";
 import { translateCurrent } from "../../../i18n/core";
+import { ballTerrainAt } from "../../../game/render/bunkerContact";
+import type { BallCourse } from "../../../game/geometry/bunkerContact";
+import { greenAddressRenderPoint, greenMotionRenderPoint, greenRenderElevation, greenShotRenderPoint } from "../../../game/render/greenShotAlignment";
+import { createGreenRolloutHeightSampler } from "../../../game/greens/greenRollout";
 import { crossingSurface } from "../../../game/render/crossingSurface";
 import { destroySceneSubtree } from "../../../game/render/destroySceneSubtree";
 import * as PIXI from "pixi.js";
@@ -77,14 +80,12 @@ function retainedImpactTerrain(motion: LiveBallMotionV1, kind: ShotMotionEventKi
   return null;
 }
 
-function greenEdgeLieKey(lie: string) {
-  switch (lie) {
-    case "green": return "terrain.green";
-    case "rough": return "designDock.terrain.rough";
-    case "deep_rough": return "designDock.terrain.deepRough";
-    case "fairway": return "designDock.terrain.fairway";
-    default: return null;
-  }
+function golferRenderPoint(course: BallCourse, golfer: GolferRenderData, quality: RenderSnapshot["graphicsQuality"]) {
+  const address = golfer.ballMotion
+    ? golfer.segKind === "flight" ? golfer.ballMotion.events[0]?.point
+      : golfer.ballMotion.pose.reliefPosition ?? golfer.ballMotion.events.at(-1)?.point
+    : golfer.ballX != null && golfer.ballY != null ? { x: golfer.ballX, y: golfer.ballY } : null;
+  return address ? greenAddressRenderPoint(course, golfer, address, quality) : golfer;
 }
 
 interface GolferEntry {
@@ -141,7 +142,9 @@ interface LiveEntityAuthority {
   readonly rotation: IsoRotation;
   readonly deckHeightAt: RenderSnapshot["surfaceHeightAt"];
   readonly surfaceHeightAt: RenderSnapshot["surfaceHeightAt"];
+  readonly physicalHeightAt: (point: { x: number; y: number }) => number;
   readonly reducedMotion: boolean;
+  readonly graphicsQuality: RenderSnapshot["graphicsQuality"];
 }
 
 export interface LiveEntityLayers {
@@ -318,7 +321,6 @@ export function createLiveEntitiesSceneSystem(
   // A single display caption. Score/hazard icons have priority, and the
   // speaker always comes from a witnessed action or committed sale.
   let caption: PIXI.Text | undefined;
-  let lieLabel: PIXI.Text | undefined;
   let reply: { id: number; receipt: string; until: number } | undefined;
   const vendorLabels = createVendorLabels(layers.screenOverlay, createText);
   const vendors = createVendorScene(layers.objects, createGraphics, 1.65);
@@ -328,14 +330,22 @@ export function createLiveEntitiesSceneSystem(
   let impacts: Array<{ kind: "sand" | "grass" | "check"; x: number; y: number; e: number; t0: number }> = [];
   let effectGraphics: PIXI.Graphics | null = null;
 
+  let physicalCourse: RenderSnapshot["course"] | null = null;
+  let physicalSurface: ReturnType<typeof createGreenRolloutHeightSampler> | null = null;
   const cacheAuthority = (snapshot: RenderSnapshot) => {
+    if (physicalCourse !== snapshot.course) { physicalCourse = snapshot.course; physicalSurface = null; }
     authority = {
       course: snapshot.course,
       effectiveTiles: snapshot.effectiveTiles,
       rotation: snapshot.rotation,
       deckHeightAt: crossingSurface(snapshot.course, snapshot.surfaceHeightAt),
       surfaceHeightAt: snapshot.surfaceHeightAt,
+      physicalHeightAt: point => {
+        physicalSurface ??= createGreenRolloutHeightSampler(snapshot.course, snapshot.course.greenSurface);
+        return physicalSurface(point);
+      },
       reducedMotion: snapshot.reducedMotion,
+      graphicsQuality: snapshot.graphicsQuality,
     };
   };
 
@@ -365,11 +375,6 @@ export function createLiveEntitiesSceneSystem(
     vendors.reset();
     vendorLabels.reset();
     reply = undefined;
-    if (lieLabel) {
-      lieLabel.parent?.removeChild(lieLabel);
-      lieLabel.destroy();
-      lieLabel = undefined;
-    }
     if (caption) {
       caption.parent?.removeChild(caption);
       caption.destroy();
@@ -501,7 +506,7 @@ export function createLiveEntitiesSceneSystem(
 
   function tickGolferEntities(
     input: LiveEntityTickInput,
-    { course, effectiveTiles, rotation, surfaceHeightAt, deckHeightAt, reducedMotion }: LiveEntityAuthority,
+    { course, effectiveTiles, rotation, surfaceHeightAt, deckHeightAt, physicalHeightAt, reducedMotion, graphicsQuality }: LiveEntityAuthority,
     golfers: readonly GolferRenderData[],
     trackPopulation: boolean,
     staff: NonNullable<LiveEntityPopulation["vendors"]>,
@@ -521,7 +526,6 @@ export function createLiveEntitiesSceneSystem(
       followLanding = null;
     }
     const lieCourse = { width: course.width, height: course.height, tiles: effectiveTiles, obstacles: course.obstacles };
-    if (lieLabel) lieLabel.visible = false;
     const seen = new Set<number>();
     let speaker: GolferRenderData | undefined;
     let attendant: (typeof staff)[number] | undefined;
@@ -652,7 +656,8 @@ export function createLiveEntitiesSceneSystem(
         showEmote("zzz");
       }
 
-      const grounded = groundedGolferFrame(golfer.x, golfer.y, rotation, deckHeightAt);
+      const renderedGolfer = golferRenderPoint(lieCourse, golfer, graphicsQuality);
+      const grounded = groundedGolferFrame(renderedGolfer.x, renderedGolfer.y, rotation, deckHeightAt);
       const center = grounded.screen;
       entry.holder.position.set(center.x, center.y);
       const offscreen = center.x < cullBounds.left || center.x > cullBounds.right || center.y < cullBounds.top || center.y > cullBounds.bottom;
@@ -849,14 +854,16 @@ export function createLiveEntitiesSceneSystem(
           const terrain = retainedImpactTerrain(retainedMotion, event.kind);
           if (terrain === null) continue;
           const fx = landingBehavior(terrain as Terrain | null).fx;
+          const renderedContact = greenMotionRenderPoint(lieCourse, retainedMotion.events, event.point, event.time, graphicsQuality);
           const key = `${event.point.x}:${event.point.y}:${fx}`;
           if (!fx || entry.motionLastImpact === key) continue;
           entry.motionLastImpact = key;
           if (!animationsEnabled) continue;
-          if (fx === "splash") appendBoundedEffect(ripples, { x: event.point.x, y: event.point.y, e: event.heightYards / ELEVATION_STEP_YARDS, t0: nowMs }, MAX_ACTIVE_RIPPLES);
+          if (fx === "splash") appendBoundedEffect(ripples, { x: renderedContact.x, y: renderedContact.y, e: greenRenderElevation(event.point, renderedContact, event.heightYards / ELEVATION_STEP_YARDS, surfaceHeightAt, event.heightYards / ELEVATION_STEP_YARDS), t0: nowMs }, MAX_ACTIVE_RIPPLES);
           else appendBoundedEffect(impacts, {
-            kind: fx, x: event.point.x, y: event.point.y,
-            e: terrain === "sand" ? surfaceHeightAt(event.point.x + .5, event.point.y + .5) : event.heightYards / ELEVATION_STEP_YARDS,
+            kind: fx, x: renderedContact.x, y: renderedContact.y,
+            e: terrain === "sand" ? surfaceHeightAt(renderedContact.x + .5, renderedContact.y + .5)
+              : greenRenderElevation(event.point, renderedContact, event.heightYards / ELEVATION_STEP_YARDS, surfaceHeightAt, event.heightYards / ELEVATION_STEP_YARDS),
             t0: nowMs,
           }, MAX_ACTIVE_IMPACTS);
           showEmote(hazardEmote(fx));
@@ -937,10 +944,16 @@ export function createLiveEntitiesSceneSystem(
             startleAtmosphere(impact, nowMs);
           }
         }
-        const elevation = surfaceHeightAt(x + 0.5, y + 0.5);
-        const ground = tileCenterIso(x, y, elevation, rotation);
+        const renderedBall = retainedMotion?.active
+          ? greenMotionRenderPoint(lieCourse, retainedMotion.events, { x, y }, retainedMotion.pose.time, graphicsQuality)
+          : greenShotRenderPoint(lieCourse, { x, y }, graphicsQuality);
+        const elevation = surfaceHeightAt(renderedBall.x + .5, renderedBall.y + .5);
+        const ground = tileCenterIso(renderedBall.x, renderedBall.y, elevation, rotation);
         const ballPosition = retainedMotion?.active
-          ? tileCenterIso(x, y, retainedMotion.pose.heightYards / ELEVATION_STEP_YARDS, rotation)
+          ? tileCenterIso(renderedBall.x, renderedBall.y,
+            greenRenderElevation({ x, y }, renderedBall, retainedMotion.pose.heightYards / ELEVATION_STEP_YARDS, surfaceHeightAt,
+              ["launch", "first_contact", "rollout", "rest"].includes(retainedMotion.pose.phase)
+                ? retainedMotion.pose.heightYards / ELEVATION_STEP_YARDS : physicalHeightAt({ x, y })), rotation)
           : { x: ground.x, y: ground.y - heightPx };
         if (retainedMotion?.active) {
           const phase = retainedMotion.pose.phase;
@@ -952,7 +965,7 @@ export function createLiveEntitiesSceneSystem(
           heightPx = ground.y - ballPosition.y;
           shadowScale = Math.max(.2, 1 - Math.max(0, heightPx) / 160);
         }
-        ballFocus = { x, y, elevation: elevation + heightPx / ELEVATION_STEP_PX };
+        ballFocus = { ...renderedBall, elevation: elevation + heightPx / ELEVATION_STEP_PX };
         // Resolve the actual resting point, which may be well beyond first contact.
         // Never attach a moving tuft to a bounce or to a ball rolling across a cut.
         const settled = retainedMotion?.active ? retainedMotion.pose.phase === "rest"
@@ -961,38 +974,13 @@ export function createLiveEntitiesSceneSystem(
           ? x === impact.x && y === impact.y ? contact : ballTerrainAt(lieCourse, { x, y })
           : null;
         const cover = lie ? ballCover(lie) : null;
-        // Rules use the shot cell, while the marker is projected from its centre.
-        // Only identify a disputed green edge when following the resting ball.
-        if (selected && followSelected && lie) {
-          const col = Math.floor(x + .5), row = Math.floor(y + .5);
-          const surface = col >= 0 && row >= 0 && col < course.width && row < course.height
-            ? effectiveTiles[row * course.width + col] : null;
-          const key = surface && surface !== lie && (surface === "green" || lie === "green")
-            ? greenEdgeLieKey(lie) : null;
-          if (key) {
-            const point = worldPointToScreen(x + .5, y + .5, elevation);
-            if (!lieLabel) {
-              lieLabel = createText({ text: "", style: {
-                fontFamily: "Arial, sans-serif", fontWeight: "bold", fontSize: 12,
-                fill: 0xfff9d9, stroke: { color: 0x18392d, width: 4, join: "round" },
-              } });
-              lieLabel.label = "watched-green-edge-lie";
-              lieLabel.eventMode = "none";
-              lieLabel.anchor.set(.5, 0);
-              layers.screenOverlay.addChild(lieLabel);
-            }
-            lieLabel.text = translateCurrent(key);
-            lieLabel.position.set(Math.round(point.x), Math.round(point.y + 9));
-            lieLabel.visible = true;
-          }
-        }
         if (entry.ballCover !== cover) {
           entry.ball.clear();
           drawBall(entry.ball, 0, 0, cover);
           entry.ballCover = cover;
         }
         entry.ball.position.set(ballPosition.x, ballPosition.y);
-        const depth = Math.round(entityDepth(x, y, elevation, rotation) * 10) / 10;
+        const depth = Math.round(entityDepth(renderedBall.x, renderedBall.y, elevation, rotation) * 10) / 10;
         if (entry.ball.zIndex !== depth) entry.ball.zIndex = depth;
         // The display slot can be reused by another player next tick.
         const marked = !!golfer.ballMarked && !retainedMotion?.active && golfer.segKind !== "flight";
@@ -1329,10 +1317,11 @@ export function createLiveEntitiesSceneSystem(
       const golfer = golfers.find((candidate) => candidate.id === id);
       const entry = pool.get(id);
       if (!golfer || !entry) return null;
-      const frame = groundedGolferFrame(golfer.x, golfer.y, authority.rotation, authority.deckHeightAt);
+      const renderedGolfer = golferRenderPoint({ ...authority.course, tiles: authority.effectiveTiles }, golfer, authority.graphicsQuality);
+      const frame = groundedGolferFrame(renderedGolfer.x, renderedGolfer.y, authority.rotation, authority.deckHeightAt);
       return {
         golfer: { x: golfer.x, y: golfer.y, segKind: golfer.segKind, segT: golfer.segT },
-        sample: { x: golfer.x + 0.5, y: golfer.y + 0.5, elevation: frame.elevation },
+        sample: { x: renderedGolfer.x + 0.5, y: renderedGolfer.y + 0.5, elevation: frame.elevation },
         expected: { x: frame.screen.x, y: frame.screen.y, depth: frame.depth },
         holder: { x: entry.holder.position.x, y: entry.holder.position.y, depth: entry.holder.zIndex, visible: entry.holder.visible },
         feet: entry.sprite ? { x: entry.sprite.base.position.x, y: entry.sprite.base.position.y, anchorY: entry.sprite.base.anchor.y } : null,
