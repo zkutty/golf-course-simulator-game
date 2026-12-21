@@ -3307,8 +3307,10 @@ export function PixiStage(requestedProps: PixiStageProps) {
 
     terrainScene.setChunkBuilder((chunk, index) => buildChunk(chunk, index % cols, Math.floor(index / cols)));
     if (fullRebuild) {
-      const deferOffscreen = terrainScene.builtAtlasGeneration !== null
-        && terrainScene.builtAtlasGeneration !== atlasRevision
+      // Only build visible chunks when a viewport first attaches or
+      // receives a replacement atlas. A seasonal revision still covers
+      // the entire course, as do rotation and geometry rebuilds.
+      const deferOffscreen = terrainScene.builtAtlasGeneration !== atlasRevision
         && Boolean(viewportInputControllerRef.current);
       layers.terrain.removeChildren();
       terrainScene.chunks.forEach((c) => destroySceneSubtree(c.container));
