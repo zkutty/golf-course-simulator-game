@@ -916,11 +916,6 @@ export default function App() {
       : appProfile.graphics.quality === "auto"
         ? autoGraphicsQuality
         : appProfile.graphics.quality);
-  const handleGraphicsFrame = useCallback((frameMs: number) => {
-    if (fixtureGraphicsQuality || appProfile.graphics.quality !== "auto") return;
-    const decision = adaptiveGraphicsRef.current.pushFrame(frameMs);
-    if (decision.changed) setAutoGraphicsQuality(decision.quality);
-  }, [appProfile.graphics.quality, fixtureGraphicsQuality]);
   const effectiveResolutionScale = appProfile.graphics.resolutionScale *
     qualityResolutionMultiplier(resolvedGraphicsQuality);
   const [showShotPlan, setShowShotPlan] = useState(true);
@@ -1586,6 +1581,18 @@ export default function App() {
   // placement draft or dock expansion. Stopping follow restores that exact UI.
   const watchLandscape = followSelected && live.selectedId != null
     && !activeTutorial && !playerRoundLocksEditing;
+  const openingWatchMoving = Boolean(openingEvidence && openingPlaybackUi.following && openingPlaybackUi.running);
+  const readWatchPopulation = live.readLivePopulation;
+  const liveWatchId = watchLandscape && effectiveAnimations && live.speed !== "paused" ? live.selectedId : null;
+  const liveWatchingShot = live.watchingShot;
+  const handleGraphicsFrame = useCallback((frameMs: number) => {
+    if (fixtureGraphicsQuality || appProfile.graphics.quality !== "auto") return;
+    const golfer = liveWatchId != null && readWatchPopulation().golfers.find(row => row.id === liveWatchId);
+    const activeVisit = Boolean(golfer && (liveWatchingShot || golfer.segKind === "flight"
+      || golfer.segKind === "walk" && !golfer.heldForGroup && !golfer.bridgeWaiting));
+    const decision = adaptiveGraphicsRef.current.pushFrame(frameMs, !openingWatchMoving && !activeVisit);
+    if (decision.changed) setAutoGraphicsQuality(decision.quality);
+  }, [appProfile.graphics.quality, fixtureGraphicsQuality, liveWatchId, liveWatchingShot, openingWatchMoving, readWatchPopulation]);
 
   useEffect(() => {
     let sequence = changeSequenceRef.current;

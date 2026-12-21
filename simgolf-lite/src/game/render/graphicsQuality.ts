@@ -109,7 +109,7 @@ export class AdaptiveGraphicsQualityController {
     this.cooldownRemaining = 0;
   }
 
-  pushFrame(frameMs: number): AdaptiveGraphicsDecision {
+  pushFrame(frameMs: number, allowUpgrade = true): AdaptiveGraphicsDecision {
     if (!Number.isFinite(frameMs) || frameMs <= 0) {
       return { quality: this.quality, changed: false };
     }
@@ -147,7 +147,10 @@ export class AdaptiveGraphicsQualityController {
       this.cooldownRemaining = this.config.cooldownFrames;
       return { quality: this.quality, changed: true, p95Ms, direction: "downgrade" };
     }
+    // Keep measuring the current tier while motion holds off recovery.
+    // Only new valid evidence can apply an upgrade once the hold ends.
     if (
+      allowUpgrade &&
       this.cooldownRemaining === 0 &&
       this.fastWindows >= this.config.upgradeWindows
     ) {

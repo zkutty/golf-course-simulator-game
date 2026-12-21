@@ -72,6 +72,23 @@ describe("graphics quality ladder", () => {
     expect(controller.current()).toBe("medium");
   });
 
+  it("keeps downgrades active during a hold and restores fidelity on fresh rest samples", () => {
+    const controller = new AdaptiveGraphicsQualityController("medium", {
+      evaluationFrames: 30, downgradeWindows: 1, upgradeWindows: 2, cooldownFrames: 30,
+    });
+    const window = (ms: number, allowUpgrade: boolean) => {
+      for (let frame = 0; frame < 29; frame++) controller.pushFrame(ms, allowUpgrade);
+      return controller.pushFrame(ms, allowUpgrade);
+    };
+    expect(window(40, false)).toMatchObject({ changed: true, quality: "low", direction: "downgrade" });
+    for (let count = 0; count < 3; count++) {
+      expect(window(12, false)).toMatchObject({ changed: false, quality: "low" });
+    }
+    expect(window(35, true)).toMatchObject({ changed: false, quality: "low" });
+    expect(window(12, true)).toMatchObject({ changed: false, quality: "low" });
+    expect(window(12, true)).toMatchObject({ changed: true, quality: "medium", direction: "upgrade" });
+  });
+
   it("rejects invalid samples without changing the tier", () => {
     const controller = new AdaptiveGraphicsQualityController("medium", {
       evaluationFrames: 30,
