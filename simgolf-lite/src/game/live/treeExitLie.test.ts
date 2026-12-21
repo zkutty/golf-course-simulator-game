@@ -428,3 +428,55 @@ it("prices the carry on a sideways chip but leaves the landing to the actual str
     grid.mockRestore();
   }
 });
+
+it.each([
+  { golfer: "senior", seed: 3211241492, from: { x: 92.844734, y: 42.048323 },
+    contact: 138107540, nextSeed: 1166857459, hitX: 91.197, hitY: 42.869,
+    personality: { skill: .4615650560939685, consistency: .5884307130239904, patience: .7461210871115327,
+      spendPropensity: .5507505169371143, prefs: { difficulty: -.30042876680381597, scenery: .5456575888907537,
+        price: .07674288426060229 }, pacePreference: .5974768239073456 } },
+  { golfer: "casual", seed: 3841860828, from: { x: 92.437234, y: 42.2459 },
+    contact: 1264902391, nextSeed: 2293658708, hitX: 91.176, hitY: 42.904,
+    personality: { skill: .43964147771708667, consistency: .3818024870753288, patience: .35631773134693506,
+      spendPropensity: .7531961976364254, prefs: { difficulty: -.25283087354153394, scenery: .3561114536877722,
+        price: -.21972049206495287 }, pacePreference: .6079634039942176 } },
+])("keeps the $golfer golfer's chosen side while clearing the trunk after a glancing chip", entry => {
+  const { from, seed, personality } = entry;
+  const { narrow, hole, previous } = driveBehindTrees(from);
+  const capabilities = createGolferCapabilities({ personality, seed });
+  const snapshot = liveCourseSnapshot({ course: narrow.course, capabilities, teeSet: "member", pinRotation: "A",
+    modernShotModel: true, weather: narrow.snapshot.weather });
+  const input = { ...narrow, capabilities, snapshot, personality };
+  const hit = resolveLiveShot({ ...input, holeId: hole.id!, shotNumber: 2, intent: followUpIntent(input),
+    seed: entry.contact, individualPlayback: true });
+  expect(hit.sharedOutcome?.collision).toMatchObject({ kind: "obstacle", obstacleType: "tree" });
+  expect(hit.rest.x).toBeCloseTo(entry.hitX, 2);
+  expect(hit.rest.y).toBeCloseTo(entry.hitY, 2);
+  const next = { ...input, from: hit.rest, hole: { ...hole, tee: hit.rest }, lie: hit.lieAfter,
+    shotNumber: 2, recentOutcomes: [previous, hit], obstacleRecoveryContext: true };
+  const ordinary = followUpIntent({ ...next, recentOutcomes: [] });
+  const selected = followUpIntent(next);
+  const play = (intent: ShotIntent, seed: number) => resolveLiveShot({ ...next, holeId: hole.id!,
+    shotNumber: 3, intent, seed, individualPlayback: true });
+  const grazing = play(ordinary, entry.nextSeed);
+  if (entry.golfer === "senior") {
+    expect(grazing.sharedOutcome?.collision.kind).toBe("obstacle");
+    expect(grazing.rest).toEqual(hit.rest);
+  } else {
+    expect(grazing.sharedOutcome?.collision.kind).toBe("none");
+  }
+  expect(selected.target.y).toBeGreaterThan(hit.rest.y);
+  expect(selected.target.x).toBeGreaterThan(ordinary.target.x);
+  const preview = play(selected, selected.previewSeed!);
+  expect(preview.rest).toEqual(selected.previewRest);
+  expect(selected.club).toBe(ordinary.club);
+  expect(selected.power).toBeCloseTo(ordinary.power, 12);
+  const exit = play(selected, entry.nextSeed);
+  expect(exit.sharedOutcome?.collision.kind).toBe("none");
+  expect(exit.penaltyStrokes).toBe(0);
+  expect(exit.lieAfter).toBe("rough");
+  expect(exit.carryYards).toBeGreaterThan(10);
+  const returnShot = followUpIntent({ ...next, from: exit.rest, hole: { ...hole, tee: exit.rest },
+    lie: exit.lieAfter, shotNumber: 3, recentOutcomes: [previous, hit, exit], obstacleRecoveryContext: false });
+  expect(returnShot.club).toBe("Sand Wedge");
+});

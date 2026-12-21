@@ -1564,8 +1564,17 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
   if (!blocker) return null;
   const remoteTree = lie !== "tee" && stalled && contact?.kind === "obstacle"
     && contact.obstacleType === "tree" && !overlapsTreeTrunk(from, blocker);
-  const radial = { x: from.x - blocker.x, y: from.y - blocker.y };
-  const inward = radial.x * (ordinary.target.x - from.x) + radial.y * (ordinary.target.y - from.y) < 0;
+  const x = from.x - blocker.x, y = from.y - blocker.y;
+  const dx = ordinary.target.x - from.x, dy = ordinary.target.y - from.y;
+  const projection = x * dx + y * dy;
+  const inward = projection < 0;
+  // After moving into a trunk, preserve the chosen side of a glancing
+  // chip. Try one bearing with room for dispersion at the same range.
+  const grazing = realizedTree && !stalled && !longRoughContact && contact.distanceFromStartYards > 0
+    && !!contact.point && distance(contact.point, from) < .05 && (lie === "rough" || lie === "deep_rough")
+    && distance(from, pin) * snapshot.yardsPerTile > 40 && ordinary.club === "Chip"
+    && ordinary.technique === "normal" && ordinary.flightProfile === "low"
+    && Math.abs(projection) < x * x + y * y;
   // Keep a useful outward line until actual contact proves it can stall.
   // A single favorable preview must not override that evidence.
   const repeatTree = lie === "tee" && contact?.kind === "obstacle" && contact.obstacleType === "tree"
@@ -1606,13 +1615,12 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
     const next = probe(index);
     return next.penaltyStrokes > 0 && distance(next.rest, from) < .05;
   });
-  if (!inward && !stalled && !trapped && !blockedContact) return null;
-  // A glancing line may already play cleanly. Only intervene on a realized
-  // stall or a stationary collision in the independent planning samples.
-  if (!stalled && !trapped && !blockedContact && ![0, 1, 2].some(index => {
+  // Outside a grazing exit, only replace an inward line when an
+  // independent strike actually stalls, or a repeat hit is already known.
+  if (!grazing && !stalled && !trapped && !blockedContact && (!inward || ![0, 1, 2].some(index => {
     const projected = probe(index);
     return projected.sharedOutcome?.collision.kind === "obstacle" && distance(projected.rest, from) < .05;
-  })) return null;
+  }))) return null;
   const outward = distance(blocker, from) > .001 ? unit(blocker, from) : unit(pin, from);
   const obstacles = snapshot.obstacles.filter(o => o.type === "tree" || o.type === "bush" || o.type === "rock");
   const profile = profileFor(capabilities, args.course, snapshot);
@@ -1629,14 +1637,15 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
   // while trying intermediate angles for a less exposed return.
   const teeChip = longRoughContact && latest.lieBefore === "tee";
   let refine = false;
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < (grazing ? 1 : 3); pass++) {
     // The spread check can disqualify the original exit and leave a
     // short fallback against another trunk. Try the longer bearings when
     // most previewed follow-ups from that fallback are still blocked.
     if (pass === 1 && best && !(teeReturn && best.blockedReturn > 0)
       && !(teeChip && (refine || widerCheck && best.blockedReturn >= 2))) continue;
     if (pass === 2 && (!teeChip || !refine)) break;
-    const routes = pass === 0 ? bearings.map(degrees => ({ degrees, reach: .8 }))
+    const routes = grazing ? [{ degrees: x * dy > y * dx ? 76 : -76, reach: distance(from, ordinary.target) }]
+      : pass === 0 ? bearings.map(degrees => ({ degrees, reach: .8 }))
       : (pass === 1 ? [2, 4] : [2, 3, 4]).flatMap(reach => Array.from({ length: 16 }, (_, index) =>
         ({ degrees: (index + (pass === 2 ? .5 : 0)) * 22.5, reach })));
     const options = [...routes.entries()];
@@ -1656,7 +1665,7 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
       if (!playableTarget(args.course, target)) continue;
       const intent = recoveryCandidate({ ...args, snapshot, profile, lie: lie as ShotLie,
         spec: { route: "safe", shape: "around", target, technique: "normal", flightProfile: "low",
-          ...(lie === "tee" ? {} : { club: "Chip", style: "chip" as const }), key: `escape-${index}` }, sampleCount: 1 });
+          ...(lie === "tee" ? {} : { club: "Chip", style: "chip" as const }), directionOnly: grazing, key: `escape-${index}` }, sampleCount: 1 });
       if (intent?.previewSeed == null) continue;
       const samples: LiveShotOutcome[] = [];
       // Moving rough impacts can leave narrow exits between crowns and
@@ -1683,6 +1692,7 @@ function pinnedEscape(ordinary: ShotIntent, args: FollowUpArgs, teePreview?: Liv
         if (sample < 3) samples.push(outcome);
       }
       if (blocked) continue;
+      if (grazing) return intent.hazardRisk <= ordinary.hazardRisk ? intent : null;
       // On tee grass a minimum-power wedge can clip the next tree.
       // Keep the original safe candidate if every wider check is risky.
       let missed = 0;
