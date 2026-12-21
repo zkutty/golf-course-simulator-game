@@ -137,13 +137,12 @@ export function buildStrategicGolferRound(args: {
   });
   // A single planning call can evaluate hundreds of recovery candidates.
   if (snapshot.rulesSnapshot && !cachedRules) {
-    const preparedRules = prepareRoundRules(snapshot.rulesSnapshot);
     if (args.rulesSnapshot) {
       // Prepare saved rules in a private planning copy for this build.
-      snapshot = { ...snapshot, rulesSnapshot: preparedRules };
+      snapshot = { ...snapshot, rulesSnapshot: prepareRoundRules(snapshot.rulesSnapshot) };
     } else {
-      snapshot.rulesSnapshot = preparedRules;
-      ruleCache.set(course, preparedRules);
+      // liveCourseSnapshot prepared this derived map at creation.
+      ruleCache.set(course, snapshot.rulesSnapshot);
     }
   }
   // This builder owns its snapshot. External previews keep a fresh surface

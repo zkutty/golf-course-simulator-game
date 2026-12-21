@@ -9,7 +9,7 @@ import type { Course, Point, TeeSet, PinRotation, Terrain } from "../models/type
 import type { PlayerRoundCourseSnapshot } from "../models/playerProTypes";
 import type { ControlledRoundSnapshotV2 } from "../rules/roundSnapshot";
 import { createControlledRoundSnapshotV2, decodeControlledRoundSnapshotV2 } from "../rules/roundSnapshot";
-import { classifyPenaltyAreaComponents } from "../rules/penaltyAreas";
+import { classifyPenaltyAreaComponents, prepareRoundRules } from "../rules/penaltyAreas";
 import { resolveCourseSetup, getParSetting } from "../models/courseSetup";
 import { isOwnedTile } from "../estate/estate";
 import { resolvePlayableShot, type PlayerShotSelection } from "../playerPro/playerPro";
@@ -69,14 +69,7 @@ function deriveRulesSnapshot(course: Course, holes: PlayerRoundCourseSnapshot["h
   if (!frozen.ok) return undefined;
   // Only lock the private map built for this round. Caller-supplied maps
   // and restored saves keep their normal validation and ownership.
-  const rules = frozen.value;
-  for (const hole of rules.holeClassifications) {
-    Object.freeze(hole.red);
-    Object.freeze(hole.yellow);
-    Object.freeze(hole);
-  }
-  Object.freeze(rules.holeClassifications);
-  return Object.freeze(rules);
+  return prepareRoundRules(frozen.value);
 }
 
 export function liveCourseSnapshot(args: {
