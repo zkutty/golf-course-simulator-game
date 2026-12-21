@@ -1586,13 +1586,15 @@ export default function App() {
   const liveWatchId = watchLandscape && effectiveAnimations && live.speed !== "paused" ? live.selectedId : null;
   const liveWatchingShot = live.watchingShot;
   const handleGraphicsFrame = useCallback((frameMs: number) => {
-    if (fixtureGraphicsQuality || appProfile.graphics.quality !== "auto") return;
+    // Hard pause freezes the displayed frame. Overlay timings do not
+    // represent gameplay and must not request a different atlas mid-pause.
+    if (flow.paused || fixtureGraphicsQuality || appProfile.graphics.quality !== "auto") return;
     const golfer = liveWatchId != null && readWatchPopulation().golfers.find(row => row.id === liveWatchId);
     const activeVisit = Boolean(golfer && (liveWatchingShot || golfer.segKind === "flight"
       || golfer.segKind === "walk" && !golfer.heldForGroup && !golfer.bridgeWaiting));
     const decision = adaptiveGraphicsRef.current.pushFrame(frameMs, !openingWatchMoving && !activeVisit);
     if (decision.changed) setAutoGraphicsQuality(decision.quality);
-  }, [appProfile.graphics.quality, fixtureGraphicsQuality, liveWatchId, liveWatchingShot, openingWatchMoving, readWatchPopulation]);
+  }, [appProfile.graphics.quality, fixtureGraphicsQuality, flow.paused, liveWatchId, liveWatchingShot, openingWatchMoving, readWatchPopulation]);
 
   useEffect(() => {
     let sequence = changeSequenceRef.current;
