@@ -23,6 +23,7 @@ export function TutorialOverlay(props: {
   progress: TutorialProgress;
   canAdvance: boolean;
   onAdvance: () => void;
+  onReinvitePreview?: () => void;
   designActions?: ReactNode;
   onClassicWatch?: () => void;
   onClassicKeep?: () => void;
@@ -355,6 +356,7 @@ export function TutorialOverlay(props: {
           expression={props.step.expression}
           details={<>
             {openingDetails}
+            {props.onReinvitePreview && <p role="status">{t("opening.reinvite.notice")}</p>}
             {props.progress.opening && props.step.id === "improve-hole" && props.openingPaintRecovery && (
               <div role="status" data-testid="opening-paint-recovery" style={{ padding: 8, borderRadius: 8, background: "#fff1ed", color: "#8c2f1f", fontWeight: 700 }}>
                 {props.openingPaintRecovery}
@@ -389,8 +391,8 @@ export function TutorialOverlay(props: {
                   {t("opening.keepDesign")}
                 </button>
               )}
-              <button data-testid="tutorial-primary-action" onClick={props.onClassicWatch ?? props.onAdvance} disabled={!props.canAdvance} style={{ ...presenterButtonStyle, opacity: props.canAdvance ? 1 : .45 }}>
-                {inviting ? t("opening.classic.watch") : props.canAdvance ? t(props.step.actionLabelKey ?? "tutorial.continue") : t("tutorial.completeTask")}
+              <button data-testid="tutorial-primary-action" onClick={props.onReinvitePreview ?? props.onClassicWatch ?? props.onAdvance} disabled={!props.canAdvance} style={{ ...presenterButtonStyle, opacity: props.canAdvance ? 1 : .45 }}>
+                {props.onReinvitePreview ? t("opening.reinvite.action") : inviting ? t("opening.classic.watch") : props.canAdvance ? t(props.step.actionLabelKey ?? "tutorial.continue") : t("tutorial.completeTask")}
               </button>
             </>
           }

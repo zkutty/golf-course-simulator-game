@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_COURSE, DEFAULT_WORLD } from "../models/defaults";
-import { createInvitedPreviewEvidence } from "./invitedPreview";
+import { canonicalInvitedPreviewEvidenceId, createInvitedPreviewEvidence } from "./invitedPreview";
 import { compareOpening, diagnoseOpening, freezeOpeningContext, hasOpeningEdit, newOpeningDemo, normalizeOpeningDemo, openingPenaltyTotal, openingPlaybackFrame, openingRiskLeave, openingShots, openingTargetCells, openingTargetTiles, retestOpening } from "./openingDemo";
 import { validHoleCount } from "./invitedPreview";
-import { advanceTutorialProgress, claimTutorialPreviewReward, createTutorialProgress, normalizeTutorialProgress, restartTutorialProgress, tutorialCanAdvance, tutorialStep } from "./tutorial";
+import { advanceTutorialProgress, claimTutorialPreviewReward, createTutorialProgress, normalizeTutorialProgress, reinviteTutorialPreview, restartTutorialProgress, tutorialCanAdvance, tutorialStep } from "./tutorial";
 import { CURRENT_SAVE_SCHEMA_VERSION, normalizeLoadedSave } from "../../utils/save";
 
 // Preserve this released state-machine fixture's exact seeded leave. Current
@@ -28,6 +28,48 @@ function fixture() {
 }
 
 describe("ZK-1106 optional private operator opening", () => {
+  it("reinvites an unpaid stale preview without paying it or changing the course", () => {
+    const context = fixture();
+    const fresh = { ...createTutorialProgress(context.course, context.world), opening: newOpeningDemo() };
+    const original = advanceTutorialProgress({ ...fresh, stage: "invite-group" }, context);
+    const earnedEvidence = original.receipts.preview.evidence!;
+    const review = { ...original, stage: "review-reaction" as const };
+    expect(reinviteTutorialPreview(review, context)).toBe(review);
+
+    const previousEvidence = structuredClone(earnedEvidence);
+    previousEvidence.group[0].shots[0].rest.x += 0.01;
+    const { id: _originalId, ...previousReceipt } = previousEvidence;
+    previousEvidence.id = canonicalInvitedPreviewEvidenceId(previousReceipt);
+    const before = {
+      ...review,
+      opening: { ...review.opening!, cursor: openingShots(previousEvidence).length },
+      receipts: { ...review.receipts, preview: { ...review.receipts.preview, evidence: previousEvidence } },
+    };
+    const stateBefore = structuredClone(context);
+    expect(claimTutorialPreviewReward(before, context.course, context.world)).toEqual({ progress: before, world: context.world, applied: false });
+    const replacement = reinviteTutorialPreview(before, context);
+    expect(replacement.stage).toBe("observe-play");
+    expect(replacement.opening).toMatchObject({ cursor: 0, context: { previewId: earnedEvidence.id }, candidate: null });
+    expect(replacement.receipts.preview).toEqual({ status: "observed", evidence: earnedEvidence, rewardReceipt: null });
+    expect(before.receipts.preview.evidence).toBe(previousEvidence);
+    expect(context).toEqual(stateBefore);
+    expect(tutorialCanAdvance(replacement, context)).toBe(false);
+    expect(claimTutorialPreviewReward(replacement, context.course, context.world).applied).toBe(false);
+
+    const complete = advanceTutorialProgress({ ...replacement, opening: { ...replacement.opening!, cursor: openingShots(earnedEvidence).length } }, context);
+    const reward = claimTutorialPreviewReward(complete, context.course, context.world);
+    expect(reward.applied).toBe(true);
+    expect(reward.world.cash).toBe(context.world.cash + 750);
+    expect(reward.world.onboardingRewards?.receipts).toHaveLength(1);
+    expect(reinviteTutorialPreview(before, { ...context, world: reward.world })).toBe(before);
+    expect(claimTutorialPreviewReward(complete, context.course, reward.world).world).toBe(reward.world);
+
+    const changed = structuredClone(context);
+    changed.course.tiles[0] = "sand";
+    expect(reinviteTutorialPreview(before, changed)).toBe(before);
+    expect(reinviteTutorialPreview(before, { ...context, world: { ...context.world, runSeed: context.world.runSeed + 1 } })).toBe(before);
+  });
+
   it("plays the whole state-machine spine without reawarding or changing private simulation state", () => {
     const context = fixture();
     const unchanged = JSON.stringify(context);

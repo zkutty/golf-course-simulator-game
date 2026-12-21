@@ -203,6 +203,7 @@ import {
   loadTutorialProgress,
   reconcileTutorialSession,
   reconcileTutorialRewardTransaction,
+  reinviteTutorialPreview,
   restartTutorialProgress,
   resumeTutorialProgress,
   saveTutorialProgress,
@@ -943,6 +944,7 @@ export default function App() {
   const scenarioRecordedRef = useRef(false);
   const [golfopediaEntry, setGolfopediaEntry] = useState<string | null | undefined>(undefined);
   const [tutorialProgress, setTutorialProgress] = useState<TutorialProgress | null>(() => loadTutorialProgress());
+  const [tutorialPreviewRecovery, setTutorialPreviewRecovery] = useState<{ previous: TutorialProgress; next: TutorialProgress } | null>(null);
   const activeTutorial = tutorialProgress?.active === true ? tutorialProgress : null;
   const [openingPlaybackUi, setOpeningPlaybackUi] = useState<{ phase: number; running: boolean; speed: 0.5 | 1 | 2; following: boolean }>({ phase: 0, running: false, speed: 1, following: false });
   const openingAutoplayRef = useRef(false);
@@ -6540,7 +6542,7 @@ export default function App() {
     </DeferredSurface>
   ) : null;
 
-  function advanceTutorial(action: "advance" | "watch" | "keep" | "direct" | "invite" = "advance") {
+  function advanceTutorial(action: "advance" | "watch" | "keep" | "direct" | "invite" | "reinvite" = "advance") {
     if (!activeTutorial) return;
     const context = { course, world, last, onCourse: live.status.onCourse, holeIndex: activeHoleIndex };
     if (action === "advance" && !tutorialCanAdvance(activeTutorial, context)) return;
@@ -6553,10 +6555,23 @@ export default function App() {
       next = watchClassicInvitation(activeTutorial, context);
     } else if (action === "keep") {
       next = keepClassicDesign(activeTutorial, world);
+    } else if (action === "reinvite") {
+      if (tutorialPreviewRecovery?.previous !== activeTutorial) return;
+      next = tutorialPreviewRecovery.next;
+      const evidence = next.receipts.preview.evidence;
+      if (!evidence || evidence.runSeed !== (world.runSeed >>> 0)
+        || currentOpeningFingerprint(course, evidence) !== evidence.holeFingerprint) return;
+      openingAutoplayRef.current = false;
+      setOpeningPlaybackUi({ phase: 0, running: false, speed: 1, following: false });
+      setTutorialPreviewRecovery(null);
     } else if (activeTutorial.stage === "review-reaction") {
       const transaction = claimTutorialPreviewReward(activeTutorial, course, world);
       next = transaction.progress;
       if (transaction.world !== world) setWorld(() => transaction.world);
+      if (next === activeTutorial) {
+        const replacement = reinviteTutorialPreview(activeTutorial, context);
+        if (replacement !== activeTutorial) setTutorialPreviewRecovery({ previous: activeTutorial, next: replacement });
+      }
     } else {
       next = advanceTutorialProgress(activeTutorial, context);
     }
@@ -6904,6 +6919,7 @@ export default function App() {
               {admission?.canOpen && <button onClick={() => advanceTutorial("invite")}>{t("tutorial.preview.invite.action")}</button>}
             </> : undefined}
           onAdvance={() => advanceTutorial()}
+          onReinvitePreview={tutorialPreviewRecovery?.previous === activeTutorial ? () => advanceTutorial("reinvite") : undefined}
           onClassicWatch={canWatchClassicInvitation(activeTutorial, openingFingerprint) ? () => advanceTutorial("watch") : undefined}
           onClassicKeep={activeTutorial.opening?.returnTo === "public-three" && (activeTutorial.stage === "improve-hole"
             || (activeTutorial.stage === "creative-reward" && activeTutorial.opening.targetCells.length > 0))

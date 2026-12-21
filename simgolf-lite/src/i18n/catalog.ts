@@ -288,6 +288,8 @@ export const en = {
   "opening.improve.body": "Outlined rough: choose Terrain/Fairway, Focus, then paint the highlighted outline. Keep tee/green; it costs cash. Retest.",
   "opening.improve.action": "Improve this hole",
   "opening.reward.body": "One-time founder grant: $750 and +1 reputation. Try one fairway edit. Public operation starts with three valid holes.",
+  "opening.reinvite.notice": "Watch this older visit again, or replace it with a new preview to earn the pennant.",
+  "opening.reinvite.action": "Invite a new preview",
   "opening.retest.action": "Retest the same group",
   "opening.retest.eyebrow": "Private preview · second visit",
   "opening.retest.title": "Same golfers, revised course",

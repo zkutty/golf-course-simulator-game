@@ -374,6 +374,24 @@ export function claimTutorialPreviewReward(
   };
 }
 
+/** A superseded preview can still be watched. On request, invite a new group on the same hole. */
+export function reinviteTutorialPreview(progress: TutorialProgress, context: TutorialContext): TutorialProgress {
+  const preview = progress.receipts.preview;
+  const previous = preview.evidence;
+  if (!progress.active || progress.stage !== "review-reaction" || !previous || preview.rewardReceipt
+    || worldHasInvitedPreviewReward(context.world) || previous.runSeed !== (context.world.runSeed >>> 0)
+    || currentOpeningFingerprint(context.course, previous) !== previous.holeFingerprint) return progress;
+  const draft: TutorialProgress = {
+    ...progress,
+    stage: "invite-group",
+    receipts: { ...progress.receipts, preview: emptyReceipts().preview },
+    opening: progress.opening ? { ...newOpeningDemo(), returnTo: progress.opening.returnTo } : undefined,
+  };
+  const invited = advanceTutorialProgress(draft, { ...context, holeIndex: previous.holeIndex });
+  const evidence = invited.receipts.preview.evidence;
+  return evidence && evidence.id !== previous.id ? invited : progress;
+}
+
 /** Repair an interrupted save after either side of the atomic reward commit persisted first. */
 export function reconcileTutorialRewardTransaction(
   progress: TutorialProgress,
