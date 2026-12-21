@@ -1452,7 +1452,7 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
       members.push(g);
       groups.set(g.groupId, members);
     } else {
-      stageGroupTurns([g]);
+      stageGroupTurns([g], state.tournament ? undefined : profile);
     }
   }
   for (const members of groups.values()) stageGroupTurns(members, state.tournament ? undefined : profile);

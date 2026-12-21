@@ -6,12 +6,24 @@ import { LIVE } from "./liveConfig";
 // A normal tap-in walk can be shorter than a single display tick. Schedule
 // the pickup once, before reserving shared turns, only on fresh itineraries.
 // A loaded round continues using its existing segments and cursor.
-function stagePickups(g: Golfer) {
+function stageStrokes(g: Golfer, relaxed: boolean) {
   const segments = g.segments;
   const staged: Segment[] = [];
   for (let i = 0; i < segments.length; i++) {
     const flight = segments[i];
     staged.push(flight);
+    // The slower Relaxed clock already gives the normal address over a
+    // second. Cap only the added full-swing windup before reserving turns.
+    // Keep the launch-to-rest duration, walks and past segments intact.
+    if (relaxed && i > g.segIndex && flight.kind === "flight" && flight.shot === "swing"
+        && flight.motion && flight.motion.identity.club !== "Chip") {
+      const address = segments[i - 1];
+      if (address.kind === "pause" && !address.concession && !address.greenTask
+          && address.holeIndex === flight.holeIndex && address.dur > LIVE.pace.swingPause
+          && Math.abs(address.dur - (address.dur + flight.dur) * LIVE.pace.fullSwingWindupFraction) < 1e-8) {
+        address.dur = LIVE.pace.swingPause;
+      }
+    }
     if (i < g.segIndex || flight.kind !== "flight" || !flight.motion || flight.motion.reliefPosition ||
         flight.motion.events.at(-1)?.kind !== "hole_out") continue;
     const target = flight.motion.physicalRest.point;
@@ -47,9 +59,11 @@ function finishOuts(golfer: Golfer) {
 }
 
 /** Reserve the shared tee, then play ready golf. Only add waits to a fresh
- * itinerary. Each member keeps their walks, shot timings and scored history. */
+ * itinerary. Each member keeps their walks, flights and scored history. */
 export function stageGroupTurns(group: Golfer[], profile?: World["experienceProfile"]) {
-  for (const golfer of group) stagePickups(golfer);
+  for (const golfer of group) {
+    stageStrokes(golfer, profile === "relaxed" && !golfer.tournamentId && !golfer.tournamentEntrantId);
+  }
   if (group.length < 2) return;
   const together = profile === "relaxed" && group.every(g => g.holePar.length === 18 && !g.tournamentId && !g.tournamentEntrantId);
   const players = group.map(golfer => {

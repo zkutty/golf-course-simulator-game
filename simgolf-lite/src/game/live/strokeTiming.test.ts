@@ -8,6 +8,7 @@ import { createTournamentStandardsCourse } from "../testing/referenceCourse";
 import { mulberry32 } from "../../utils/rng";
 import { createGolferCapabilities } from "./capabilities";
 import { consumeClock, FIXED_GAME_STEP_MINUTES } from "./clock";
+import { stageGroupTurns } from "./groupTurns";
 import { advanceGolfer } from "./golfer";
 import { LIVE, type SpeedName } from "./liveConfig";
 import { buildStrategicGolferRound } from "./m47Round";
@@ -46,6 +47,29 @@ function fixture(club = "Driver", end = to) {
 }
 
 describe("full strokes on the live world clock", () => {
+  it("keeps the regular address at Relaxed speed without shortening the flight or walk", () => {
+    const { golfer } = fixture();
+    const original = structuredClone(golfer.segments);
+    expect(original[0].dur).toBeGreaterThan(LIVE.pace.swingPause);
+    stageGroupTurns([golfer], "relaxed");
+    expect(golfer.segments[0].dur).toBe(LIVE.pace.swingPause);
+    expect(golfer.segments.slice(1)).toEqual(original.slice(1));
+    stageGroupTurns([golfer], "relaxed");
+    expect(golfer.segments[0].dur).toBe(LIVE.pace.swingPause);
+  });
+
+  it("preserves Classic, competition, past, custom, chip and putt timing", () => {
+    const players = [fixture(), fixture(), fixture(), fixture(), fixture("Chip"), fixture("Putter")].map(f => f.golfer);
+    players[1].tournamentId = "event";
+    players[2].segIndex = 1;
+    players[3].segments[0].dur = 1.5;
+    for (const [i, golfer] of players.entries()) {
+      const before = structuredClone(golfer.segments);
+      stageGroupTurns([golfer], i ? "relaxed" : "classic");
+      expect(golfer.segments).toEqual(before);
+    }
+  });
+
   it("gives coil, transition and balanced finish visible dwell at real 60 Hz / 1x", () => {
     const { golfer, motion, sample } = fixture();
     let remainder = 0;
