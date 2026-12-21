@@ -139,6 +139,12 @@ export function LiveOverview(props: { course?: Course; world?: World; publicThre
   const [historyOpen, setHistoryOpen] = useState(false);
   const [reportCourseId, setReportCourseId] = useState(props.status.pace.courseId);
   const golfers = [...props.status.golfers];
+  const [page, setPage] = useState(0);
+  const pageSize = 24;
+  const lastPage = Math.max(0, Math.ceil(golfers.length / pageSize) - 1);
+  const currentPage = Math.min(page, lastPage);
+  const first = currentPage * pageSize;
+  const visibleGolfers = golfers.slice(first, first + pageSize);
   const leaderboard = props.status.tournament
     ? props.status.tournament.standings.map((row) => ({ id: row.entrantId, name: row.name, scoreToPar: row.scoreToPar, thru: row.holesCompleted }))
     : [...golfers].sort((a, b) => a.scoreToPar - b.scoreToPar || b.currentHole - a.currentHole).map((row) => ({ id: String(row.id), name: row.name, scoreToPar: row.scoreToPar, thru: Math.max(0, row.currentHole) }));
@@ -204,7 +210,12 @@ export function LiveOverview(props: { course?: Course; world?: World; publicThre
         </div>;
       })}
     </details>}
-    {activeTab === "golfers" && <div style={{ display: "grid", gap: 5 }}>{golfers.length === 0 ? <small>{translateCurrent("live.noGolfers")}</small> : golfers.map((golfer) => <button key={golfer.id} onClick={() => props.onSelectGolfer(golfer.id)} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto auto", gap: 8, textAlign: "left", alignItems: "center", padding: 8, borderRadius: 8, border: "1px solid rgba(255,255,255,.12)", background: "rgba(255,255,255,.06)", color: "inherit" }}><span><b>{golfer.name}</b><br /><small style={{ opacity: .65 }}>{golfer.currentHole >= 0 ? translateCurrent("live.hole", { hole: golfer.currentHole + 1 }) : translateCurrent("live.clubhouse")}{golfer.waitingForGroup && <> · {t("live.queued")}</>}</small></span><span>{score(golfer.scoreToPar)}</span><span className="cc-live-golfer-mood">{t(golfer.mood >= .65 ? "live.mood.good" : golfer.mood < .35 ? "live.mood.poor" : "live.mood.neutral")}</span></button>)}</div>}
+    {activeTab === "golfers" && lastPage > 0 && <div className="cc-live-golfer-pages">
+      <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>{t("live.previousGolfers")}</button>
+      <span aria-live="polite">{t("live.golferRange", { first: first + 1, last: first + visibleGolfers.length, total: golfers.length })}</span>
+      <button type="button" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>{t("live.nextGolfers")}</button>
+    </div>}
+    {activeTab === "golfers" && <div style={{ display: "grid", gap: 5 }}>{golfers.length === 0 ? <small>{translateCurrent("live.noGolfers")}</small> : visibleGolfers.map((golfer) => <button key={golfer.id} onClick={() => props.onSelectGolfer(golfer.id)} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto auto", gap: 8, textAlign: "left", alignItems: "center", padding: 8, borderRadius: 8, border: "1px solid rgba(255,255,255,.12)", background: "rgba(255,255,255,.06)", color: "inherit" }}><span><b>{golfer.name}</b><br /><small style={{ opacity: .65 }}>{golfer.currentHole >= 0 ? translateCurrent("live.hole", { hole: golfer.currentHole + 1 }) : translateCurrent("live.clubhouse")}{golfer.waitingForGroup && <> · {t("live.queued")}</>}</small></span><span>{score(golfer.scoreToPar)}</span><span className="cc-live-golfer-mood">{t(golfer.mood >= .65 ? "live.mood.good" : golfer.mood < .35 ? "live.mood.poor" : "live.mood.neutral")}</span></button>)}</div>}
     {activeTab === "leaderboard" && <ol style={{ margin: 0, paddingLeft: 24 }}>{leaderboard.slice(0, 12).map((row) => <li key={row.id} style={{ padding: "5px 0" }}><span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>{row.name}</b><span>{score(row.scoreToPar)} · {row.thru} {translateCurrent("golfer.thru")}</span></span></li>)}</ol>}
     {activeTab === "staff" && <div data-operation-system="staffing">
       {reviewCart && props.world && props.onHireCartAttendant && <CartStaffing

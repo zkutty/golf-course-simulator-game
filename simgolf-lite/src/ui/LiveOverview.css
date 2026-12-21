@@ -24,6 +24,9 @@
 .cc-live-overview-tabs button[aria-selected="true"] { background: #3d593a !important; border-bottom: .25rem solid #f6f4e8 !important; font-weight: 900; }
 .cc-live-overview-accessible button[aria-pressed="true"] { border-bottom: .25rem solid #f6f4e8 !important; }
 .cc-live-overview-accessible :focus-visible { outline: .1875rem solid #ffd77a !important; outline-offset: .125rem; }
+.cc-live-golfer-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .375rem; margin-bottom: .5rem; font-size: .8125rem; }
+.cc-live-golfer-pages button { min-height: 44px; max-width: 100%; overflow-wrap: anywhere; padding: .375rem .625rem; background: #243429; color: #f6f4e8; border: 1px solid #96ad9d; border-radius: .5rem; }
+.cc-live-golfer-pages button:disabled { opacity: .65; }
 .cc-live-golfer-mood { font-size: .6875rem; }
 @media (max-width: 600px) {
   .cc-live-overview-body [style*="grid-template-columns"] { grid-template-columns: minmax(0,1fr) !important; }

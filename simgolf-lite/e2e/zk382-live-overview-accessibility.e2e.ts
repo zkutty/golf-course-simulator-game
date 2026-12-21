@@ -43,6 +43,14 @@ test("Live overview preserves callbacks, profile restrictions and operation focu
 });
 test("Live overview preserves list caps, standings order, report periods and locale selection", async ({ page }) => {
   await page.goto(`${fixture}?many`); const panel=page.getByTestId("live-overview"); await expect(panel.locator("button:has(b)")).toHaveCount(24);
+  const roster = panel.locator("button b");
+  const firstPage = await roster.allTextContents();
+  await panel.getByRole("button", { name: "Next golfers" }).click();
+  await expect(roster).toHaveCount(6);
+  await expect(panel.getByRole("button", { name: "Next golfers" })).toBeDisabled();
+  expect([...firstPage, ...await roster.allTextContents()].map(name => Number(name.split("_").at(-1)))).toEqual(Array.from({length:30}, (_, i) => i));
+  await panel.getByRole("button", { name: "Previous golfers" }).click();
+  await expect(roster).toHaveText(firstPage);
   await panel.getByRole("tab", {name:"Leaderboard",exact:true}).click(); await expect(panel.locator("li")).toHaveCount(12);
   const names=await panel.locator("li b").allTextContents(); expect(names.map(name=>Number(name.split("_").at(-1)))).toEqual(Array.from({length:12},(_,index)=>index));
   await panel.getByRole("tab", {name:"Pace",exact:true}).click(); await expect(panel.getByTestId("pace-history")).toContainText("19 / 2");
