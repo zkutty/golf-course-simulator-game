@@ -4,7 +4,9 @@ import type { Course } from "../models/types";
 import { createGolferCapabilities } from "./capabilities";
 import type { LiveShotOutcome, ShotIntent } from "./m47Types";
 import { liveCourseSnapshot, resolveLiveShot } from "./livePhysics";
-import { followUpIntent } from "./strategicOptions";
+import * as landing from "../sim/shots/landingPenalty";
+import * as water from "../sim/shots/waterCarry";
+import { followUpIntent, generateRecoveryCandidates } from "./strategicOptions";
 
 const cases = [
   { name: "casual", seed: 3561289931,
@@ -400,4 +402,29 @@ it("allows the next putt from a mown apron without turning the same rough miss i
   expect(rough.chip.aim).toEqual(apron.chip.aim);
   expect(rough.next.club).toBe("Chip");
   expect(apron.next.club).toBe("Putter");
+});
+
+it("prices the carry on a sideways chip but leaves the landing to the actual strike samples", () => {
+  const { narrow } = driveBehindTrees({ x: 92.225071, y: 41.826247 });
+  const grid = vi.spyOn(landing, "computeExpectedLandingPenalty");
+  const carry = vi.spyOn(water, "evalShotWithWaterCarry");
+  const physical = vi.spyOn(physics, "resolveLivePlanningShot");
+  try {
+    const routes = generateRecoveryCandidates({ ...narrow, sampleCount: 3 });
+    const lanes = routes.filter(route => route.id.includes("-lane-"));
+    expect(lanes.length).toBeGreaterThan(1);
+    expect(grid.mock.calls.length).toBeGreaterThan(0);
+    for (const lane of lanes) {
+      expect(carry.mock.calls.some(([shot]) => shot.to.x === lane.target.x && shot.to.y === lane.target.y)).toBe(true);
+      expect(grid.mock.calls.some(([shot]) => shot.target.x === lane.target.x && shot.target.y === lane.target.y)).toBe(false);
+      const strikes = physical.mock.calls.filter(([shot]) => shot.intent.id === lane.id);
+      expect(strikes).toHaveLength(3);
+      expect(lane.previewSeed).toBe(strikes[0][0].seed);
+      expect(lane.hazardRisk).toBeGreaterThan(0);
+    }
+  } finally {
+    physical.mockRestore();
+    carry.mockRestore();
+    grid.mockRestore();
+  }
 });
