@@ -4,6 +4,7 @@ import { GolferNeedsDisplay, GolferMemories } from "./GolferLife";
 import type { SelectedGolferDetail } from "../hooks/useLiveSimulation";
 import type { RegularGolfer } from "../game/livingClub/types";
 import type { Hole } from "../game/models/types";
+import { formatStaffShiftMinute } from "./liveOverviewPresentation";
 import { formatCurrency } from "../i18n/format";
 import { ARCHETYPES } from "../game/live/archetypes";
 import type { GolferArchetypeName } from "../game/live/types";
@@ -49,6 +50,9 @@ export function GolferInspector(props: {
   firstGroup?: boolean;
   walkingPace?: boolean;
   onToggleFollow?: () => void;
+  onFollowQueue?: (link: NonNullable<SelectedGolferDetail["queueLink"]>) => void;
+  onReviewObstacle?: () => void;
+  review?: { hole: number; same: boolean };
   setupDifficulty?: number;
   onSkipShot?: () => void;
   onToggleFastShots?: () => void;
@@ -77,9 +81,16 @@ export function GolferInspector(props: {
   const moodValue = Math.round(selected.mood * 100);
   const holeText = selected.currentHole >= 0
     ? translateCurrent("live.hole", { hole: selected.currentHole + 1 }) : translateCurrent("live.clubhouse");
+  const link = props.onFollowQueue && selected.queueLink;
+  const next = link?.kind === "return" ? link.next : undefined;
+  const stopped = props.onReviewObstacle && selected.stoppedShot;
+  const obstacle = stopped && translateCurrent(`playerPro.shot.obstacle.${stopped.obstacle.type}`);
   const played = selected.scoredHoles;
   const conversation = selected.exchange && vendorExchange(selected.exchange.vendorId, selected.exchange.name,
     selected.name, selected.id + played, selected.exchange.phase, t, selected.refreshment);
+  const { snackPurchase, snack, sharedShot } = selected;
+  const refreshment = snackPurchase && selected.refreshment?.result !== "served" ? undefined : selected.refreshment;
+  const lastDrink = selected.lastDrink?.id === refreshment?.id ? undefined : selected.lastDrink;
   const capabilities = selected.capabilities;
   const evidence = selected.currentShotEvidence ?? { phase: "unavailable" as const, reason: "missing" as const };
   const emotes = recentEmotes(selected.id);
@@ -113,6 +124,35 @@ export function GolferInspector(props: {
           </svg>
         </button>
       </header>
+
+      {(selected.waitingForGroup || link) && <div className="cc-golfer-section" data-testid="golfer-waiting">
+        <span role="status">{link?.kind === "return"
+          ? translateCurrent(link.waiting ? "live.guestWaiting" : "live.guestClear", { name: link.name })
+          : link && link.groups > 1 ? translateCurrent("live.queueSeveral", { count: link.groups })
+            : translateCurrent("live.waitingForGroup")}</span>
+        {link && <div className="cc-queue-links" data-tooltip-skip>
+          <button type="button" className="cc-golfer-follow" data-testid="follow-queue"
+            onClick={() => props.onFollowQueue?.(link)}>
+            {link.kind === "ahead" ? translateCurrent("live.watchAhead", { name: link.name, hole: link.hole })
+              : translateCurrent("live.backToGuest", { name: link.name })}
+          </button>
+          {next && <button type="button" className="cc-golfer-follow" data-testid="next-queue"
+            onClick={() => props.onFollowQueue?.(next)}>
+            {translateCurrent("live.watchAhead", { name: next.name, hole: next.hole })}
+          </button>}
+        </div>}
+      </div>}
+
+      {stopped && obstacle && <div className="cc-golfer-section" data-testid="stopped-shot">
+        <span role="status">{translateCurrent("live.stoppedShot", { name: stopped.name, hole: stopped.hole, obstacle })}</span>
+        <div className="cc-queue-links" data-tooltip-skip>
+          <button type="button" className="cc-golfer-follow" onClick={props.onReviewObstacle}>
+            {props.review?.same ? translateCurrent("live.cancelReview")
+              : props.review ? translateCurrent("live.replaceReview", { hole: props.review.hole })
+              : translateCurrent("live.reviewObstacle", { obstacle })}
+          </button>
+        </div>
+      </div>}
 
       {props.onToggleFollow && <button type="button" className="cc-golfer-follow cc-golfer-section"
         aria-pressed={props.following} aria-label={translateCurrent(props.following ? "live.stopFollowing" : "live.followGolfer")}
@@ -159,11 +199,16 @@ export function GolferInspector(props: {
           : selected.trip && (selected.trip.phase !== "service" || !selected.remark)
           ? serviceTripLabel(selected.trip, t) : selected.remark && t(`live.remark.${selected.remark}`, { guest: selected.name })} />
 
-      {(selected.refreshment || selected.lastDrink || selected.sharedShot || selected.snack) && <section className="cc-golfer-section" data-testid="golfer-encounters">
-        {selected.snack && <div>{snackNote(selected.snack)}</div>}
-        {selected.lastDrink && selected.lastDrink.id !== selected.refreshment?.id && <div>{refreshmentNote(selected.lastDrink)}</div>}
-        {selected.refreshment && <div>{refreshmentNote(selected.refreshment)}</div>}
-        {selected.sharedShot && <div>{sharedShotNote(selected.sharedShot)}</div>}
+      {(snackPurchase || snack || refreshment || lastDrink || sharedShot) && <section className="cc-golfer-section" data-testid="golfer-encounters">
+        {snackPurchase
+          ? <div>{translateCurrent("live.receipt.snack", {
+            time: formatStaffShiftMinute(snackPurchase.atMinute),
+            amount: formatCurrency(snackPurchase.amount, locale, { minimumFractionDigits: 0, maximumFractionDigits: 2 }),
+          })}</div>
+          : snack && <div>{snackNote(snack)}</div>}
+        {lastDrink && <div>{refreshmentNote(lastDrink)}</div>}
+        {refreshment && <div>{refreshmentNote(refreshment)}</div>}
+        {sharedShot && <div>{sharedShotNote(sharedShot)}</div>}
       </section>}
 
       {selected.mobilityMode && <div data-testid="golfer-mobility-inspector" className="cc-golfer-section cc-golfer-mobility">

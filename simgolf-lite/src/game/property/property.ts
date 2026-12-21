@@ -624,6 +624,24 @@ function operatingHoursFactor(asset: PropertyAsset): number {
   return clamp(((asset.closeHour ?? 20) - (asset.openHour ?? 7)) / 13, 0.25, 1.25);
 }
 
+export function parkingOverflowCost(arrivals: number, accessCapacity: number) {
+  return Math.max(0, arrivals - accessCapacity) * 18;
+}
+
+function assetUpkeep(asset: PropertyAsset): number {
+  if (!asset.enabled) return 0;
+  const moduleUpkeep = asset.modules?.filter((module) => module.enabled).reduce((sum, module) => sum + FACILITY_MODULE_SPECS[module.kind].dailyUpkeep * module.tier, 0) ?? 0;
+  return (PROPERTY_ASSET_SPECS[asset.kind].dailyUpkeep * (0.8 + asset.tier * 0.28) + moduleUpkeep) * upkeepCostFactor(asset.upkeepPolicy);
+}
+
+/** Known daily charges only. Visitor sales, liability and development settle at close. */
+export function propertyDailyUpkeep(property: PropertyCourseState, enterprise: PropertyEnterpriseState) {
+  const upkeep = property.assets.reduce((sum, asset) => sum + assetUpkeep(asset), 0);
+  const serviceHeadcount = enterprise.resort.frontDesk + enterprise.resort.housekeeping + enterprise.resort.maintenance + enterprise.resort.concierge + enterprise.resort.shuttleDrivers + enterprise.resort.foodService + enterprise.resort.lockerAttendants;
+  const wages = enterprise.professionals.reduce((sum, pro) => sum + pro.weeklyWage / 7, 0) + serviceHeadcount * 590 / 7;
+  return Math.round(upkeep + wages);
+}
+
 function upkeepCostFactor(policy: FacilityUpkeepPolicy | undefined): number {
   return policy === "lean" ? 0.65 : policy === "premium" ? 1.55 : 1;
 }
@@ -2351,7 +2369,7 @@ export function settlePropertyDay(course: Course, world: World, day: number, cor
   const totalArrivals = coreGolfers + propertyVisitors;
   if (totalArrivals > accessCapacity) {
     const overflow = totalArrivals - accessCapacity;
-    const cost = overflow * 18;
+    const cost = parkingOverflowCost(totalArrivals, accessCapacity);
     const incident: PropertyIncident = { id: `incident-${sequence++}`, week: world.week, day, assetId: assetOf(course, "parking")?.id ?? "informal-parking", kind: "parking_overflow", severity: clamp(Math.ceil(overflow / 12), 1, 5), cost, description: `${overflow} arrivals could not find formal parking.` };
     incidents.push(incident);
     add(assetOf(course, "parking"), "access", incident.description, 0, 0, cost);
@@ -2384,25 +2402,19 @@ export function settlePropertyDay(course: Course, world: World, day: number, cor
     };
   }
 
-  let upkeep = 0;
   const nextAssets = property.assets.map((asset) => {
     const phaseUpdate = phaseAssetUpdates.get(asset.id);
     const constructionDaysRemaining = phaseUpdate?.constructionDaysRemaining ?? Math.max(0, (asset.constructionDaysRemaining ?? 0) - 1);
     const stats = facilityStats.get(asset.id) ?? { demand: 0, served: 0, denied: 0, revenue: 0 };
     if (!asset.enabled) return { ...asset, ...phaseUpdate, constructionDaysRemaining, lastDay: stats };
     const policy = asset.upkeepPolicy ?? "standard";
-    const moduleUpkeep = asset.modules?.filter((module) => module.enabled).reduce((sum, module) => sum + FACILITY_MODULE_SPECS[module.kind].dailyUpkeep * module.tier, 0) ?? 0;
-    const daily = (PROPERTY_ASSET_SPECS[asset.kind].dailyUpkeep * (0.8 + asset.tier * 0.28) + moduleUpkeep) * upkeepCostFactor(policy);
-    upkeep += daily;
     const baseWear = asset.category === "access" ? 0.0028 : asset.category === "resort" ? 0.0022 : 0.0016;
     const wearFactor = policy === "lean" ? 1.65 : policy === "premium" ? 0.55 : 1;
     const recovery = policy === "premium" ? 0.004 : policy === "standard" ? 0.001 : 0;
     const condition = clamp(asset.condition - baseWear * wearFactor * (1 + stats.served / Math.max(1, asset.capacity * 8)) + recovery, 0.25, 1);
     return { ...asset, ...phaseUpdate, condition, constructionDaysRemaining, lastDay: stats };
   });
-  const serviceHeadcount = enterprise.resort.frontDesk + enterprise.resort.housekeeping + enterprise.resort.maintenance + enterprise.resort.concierge + enterprise.resort.shuttleDrivers + enterprise.resort.foodService + enterprise.resort.lockerAttendants;
-  const wages = enterprise.professionals.reduce((sum, pro) => sum + pro.weeklyWage / 7, 0) + serviceHeadcount * 590 / 7;
-  add(undefined, "upkeep", "Property upkeep, utilities, and club-professional wages", 0, 0, upkeep + wages);
+  add(undefined, "upkeep", "Property upkeep, utilities, and club-professional wages", 0, 0, propertyDailyUpkeep(property, enterprise));
   if (enterprise.residents.length > 0) add(undefined, "liability", "Course liability insurance premium", 0, 0, enterprise.insurance.dailyPremium * enterprise.insurance.riskMultiplier);
 
   const visitPool = Math.min(enterprise.customers.length, Math.max(0, practiceVisitors + Math.floor(overnightGuests / 2)));

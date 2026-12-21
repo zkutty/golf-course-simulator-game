@@ -62,7 +62,9 @@ export function starterSheetPolicy(course: Course, world: World) {
   const policy = resolveSystemControlPolicy(world);
   const operations = courseOperations(course, layout.id);
   const defaults = PACE_PRESETS[operations.preset];
-  const eligible = policy.profile === "relaxed" && !layout.legacyPartial && built >= 3 && built < 9;
+  const fullRoute = (built === 9 || built === 18) && layout.publishedHoleIds.length === built;
+  const eligible = policy.profile === "relaxed" && !layout.legacyPartial
+    && built >= 3 && (built < 9 || fullRoute);
   const automated = policy.systems.some(system => system.id === "pace" && system.mode === "automated");
   const presetSheet = operations.preset !== "brisk"
     && operations.teeIntervalMinutes === defaults.teeIntervalMinutes
@@ -81,18 +83,22 @@ export function starterSheetPolicy(course: Course, world: World) {
   // the observed starter-route floor and extend it for slower bottlenecks.
   const clearance = Math.min(45, Math.max(33, ...clearances));
   const measured = clearances.length ? Math.max(0, ...clearances) : undefined;
-  return { adaptive, eligible, automated, clearance, measured, previous, built, operations };
+  // Allow 21 game minutes per hole for the final party on a full route.
+  // Using queued durations here would compress the next day's sheet again.
+  // See the 18-hole daylight trials in docs/RELAXED_ECONOMY.md.
+  const finishReserve = fullRoute ? built * 21 : 0;
+  return { adaptive, eligible, automated, clearance, measured, previous, built, operations, finishReserve };
 }
 
 /**
- * Respace only the admitted guests. Group draws, order, fees and the first
- * opening start stay intact. A three-hole starter route clears one group
+ * Respace only admitted guests. Keep parties intact, at the same fees and
+ * with the same first start. A three-hole starter route clears one group
  * roughly every half hour, much slower than the ten-minute booking minimum.
  * Keep all actual blocking and walk/shot timing in the live simulation.
  */
-export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: World): Arrival[] {
+export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: World, seatSingles = false): Arrival[] {
   if (world.experienceProfile !== "relaxed" || arrivals.length < 2) return arrivals;
-  const { adaptive, clearance, operations: ops } = starterSheetPolicy(course, world);
+  const { adaptive, clearance, operations: ops, finishReserve, built } = starterSheetPolicy(course, world);
   if (!adaptive) return arrivals;
   const groups = new Map<string, Arrival[]>();
   for (const guest of arrivals) {
@@ -102,11 +108,46 @@ export function spaceStarterSheet(arrivals: Arrival[], course: Course, world: Wo
     groups.set(guest.groupId, group);
   }
   if (groups.size < 2) return arrivals;
-  const bookings = [...groups.values()];
+  const slots = [...groups.values()];
   // Reserve one minute for the fixed-step clock crossing the inclusive cutoff.
-  const last = Math.min(ops.lastTeeMinute, LIVE.day.lastArrivalMinute) - 1;
+  const last = Math.min(ops.lastTeeMinute, LIVE.day.lastArrivalMinute, LIVE.day.closeMinute - finishReserve) - 1;
+  // When a full 18 cannot clear one party per slot before the last start,
+  // let adjacent parties share a tee time. Only the unassigned public draw
+  // reaches this path. Reuse the original slots, including starter breaks.
+  let bookings = slots;
+  if (built === 18 && slots[0][0].atMinute + (slots.length - 1) * clearance > last
+      && !arrivals.some(guest => guest.personId || guest.invitedPartner)) {
+    bookings = [];
+    for (const party of slots) {
+      const previous = bookings.at(-1);
+      if (!previous || previous.length + party.length > ops.maxGroupSize) bookings.push([]);
+      bookings[bookings.length - 1].push(...party);
+    }
+    // A lone player can repeatedly catch a foursome ahead.
+    // Offer a vacant seat within two starts, before publishing any times.
+    // Larger parties never move past one another or give up a member.
+    if (seatSingles && !arrivals.some(guest => guest.name || guest.publicDrawIndex != null)) {
+      for (const [i, party] of bookings.entries()) {
+        if (party.length !== 1) continue;
+        const host = [i - 1, i + 1, i - 2, i + 2].map(j => bookings[j])
+          .find(group => group && group.length >= 2 && group.length < ops.maxGroupSize);
+        if (host) {
+          host.push(party[0]);
+          bookings[i] = [];
+        }
+      }
+    }
+    const draw = new Map(arrivals.map((guest, i) => [guest, i]));
+    let seat = 0;
+    bookings = bookings.filter(group => group.length).map((group, i) => group.map(guest => {
+      const original = draw.get(guest)!;
+      const position = seat++;
+      return { ...guest, atMinute: slots[i][0].atMinute, groupId: slots[i][0].groupId,
+        ...(original !== position && { publicDrawIndex: original }) };
+    }));
+  }
   const slack = last - bookings[bookings.length - 1][0].atMinute;
-  if (slack <= 0) return arrivals;
+  if (slack <= 0 || bookings.length === 1) return bookings === slots ? arrivals : bookings.flat();
   // Staged larger parties need more time, but all groups share walking and
   // setup overhead. Compress only the extra spacing when daylight runs out.
   const extras = bookings.slice(0, -1).map(group =>
@@ -129,7 +170,10 @@ export function planEstateDay(
   dayIndex = 0,
 ): Arrival[] {
   const arrivals = views.flatMap(({ layout, course: view }, index) =>
-    spaceStarterSheet(planDay(view, world, seed + index * 104729, dayIndex).slice(0, layout.roundLength * 4), view, world).map((arrival) => ({ ...arrival, courseId: layout.id }))
+    // A single route owns the whole guest sequence. Interleaved estates
+    // keep their established order across courses.
+    spaceStarterSheet(planDay(view, world, seed + index * 104729, dayIndex).slice(0, layout.roundLength * 4),
+      view, world, views.length === 1).map((arrival) => ({ ...arrival, courseId: layout.id }))
   );
   // Persistent regulars reuse their stable person identity and appearance when
   // they revisit. They replace a bounded share of the ordinary tee sheet, so

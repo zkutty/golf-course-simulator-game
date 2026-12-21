@@ -1,4 +1,4 @@
-import type { Course } from "../models/types";
+import type { Course, World } from "../models/types";
 import { attachOriginalWalkPlan, type OriginalWalkPlan } from "../m51/timedItinerary";
 import { importWalkingCache, type WalkingCacheEntry } from "../paths/pathMovementAdapter";
 import { reconcileGolfers, type EditedRound, type EditPlayer, type EditState } from "./simulation";
@@ -50,7 +50,8 @@ export class EditPlanner {
     this.pending?.fallback();
   }
 
-  start(live: LiveState, before: Course, course: Course, affected: ReadonlySet<number>, publish: () => void): boolean {
+  start(live: LiveState, before: Course, course: Course, affected: ReadonlySet<number>, publish: () => void,
+    profile?: World["experienceProfile"]): boolean {
     if (this.pending || typeof Worker === "undefined" || live.dayOver || live.tournament || course.holes.length < 9) return false;
     const players = live.golfers.filter(g => !g.finished && affected.has(g.id)).map(g => {
       const { id, courseId, holeIds, scoredHoles, pos, personality, capabilities, wallet, teeSet, pinRotation,
@@ -71,7 +72,7 @@ export class EditPlanner {
       if (this.pending !== pending) return;
       this.cancel();
       if (live.reconcileEpoch !== reconcileEpoch || live.dayOver) return;
-      reconcileGolfers(live, course, "geometry", affected, routes ? plans : undefined);
+      reconcileGolfers(live, course, "geometry", affected, routes ? plans : undefined, profile);
       if (routes) importWalkingCache(course, live.walkCache, routes);
       publish();
     };

@@ -17,10 +17,10 @@ const player: SelectedGolferDetail = {
   }],
 };
 
-function render(selected: SelectedGolferDetail) {
+function render(selected: SelectedGolferDetail, review?: { hole: number; same: boolean }) {
   return renderToStaticMarkup(
     <I18nContext.Provider value={{ locale: "en", setLocale() {}, t: (key, params) => translate("en", key, params) }}>
-      <GolferInspector selected={selected} following onClose={() => {}} />
+      <GolferInspector selected={selected} review={review} onReviewObstacle={() => {}} following onFollowQueue={() => {}} onClose={() => {}} />
     </I18nContext.Provider>,
   );
 }
@@ -104,4 +104,50 @@ describe("public golfer identity", () => {
       expect(inspect(id, regular)).not.toMatch(/golfer-club-status|golfer-club-history/);
     }
   });
+});
+
+it("shows the queue depth, the return guest and a new handoff only when available", () => {
+  const ahead = { kind: "ahead" as const, id: 11, name: "Drew T.", groups: 2, hole: 15 };
+  const waiting = render({ ...player, waitingForGroup: true, queueLink: ahead });
+  expect(waiting).toContain("Waiting for 2 groups to clear.");
+  expect(waiting).toContain("Watch Drew T. on hole 15");
+  const guest = { kind: "return" as const, id: 7, name: "Riley F.", waiting: true };
+  const visiting = render({ ...player, queueLink: { ...guest, next: ahead } });
+  expect(visiting).toContain("Riley F. is still waiting.");
+  expect(visiting).toContain("Back to Riley F.");
+  expect(visiting).toContain("data-tooltip-skip");
+  expect(visiting).toContain("Watch Drew T. on hole 15");
+  const ready = render({ ...player, queueLink: { ...guest, waiting: false } });
+  expect(ready).toContain("Riley F. is clear to play.");
+  expect(ready).not.toContain("next-queue");
+  expect(render(player)).not.toContain("follow-queue");
+});
+
+it("shows the actual snack purchase instead of an earlier missed drink after leaving the stand", () => {
+  const refreshment = { id: "cart", guestId: 4, guest: "Sid", courseId: "a", holeId: "five",
+    hole: 5, minute: 85, result: "unavailable" as const, item: "refreshment" as const, amount: 0 };
+  expect(render({ ...player, refreshment })).toContain("No attendant was on duty");
+  const snackPurchase = { amount: 9, atMinute: 180.85 };
+  const snack = { amount: 9, minute: 180.85, hole: 5, holeId: "five", courseId: "a" };
+  const lastDrink = { ...refreshment, id: "paid-cart", result: "served" as const, amount: 7 };
+  const receipt = render({ ...player, refreshment, lastDrink, snackPurchase, snack });
+  expect(receipt.match(/9:01 AM · Paid \$9 at the Snack Bar\./g)).toHaveLength(1);
+  expect(receipt).not.toContain("Snack bar · Hole 5 · $9");
+  expect(receipt.match(/refreshment · \$7/g)).toHaveLength(1);
+  expect(render({ ...player, snackPurchase: { amount: 8.75, atMinute: 180.85 } })).toContain("Paid $8.75");
+  expect(receipt).not.toContain("No attendant was on duty");
+});
+
+it("distinguishes a review at close from paying now without displacing the return link", () => {
+  const selected = {
+    ...player, stoppedShot: { name: "Alex J.", hole: 18, obstacle: { x: 115, y: 2, type: "rock" as const } },
+    queueLink: { kind: "return" as const, id: 39, name: "Sam K.", waiting: true },
+  };
+  const offer = render(selected);
+  expect(offer).toContain("Back to Sam K.");
+  expect(offer).toContain("Alex J. hit the rock on hole 18. The ball stayed put.");
+  expect(offer).toContain("Review rock at close");
+  expect(render(selected, { same: true, hole: 18 })).toContain("Review set for close · Cancel");
+  expect(render(selected, { same: false, hole: 8 })).toContain("Replace hole 8 review");
+  expect(render(player)).not.toContain("stopped-shot");
 });

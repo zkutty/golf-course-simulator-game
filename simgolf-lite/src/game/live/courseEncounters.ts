@@ -3,7 +3,7 @@ import { cartPassDue, relieveNeeds, updateNeeds } from "./golferNeeds";
 import { refreshmentDemand } from "./refreshmentDemand";
 import { applyVendorRapport } from "./vendorRapport";
 import type { VendorOffer } from "./refreshmentDetour";
-import type { Course, CourseOperations, Terrain } from "../models/types";
+import type { ConcessionTransaction, Course, CourseOperations, Terrain } from "../models/types";
 import type { Arrival, Golfer, LiveState, Segment } from "./types";
 
 export type ServiceResult = "served" | "satisfied" | "cost" | "unavailable" | "limit";
@@ -25,6 +25,20 @@ export interface Refreshment {
   vendorId?: string;
   tip?: number;
   reaction?: "flourish" | "salute" | "doubleTake" | "chuckle";
+}
+
+/** A planned stop can still fail. Only a settled sale can supersede the
+ * last cart encounter in the guest inspector, including on a restored day. */
+export function latestSnackPurchase(
+  guest: Pick<Golfer, "id" | "name" | "refreshment">,
+  sales: readonly ConcessionTransaction[],
+): Pick<ConcessionTransaction, "amount" | "atMinute"> | undefined {
+  for (let i = sales.length - 1; i >= 0; i--) {
+    const sale = sales[i];
+    if (sale.buildingType !== "snack_bar" || sale.golferId !== guest.id || sale.golferName !== guest.name) continue;
+    if (guest.refreshment && guest.refreshment.minute > sale.atMinute) return;
+    return { amount: sale.amount, atMinute: sale.atMinute };
+  }
 }
 
 export interface SharedShot {

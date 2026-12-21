@@ -1,7 +1,7 @@
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import { GREEN_FEE_MAX } from "../game/models/greenFee";
 import { GreenFeePolicy } from "./GreenFeePolicy";
-import { formatCurrency, formatNumber, formatWeekLabel } from "../i18n/format";
+import { formatCurrency, formatQuote, formatNumber, formatWeekLabel } from "../i18n/format";
 import type { TutorialTarget } from "../game/onboarding/tutorial";
 import type { SculptBrush, SculptRadius } from "../game/models/sculpt";
 import {
@@ -37,6 +37,7 @@ import { computeWeeklyPayment } from "../game/sim/loans";
 import type { LegacyState } from "../utils/legacy";
 import {
   economicPressureForWorld,
+  constructionRate,
   getEconomicPressure,
   getEffectiveBalance,
   getExperienceProfile,
@@ -45,6 +46,7 @@ import paperTex from "../assets/textures/paper.svg";
 import { LogoCourseCraft } from "@/assets/icons";
 import { GameButton } from "@/ui/gameui";
 import { ObjectiveMiniTracker, ObjectivesPanel } from "./ObjectivesPanel";
+import { permitPrice } from "../game/balance/clubPricing";
 import { BUILDING_SPECS, isConcession } from "../game/models/buildings";
 import { Tooltip } from "./help/Tooltip";
 import { REPORT_HELP } from "./help/tooltipContent";
@@ -281,7 +283,7 @@ export function HUD(props: {
   const irrigationDetail = full("irrigation");
   const drainageDetail = full("drainage");
   const BALANCE = getEffectiveBalance(pressure.key);
-  const costMult = pressure.terrainCostMult;
+  const costMult = constructionRate(world);
   const audio = useAudio();
 
   const showEditor = activeTab === "Editor";
@@ -705,7 +707,7 @@ export function HUD(props: {
                   </div>
                   <div style={{ fontSize: 11, color: "#777" }}>
                     <T id="auto.ui.hud.earthworks.cost" />
-                    {formatCurrency(ELEVATION_COST_PER_STEP * themeEarthworkMult(course.theme) * costMult)}{" "}
+                    {formatQuote(ELEVATION_COST_PER_STEP * themeEarthworkMult(course.theme) * costMult)}{" "}
                     <T id="auto.ui.hud.per.step.per.tile.steep.edges.auto.terrace.and.are.inc" /></div>
                 </div>
               )}
@@ -810,6 +812,7 @@ export function HUD(props: {
                   <div style={{ display: "grid", gap: 6 }}>
                     {concessionTypes.map((type) => {
                       const spec = BUILDING_SPECS[type];
+                      const permit = permitPrice(course, type, world.priceBook);
                       const locked = !isConcessionUnlocked(type, world.reputation);
                       return (
                         <button
@@ -827,7 +830,8 @@ export function HUD(props: {
                             fontSize: 12,
                           }}
                         >
-                          <b>{locked ? `🔒 ${spec.name}` : spec.name}</b> · {formatCurrency(spec.buildCost)} <T id="auto.ui.hud.starts.at" />{formatCurrency(spec.defaultPrice ?? 0)}
+                          <b>{locked ? `🔒 ${spec.name}` : spec.name}</b> · {formatCurrency(permit ?? spec.buildCost)} <T id="auto.ui.hud.starts.at" />{formatCurrency(spec.defaultPrice ?? 0)}
+                          {permit != null && <div><T id="hud.permit" /></div>}
                         </button>
                       );
                     })}
@@ -1390,9 +1394,9 @@ export function HUD(props: {
             {last?.capitalSpending && (
               <Section title={translateCurrent("auto.ui.hud.capital.spending.terrain.builds")}>
                 <div>
-                  <T id="auto.ui.hud.spent" /><b>{formatCurrency(last.capitalSpending.spent)}</b> <T id="auto.ui.hud.refunded" />{" "}
-                  <b>{formatCurrency(last.capitalSpending.refunded)}</b> <T id="auto.ui.hud.net" />{" "}
-                  <b>{formatCurrency(last.capitalSpending.net)}</b>
+                  <T id="auto.ui.hud.spent" /><b>{formatQuote(last.capitalSpending.spent)}</b> <T id="auto.ui.hud.refunded" />{" "}
+                  <b>{formatQuote(last.capitalSpending.refunded)}</b> <T id="auto.ui.hud.net" />{" "}
+                  <b>{formatQuote(last.capitalSpending.net)}</b>
                 </div>
                 <div style={{ marginTop: 8, display: "grid", gap: 4, fontSize: 12 }}>
                   {Object.entries(last.capitalSpending.byTerrainSpent)

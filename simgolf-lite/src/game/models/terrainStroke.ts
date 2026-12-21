@@ -107,6 +107,8 @@ export interface TerrainBatchInput {
   tiles: TerrainPaintTile[];
   cash: number;
   costMult?: number;
+  /** Irrigation and care retain the operating rate under discounted construction. */
+  operatingCostMult?: number;
   reputation: number;
   protectedTrees?: boolean;
   /** New path strokes buy legal diagonal joins before preview and commitment. */
@@ -281,7 +283,7 @@ export function computeTerrainBatch(input: TerrainBatchInput): TerrainStrokePrev
     currentWeather: input.currentWeather,
     publishedForecast: input.publishedForecast,
     policy: input.waterPolicy,
-    costMult,
+    costMult: input.operatingCostMult ?? costMult,
   });
   const irrigationAfter = quoteIrrigationFromDemand({
     theme: course.theme,
@@ -291,7 +293,7 @@ export function computeTerrainBatch(input: TerrainBatchInput): TerrainStrokePrev
     currentWeather: input.currentWeather,
     publishedForecast: input.publishedForecast,
     policy: input.waterPolicy,
-    costMult,
+    costMult: input.operatingCostMult ?? costMult,
   });
   const irrigationDemandDelta =
     maintainedAfter + plantingAfter.waterUnits
@@ -299,7 +301,7 @@ export function computeTerrainBatch(input: TerrainBatchInput): TerrainStrokePrev
   const weeklyIrrigationCostDelta =
     (irrigationAfter.waterCost - irrigationBefore.waterCost) * 7;
   const weeklyPlantCareCostDelta =
-    (plantingAfter.careCost - plantingBefore.careCost) * costMult * 7;
+    (plantingAfter.careCost - plantingBefore.careCost) * (input.operatingCostMult ?? costMult) * 7;
   const biome = getBiomeDefinition(course.theme);
   const climateWarnings: TerrainClimateWarning[] = [];
   const changedTerrains = new Set(tiles.map((tile) => tile.terrain));
@@ -396,7 +398,7 @@ export function previewTerrainStroke(
   protectedTrees = false,
   options: Pick<
     TerrainBatchInput,
-    "season" | "currentWeather" | "publishedForecast" | "waterPolicy"
+    "operatingCostMult" | "season" | "currentWeather" | "publishedForecast" | "waterPolicy"
   > = {},
 ): TerrainStrokePreview {
   return computeTerrainBatch({

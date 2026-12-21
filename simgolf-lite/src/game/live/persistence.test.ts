@@ -106,6 +106,41 @@ describe("live simulation persistence", () => {
     expect(restored!.selectedGolferId).toBe(selectedGolferId);
   });
 
+  it.each([true, false])("preserves Follow %s between shots without changing play", followSelected => {
+    const { course, state, pendingCash } = midRound();
+    const selectedGolferId = state.golfers[0].id;
+    const live = snapshotLiveSimulation({ state, pendingCash, speed: "paused", selectedGolferId, followSelected });
+    const result = normalizeLoadedSaveResult({
+      schemaVersion: CURRENT_SAVE_SCHEMA_VERSION, savedAt: 1, course, world: DEFAULT_WORLD, live,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.payload.live).toEqual(live);
+    expect(restoreLiveSimulation(result.payload.live)).toMatchObject({ followSelected, selectedGolferId, pendingCash, speed: "paused" });
+    expect(live.focusedShot).toBeUndefined();
+  });
+
+  it("ignores untrusted Follow hints without invalidating the rest of a save", () => {
+    const { course, state, pendingCash } = midRound();
+    const live = snapshotLiveSimulation({ state, pendingCash, speed: "paused", selectedGolferId: state.golfers[0].id });
+    for (const input of [
+      live,
+      { ...live, version: 5, followSelected: true },
+      { ...live, followSelected: "true" },
+      { ...live, followSelected: true, selectedGolferId: null },
+      { ...live, followSelected: true, selectedGolferId: 999999 },
+    ]) {
+      const result = normalizeLoadedSaveResult({
+        schemaVersion: CURRENT_SAVE_SCHEMA_VERSION, savedAt: 1, course, world: DEFAULT_WORLD, live: input,
+      });
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.payload.live).toBeDefined();
+        expect(result.payload.live?.followSelected).toBeUndefined();
+      }
+    }
+  });
+
   it("builds fallback capabilities only for golfers with missing saved fields", () => {
     const { state } = midRound();
     const snapshot = snapshotLiveSimulation({ state, pendingCash: 0, speed: "paused", selectedGolferId: null });

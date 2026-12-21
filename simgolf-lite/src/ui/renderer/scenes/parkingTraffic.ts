@@ -18,6 +18,7 @@ export function createParkingTraffic(objects: Container, art: ReturnType<typeof 
   const cars = new Map<string, CarEntry>();
   let lot: { layout: ParkingLayout; elevation: number; snapshot: RenderSnapshot } | undefined;
   let day: ParkingDay | undefined;
+  let relaxed = false;
   let completed = -1, admitted = -1, frame = 0;
   let arrivals: ParkingDay["arrivals"] | undefined;
   let visits: ReturnType<typeof parkingVisits> = [];
@@ -41,16 +42,17 @@ export function createParkingTraffic(objects: Container, art: ReturnType<typeof 
     if (!lot) return;
     const { snapshot, layout, elevation } = lot;
     const { rotation, graphicsQuality, surfaceHeightAt } = snapshot;
-    if (day !== clock?.day || arrivals !== clock?.day.arrivals || admitted !== (clock?.day.nextArrivalIdx ?? 0)
+    if (relaxed !== !!clock?.relaxed || day !== clock?.day || arrivals !== clock?.day.arrivals || admitted !== (clock?.day.nextArrivalIdx ?? 0)
       || completed !== (clock?.day.roundsFinished ?? 0)) {
       day = clock?.day;
       arrivals = day?.arrivals;
       admitted = day?.nextArrivalIdx ?? 0;
       completed = day?.roundsFinished ?? 0;
-      visits = parkingVisits(layout, day);
+      relaxed = !!clock?.relaxed;
+      visits = parkingVisits(layout, day, relaxed);
     }
     frame++;
-    const seconds = (clock?.minute ?? 0) / LIVE.speed["1x"];
+    const seconds = (clock?.minute ?? 0) / (relaxed ? LIVE.relaxedMinuteRate : LIVE.speed["1x"]);
     for (const visit of visits) {
       const p = visitPose(visit, seconds, animate);
       if (!p || p.opacity <= 0) continue;

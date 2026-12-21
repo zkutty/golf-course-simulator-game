@@ -4,6 +4,7 @@ import type {
   ExperienceProfile,
   World,
 } from "../models/types";
+import { CLUB_PRICES, type PriceBook } from "./clubPricing";
 import { BALANCE } from "./balanceConfig";
 
 export type ExperienceWorkspace = "design" | "operate" | "legacy";
@@ -231,14 +232,21 @@ export function startingCapitalForAxes(input: {
   experienceProfile?: ExperienceProfile;
   economicPressure?: EconomicPressure;
   difficulty?: Difficulty;
+  priceBook?: PriceBook;
 }): number {
   const axes = normalizeExperienceAxes(input);
+  if (axes.economicPressure === "friendly" && input.priceBook === "club-v1") return CLUB_PRICES.startingCash;
   return getEconomicPressure(axes.economicPressure).startingCapital;
 }
 
 /** Terrain cost multiplier for the run — the reducer/editor charge scaler. */
-export function terrainCostMult(pressure: EconomicPressure | undefined): number {
-  return getEconomicPressure(pressure).terrainCostMult;
+export function terrainCostMult(pressure: EconomicPressure | undefined, priceBook?: PriceBook): number {
+  const rate = getEconomicPressure(pressure).terrainCostMult;
+  return priceBook === "club-v1" ? rate / CLUB_PRICES.constructionDivisor : rate;
+}
+
+export function constructionRate(world: Pick<World, "economicPressure" | "difficulty" | "priceBook">): number {
+  return terrainCostMult(economicPressureForWorld(world), world.priceBook);
 }
 
 export type EffectiveBalance = typeof BALANCE;

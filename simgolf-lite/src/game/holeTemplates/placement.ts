@@ -1,6 +1,6 @@
 import { effectiveHoleTemplateFidelity, requiredHoleTemplateAttribution } from "./provenancePolicy";
 import { canonicalJson } from "../../utils/canonical";
-import { economicPressureForWorld, terrainCostMult } from "../balance/experience";
+import { constructionRate } from "../balance/experience";
 import { isOwnedTile } from "../estate/estate";
 import { propertyAt } from "../models/siteOccupancy";
 import { buildingTiles } from "../models/buildings";
@@ -422,7 +422,7 @@ export function planHoleTemplatePlacement(input: PlanHoleTemplatePlacementInput)
     ? input.placement.baseElevation ?? automaticBase
     : null;
   const placement: ResolvedHoleTemplatePlacement = { ...provisionalPlacement, baseElevation: resolvedBase };
-  const costMult = terrainCostMult(economicPressureForWorld(world));
+  const costMult = constructionRate(world);
   let terrainConstruction = 0;
   let terrainSalvageCredit = 0;
   let earthwork = 0;

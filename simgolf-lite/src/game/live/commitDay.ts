@@ -1,3 +1,4 @@
+import { dailyOperatingBill } from "./dailyOperatingBill";
 import type { ConcessionTransaction, ConcessionSource, Course, World } from "../models/types";
 import { terrainMaintenanceWeight } from "../models/terrainEconomics";
 import { treeCareTiles } from "../geometry/treeFootprint";
@@ -144,25 +145,6 @@ export function commitDay(args: {
   const rounds = reactions.rounds;
   const avgSatisfaction = reactions.avgSatisfaction;
 
-  // ---- Costs (per-day slice of weekly overhead + per-round variable) ----
-  const staffCost = (BALANCE.ops.staffCostPerLevel * operatingWorld.staffLevel) / DAYS_PER_WEEK;
-  const marketingCost =
-    (BALANCE.ops.marketingCostPerLevel * operatingWorld.marketingLevel) / DAYS_PER_WEEK;
-  const maintenanceCost = operatingWorld.maintenanceBudget / DAYS_PER_WEEK;
-  const overhead = BALANCE.overhead;
-  const overheadTotal =
-    (overhead.insurance + overhead.utilities + overhead.admin + overhead.baseStaff) /
-    DAYS_PER_WEEK;
-
-  const laborPerRound = Math.max(
-    BALANCE.variableCosts.laborPerRoundMin,
-    BALANCE.variableCosts.laborPerRoundBase -
-      operatingWorld.staffLevel * BALANCE.variableCosts.laborPerRoundStaffBonusPerLevel
-  );
-  const laborVariable = rounds * laborPerRound;
-  const consumablesVariable = rounds * BALANCE.variableCosts.consumablesPerRound;
-  const merchantFees = revenue * BALANCE.variableCosts.merchantFeeRate;
-
   // Local care runs before the operating quote so active resod establishment
   // raises real water consumption and cost instead of only changing turf.
   const surfaceCareCommit = advanceSurfaceCareDay({
@@ -216,21 +198,16 @@ export function commitDay(args: {
       total: quotedBiomeEconomy.total + elevatedWaterCost,
     }
     : quotedBiomeEconomy;
-  const presentationCost = season.operations.turfPriority === "presentation" ? 65 : season.operations.turfPriority === "recovery" ? 38 : 20;
   const paceOvertime = Object.values(args.pace?.perCourse ?? {}).reduce((sum, metrics) => sum + metrics.overtimeCost, 0);
   const paceCompensation = Object.values(args.pace?.perCourse ?? {}).reduce((sum, metrics) => sum + metrics.compensationCost, 0);
   const paceCosts = paceOvertime + paceCompensation;
   const mobilitySummary = args.mobility ? m51MobilityAggregateSummary(args.mobility) : undefined;
   const mobilityOperatingCosts = mobilitySummary?.operatingCosts ?? 0;
-  const costsPreTax =
-    staffCost + marketingCost + maintenanceCost + overheadTotal +
-    laborVariable + consumablesVariable + merchantFees + biomeEconomy.total + presentationCost;
-
-  const profitPreTax = revenue - costsPreTax;
-  const tax =
-    BALANCE.tax.enabled && profitPreTax > 0 ? profitPreTax * BALANCE.tax.profitTaxRate : 0;
-  const sharedCosts = (costsPreTax + tax + propertySettlement.report.costs) * charter.operatingCostMultiplier;
-  const costs = sharedCosts + paceCosts + mobilityOperatingCosts;
+  const { maintenanceCost, sharedCosts, costs } = dailyOperatingBill({
+    operatingWorld, rounds, revenue, biomeCosts: biomeEconomy.total,
+    turfPriority: season.operations.turfPriority, propertyCosts: propertySettlement.report.costs,
+    charterMultiplier: charter.operatingCostMultiplier, paceCosts, mobilityOperatingCosts,
+  });
   const profit = revenue - costs;
 
   // ---- Condition: one local surface-care authority (per day) ----
@@ -308,6 +285,7 @@ export function commitDay(args: {
   const objectiveWorld = withEvaluatedObjectives(conditionCourse, historyWorld, {
     rounds,
     profit,
+    finishedByCourse: args.perCourse,
     ...(closesWeek ? { weekCompleted: operatingWorld.week } : {}),
   });
   const livingClubCommit = advanceLivingClubDay(conditionCourse, objectiveWorld, dayIndex ?? 0);

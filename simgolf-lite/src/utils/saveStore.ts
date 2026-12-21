@@ -110,6 +110,13 @@ function nativePlatformKV(): KV {
   };
 }
 
+// A busy 18 can exceed Chromium's ~127 MiB inline IndexedDB request limit.
+// Leave room for two-byte strings and metadata. Blobs travel out of line,
+// while the slot, manifest and revision deletion still commit atomically.
+function indexedDbValue(text: string): string | Blob {
+  return text.length >= 32 * 1024 * 1024 ? new Blob([text], { type: "application/json" }) : text;
+}
+
 function indexedDbKV(factory: IDBFactory = indexedDB): KV & { ready: Promise<void> } {
   const open = new Promise<IDBDatabase>((resolve, reject) => {
     const req = factory.open("coursecraft-saves", 1);
@@ -170,12 +177,15 @@ function indexedDbKV(factory: IDBFactory = indexedDB): KV & { ready: Promise<voi
   };
   return {
     ready: open.then(() => undefined),
-    get: (k) => tx<string | undefined>("readonly", (s) => s.get(k)).then((v) => v ?? null),
-    set: (k, v) => tx("readwrite", (s) => s.put(v, k)).then(() => undefined),
+    get: async (k) => {
+      const value = await tx<string | Blob | undefined>("readonly", (s) => s.get(k));
+      return typeof value === "string" ? value : value?.text() ?? null;
+    },
+    set: (k, v) => tx("readwrite", (s) => s.put(indexedDbValue(v), k)).then(() => undefined),
     del: (k) => tx("readwrite", (s) => s.delete(k)).then(() => undefined),
     commitSlot: async (meta, serializePayload) => {
       // Serialization can load modules; finish it before opening a transaction.
-      const serialized = await serializePayload();
+      const serialized = indexedDbValue(await serializePayload());
       const db = await open;
       return new Promise<SaveSlotMeta[]>((resolve, reject) => {
         const transaction = db.transaction("kv", "readwrite");

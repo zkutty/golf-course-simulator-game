@@ -4,7 +4,7 @@ import type { Course, Point } from "../game/models/types";
 import {
   buildingAtTile, buildingSiteNeedsRepair, buildingSpec, quoteBuildingRemoval, quoteBuildingSiteRepair,
 } from "../game/models/buildings";
-import { formatCurrency } from "../i18n/format";
+import { formatQuote } from "../i18n/format";
 import { useI18n } from "../i18n/useI18n";
 import "./BuildingSiteDialog.css";
 
@@ -33,7 +33,7 @@ export function BuildingSiteDialog({ course, point, cash, costMult, onAction, on
   const { name, w, d } = buildingSpec(building);
   const quote = quoteBuildingRemoval(course, building, costMult);
   const repair = buildingSiteNeedsRepair(course, building) ? quoteBuildingSiteRepair(course, building, costMult) : null;
-  const money = (value: number) => formatCurrency(value, locale);
+  const money = (value: number) => formatQuote(value, locale);
   const net = quote.salvage - quote.earthwork;
   const skipped = quote.cells.length - quote.changes.length;
   const remove = (site: "restore" | "blend" | "keep") => {

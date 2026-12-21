@@ -4,22 +4,23 @@ import { crossingDetour, type GroundMove } from "../game/editor/groundEdits";
 import { decorationAtTile, decorationRemovalQuote, decorationTiles } from "../game/models/decorations";
 import { naturalFeatureRemovalQuote } from "../game/models/plantRegistry";
 import { isOwnedTile } from "../game/estate/estate";
-import type { Course, Point } from "../game/models/types";
-import { formatCurrency } from "../i18n/format";
+import type { Course, ObstacleType, Point } from "../game/models/types";
+import { formatQuote } from "../i18n/format";
 import { useI18n } from "../i18n/useI18n";
 import { DECOR_LABEL_KEYS, PLANT_LABEL_KEYS, TERRAIN_LABEL_KEYS } from "./designCatalog";
 
 export type GroundSelection = { phase: "pick" } | { phase: "review"; point: Point }
   | { phase: "move"; kind: GroundMove["kind"]; from: Point };
 
-export function GroundObjectDialog({ course, point, cash, costMult, protectedTrees, onAction, select }: {
+export function GroundObjectDialog({ course, point, cash, costMult, protectedTrees, onAction, select, review }: {
+  review?: { hole: number; type: ObstacleType };
   course: Course; point: Point; cash: number; costMult: number; protectedTrees?: boolean;
   onAction: (action: Action) => void; select: (selection: GroundSelection | null) => void;
 }) {
   const { t, locale } = useI18n();
   const title = useId(), ref = useRef<HTMLDialogElement>(null);
   const { x, y } = point;
-  const item = decorationAtTile(course, x, y);
+  const item = review ? undefined : decorationAtTile(course, x, y);
   const plant = course.obstacles.find(o => o.x === x && o.y === y);
   const route = useMemo(() => item && crossingDetour(course, item), [course, item]);
   useEffect(() => {
@@ -28,7 +29,7 @@ export function GroundObjectDialog({ course, point, cash, costMult, protectedTre
     return () => dialog.close();
   }, []);
   const actions = (kind: GroundMove["kind"], net: number, canMove: boolean, locked: boolean) => {
-    const amount = formatCurrency(Math.abs(net), locale);
+    const amount = formatQuote(Math.abs(net), locale);
     return <div className="cc-site-review__actions">
       {canMove && !locked && <button type="button" onClick={() => select({ phase: "move", kind, from: point })}>
         {t("grounds.move")}
@@ -41,7 +42,9 @@ export function GroundObjectDialog({ course, point, cash, costMult, protectedTre
   };
   return <dialog className="cc-site-review" aria-labelledby={title} ref={ref}
     onCancel={e => { e.preventDefault(); select(null); }} onKeyDown={e => e.stopPropagation()}>
-    <header><h2 id={title}>{t("grounds.manage")}</h2>
+    <header><h2 id={title}>{review ? t("live.reviewTitle", {
+      hole: review.hole, obstacle: t(`playerPro.shot.obstacle.${review.type}`),
+    }) : t("grounds.manage")}</h2>
       <button type="button" onClick={() => select(null)}>{t("courseSetup.cancel")}</button>
     </header>
     {!route && <p>{t("grounds.stays", { terrain: t(TERRAIN_LABEL_KEYS[course.tiles[y * course.width + x]]) })}</p>}

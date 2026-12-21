@@ -1,3 +1,4 @@
+import { formatQuote } from "../../i18n/format";
 import { recordTeeGround } from "./teeGround";
 import { isOwnedTile } from "../estate/estate";
 import { buildingAtTile } from "../models/buildings";
@@ -39,7 +40,7 @@ export function holePlacement(course: Course, index: number, tee: Point, green: 
   const a = tee.y * course.width + tee.x, b = green.y * course.width + green.x;
   const cost = (current.tee ? 0 : computeTerrainChangeCost(course.tiles[a], "tee", multiplier, course.theme).net)
     + computeTerrainChangeCost(course.tiles[b], "green", multiplier, course.theme).net;
-  if (cost > cash) return { error: "Need $" + Math.ceil(cost).toLocaleString() + " for both markers." } as const;
+  if (cost > cash) return { error: "Need " + formatQuote(cost) + " for both markers." } as const;
   const holes = course.holes.slice(), tiles = course.tiles.slice();
   holes[index] = current.tee ? hole : recordTeeGround(course, hole, "member", tee);
   tiles[a] = "tee";

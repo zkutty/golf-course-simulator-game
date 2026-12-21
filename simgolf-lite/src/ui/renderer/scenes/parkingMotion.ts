@@ -1,3 +1,4 @@
+import { LIVE } from "../../../game/live/liveConfig";
 import type { Point } from "../../../game/models/types";
 import { arrivalSections, center, type Section } from "./arrivalPaving";
 import type { ParkingBay, ParkingLayout } from "./parkingLayout";
@@ -81,7 +82,13 @@ function onRoute(path: Section[], distance: number) {
   };
 }
 
-export function parkingManeuver(layout: ParkingLayout, path: Section[], bay: ParkingBay, length: number, leaving: boolean) {
+// The road is clear of pedestrians. Enter the shared aisle at a brisk
+// walking pace and crawl through the turn, including when backing out.
+const walk = LIVE.relaxedMinuteRate / LIVE.pace.walkPerTile;
+export const relaxedTraffic = { road: walk * 2.2, aisle: walk * 1.2, turn: walk * .45 };
+export const classicTraffic = { road: 2.1, aisle: 2.1, turn: .54 };
+
+export function parkingManeuver(layout: ParkingLayout, path: Section[], bay: ParkingBay, length: number, leaving: boolean, pace = classicTraffic) {
   const end = path.at(-1);
   if (!end || !layout.drive) return;
   const start = (layout.drive.x-end.x)*layout.drive.dx + (layout.drive.y-end.y)*layout.drive.dy;
@@ -94,10 +101,14 @@ export function parkingManeuver(layout: ParkingLayout, path: Section[], bay: Par
   const run = driveLength + join - start + sign*half;
   const roll = layout.width / 2 - 1.1 - radius - half;
   if (roll < 0) return;
-  const slow = .54, fast = 2.1;
+  const { road, aisle, turn: slow } = pace;
   const easing = Math.min(run, 2.5);
-  const cruise = (run - easing) / fast;
-  const approach = cruise + 2 * easing / (fast + slow);
+  const entry = Math.max(0, Math.min(driveLength, run - easing));
+  const braking = road === aisle ? 0 : Math.min(entry, 4);
+  const cruise = (entry - braking) / road;
+  const gate = cruise + 2 * braking / (road + aisle);
+  const crawl = gate + (run - easing - entry) / aisle;
+  const approach = crawl + 2 * easing / (aisle + slow);
   const stop = Math.min(.29, roll + .1);
   const final = approach + (arcLength + roll - stop) / slow;
   const driving = final + 2 * stop / slow;
@@ -116,13 +127,15 @@ export function parkingManeuver(layout: ParkingLayout, path: Section[], bay: Par
   const total = run + arcLength + roll;
   function sample(elapsed: number): ParkingPose {
     const t = Math.max(0, Math.min(driving, leaving ? reverseTime(elapsed) : elapsed));
-    const s = t < cruise ? t*fast : t < approach
-      ? fast*t + (slow-fast)*(t-cruise)**2/(2*(approach-cruise))
+    const s = t < cruise ? t*road
+      : t < gate ? road*t + (aisle-road)*(t-cruise)**2/(2*(gate-cruise))
+      : t < crawl ? entry + aisle*(t-gate)
+      : t < approach ? entry + aisle*(t-gate) + (slow-aisle)*(t-crawl)**2/(2*(approach-crawl))
       : t < final ? run + (t-approach)*slow : total - stop*((driving-t)/(driving-final))**2;
     const moving = {
       travel: leaving && s < run ? 2 * run - s : s,
       opacity: Math.min(1, s/.74),
-      braking: leaving ? Math.abs(t-approach) < .27 : t > cruise && t < approach || t >= final,
+      braking: leaving ? Math.abs(t-approach) < .27 : (t > cruise && t < gate) || (t > crawl && t < approach) || t >= final,
       signaling: t > approach - 1.45 && t < final && (t-approach+1.45) % .76 < .38,
     };
     if (s < Math.min(driveLength, run)) {

@@ -24,14 +24,15 @@ export function GolfopediaModal(props: {
   initialEntry?: string | null;
   theme?: LandTheme;
   economicPressure?: EconomicPressure;
+  priceBook?: import("../../game/balance/clubPricing").PriceBook;
 }) {
   const { t } = useI18n();
   const sectionLabels = SECTIONS.map((item) => t(SECTION_KEYS[item]));
   const tabsId = `${useId()}-golfopedia-tabs`;
   const panelId = `${tabsId}-panel`;
   const entries = useMemo(
-    () => buildGolfopediaEntries(t, props.theme, props.economicPressure),
-    [props.economicPressure, props.theme, t],
+    () => buildGolfopediaEntries(t, props.theme, props.economicPressure, props.priceBook),
+    [props.economicPressure, props.theme, props.priceBook, t],
   );
   const initial = entries.find((entry) => entry.id === props.initialEntry);
   const [section, setSection] = useState<GolfopediaSection>(initial?.section ?? "Terrain");

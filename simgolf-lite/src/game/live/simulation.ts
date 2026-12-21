@@ -8,8 +8,10 @@ import { buildingEntranceCandidates } from "../models/buildings";
 import { cancelDetour, cancelVendorOffer, renderDetour, renderVendorOffer, snackPrice, startDetour, startMidHoleDetour, stepDetour, stepVendorOffer } from "./refreshmentDetour";
 import { confirmJointStart, courseRemark, witnessDrive } from "./courseEncounters";
 import { recordFacilityVisit, recordFirstFee } from "./visitReceipts";
+import { activeTeeGroups } from "./queueWatch";
+import { resolveTeeClearance } from "./teeClearance";
 import { stageGroupTurns } from "./groupTurns";
-import type { Course, Point, World } from "../models/types";
+import type { Course, PaceCompensationPolicy, Point, World } from "../models/types";
 import { bookedPinRotations, frozenCompletedPin, requestedPinForHole } from "./pinSetup";
 import { mulberry32 } from "../../utils/rng";
 import { getGolferProfile } from "../sim/golferProfiles";
@@ -21,7 +23,7 @@ import { economicPressureForWorld, getEconomicPressure } from "../balance/experi
 import { buildGolferRound, entryPoint, planFromHole, type BuiltRound } from "./golfer";
 import { buildStrategicGolferRound } from "./m47Round";
 import type { ControlledRoundSnapshotV2 } from "../rules/roundSnapshot";
-import { advanceGolfer } from "./golfer";
+import { advanceGolfer, sampleGolferBetweenSteps } from "./golfer";
 import { planEstateDay } from "./spawn";
 import { createLiveWalkingRouter as makeRouter } from "../paths/pathMovementAdapter";
 import { LIVE } from "./liveConfig";
@@ -158,7 +160,7 @@ export function createLiveState(
     return {
       ...arrival,
       ...(!arrival.tournament && !arrival.personId ? {
-        personId: ["guest", world.runSeed, world.week, dayIndex, index].join("-"), firstBooking: true,
+        personId: ["guest", world.runSeed, world.week, dayIndex, arrival.publicDrawIndex ?? index].join("-"), firstBooking: true,
       } : {}),
       groupId: arrival.groupId ?? `${courseId}-solo-${index + 1}`,
       paceIdentityAtVisit: paceIdentity(world, courseId).score,
@@ -299,7 +301,9 @@ export type ArrivalPlanningState = Pick<LiveState, "seed" | "nextGolferId" | "da
 export function spawnGolfer(state: ArrivalPlanningState, course: Course, arrival: Arrival): Golfer {
   const id = state.nextGolferId++;
   const arch = ARCHETYPES[arrival.archetype];
-  const rng = mulberry32(state.seed + id * 131);
+  // A new start changes the live ID, but must not reroll the guest.
+  const drawId = arrival.publicDrawIndex == null ? id : arrival.publicDrawIndex + 1;
+  const rng = mulberry32(state.seed + drawId * 131);
   // Roll this individual's personality, then plan their round from the shot
   // model their rolled skill implies (not a fixed per-archetype tier).
   const dp = getEconomicPressure(state.economicPressure);
@@ -312,7 +316,7 @@ export function spawnGolfer(state: ArrivalPlanningState, course: Course, arrival
     : arrival.returningPersonality ?? rolledPersonality;
   const capabilities = createGolferCapabilities({
     personality,
-    seed: arrival.returningSeed ?? stableGolferSeed((arrival.firstBooking ? undefined : arrival.personId) ?? arrival.tournament?.entrantId ?? `${state.seed}:${id}`, state.seed + id),
+    seed: arrival.returningSeed ?? stableGolferSeed((arrival.firstBooking ? undefined : arrival.personId) ?? arrival.tournament?.entrantId ?? `${state.seed}:${drawId}`, state.seed + drawId),
   });
   const courseId = arrival.courseId ?? state.tournament?.courseId ?? activeCourseLayout(course).id;
   const roundCourse = courseForLayout(course, courseId);
@@ -483,10 +487,31 @@ export function createRenderPerfLiveState(course: Course, world: World): LiveSta
   return state;
 }
 
+export interface QueueDeparture {
+  golferId: number;
+  golferName: string;
+  courseId: string;
+  holeIndex: number;
+  holeId?: string;
+  waitMinutes: number;
+  amount: number;
+  policy: PaceCompensationPolicy;
+}
+
 export interface StepEvents {
+  queueDepartures?: QueueDeparture[];
   cashDelta: number; // green fees collected this step
   finishedThisStep: number;
   completedRounds: CompletedRound[];
+}
+
+// currentHole remains on the last scorecard entry during the walk home.
+// Allow the full green-exit staging window (0.3 clearing + 0.7 regrouping)
+// before releasing the following party, without shortening the return walk.
+function clearOfLastGreen(g: Golfer): boolean {
+  const segment = g.segments[g.segIndex];
+  return g.scoredHoles >= g.holePar.length
+    && segment?.kind === "walk" && segment.holeIndex < 0 && g.segElapsed >= 1;
 }
 
 // Advance the live day by dtMin game-minutes. Mutates and returns state; also
@@ -511,6 +536,7 @@ export function stepLive(
   let cashDelta = 0;
   let finishedThisStep = 0;
   const completedRounds: CompletedRound[] = [];
+  let queueDepartures: QueueDeparture[] | undefined;
 
   // Spawn arrivals that are now due (no arrivals after close). The first tee
   // only clears every `teeGapMinutes`, so backed-up arrivals queue instead of
@@ -539,7 +565,7 @@ export function stepLive(
     const golfers = prepared?.take(state, course, firstIndex, batch)
       ?? batch.map((arrival) => spawnGolfer(state, course, { ...arrival, groupId }));
     const mobility = reserveGroupMobility(state, course, golfers);
-    stageGroupTurns(golfers);
+    stageGroupTurns(golfers, state.tournament ? undefined : world?.experienceProfile);
     confirmJointStart(batch, golfers);
     state.golfers.push(...golfers);
     if (mobility.concessionTransactions.length) {
@@ -598,20 +624,36 @@ export function stepLive(
     list.push(golfer); activeByGroup.set(id, list);
     // Pause a staged group on the same tick so its existing turns stay in
     // sync when only one golfer is served between holes.
-    if (!golfer.finished && golfer.groupId && (golfer.hospitalityDelay ?? 0) > 0 &&
-      golfer.segments.some((segment, index) => index >= golfer.segIndex && segment.motion)) {
+    if (golfer.groupId && holdsPartyAtStop(golfer)) {
       groupsAtBeverageStop.add(golfer.groupId);
     }
   }
   const blockedGroups = new Set<string>();
   for (const courseId of new Set(state.golfers.map((golfer) => golfer.courseId).filter(Boolean) as string[])) {
-    const ordered = (state.groups ?? []).filter((group) => group.courseId === courseId && group.startedAt != null && group.finishedAt == null).sort((a, b) => a.startedAt! - b.startedAt!);
+    const ordered = activeTeeGroups(state.groups, courseId);
     for (let index = 1; index < ordered.length; index++) {
       const current = activeByGroup.get(ordered[index].id) ?? [];
       const ahead = activeByGroup.get(ordered[index - 1].id) ?? [];
       const currentHole = Math.min(...current.map((golfer) => golfer.currentHole).filter((hole) => hole >= 0));
       const aheadHole = Math.min(...ahead.map((golfer) => golfer.currentHole).filter((hole) => hole >= 0));
-      if (Number.isFinite(currentHole) && Number.isFinite(aheadHole) && aheadHole <= currentHole) blockedGroups.add(ordered[index].id);
+      if (!Number.isFinite(currentHole) || !Number.isFinite(aheadHole)) continue;
+      const relaxed = world?.experienceProfile === "relaxed" && !state.tournament;
+      // A split party can reach the next tee before its last partner
+      // putts out. Its minimum hole alone cannot protect the drive lane.
+      const length = current[0]?.holePar.length;
+      if (relaxed && (length === 9 || length === 18) && aheadHole > 0 && current.some(g => g.currentHole === aheadHole)
+        && current.every(g => g.holePar.length === length) && ahead.every(g => g.holePar.length === length)) {
+        if (aheadHole === length - 1 && ahead.every(clearOfLastGreen)) continue;
+        const twoAhead = aheadHole === 16 && index > 1 ? activeByGroup.get(ordered[index - 2].id) : undefined;
+        if (resolveTeeClearance(current, ahead, aheadHole, course.yardsPerTile, dtMin, ordered[index], twoAhead)) continue;
+      }
+      if (aheadHole > currentHole) continue;
+      if (relaxed) {
+        // Hold the party between shots. Freezing an airborne ball makes
+        // watched-shot completion consume the entire queue to reach rest.
+        if (current.some(g => g.segments[g.segIndex]?.kind === "flight")) continue;
+      }
+      blockedGroups.add(ordered[index].id);
     }
   }
   // Only the individual shopper leaves their itinerary. Companions keep
@@ -628,6 +670,9 @@ export function stepLive(
   for (const group of state.groups ?? []) {
     group.blocked = blockedGroups.has(group.id);
     const activeGolfers = activeByGroup.get(group.id) ?? [];
+    if (group.queuedTeeIndex != null && !activeGolfers.some(g => g.currentHole === group.queuedTeeIndex)) {
+      delete group.queuedTeeIndex;
+    }
     if (group.startedAt != null && group.finishedAt == null && activeGolfers.length && state.pace) {
       const coursePace = ensureCoursePaceMetrics(state.pace, group.courseId);
       coursePace.occupiedTeeMinutes += dtMin;
@@ -873,6 +918,12 @@ export function stepLive(
         }
         if (compensationRate > 0) {
           const amount = Math.round(greenFee * compensationRate * 100) / 100;
+          if (g.completionStatus === "congestion_abandonment") {
+            (queueDepartures ??= []).push({
+              golferId: g.id, golferName: g.name, courseId, holeIndex: g.currentHole,
+              holeId: g.currentHoleId, waitMinutes: g.waitMinutes ?? 0, amount, policy: operations.compensationPolicy,
+            });
+          }
           coursePace.compensationCost += amount;
           if (operations.compensationPolicy === "refund" || g.completionStatus === "daylight") coursePace.refunds += amount;
           else if (operations.compensationPolicy === "credit") coursePace.credits += amount;
@@ -989,7 +1040,7 @@ export function stepLive(
     state.dayOver = true;
   }
 
-  return { cashDelta, finishedThisStep, completedRounds };
+  return { cashDelta, finishedThisStep, completedRounds, queueDepartures };
 }
 
 function shotRecordFromOutcome(outcome: LiveShotOutcome): NonNullable<CompletedRound["shots"]>[number] {
@@ -1020,6 +1071,24 @@ function shotRecordFromOutcome(outcome: LiveShotOutcome): NonNullable<CompletedR
     greenRollout: outcome.greenRollout,
     greenPutting: outcome.greenPutting,
   };
+}
+
+function holdsPartyAtStop(g: Golfer) {
+  return !g.finished && (g.hospitalityDelay ?? 0) > 0
+    && g.segments.some((segment, index) => index >= g.segIndex && segment.motion);
+}
+
+/** Project sub-tick travel before applying the shared-walk, tee, bridge and
+ * arrival rules, so those displays follow the same clock as the cars. */
+export function livePresentationState(state: LiveState, minutes: number): LiveState {
+  if (minutes <= 0 || state.dayOver) return state;
+  const held = new Set(state.groups?.filter(group => group.blocked).map(group => group.id));
+  for (const g of state.golfers) {
+    if (g.groupId && holdsPartyAtStop(g)) held.add(g.groupId);
+  }
+  return { ...state, dayMinute: state.dayMinute + minutes,
+    golfers: state.golfers.map(g => (g.groupId && held.has(g.groupId)) || (g.hospitalityDelay ?? 0) > 0
+      ? g : sampleGolferBetweenSteps(g, minutes)) };
 }
 
 export function liveRenderData(state: LiveState, out: GolferRenderData[] = [], course?: Course): GolferRenderData[] {
@@ -1308,7 +1377,7 @@ function buildEditedRound(
 // freezes committed history but stops golfers from walking a stale itinerary
 // (e.g. flying over freshly-painted water) for the rest of the round.
 export function reconcileGolfers(state: LiveState, course: Course, reason: "geometry" | "daily-pin" = "geometry",
-  affected?: ReadonlySet<number>, plans?: ReadonlyMap<number, EditedRound>): void {
+  affected?: ReadonlySet<number>, plans?: ReadonlyMap<number, EditedRound>, profile?: World["experienceProfile"]): void {
   // A selected member always brings the whole active party. Pin rotation is
   // global and must never accidentally use an object-edit selection.
   const affectedGroups = affected && new Set(state.golfers.filter(g => affected.has(g.id) && !g.finished).map(g => g.groupId).filter(Boolean));
@@ -1386,5 +1455,5 @@ export function reconcileGolfers(state: LiveState, course: Course, reason: "geom
       stageGroupTurns([g]);
     }
   }
-  for (const members of groups.values()) stageGroupTurns(members);
+  for (const members of groups.values()) stageGroupTurns(members, state.tournament ? undefined : profile);
 }

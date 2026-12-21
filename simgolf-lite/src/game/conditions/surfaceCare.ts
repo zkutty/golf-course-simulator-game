@@ -1,4 +1,4 @@
-import { economicPressureForWorld, terrainCostMult } from "../balance/experience";
+import { constructionRate } from "../balance/experience";
 import { decodeTerrainBaseline } from "../estate/estate";
 import { treeBeds } from "../geometry/treeFootprint";
 import type {
@@ -1801,7 +1801,7 @@ export function quoteSurfaceRepair(
   if (!zone) return null;
   const adjustedConstruction = TERRAIN_BUILD_COST[zone.intendedTerrain]
     * themeBuildMult(course.theme, zone.intendedTerrain)
-    * terrainCostMult(economicPressureForWorld(world))
+    * constructionRate(world)
     * zone.cells.length;
   const rate = kind === "reseed" ? 0.35 as const : 0.6 as const;
   const timingHash = hashText(`${key}:${kind}`);

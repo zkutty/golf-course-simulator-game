@@ -9,7 +9,8 @@ import type {
   GoalProgress,
   ObjectiveState,
 } from "../models/objectives";
-import { courseLayouts } from "../models/courseLayouts";
+import { isCoursePlayable } from "../sim/isCoursePlayable";
+import { courseLayouts, operatingCourseViews } from "../models/courseLayouts";
 
 // Pure, deterministic goal evaluation (ZKU-163). Runs at sim commit points —
 // after each tickWeek and after each committed live day — never in the UI.
@@ -24,6 +25,8 @@ export interface CommitInfo {
    * finished. Weekly ticks always close a week; live days only on day 7.
    */
   weekCompleted?: number;
+  /** Present only at a live close, including Sundays. */
+  finishedByCourse?: Record<string, { roundsFinished: number }>;
   /** Precomputed hole summary, if the caller already has one (tickWeek does). */
   holeSummary?: CourseHoleSummary;
 }
@@ -42,6 +45,7 @@ function makeMetricReader(args: {
   world: World;
   objectives: ObjectiveState;
   weeklyProfit: number;
+  commit: CommitInfo;
   holeSummary?: CourseHoleSummary;
 }): (metric: GoalMetric) => number {
   const { course, world, objectives, weeklyProfit } = args;
@@ -58,6 +62,13 @@ function makeMetricReader(args: {
         return course.condition * 100;
       case "weeklyProfit":
         return weeklyProfit;
+      case "profitableNineDay": {
+        const { finishedByCourse, profit } = args.commit;
+        if (!finishedByCourse || profit <= 0) return 0;
+        return operatingCourseViews(course).some(({ layout, course: view }) =>
+          finishedByCourse[layout.id]?.roundsFinished > 0 && isCoursePlayable(view)
+        ) ? 1 : 0;
+      }
       case "profitStreak":
         return objectives.profitStreak;
       case "totalRounds":
@@ -155,6 +166,7 @@ export function evaluateObjectives(
     course,
     world,
     objectives: advanced,
+    commit,
     weeklyProfit: closesWeek ? closedWeekProfit : world.lastWeekProfit,
     holeSummary: commit.holeSummary,
   });

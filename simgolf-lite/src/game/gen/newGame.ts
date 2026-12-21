@@ -5,7 +5,7 @@ import { createObjectiveState } from "../models/objectives";
 import { DEFAULT_COURSE, DEFAULT_WORLD } from "../models/defaults";
 import { COURSE_WIDTH, COURSE_HEIGHT } from "../models/constants";
 import { installStarterClubhouse } from "../models/buildings";
-import { CHALLENGE_GOALS } from "../objectives/goals";
+import { CHALLENGE_GOALS, CLUB_CHALLENGE_GOALS } from "../objectives/goals";
 import { normalizeExperienceAxes, startingCapitalForAxes } from "../balance/experience";
 import { generateNewGameLandscape } from "./generateWildLand";
 import { createEstate } from "../estate/estate";
@@ -101,9 +101,11 @@ export function createNewGame(
       course.obstacles.push({ ...point, type: index % 4 === 0 ? "tree" : "bush" });
     }
   }
-  const effectiveGoals =
-    goals !== undefined ? goals : setup.mode === "challenge" ? CHALLENGE_GOALS : null;
   const experience = normalizeExperienceAxes(setup);
+  const club = setup.priceBook === "club-v1" && experience.economicPressure === "friendly" && setup.mode !== "career";
+  const defaultGoals = club ? CLUB_CHALLENGE_GOALS : CHALLENGE_GOALS;
+  const effectiveGoals =
+    goals !== undefined ? goals : setup.mode === "challenge" ? defaultGoals : null;
 
   // Explicit sandbox override wins; otherwise the resolved pressure owns the
   // fresh-run amount. This is intentionally not derived from DEFAULT_WORLD:
@@ -111,11 +113,12 @@ export function createNewGame(
   const startingCash =
     setup.mode === "sandbox" && setup.sandboxOverrides?.startingCash != null
       ? setup.sandboxOverrides.startingCash
-      : startingCapitalForAxes(experience);
+      : startingCapitalForAxes({ ...experience, priceBook: club ? "club-v1" : "original" });
 
   const world: World = {
     ...DEFAULT_WORLD,
     cash: startingCash,
+    ...(club ? { priceBook: "club-v1" as const } : {}),
     runSeed: seed,
     ...(setup.theme === "parkland" && setup.starterWoodland ? { starterWoodland: true, woodlandVersion: setup.woodlandVersion ?? 2 } : {}),
     distressWeeks: 0,

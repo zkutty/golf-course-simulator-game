@@ -17,6 +17,7 @@ const METRIC_LABEL_KEYS = {
   publishedCourses: "objectives.metric.publishedCourses",
   weeklyProfit: "objectives.metric.weeklyProfit",
   profitStreak: "objectives.metric.profitStreak",
+  profitableNineDay: "objectives.metric.profitableNineDay",
   totalRounds: "objectives.metric.totalRounds",
   condition: "objectives.metric.condition",
   tournamentPlacement: "objectives.metric.tournamentPlacement",

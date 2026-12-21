@@ -133,3 +133,38 @@ test("experience setup remains scrollable at text scale in the pseudo locale wit
   const review = await page.getByTestId("setup-review").textContent();
   expect(review).toMatch(/^⟦.*sëëd \d+.*⟧$/i);
 });
+
+test("Friendly offers the original prices and restores its original opening balance", async ({ page }) => {
+  await openExperienceSetup(page);
+  await page.getByTestId("experience-profile-relaxed").click();
+  await page.getByRole("button", { name: "Next →" }).click();
+  const original = page.getByTestId("original-prices");
+  await expect(original).not.toBeChecked();
+  await expect(page.getByText(/Starting cash.*7,250/i)).toBeVisible();
+  await original.check();
+  await expect(page.getByText(/Starting cash.*200,000/i)).toBeVisible();
+  await page.getByRole("button", { name: "⛳ Start building" }).click();
+  await expectExperienceText(page, "relaxed", "friendly");
+  await expect.poll(() => page.evaluate(() => JSON.parse(window.render_game_to_text!()).economy.cash)).toBe(200_000);
+});
+
+test("Quick Start quotes and collects the first Friendly parcel discount once", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Quick Start", exact: true }).click();
+  await page.getByRole("button", { name: "Skip tutorial", exact: true }).click();
+  const state = () => page.evaluate(() => JSON.parse(window.render_game_to_text!()));
+  await expect.poll(async () => (await state()).economy.cash).toBe(7_250);
+  const estate = (await state()).course.estate;
+  const adjacent = estate.parcels.filter((p: { adjacent: string[] }) => p.adjacent.includes("parcel-5"));
+  expect(adjacent.length).toBeGreaterThan(1);
+  expect(adjacent[0].price).toBe(1_000);
+  await page.getByTestId("open-land-office").click();
+  await page.getByTestId("parcel-" + adjacent[0].id).click();
+  await expect(page.getByTestId("parcel-balance")).toContainText("$6,250");
+  const purchase = page.getByTestId("purchase-parcel");
+  await purchase.click();
+  await expect(purchase).toContainText("$1,000");
+  await purchase.click();
+  await expect.poll(async () => (await state()).economy.cash).toBe(6_250);
+  expect((await state()).course.estate.parcels.find((p: { id: string }) => p.id === adjacent[1].id).price).toBeGreaterThan(1_000);
+});

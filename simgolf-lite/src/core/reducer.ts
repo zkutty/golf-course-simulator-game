@@ -9,7 +9,9 @@ import { computeElevationChangeCost, computeTerrainChangeCost } from "../game/mo
 import { computeTerrainBatch } from "../game/models/terrainStroke";
 import { clampElevation } from "../game/models/elevation";
 import { hitsLiquidityTrap } from "../game/sim/runState";
-import { economicPressureForWorld, terrainCostMult } from "../game/balance/experience";
+import { isConcessionUnlocked } from "../game/progression/progression";
+import { permitPrice } from "../game/balance/clubPricing";
+import { constructionRate, economicPressureForWorld } from "../game/balance/experience";
 import {
   BUILDING_SPECS,
   applyBuildingSiteGrade,
@@ -160,7 +162,7 @@ export function applyAction(state: GameState, action: Action): GameState {
   }
 
   // Difficulty-scaled build economics (ZKU-165).
-  const costMult = terrainCostMult(economicPressureForWorld(state.world));
+  const costMult = constructionRate(state.world);
 
   if (action.type === "PLACE_TEE" || action.type === "MOVE_TEE" || action.type === "PLACE_GREEN"
     || action.type === "MOVE_GREEN" || action.type === "SET_TEE_BOX" || action.type === "SET_PIN_POSITION") {
@@ -781,7 +783,10 @@ export function applyAction(state: GameState, action: Action): GameState {
     }
 
     case "PLACE_BUILDING": {
-      const quote = quoteBuildingPlacement(state.course, action.buildingType, action.x, action.y, costMult);
+      const permit = permitPrice(state.course, action.buildingType, state.world.priceBook);
+      if (permit != null && isConcessionType(action.buildingType)
+        && !isConcessionUnlocked(action.buildingType, state.world.reputation)) break;
+      const quote = quoteBuildingPlacement(state.course, action.buildingType, action.x, action.y, costMult, state.world.priceBook);
       if (!quote.ok || !quote.grade) break;
       if (action.quotedTotal !== undefined && action.quotedTotal !== quote.totalCost) break;
       const spec = BUILDING_SPECS[action.buildingType];
@@ -792,6 +797,7 @@ export function applyAction(state: GameState, action: Action): GameState {
         x: action.x,
         y: action.y,
         siteGrade: buildingSiteGradeRecord(quote, state.course),
+        ...(permit != null ? { starterPermit: true as const } : {}),
         ...(isConcessionType(action.buildingType)
           ? { tier: 1 as const, price: spec.defaultPrice }
           : {}),
@@ -971,9 +977,9 @@ export function applyAction(state: GameState, action: Action): GameState {
     }
 
     case "PURCHASE_PARCEL": {
-      const result = canPurchaseParcel(state.course, state.world.cash, action.parcelId);
+      const result = canPurchaseParcel(state.course, state.world.cash, action.parcelId, state.world.priceBook);
       if (!result.ok || !state.course.estate) break;
-      const cash = state.world.cash - result.parcel.appraisal.total;
+      const cash = state.world.cash - result.price;
       newState = {
         ...newState,
         course: {

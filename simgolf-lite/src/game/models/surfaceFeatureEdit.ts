@@ -100,7 +100,7 @@ export function prepareSurfaceFeatureEdit(
   protectedTrees = false,
   options: Pick<
     TerrainBatchInput,
-    "season" | "currentWeather" | "publishedForecast" | "waterPolicy"
+    "operatingCostMult" | "season" | "currentWeather" | "publishedForecast" | "waterPolicy"
   > = {},
 ): PreparedSurfaceFeatureEdit | null {
   const intent = course.surfaceIntent;
@@ -344,7 +344,7 @@ export function prepareSurfaceFeatureEdit(
     theme: course.theme,
     maintainedAreaUnits: maintainedBefore,
     plantingWaterUnits: plantingBefore.waterUnits,
-    costMult,
+    costMult: options.operatingCostMult ?? costMult,
     season: options.season,
     currentWeather: options.currentWeather,
     publishedForecast: options.publishedForecast,
@@ -354,7 +354,7 @@ export function prepareSurfaceFeatureEdit(
     theme: course.theme,
     maintainedAreaUnits: maintainedAfter,
     plantingWaterUnits: plantingAfter.waterUnits,
-    costMult,
+    costMult: options.operatingCostMult ?? costMult,
     season: options.season,
     currentWeather: options.currentWeather,
     publishedForecast: options.publishedForecast,
@@ -366,7 +366,7 @@ export function prepareSurfaceFeatureEdit(
   const weeklyIrrigationCostDelta =
     (irrigationAfter.waterCost - irrigationBefore.waterCost) * 7;
   const weeklyPlantCareCostDelta =
-    (plantingAfter.careCost - plantingBefore.careCost) * costMult * 7;
+    (plantingAfter.careCost - plantingBefore.careCost) * (options.operatingCostMult ?? costMult) * 7;
   const biome = getBiomeDefinition(course.theme);
   const climateWarnings = irrigationDemandDelta > 0 && (
     irrigationAfter.seasonalDemandMultiplier > 1.05

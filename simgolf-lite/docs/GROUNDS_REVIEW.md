@@ -151,3 +151,29 @@ Compare against `eb3d95a4`. The local gallery `CourseCraft-terrain.html` contain
 * In Medium and High with standard colors and patterns off, Links has wind-bent stems and more exposed seed heads. Desert has shorter straw and olive fans with open ground between clumps. One textured mesh covers both cuts. Roots come from the actual grass cells, so a path's backing does not get seeded. Low retains its cheaper terrain material. All tiers get the parcel fix. Check all four bearings for clipped tips and seams.
 * In Design, compare an imported oak and white pine on Desert. Previously both could appear as saguaros. Named imported trees, shrubs and specimen ornaments now use the illustrated species in the palette, placement ghost and planted view. The import plots are controlled arrangements of all non-native catalogue choices. They include beds and planters for context. Generic trees with no saved species still use the local selection rules. No migration, pricing or horticultural rules changed.
 * `Terrain-at-1x.mp4` compares the same 18-hole Stone Meadows study save at the entrance, first Links then Desert. It uses separate 25 fps recordings aligned to the switch to 1×. The Pixi ticker averaged 59.55 fps and 60.02 fps on the revised build over roughly 13 seconds each. Peak gaps were 44.8 and 39.0 ms. These are short playback checks with capture running. See [live edit measurements](LIVE_EDIT_PERFORMANCE.md) for the slower cases.
+
+## Cars and walkers at 1× · 19 December 2026
+
+In `Terrain-at-1x.mp4` around 3.3 s a party appears beside the Links tee while the incoming car is still maneuvering. The two systems used the same operating clock with very different distances per second. Walking consumed 0.15 game minutes per tile, or 18.67 tiles per second at 2.8 game minutes per second. Even a car on an open road was limited to 2.1 tiles per second. Slowing the foot animation alone left the golfer sliding.
+
+The comparison uses the Relaxed profile. Its 1× operating clock now advances 0.35 game minutes per second. A 14-hour day takes 40 real minutes without interruptions, up from five. The 2× and 4× settings give 20 and 10 minutes respectively. Focused shots, pauses, time skips and end-of-day processing can change elapsed wall time. The Classic clock and parking speeds stay as they were. The change preserves the game-minute schedule, segment durations, fee rules, scoring, daylight and save format. It reduces the pace of income per real minute in Relaxed play.
+
+| Travel on level ground | Relaxed 1× tiles per second | Relative to a walker |
+| --- | ---: | ---: |
+| Ordinary walk | 2.33 | 1.0 |
+| Approach road | 5.13 | 2.2 |
+| Aisle before braking | 2.80 | 1.2 |
+| Parking turn, rear axle | 1.05 | 0.45 |
+
+These are animation targets in course coordinates. The sprite center travels a little farther than the rear axle through a turn. A bend, a slope, the camera bearing, a queue or a short walk can also change the apparent speed. Vehicles brake on the drive and again before steering. Backing out includes the existing 0.45-second gear change.
+
+The operating day still advances in fixed 0.05-minute steps. Between steps a temporary golfer view samples the unconsumed time on the same clock as parking. It can follow adjacent segments around a walk corner. Only a real simulation step can commit purchases, strikes or scores. Waiting parties remain held. A paused save restores the fractional position. Focused shots retain their separate playback timing.
+
+### Reproduce the two clips
+
+Use disposable copies of the Stone Meadows 18-hole departure at minute 92.05 with 28 golfers, High graphics, Design mode and camera (113.8, 71.5) at 1.04 zoom. Both MP4s are 25 fps. Frame measurements use the Pixi ticker.
+
+* `Cars-and-walkers-1x.mp4` starts both Links copies at 1×. Compare `235d8568` on the left with the revised branch on the right. Both run for the same real time. The illustrative parking schedule has different lead times, so individual cars can occupy different stalls. The earlier and revised medians were 18.34 and 2.33 tiles per second across roughly 200 ms of continuous, on-foot movement per sample. The revised run averaged 60 fps with a 19.3 ms p95 and 29.2 ms peak frame interval.
+* `Clubhouse-arrival-1x.mp4` starts 25.8 seconds into the revised Desert run from the same departure. Watch the incoming car on the right alongside the golfers on the left. The median road speed was 5.13 tiles per second and the turning car center measured 1.12. The sample grew to 32 golfers, averaged 60 fps and had an 18.8 ms p95 and 36.2 ms peak interval.
+
+These checks cover short arrival and departure windows. The day lengths above are calculated from the configured rates. The clips do not time an entire day or an edit during a reroute.

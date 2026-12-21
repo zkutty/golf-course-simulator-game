@@ -1,3 +1,5 @@
+import { queueLink, stoppedShot, type QueueLink } from "../game/live/queueWatch";
+import { bookedTeeTimes, publicBookings } from "../game/live/publicBookings";
 import { EditPlanner } from "../game/live/editPlanner";
 import { ArrivalPlanner } from "../game/live/arrivalPlanner";
 import { affectedItineraries } from "../game/live/objectEdits";
@@ -10,7 +12,7 @@ import { followInterval } from "../game/live/followWalking";
 import { vendorFrames, type VendorFrame } from "../game/live/vendorPatrol";
 import { serviceHint } from "../game/live/golferNeeds";
 import { repairServiceWalk } from "../game/live/refreshmentDetour";
-import { courseRemark, invitationStatus } from "../game/live/courseEncounters";
+import { courseRemark, invitationStatus, latestSnackPurchase } from "../game/live/courseEncounters";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Course, CourseOperations, PacePreset, PinRotation, TeeSet, WeekResult, World } from "../game/models/types";
 import { advanceLocalPractice, closeLocalPractice, localPracticeView, reconcileLocalPractice, startLocalPractice } from "../game/onboarding/localPractice";
@@ -20,6 +22,7 @@ import {
   courseCanReceiveLiveArrivals,
   ensureOpeningDayArrivals,
   liveRenderData,
+  livePresentationState,
   reconcileGolfers,
   roundReactions,
   shouldHoldUnopenedLiveDay,
@@ -35,7 +38,7 @@ import {
   type WeekReportPendingV1,
 } from "../game/live/persistence";
 import { deriveLiveAudioEvents, type LiveAudioEvent } from "../audio/liveEvents";
-import { visitEvent } from "../game/retention/visitEvents";
+import { queueDepartureEvent, visitEvent } from "../game/retention/visitEvents";
 import { publishRetentionEvent } from "../game/retention/eventBus";
 import type { CompletedRound } from "../game/retention/types";
 import type { GolferCapabilities, HoleReaction, ShotIntent, StrategicHolePlan, LiveShotOutcome } from "../game/live/m47Types";
@@ -54,6 +57,7 @@ import {
   type PaceIdentitySummary,
   type PaceReportSummary,
 } from "../game/live/paceHistory";
+import { reservedMobilityFleetUnitIds } from "../game/m51/rentalBusiness";
 import { buildMobilityOperationsReports } from "../game/m51/operationsReport";
 import { livePropertyShotTraces } from "../game/live/safetyEvidence";
 import { captureCurrentShotEvidenceInputs, currentShotEvidence, type CurrentShotEvidence } from "../game/live/currentShotEvidence";
@@ -78,6 +82,9 @@ export function createLivePopulationPublisher() {
 export type CourseOperationsPatch = Partial<Omit<CourseOperations, "beverage">> & { beverage?: Partial<CourseOperations["beverage"]> };
 
 export interface SelectedGolferDetail {
+  waitingForGroup?: boolean;
+  queueLink?: QueueLink;
+  stoppedShot?: ReturnType<typeof stoppedShot>;
   arrival?: GolferRenderData["arrival"];
   gait?: ReturnType<typeof walkingStyle>;
   serviceHint?: ReturnType<typeof serviceHint>;
@@ -87,6 +94,7 @@ export interface SelectedGolferDetail {
   snack?: import("../game/live/golferNeeds").SnackStop;
   remark?: import("../game/live/courseEncounters").CourseRemark;
   lastDrink?: import("../game/live/courseEncounters").Refreshment;
+  snackPurchase?: ReturnType<typeof latestSnackPurchase>;
   refreshment?: import("../game/live/courseEncounters").Refreshment;
   sharedShot?: import("../game/live/courseEncounters").SharedShot;
   id: number;
@@ -136,14 +144,16 @@ export interface LiveStatus {
   receipts?: LiveState["receipts"];
   invitation?: ReturnType<typeof invitationStatus>;
   refreshments?: LiveState["refreshments"];
+  groundReview?: LiveState["groundReview"];
   receiptWeek?: number;
+  bookings?: ReturnType<typeof publicBookings>;
   greenFeesToday: number;
   concessionsToday: number;
   arrivalsRemaining: number;
   nextArrivalMinute: number | null;
   lastDay: DayResult | null;
   selected: SelectedGolferDetail | null;
-  golfers: Array<Pick<SelectedGolferDetail, "id" | "personId" | "name" | "archetype" | "currentHole" | "scoreToPar" | "mood" | "courseId" | "currentHoleId">>;
+  golfers: Array<Pick<SelectedGolferDetail, "id" | "personId" | "name" | "archetype" | "currentHole" | "scoreToPar" | "mood" | "courseId" | "currentHoleId" | "waitingForGroup">>;
   tournament: null | {
     eventId: string;
     name: string;
@@ -155,6 +165,7 @@ export interface LiveStatus {
   pace: {
     courseId: string;
     bookedGreenFee?: number;
+    bookedTeeTimes?: number[];
     preset: PacePreset;
     teeIntervalMinutes: number;
     maxGroupSize: number;
@@ -191,6 +202,7 @@ function paceStatus(live: LiveState, course: Course, world: World): LiveStatus["
   const active = (live.groups ?? []).filter((group) => group.courseId === layout.id && group.startedAt != null && group.finishedAt == null);
   const coursePace = live.pace?.perCourse[layout.id];
   return {
+    bookedTeeTimes: bookedTeeTimes(live, layout.id),
     bookedGreenFee: !live.tournament && live.perCourse?.[layout.id]?.arrivals ? live.perCourse[layout.id].bookedGreenFee : undefined,
     courseId: layout.id, preset: operations.preset, teeIntervalMinutes: operations.teeIntervalMinutes,
     maxGroupSize: operations.maxGroupSize, groupsOnCourse: active.length,
@@ -216,10 +228,21 @@ function paceStatus(live: LiveState, course: Course, world: World): LiveStatus["
   };
 }
 
+function overviewGolfers(live: LiveState): LiveStatus["golfers"] {
+  const held = new Set(live.groups?.filter(group => group.blocked).map(group => group.id));
+  return live.golfers.map(g => ({
+    id: g.id, personId: g.personId, name: g.name, archetype: g.archetype,
+    currentHole: g.currentHole, scoreToPar: g.scoreToPar, mood: g.mood,
+    courseId: g.courseId, currentHoleId: g.currentHoleId,
+    waitingForGroup: !!g.groupId && held.has(g.groupId),
+  }));
+}
+
 function buildSelected(
   live: LiveState | null,
   id: number | null,
   display: readonly GolferRenderData[],
+  returnId: number | null = null,
 ): SelectedGolferDetail | null {
   if (live == null || id == null) return null;
   const g = live.golfers.find((x) => x.id === id);
@@ -230,12 +253,17 @@ function buildSelected(
     phase: g.vendorOffer ? g.refreshment?.hole === g.vendorOffer.hole ? "reply" : "offer"
       : g.detour?.refused ? "reply" : g.detour && g.detour.elapsed >= g.detour.pause / 2 ? "reaction" : "service",
   } as const : undefined;
+  const link = queueLink(live, id, returnId);
+  const watched = link?.kind === "ahead" ? live.golfers.find(x => x.id === link.id) : g;
   return {
     id: g.id,
     personId: g.personId,
     name: g.name,
     archetype: g.archetype,
     color: g.color,
+    queueLink: link,
+    stoppedShot: watched && stoppedShot(watched),
+    waitingForGroup: live.groups?.some(group => group.id === g.groupId && group.blocked),
     currentHole: g.currentHole,
     strokes: g.strokes,
     scoreToPar: g.scoreToPar,
@@ -255,6 +283,7 @@ function buildSelected(
     remark: courseRemark(g, live.dayMinute),
     refreshment: g.refreshment,
     lastDrink: g.lastDrink,
+    snackPurchase: latestSnackPurchase(g, live.concessionTransactions),
     sharedShot: g.sharedShot,
     arrival: display.find(row => row.id === id)?.arrival,
     holePar: g.holePar,
@@ -330,10 +359,12 @@ function receiptStatus(live: LiveState, week: number) {
   return {
     firstPublicTee: first || waiting ? { golferId: first?.id ?? null } : undefined,
     invitation: invitationStatus(live),
+    bookings: publicBookings(live),
     paidStartsToday: live.paidStarts,
     completedToday: Object.values(live.perCourse ?? {}).reduce((sum, stats) => sum + stats.roundsFinished, 0),
     receipts: live.receipts,
     refreshments: live.refreshments,
+    groundReview: live.groundReview,
     receiptWeek: week,
   };
 }
@@ -449,15 +480,20 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const lastTsRef = useRef<number | null>(null);
   const pendingCashRef = useRef(0);
   const clockRemainderRef = useRef(0);
+  // The overview needs only current reservations. A save snapshot here
+  // would flush the edit planner and copy every golfer on each refresh.
+  const readReservedFleetUnitIds = useCallback(() => reservedMobilityFleetUnitIds(liveRef.current?.m51), []);
   const readParkingClock = useCallback(() => {
     const day = liveRef.current;
-    return day ? { day, minute: day.dayMinute + clockRemainderRef.current } : null;
+    return day ? { day, minute: day.dayMinute + clockRemainderRef.current,
+      relaxed: worldRef.current.experienceProfile === "relaxed" } : null;
   }, []);
   const trainingTimeRef = useRef<TrainingTimeRemainder | undefined>(undefined);
   const weekLedgerRef = useRef(createWeekLedger(world.week));
   const lastStatusAtRef = useRef(0);
   const statusDirtyRef = useRef(true);
   const selectedIdRef = useRef<number | null>(null);
+  const queueOrigin = useRef<number | null>(null);
   const onDayRef = useRef(args.onDayCommitted);
   const onCashRef = useRef(args.onCashTick);
   const onAudioRef = useRef(args.onAudioEvent);
@@ -505,9 +541,10 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     return courseCanReceiveArrivalsRef.current;
   }, []);
 
-  const buildRenderData = useCallback((live: LiveState) => {
+  const buildRenderData = useCallback((live: LiveState, betweenSteps = false) => {
     renderBufferIndexRef.current = renderBufferIndexRef.current === 0 ? 1 : 0;
-    return liveRenderData(live, renderBuffersRef.current[renderBufferIndexRef.current], courseRef.current);
+    const view = betweenSteps ? livePresentationState(live, clockRemainderRef.current) : live;
+    return liveRenderData(view, renderBuffersRef.current[renderBufferIndexRef.current], courseRef.current);
   }, []);
 
   useCommitLiveInputs(args, {
@@ -585,8 +622,8 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
         publishRenderPopulation(live, render);
       };
       if (affected?.size === 0) { publish(); return; }
-      if (affected && editPlanner.start(live, base, course, affected, publish)) return;
-      reconcileGolfers(live, course, pinChanged ? "daily-pin" : "geometry", affected ?? undefined);
+      if (affected && editPlanner.start(live, base, course, affected, publish, worldRef.current.experienceProfile)) return;
+      reconcileGolfers(live, course, pinChanged ? "daily-pin" : "geometry", affected ?? undefined, undefined, worldRef.current.experienceProfile);
       publish();
     }
   }, [buildRenderData, clearFocus, clearRequest, editPlanner, enabled, course, publicThreeHoleOperation, publishRenderPopulation]);
@@ -617,15 +654,17 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   }, [setWorld]);
 
   const publishStatus = useCallback((live: LiveState) => {
-    const selected = buildSelected(live, selectedIdRef.current, golfersRef.current);
+    let selected = buildSelected(live, selectedIdRef.current, golfersRef.current, queueOrigin.current);
+    // If the visiting target has left, resume the original guest if still here.
+    if (selectedIdRef.current != null && selected == null) {
+      selected = buildSelected(live, queueOrigin.current, golfersRef.current);
+      queueOrigin.current = null;
+      selectedIdRef.current = selected?.id ?? null;
+      setSelectedId(selectedIdRef.current);
+    }
     if (selected) {
       const view = golfersRef.current.find(g => g.id === selected.id);
       if (view?.segKind === "walk") selected.remark = view.courseRemark;
-    }
-    // The selected golfer finished/left the course — drop the selection.
-    if (selectedIdRef.current != null && selected == null) {
-      selectedIdRef.current = null;
-      setSelectedId(null);
     }
     const nextStatus: LiveStatus = {
       speed: speedRef.current,
@@ -643,17 +682,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       nextArrivalMinute: live.arrivals[live.nextArrivalIdx]?.atMinute ?? null,
       lastDay: status.lastDay,
       selected,
-      golfers: live.golfers.map((g) => ({
-        id: g.id,
-        personId: g.personId,
-        name: g.name,
-        archetype: g.archetype,
-        currentHole: g.currentHole,
-        scoreToPar: g.scoreToPar,
-        mood: g.mood,
-        courseId: g.courseId,
-        currentHoleId: g.currentHoleId,
-      })),
+      golfers: overviewGolfers(live),
       tournament: live.tournament ? {
         eventId: live.tournament.eventId,
         name: live.tournament.name,
@@ -673,12 +702,32 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
   const reviewedStarterId = useCallback((courseId: string, holeId: string) =>
     liveRef.current?.golfers.find(g => approachingReviewedTee(g, courseId, holeId))?.id, []);
 
-  const selectGolfer = useCallback((id: number | null) => {
+  const selectGolfer = useCallback((id: number | null, returnId: number | null = null) => {
     statusDirtyRef.current = true;
+    queueOrigin.current = returnId;
     selectedIdRef.current = id;
     setSelectedId(id);
-    setStatus((s) => ({ ...s, selected: buildSelected(liveRef.current, id, golfersRef.current) }));
+    setStatus((s) => ({ ...s, selected: buildSelected(liveRef.current, id, golfersRef.current, returnId) }));
   }, []);
+
+  const setGroundReview = useCallback((groundReview?: LiveState["groundReview"]) => {
+    const live = liveRef.current;
+    if (!live) return;
+    live.groundReview = groundReview;
+    setStatus(s => ({ ...s, groundReview }));
+  }, []);
+
+  const followQueue = useCallback((expected: QueueLink) => {
+    const live = liveRef.current, id = selectedIdRef.current;
+    if (!live || id == null) return false;
+    // The queue can change between a throttled HUD update and a click.
+    const current = queueLink(live, id, queueOrigin.current);
+    const link = current?.kind === "return" && expected.kind === "ahead" ? current.next : current;
+    if (!link || link.kind !== expected.kind || link.id !== expected.id) return false;
+    if (link.kind === "ahead" && expected.kind === "ahead" && link.hole !== expected.hole) return false;
+    selectGolfer(link.id, link.kind === "ahead" ? queueOrigin.current ?? id : null);
+    return true;
+  }, [selectGolfer]);
 
   // Commit a finished day: apply costs/rep/condition as deltas (green fees were
   // already banked live), then roll the calendar and start the next day.
@@ -742,9 +791,11 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     if (closesWeek) weekLedgerRef.current = createWeekLedger(preparedNext.world.week);
     const next = createLiveState(nextCourse, preparedNext.world, nextDayIndex, operationPolicyRef.current);
     next.receipts = live.receipts;
+    if (live.groundReview) next.groundReview = { ...live.groundReview, due: true };
     liveRef.current = next;
     publishRenderPopulation(next, []);
     if (live.localPractice) setPractice(null);
+    queueOrigin.current = null;
     selectedIdRef.current = null;
     setSelectedId(null);
     const snapshot = snapshotLiveSimulation({
@@ -774,6 +825,8 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       onCourse: 0,
       roundsToday: 0,
       ...receiptStatus(next, preparedNext.world.week),
+      pace: paceStatus(next, nextCourse, preparedNext.world),
+      mobility: buildMobilityOperationsReports({ course: nextCourse, world: preparedNext.world, live: next.m51, week: preparedNext.world.week, dayIndex: next.dayIndex }),
       greenFeesToday: 0,
       concessionsToday: 0,
       refreshments: undefined,
@@ -813,12 +866,20 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       }
       onCashRef.current?.();
     }
+    if (ev.queueDepartures) for (const exit of ev.queueDepartures) {
+      if (exit.golferId === selectedIdRef.current || exit.golferId === queueOrigin.current) {
+        publishRetentionEvent(queueDepartureEvent(exit, worldRef.current.week, live.dayIndex));
+      }
+    }
     statusDirtyRef.current = true;
     return ev;
   }, [setWorld]);
 
-  const advanceSteps = useCallback((live: LiveState, steps: number, watchId?: number): number => {
-    if (steps === 0) return 0;
+  const advanceSteps = useCallback((live: LiveState, steps: number, watchId?: number, smooth = false): number => {
+    if (steps === 0) {
+      if (smooth && live.golfers.length) publishRenderPopulation(live, buildRenderData(live, true));
+      return 0;
+    }
     const previousRender = golfersRef.current;
     // A user can select Follow halfway through an ordinary shot. Never wind
     // that shot back to contact or repeat its launch event.
@@ -836,7 +897,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
         break;
       }
     }
-    const nextRender = buildRenderData(live);
+    const nextRender = buildRenderData(live, smooth && !focusRef.current);
     if (focusRef.current) projectFocusedShot(focusRef.current, nextRender);
     publishRenderPopulation(live, nextRender);
     const eventCap = speedRef.current === "4x" ? 2 : speedRef.current === "2x" ? 3 : 6;
@@ -936,7 +997,9 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       return;
     }
     if (speedRef.current === "paused" || realMs <= 0) return;
-    const id = followWalking && speedRef.current === "1x" ? selectedIdRef.current : null;
+    const relaxed = worldRef.current.experienceProfile === "relaxed";
+    const minuteRate = relaxed ? LIVE.relaxedMinuteRate : LIVE.speed["1x"];
+    const id = settings.followSelected && followWalking && speedRef.current === "1x" ? selectedIdRef.current : null;
     // Only 1× follow stretches wall time. The same fixed ticks still own the
     // whole course. End a partial view before returning to the overview.
     let remaining = realMs;
@@ -964,7 +1027,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       // tick. Only interpolate the address before the next focused shot.
       const stroke = view?.shot && view.segKind === "pause" ? followStroke(live.golfers[index], view) : undefined;
       const scale = stroke?.scale ?? 1;
-      const clock = consumeClock(remaining * scale, speedRef.current, carry);
+      const clock = consumeClock(remaining * scale, speedRef.current, carry, minuteRate);
       if (id == null || !clock.steps) {
         clockRemainderRef.current = clock.remainderMinutes;
         if (stroke && !clock.steps) {
@@ -972,12 +1035,12 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
           rows[index] = stroke.sample(clock.remainderMinutes);
           showPopulation(live, rows, readLivePopulation().vendors);
         }
-        advanceSteps(live, clock.steps, watchId);
+        advanceSteps(live, clock.steps, watchId, relaxed && id == null);
         return;
       }
       // Stop at each actual step so a walk cannot consume a later address
       // or stretch the flight that precedes it, even on a slow frame.
-      remaining = Math.max(0, remaining - (FIXED_GAME_STEP_MINUTES - carry) * 1000 / LIVE.speed["1x"] / scale);
+      remaining = Math.max(0, remaining - (FIXED_GAME_STEP_MINUTES - carry) * 1000 / minuteRate / scale);
       clockRemainderRef.current = 0;
       const before = readLivePopulation();
       advanceSteps(live, 1, watchId);
@@ -1083,6 +1146,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       pendingCash: pendingCashRef.current,
       speed: speedRef.current,
       selectedGolferId: selectedIdRef.current,
+      followSelected: settingsRef.current.followSelected,
       focusedShot: focusRef.current ? snapshotFocusedShot(focusRef.current) : undefined,
       clockRemainderMinutes: clockRemainderRef.current,
       weekLedger: weekLedgerRef.current,
@@ -1096,6 +1160,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     worldWeek = worldRef.current.week,
   ): boolean => {
     if (!snapshot) {
+      queueOrigin.current = null;
       editPlanner.cancel();
       clearRequest();
       clearFocus();
@@ -1117,18 +1182,23 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     }
     const restored = restoreLiveSimulation(snapshot);
     if (!restored) return false;
+    queueOrigin.current = null;
     editPlanner.cancel();
     clearRequest();
     pendingReportRef.current = restored.weekReportPending;
     focusRef.current = restoreFocusedShot(restored.focusedShot, restored.state);
+    if (restored.followSelected !== undefined) settingsRef.current.followSelected = restored.followSelected;
     setWatchingShot(Boolean(focusRef.current));
     statusDirtyRef.current = true;
+    clockRemainderRef.current = restored.clockRemainderMinutes;
     liveRef.current = restored.state;
-    publishRenderPopulation(restored.state, buildRenderData(restored.state));
+    const followingAtWalkingPace = restored.speed === "1x" && settingsRef.current.followSelected
+      && (followWalking || restored.followSelected && !settingsRef.current.reducedMotion);
+    publishRenderPopulation(restored.state, buildRenderData(restored.state,
+      worldRef.current.experienceProfile === "relaxed" && !focusRef.current && !followingAtWalkingPace));
     if (focusRef.current) projectFocusedShot(focusRef.current, golfersRef.current);
     setPractice(localPracticeView(restored.state.localPractice, courseRef.current));
     pendingCashRef.current = restored.pendingCash;
-    clockRemainderRef.current = restored.clockRemainderMinutes;
     trainingTimeRef.current = restored.trainingTime;
     weekLedgerRef.current = restored.weekLedger.days.length === 0 && restored.weekLedger.week === 1 && worldWeek !== 1
       ? createWeekLedger(worldWeek)
@@ -1154,16 +1224,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       nextArrivalMinute: restored.state.arrivals[restored.state.nextArrivalIdx]?.atMinute ?? null,
       lastDay: null,
       selected,
-      golfers: restored.state.golfers.map((g) => ({
-        id: g.id,
-        name: g.name,
-        archetype: g.archetype,
-        currentHole: g.currentHole,
-        scoreToPar: g.scoreToPar,
-        mood: g.mood,
-        courseId: g.courseId,
-        currentHoleId: g.currentHoleId,
-      })),
+      golfers: overviewGolfers(restored.state),
       tournament: restored.state.tournament ? {
         eventId: restored.state.tournament.eventId,
         name: restored.state.tournament.name,
@@ -1176,7 +1237,7 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
       mobility: buildMobilityOperationsReports({ course: courseRef.current, world: worldRef.current, live: restored.state.m51, week: worldRef.current.week, dayIndex: restored.state.dayIndex }),
     });
     return true;
-  }, [editPlanner, buildRenderData, clearFocus, clearRequest, publishRenderPopulation]);
+  }, [editPlanner, buildRenderData, clearFocus, clearRequest, followWalking, publishRenderPopulation]);
 
   const getOrCreateLiveState = useCallback(() => {
     const live = liveRef.current ?? createLiveState(courseRef.current, worldRef.current, 0, operationPolicyRef.current);
@@ -1293,9 +1354,12 @@ export function useLiveSimulation(args: LiveSimulationInputs) {
     golfersRef,
     readLivePopulation,
     readParkingClock,
+    readReservedFleetUnitIds,
     reviewedStarterId,
     liveActive,
     selectGolfer,
+    followQueue,
+    setGroundReview,
     selectedId,
     getSnapshot,
     captureShotEvidenceInputs,

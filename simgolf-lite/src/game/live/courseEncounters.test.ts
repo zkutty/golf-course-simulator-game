@@ -6,7 +6,7 @@ import type { Course, Terrain } from "../models/types";
 import { recordLivingClubRound } from "../livingClub/livingClub";
 import { createLiveState, liveRenderData, stepLive } from "./simulation";
 import { restoreLiveSimulation, snapshotLiveSimulation } from "./persistence";
-import { confirmJointStart, inviteReturningPair, invitationStatus, courseRemark, offerRefreshment, witnessDrive } from "./courseEncounters";
+import { confirmJointStart, inviteReturningPair, invitationStatus, latestSnackPurchase, courseRemark, offerRefreshment, witnessDrive } from "./courseEncounters";
 import type { CompletedRound } from "../retention/types";
 import { refreshmentNote, sharedShotNote } from "../../ui/courseEncounterNotes";
 
@@ -382,4 +382,18 @@ it("spaces repeated requests without skipping a hole’s mood cost, and remember
   a.needs = { hunger: 83, thirst: 22 };
   noticeNeeds(a, live.dayMinute + 2);
   expect(courseRemark(a, live.dayMinute + 2)).toBe("hungry");
+});
+
+it("uses only the selected golfer's latest snack sale and yields to a newer cart stop", () => {
+  const guest = { id: 1, name: "Dana" };
+  const sale = { id: "snack", golferId: 1, golferName: "Dana", buildingType: "snack_bar" as const,
+    buildingX: 5, buildingY: 5, amount: 9, item: "Food & drink", atMinute: 180.85 };
+  const cart = { guestId: 1, guest: "Dana", id: "cart", courseId: "a", holeId: "five", hole: 5,
+    minute: 120, item: "refreshment" as const, result: "unavailable" as const, amount: 0 };
+  const others = [{ ...sale, golferId: 2 }, { ...sale, golferName: "Alex" }, { ...sale, buildingType: "pro_shop" as const }];
+  expect(latestSnackPurchase(guest, [])).toBeUndefined();
+  expect(latestSnackPurchase(guest, others)).toBeUndefined();
+  expect(latestSnackPurchase({ ...guest, refreshment: cart }, [{ ...sale, amount: 8, atMinute: 72 }, sale, ...others]))
+    .toEqual({ amount: 9, atMinute: 180.85 });
+  expect(latestSnackPurchase({ ...guest, refreshment: { ...cart, minute: 205 } }, [sale])).toBeUndefined();
 });

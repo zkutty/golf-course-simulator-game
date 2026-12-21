@@ -159,6 +159,8 @@ export interface Golfer {
 }
 
 export interface Arrival {
+  /** Original zero-based guest draw when a public single shares a nearby start. */
+  publicDrawIndex?: number;
   invitedPartner?: { id: string; name: string; accepted?: true; startedTogether?: true };
   lastSharedShot?: import("./courseEncounters").SharedShot;
   returningPersonality?: Personality;
@@ -188,6 +190,8 @@ export interface TeeGroupState {
   lastMarshalMinute?: number;
   lastPickupHole?: number;
   lastRecordedHoleId?: string;
+  /** Reached this transfer before the party ahead had started teeing off. */
+  queuedTeeIndex?: number;
 }
 
 export interface PaceDayMetrics {
@@ -255,6 +259,8 @@ export interface LiveState {
   arrivals: Arrival[]; // scheduled, not yet spawned (sorted by atMinute)
   nextArrivalIdx: number;
   nextGolferId: number;
+  /** One optional maintenance reminder, never an approved purchase. */
+  groundReview?: import("../rules/obstacleCollision").FlightObstacle & { hole: number; due: boolean };
   receipts?: import("./visitReceipts").VisitReceipt[];
   paidStarts?: number;
   greenFeeCollected: number; // cash collected today (green fees)

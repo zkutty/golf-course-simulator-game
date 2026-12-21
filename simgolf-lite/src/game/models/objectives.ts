@@ -11,6 +11,7 @@ export type GoalMetric =
   | "publishedHoles" // unique complete holes in published routings
   | "publishedCourses" // complete 9/18-hole published layouts
   | "weeklyProfit" // most recent completed week's profit
+  | "profitableNineDay" // a profitable live close with a finished round on a playable nine or longer
   | "profitStreak" // consecutive profitable weeks
   | "totalRounds" // cumulative rounds played this run
   | "condition" // course.condition as a 0..100 percentage

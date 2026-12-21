@@ -365,6 +365,8 @@ export interface Building {
   /** Concessions are configurable; clubhouse intentionally leaves these unset. */
   tier?: BuildingTier;
   price?: number;
+  /** Non-transferable starter permit. No proceeds on demolition. */
+  starterPermit?: true;
   /** Present only after an explicit engineered placement/repair transaction. */
   siteGrade?: BuildingSiteGradeRecordV1;
 }
@@ -539,6 +541,7 @@ export interface World {
   mode?: PlayMode;
   experienceProfile?: ExperienceProfile;
   economicPressure?: EconomicPressure;
+  priceBook?: import("../balance/clubPricing").PriceBook;
   /** ZK-685 explicit per-system choices and monotonic profile graduation. */
   systemControl?: SystemControlStateV1;
   /** Save-authoritative, idempotent benefits granted by onboarding previews. */

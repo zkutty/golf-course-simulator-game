@@ -1,3 +1,4 @@
+import { parcelPrice, type PriceBook } from "../balance/clubPricing";
 import type { Course, Estate, EstateParcel, LandTheme, Point, Terrain } from "../models/types";
 import { getBiomeDefinition } from "../models/biomes";
 import { COURSE_HEIGHT, COURSE_WIDTH, STARTER_PARCEL_HEIGHT, STARTER_PARCEL_WIDTH } from "../models/constants";
@@ -230,14 +231,15 @@ export function developedOwnedTileCount(course: Course): number {
   return count;
 }
 
-export function canPurchaseParcel(course: Course, cash: number, parcelId: string): { ok: true; parcel: EstateParcel } | { ok: false; reason: "missing" | "owned" | "non-adjacent" | "unaffordable" } {
+export function canPurchaseParcel(course: Course, cash: number, parcelId: string, prices?: PriceBook): { ok: true; parcel: EstateParcel; price: number } | { ok: false; reason: "missing" | "owned" | "non-adjacent" | "unaffordable" } {
   const estate = course.estate;
   const parcel = estate?.parcels.find((entry) => entry.id === parcelId);
   if (!estate || !parcel) return { ok: false, reason: "missing" };
   if (estate.ownedParcelIds.includes(parcelId)) return { ok: false, reason: "owned" };
   if (!parcel.adjacentParcelIds.some((id) => estate.ownedParcelIds.includes(id))) return { ok: false, reason: "non-adjacent" };
-  if (cash < parcel.appraisal.total) return { ok: false, reason: "unaffordable" };
-  return { ok: true, parcel };
+  const price = parcelPrice(estate, parcel, prices);
+  if (cash < price) return { ok: false, reason: "unaffordable" };
+  return { ok: true, parcel, price };
 }
 
 export function starterParcelOffset(width = COURSE_WIDTH, height = COURSE_HEIGHT): Point {

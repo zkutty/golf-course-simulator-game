@@ -3,7 +3,7 @@ import { LIVE } from "../../../game/live/liveConfig";
 import type { Course, Point } from "../../../game/models/types";
 import type { PropertyAsset } from "../../../game/property/types";
 import { parkingLayout } from "./parkingLayout";
-import { parkingApproach, parkingManeuver } from "./parkingMotion";
+import { parkingApproach, parkingManeuver, relaxedTraffic } from "./parkingMotion";
 import { parkingVisits, visitPose, type ParkingDay } from "./parkingVisits";
 
 // Rotate the entire site, including an elbow upstream of the entrance.
@@ -94,6 +94,31 @@ describe("parking at the clubhouse", () => {
         prev = p;
       }
       expect(step).toBeLessThan(.018);
+    }
+  });
+
+  it.each([0, 1, 2, 3])("paces the drive, aisle and turn against a real walker at orientation %i", turns => {
+    const day = roster();
+    const lot = site(turns);
+    const walk = LIVE.relaxedMinuteRate / LIVE.pace.walkPerTile;
+    const visit = parkingVisits(lot, day, true).find(v => v.group === "0")!;
+    expect(visit.parked).toBeLessThan(day.arrivals[0].atMinute / LIVE.relaxedMinuteRate);
+    expect(visit.depart).toBeCloseTo(day.groups![0].finishedAt! / LIVE.relaxedMinuteRate, 6);
+    for (const trip of [visit.enter!, visit.leave!]) {
+      let prev = trip.sample(0), cruise = 0, turning = 0, hold = 0;
+      for (let i = 1; i <= trip.duration * 120; i++) {
+        const p = trip.sample(i / 120);
+        const velocity = Math.hypot(p.x - prev.x, p.y - prev.y) * 120;
+        if (p.onDrive) cruise = Math.max(cruise, velocity);
+        if (Math.abs(p.steer) > .1) turning = Math.max(turning, velocity);
+        if (velocity < 1e-8) hold++;
+        expect(velocity).toBeLessThanOrEqual(relaxedTraffic.road + .001);
+        prev = p;
+      }
+      expect(cruise).toBeGreaterThan(walk * 2);
+      expect(turning).toBeGreaterThan(walk * .4);
+      expect(turning).toBeLessThan(walk * .6);
+      if (trip === visit.leave) expect(hold).toBeGreaterThan(48);
     }
   });
 

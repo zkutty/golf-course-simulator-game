@@ -30,6 +30,7 @@ export interface GameSetup {
   experienceProfile?: ExperienceProfile;
   /** Independent economy pressure contract. */
   economicPressure?: EconomicPressure;
+  priceBook?: import("../balance/clubPricing").PriceBook;
   /** @deprecated Compatibility input for callers not yet moved to both axes. */
   difficulty?: Difficulty;
   playerPro?: {

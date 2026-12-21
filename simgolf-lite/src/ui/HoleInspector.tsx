@@ -1,5 +1,5 @@
 import type { HoleEvaluation } from "../game/eval/evaluateHole";
-import { formatCurrency } from "../i18n/format";
+import { formatQuote } from "../i18n/format";
 import type { Course, Hole, ParSetting, PinRotation, TeeSet } from "../game/models/types";
 import { computeHoleTerrainStats, type TerrainComposition } from "../game/eval/terrainStats";
 import { T } from "../i18n/T";
@@ -615,7 +615,7 @@ function IssueCard({ issue, onAction }: IssueCardProps) {
           )}
           {issue.metadata.costEstimate != null && issue.metadata.costEstimate > 0 && (
             <div style={{ marginBottom: 4, fontWeight: 500 }}>
-              <T id="auto.ui.holeinspector.est.cost" />{formatCurrency(issue.metadata.costEstimate)}
+              <T id="auto.ui.holeinspector.est.cost" />{formatQuote(issue.metadata.costEstimate)}
             </div>
           )}
         </div>

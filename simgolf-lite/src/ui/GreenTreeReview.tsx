@@ -1,7 +1,7 @@
 import type { Course, Point } from "../game/models/types";
 import { treeBeds } from "../game/geometry/treeFootprint";
 import { translateCurrent as t } from "../i18n/core";
-import { formatCurrency } from "../i18n/format";
+import { formatQuote } from "../i18n/format";
 import { GREEN_TREE_REVIEW_RADIUS, greenTreeRemovalReview, nearbyGreenTrees } from "./greenTreeReviewModel";
 
 export interface GreenTreeReviewProps {
@@ -69,7 +69,7 @@ export function GreenTreeReview({ course, pin, cash = 0, costMult = 1, protected
             <small>{t(tree.origin === "player" ? "greenTrees.planted" : tree.origin === "natural" ? "greenTrees.natural" : "greenTrees.existing")}</small>
             {beds.has(tree.y * course.width + tree.x) && <div>{t("treeSiting.roughLie")}</div>}
             {onRemoveTree && !editingLocked && <button type="button" data-testid={`remove-green-tree-${tree.x}-${tree.y}`} disabled={blocked !== null} onClick={() => onRemoveTree({ x: tree.x, y: tree.y })} style={{ display: "block", marginTop: 3, fontSize: "0.625rem" }}>
-              {blocked ? t(`greenTrees.${blocked}`) : t(quote.net < 0 ? "greenTrees.removeRefund" : "greenTrees.removeCost", { amount: formatCurrency(Math.abs(quote.net)) })}
+              {blocked ? t(`greenTrees.${blocked}`) : t(quote.net < 0 ? "greenTrees.removeRefund" : "greenTrees.removeCost", { amount: formatQuote(Math.abs(quote.net)) })}
             </button>}
           </div>;
         })}

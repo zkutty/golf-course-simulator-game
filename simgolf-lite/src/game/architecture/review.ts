@@ -20,7 +20,7 @@ import { buildStrategicRecommendations } from "./recommendations";
 import type { M48DesignComparison, M48StrategicHoleEvaluation, M48StrategicPortfolio } from "./m48Types";
 import type { M48CohortId } from "./m48Types";
 import { buildArchitectureRulesReview } from "./rulesEvidence";
-import { economicPressureForWorld, terrainCostMult } from "../balance/experience";
+import { constructionRate } from "../balance/experience";
 import { courseWithEffectiveSurfaces } from "../conditions/surfaceCare";
 import type { GreenStrategyHeatmap } from "./greenStrategyHeatmap";
 import type { ArchitectureReferencePlan, ReferenceConsumerSummary } from "./referencePlan";
@@ -359,7 +359,7 @@ export function buildArchitectureReview(
     recommendations: buildStrategicRecommendations(
       selectedCourse,
       strategic,
-      terrainCostMult(economicPressureForWorld(world)),
+      constructionRate(world),
     ),
     selectedStrategicHole,
     comparison: living.architecture.comparison ?? null,
